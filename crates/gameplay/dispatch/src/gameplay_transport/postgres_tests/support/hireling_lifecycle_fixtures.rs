@@ -164,7 +164,7 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
 pub(super) fn scenario_stack(case: Case) -> usize {
     if matches!(
         case,
-        Case::BedRest | Case::BuyWeight | Case::MaximumSellAll | Case::ShopReceipt
+        Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
     ) {
         64 << 20
     } else {
