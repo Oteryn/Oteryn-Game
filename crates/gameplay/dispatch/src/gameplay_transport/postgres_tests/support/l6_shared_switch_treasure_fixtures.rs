@@ -13,6 +13,12 @@ pub(super) async fn exercise(
     name: &str,
     actor: crate::foundation::ExactActorRef,
 ) -> TestResult {
+    if name.contains("-liveness-") {
+        return worker_liveness_case(owner, admitted, h, trigger, name, actor).await;
+    }
+    if name.contains("-item-clock-") {
+        return item_clock_liveness_case(owner, admitted, h, trigger, name).await;
+    }
     let version: String = sqlx::query_scalar("SELECT current_setting('server_version')")
         .fetch_one(&h.pool)
         .await?;
@@ -149,4 +155,94 @@ pub(super) async fn exercise(
 
 async fn snapshot(h: &Harness) -> TestResult<(Vec<serde_json::Value>, Vec<serde_json::Value>)> {
     Ok((sqlx::query_scalar("SELECT to_jsonb(t) FROM game_character_quest_tracks t ORDER BY character_id,track_key").fetch_all(&h.pool).await?,sqlx::query_scalar("SELECT to_jsonb(r) FROM game_character_quest_receipts r ORDER BY character_id,committed_character_revision").fetch_all(&h.pool).await?))
+}
+
+async fn worker_liveness_case(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    trigger: Position,
+    name: &str,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use super::worker_liveness::{self, Disposition, Observation, Violations};
+    let session = admitted.game_session_id;
+    let refused = "fixture:refused-timer";
+    let inserted = sqlx::query(
+        "INSERT INTO game_quest_timer_rules
+         SELECT $1,quest_key,source_recipe,track_key,maximum_before,value_after,
+           sha256(convert_to('oteryn:quest-timer/v1|'||$1||'|'||quest_key||'|'||
+               source_recipe||'|'||track_key||'|-1|'||maximum_before::text||'|'||
+               value_after::text,'UTF8'))
+         FROM game_quest_timer_rules WHERE recipe='oteryn:quest-timer/ancient-tombs-thalas-treasure'",
+    ).bind(refused).execute(&h.pool).await?;
+    assert_eq!(inserted.rows_affected(), 1);
+    super::l6_shared_switch_timers_fixtures::exercise(owner, admitted, h, trigger, name).await?;
+    let result = worker_liveness::observe_bounded(
+        4,
+        async || {
+            super::maintain_ready(owner.root).await?;
+            owner.drain_quest_timers(actor, session).await;
+            Ok(())
+        },
+        async || {
+            let (poison_observed, valid_committed): (bool, bool) = sqlx::query_as(
+                "SELECT EXISTS(SELECT 1 FROM game_quest_timer_observations
+                            WHERE recipe=$1 AND committed_revision IS NULL),
+                        EXISTS(SELECT 1 FROM game_quest_timer_observations
+                            WHERE recipe='oteryn:quest-timer/ancient-tombs-thalas-treasure'
+                              AND committed_revision IS NOT NULL)",
+            ).bind(refused).fetch_one(&h.pool).await?;
+            Ok(Observation {
+                poison: if poison_observed { Disposition::Parked } else { Disposition::Pending },
+                valid: if valid_committed { Disposition::Completed } else { Disposition::Pending },
+                poison_attempts: 0,
+            })
+        },
+    ).await?;
+    worker_liveness::assert_allowlisted("quest-timer-page", result, Violations::BLOCKED);
+    Ok(())
+}
+
+async fn item_clock_liveness_case(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    trigger: Position,
+    name: &str,
+) -> TestResult {
+    use crate::gameplay_transport::timed_item::MagicConverterClock;
+    use super::worker_liveness::{self, Disposition, Observation, Violations};
+    use std::sync::atomic::Ordering;
+
+    let session = admitted.game_session_id;
+    owner.states.timed_items.magic_converters.lock().await.insert(session, MagicConverterClock {
+        nonce: super::fixture::id(90), serial: 0, refused: None,
+    });
+    super::l6_shared_switch_timers_fixtures::exercise(owner, admitted, h, trigger, name).await?;
+    let owner = &*owner;
+    let clocks = &owner.states.timed_items;
+    let result = worker_liveness::observe_bounded(
+        4,
+        async || {
+            super::maintain_ready(owner.root).await?;
+            clocks.next_tick_ms.store(0, Ordering::Relaxed);
+            owner.tick_timed_items().await;
+            Ok(())
+        },
+        async || {
+            let complete: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_quest_timer_observations
+                    WHERE game_session_id=encode($1,'hex')::uuid AND committed_revision IS NOT NULL)",
+            ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+            let pending = clocks.magic_converters.lock().await.contains_key(&session);
+            Ok(Observation {
+                poison: if pending { Disposition::Pending } else { Disposition::Parked },
+                valid: if complete { Disposition::Completed } else { Disposition::Pending },
+                poison_attempts: 0,
+            })
+        },
+    ).await?;
+    assert_eq!(result, Violations::NONE);
+    Ok(())
 }

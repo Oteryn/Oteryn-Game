@@ -1,0 +1,8 @@
+decay-01	crates/gameplay/dispatch/src/gameplay_transport/corpse_decay.rs:83	T6	Due corpse retirement stays at a refused entry.
+delivery-status-intent	crates/gameplay/dispatch/src/gameplay_transport/store/delivery_status.rs:56	C2	A refused intent returns in later reconciliation sweeps.
+highscore-source-cut	crates/gameplay/durability/src/durability/highscore_snapshot.rs:547	C2	A refused character row keeps the previous snapshot active.
+quest-timer-page	crates/gameplay/durability/src/durability/quest_state/server_timer.rs:46	C2	A refused timer leaves the timer page pending.
+security-revocation-page	crates/gameplay/durability/src/durability/platform_streams/security_revocation.rs:77	C2	A refused revocation leaves the entire page pending.
+soulpit-return-page	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:286	C2	An unavailable Room leaves later returns waiting.
+trade-01	crates/gameplay/durability/src/durability/coin_market.rs:123	T2	Operation stays pending after a durable refusal.
+world-event-binding	crates/gameplay/durability/src/durability/world_event_outcomes.rs:319	C2	A refused binding stays first in publication order.

@@ -58,13 +58,13 @@ impl BuildFormula for Formula {
         "content-1"
     }
 }
-fn world() -> WorldId {
+pub(super) fn world() -> WorldId {
     WorldId::decode(&id(WORLD)).unwrap()
 }
 fn asking() -> CharacterId {
     CharacterId::decode(&id(CHARACTER)).unwrap()
 }
-fn generated(index: u32) -> [u8; 16] {
+pub(super) fn generated(index: u32) -> [u8; 16] {
     let mut bytes = [0; 16];
     bytes[..4].copy_from_slice(&index.to_be_bytes());
     bytes[6] = 0x70;
@@ -74,7 +74,7 @@ fn generated(index: u32) -> [u8; 16] {
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn run<F>(tag: &'static str, body: F) -> TestResult
+pub(super) fn run<F>(tag: &'static str, body: F) -> TestResult
 where
     F: AsyncFnOnce(&Harness) -> TestResult,
 {
@@ -129,7 +129,7 @@ where
 /// bootstrap/admission producer, nor proof that these synthetic Characters can log in.
 /// The native build template remains unchanged; each source dataset clone has fresh ids,
 /// native root revision/XP/build consistency, and actual same-xid build receipt provenance.
-async fn dataset(
+pub(super) async fn dataset(
     h: &Harness,
     start: u32,
     count: u32,

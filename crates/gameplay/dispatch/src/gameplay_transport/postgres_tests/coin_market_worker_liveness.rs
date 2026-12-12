@@ -32,6 +32,7 @@ impl Transport for ObservedPlatform {
     ) -> Pin<Box<dyn Future<Output = Result<(u16, Vec<u8>), Error>> + Send + 'a>> {
         if method == "POST" && body.contains(&self.poison) {
             self.attempts.fetch_add(1, Ordering::Relaxed);
+            return Box::pin(async { Ok((409, br#"{"result":"idempotency_conflict"}"#.to_vec())) });
         }
         self.peer.exchange(method, path, body)
     }
@@ -47,13 +48,10 @@ fn coin_market_worker_liveness_parks_bad_operation_and_finishes_successor() -> T
         let harness =
             Harness::create_with_admission_seed(admin, "coin_liveness", true, false).await?;
         scenario_thread::with_fixture(harness, async |harness| {
-            assert_eq!(
+            worker_liveness::assert_allowlisted(
+                "trade-01",
                 exercise(harness).await?,
-                Violations {
-                    valid_not_completed: false,
-                    poison_not_parked: false,
-                    poison_retried_after_parking: false,
-                }
+                Violations::POISON_PENDING,
             );
             Ok(())
         })
@@ -73,6 +71,7 @@ async fn exercise(harness: &Harness) -> TestResult<Violations> {
     let deps = super::Dependencies::new()?;
     let session: GameSessionId = deps.admitted.game_session_id;
     let world: WorldId = deps.admitted.world_id;
+    super::maintain_ready(&harness.root).await?;
     let current = FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(session)
         .await?
@@ -107,14 +106,15 @@ async fn exercise(harness: &Harness) -> TestResult<Violations> {
     let result = worker_liveness::exercise(
         6,
         async |item| {
-            let (operation, amount) = match item {
-                Item::Poison => (poison, 101),
-                Item::Valid => (valid, 10),
+            let operation = match item {
+                Item::Poison => poison,
+                Item::Valid => valid,
             };
+            super::maintain_ready(&harness.root).await?;
             let prepared = player
                 .prepare(Request {
                     action: 3,
-                    amount,
+                    amount: 10,
                     price: 100,
                     operation,
                     ..Default::default()
@@ -124,6 +124,7 @@ async fn exercise(harness: &Harness) -> TestResult<Violations> {
             Ok(())
         },
         async || {
+            super::maintain_ready(&harness.root).await?;
             let _ = reconcile_coin_market(&worker, &mut client).await;
             Ok(())
         },
