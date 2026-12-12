@@ -622,8 +622,8 @@ pub(super) async fn trade(
         }
     }
     // The transaction rechecks the selected hireling and House under its own
-    // source fence. Release the runtime before it waits for inventory locks.
-    drop(hireling_runtime);
+    // source fence; the runtime guard above ends with its block, so it is
+    // released before the transaction waits for inventory locks.
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
     let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     let result = if let Some(selection) = hireling {
