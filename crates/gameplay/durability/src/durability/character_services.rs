@@ -7,7 +7,8 @@ use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarn
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::native_admission_source::character_commands::{
-    Decision, Input, character_service_command_enabled, source_authority_valid, uuid_v7,
+    Decision, Input, PendingDeletionCancel, character_service_command_enabled, source_authority_valid,
+    uuid_v7,
 };
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
@@ -147,32 +148,47 @@ impl DurabilityRoot {
         })).await
     }
 
-    /// One bounded finalization pass. It competes with cancel under the same portfolio/root locks.
-    /// The G56 hold pauses finalization after restore until Platform-backed cancel reconciliation lands (G56 redesign, PR #3898).
+    /// The sweep's trusted cutoff, sampled before listing the first page.
+    /// The ordinary cursor can continue its normal rescans when nothing is due.
+    pub async fn character_service_scan_time(&self) -> Result<Option<i64>, DurabilityError> {
+        self.try_issue_semantic_pass()?.run(|holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            Ok(sqlx::query_scalar(
+                "WITH clock AS MATERIALIZED (SELECT game_character_service_now() AS now)
+                 SELECT now FROM clock WHERE now > 0 AND EXISTS (
+                     SELECT FROM game_character_service_deletions
+                     WHERE finalized_at IS NULL AND effective_at <= clock.now
+                 )",
+            ).fetch_optional(&mut *tx).await?)
+        })).await
+    }
+
+    /// One bounded finalization pass after a complete pending-command sweep.
+    /// Only deadlines already due at the sweep's start are covered by that sweep.
     pub async fn finalize_character_service_deletion(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
+        scanned_at: i64,
+        pending_cancels: &[PendingDeletionCancel],
     ) -> Result<bool, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
+        let pending_cancels = pending_cancels.to_vec();
         let pass = self.try_issue_semantic_pass()?;
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            if recovery.recovery_generation > 1 {
-                return Ok(false);
-            }
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }
             let obligations = deletion_obligations();
             // Skip blocked rows before taking ownership locks so the oldest
             // unresolved character cannot starve later eligible schedules.
             let candidate = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT character_id::text,account_id::text
+                "SELECT character_id::text,account_id::text,operation_id::text,effective_at
                  FROM game_character_service_deletions subject
-                 WHERE finalized_at IS NULL AND effective_at<=game_character_service_now()
+                 WHERE finalized_at IS NULL AND effective_at<=$1
                    AND NOT game_account_closure_closed(subject.account_id)
                    AND NOT ({obligations})
                    AND NOT EXISTS (SELECT 1 FROM game_house_ownership h WHERE h.owner_character_id=subject.character_id)
@@ -180,16 +196,33 @@ impl DurabilityRoot {
                    AND NOT EXISTS (SELECT 1 FROM game_durability_admission_character_guards g WHERE g.character_id=subject.character_id AND g.holder_game_session_id IS NOT NULL)
                    AND NOT EXISTS (SELECT 1 FROM game_durability_admission_account_guards g WHERE g.account_id=subject.account_id AND g.presence_character_id=subject.character_id)
                  ORDER BY effective_at,character_id LIMIT 1",
-            ))).fetch_optional(&mut *tx).await?;
+            ))).bind(scanned_at).fetch_optional(&mut *tx).await?;
             let Some(candidate) = candidate else { return Ok(false); };
-            let character: String = candidate.try_get("character_id")?; let account: String = candidate.try_get("account_id")?;
+            let character: String = candidate.try_get("character_id")?;
+            let account: String = candidate.try_get("account_id")?;
+            let operation: String = candidate.try_get("operation_id")?;
+            let effective_at: i64 = candidate.try_get("effective_at")?;
             portfolio(&mut tx, &account).await?;
             let root = sqlx::query("SELECT name,lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid AND account_id=$2::uuid FOR UPDATE")
                 .bind(&character).bind(&account).fetch_optional(&mut *tx).await?.ok_or(DurabilityError::Unavailable)?;
             let now = trusted_now(&mut tx, Some(&account)).await?;
-            let deadline_row = sqlx::query("SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid AND finalized_at IS NULL FOR UPDATE")
-                .bind(&character).fetch_optional(&mut *tx).await?;
-            if root.try_get::<i16,_>("lifecycle")? != 3 || deadline_row.is_none_or(|d| d.get::<i64,_>("effective_at") > now) { return Ok(false); }
+            let same_schedule = sqlx::query("SELECT 1 FROM game_character_service_deletions
+                WHERE character_id=$1::uuid AND account_id=$2::uuid AND operation_id=$3::uuid
+                  AND effective_at=$4 AND finalized_at IS NULL FOR UPDATE")
+                .bind(&character).bind(&account).bind(&operation).bind(effective_at)
+                .fetch_optional(&mut *tx).await?.is_some();
+            if root.try_get::<i16,_>("lifecycle")? != 3 || !same_schedule || now < scanned_at {
+                return Ok(false);
+            }
+            let revision: String = root.try_get("character_revision")?;
+            if pending_cancels.iter().any(|cancel| {
+                cancel.character_id == character && cancel.account_id == account
+                    && cancel.deletion_operation_id == operation
+                    && cancel.expected_character_revision == revision
+                    && cancel.issued_at < effective_at as u64 && cancel.expires_at > now as u64
+            }) {
+                return Ok(false);
+            }
             let closing:bool=sqlx::query_scalar("SELECT game_account_closure_closed($1::uuid)").bind(&account).fetch_one(&mut *tx).await?;
             if closing || in_session(&mut tx, &character, &account).await?
                 || deletion_blocked(&mut tx, &character).await?
@@ -198,7 +231,7 @@ impl DurabilityRoot {
             }
             sqlx::query("UPDATE game_character_service_deletions SET finalized_at=$2 WHERE character_id=$1::uuid")
                 .bind(&character).bind(now).execute(&mut *tx).await?;
-            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", store_purchase: None, sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
+            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", store_purchase: None, sex_change: None, revision: &revision, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(true)
         })).await
@@ -335,9 +368,10 @@ async fn decide(
     if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
-    // Recovery can erase a previous outcome. The v2 intent cannot prove it was
-    // issued in the current generation, so only surviving receipts can replay.
-    if recovery > 1 {
+    // V2 cannot prove freshness after restore. A cancel can still consume the
+    // exact pending schedule if it passes the normal locked eligibility checks.
+    let restored = recovery > 1;
+    if restored && command != "CancelCharacterDeletion" {
         return Ok(Decision::Transient);
     }
     let enabled = character_service_command_enabled(command);
@@ -411,6 +445,11 @@ async fn decide(
                 }
             }
         };
+    }
+    // A failed cancel did not consume the schedule. Leave its outcome pending
+    // after restore so it cannot replace a lost decision with a new refusal.
+    if restored && code != "CHAR_CMD_OK" {
+        return Ok(Decision::Transient);
     }
     let mut fields = vec![
         ("contract_version".into(), json!(2)),
@@ -553,7 +592,12 @@ async fn execute(
             {
                 return Ok("CHAR_CMD_STALE_PRECONDITION");
             }
-            if now >= deletion.try_get::<i64, _>("effective_at")? {
+            let issued_at = text(intent, "issued_at_source")?
+                .parse::<u64>()
+                .map_err(|_| DurabilityError::Unavailable)?;
+            // The intent's authenticated submission time determines which side
+            // of the deadline it belongs to. The deciding clock still enforces TTL.
+            if issued_at >= deletion.try_get::<i64, _>("effective_at")? as u64 {
                 return Ok("CHAR_CMD_DELETION_WINDOW_CLOSED");
             }
             sqlx::query("DELETE FROM game_character_service_deletions WHERE character_id=$1::uuid")
