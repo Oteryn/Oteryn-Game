@@ -238,6 +238,7 @@ CHECKS = (
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
         "python3",
@@ -1381,6 +1382,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/quest-authoring/quest_state_lowering.py"])
+    run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
     run(
         [

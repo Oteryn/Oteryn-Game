@@ -18,18 +18,145 @@
   ],
   "rules": [
     {
-      "key": "oteryn:quest-npc/measuring-tibia/charos/enrol",
+      "key": "oteryn:quest-npc/measuring-tibia/charos/project",
       "quest": "oteryn:quest.authored.measuring_tibia_quest",
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
         "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "map"
+      ],
+      "topics": null,
+      "guards": [],
+      "reply": [
+        "We are currently working on a huge and very ambitious project: We try to chart the world of Tibia! I know what you might think: Are there so many undiscovered places on this world? And the answer is: Yes! ...",
+        "There are many secret, hidden or hardly accessible places and sites. We want to create a detailed and accurate map of our world - and we are searching for assistance concerning this project. ...",
+        "So, if you want to discover Tibia's secrets, go out and discover our world, step by step and area by area. If you contribute to this project to a certain extent, you can gain the right to wear our Discoverer outfit."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/area",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "area"
+      ],
+      "topics": null,
+      "guards": [],
+      "reply": [
+        "As an area we regard larger regions surrounding - for example - the big cities of Tibia. The Kazordoon mountains would be such an area as well as the Venorean swamps or the island of Oramond."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/offer",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "outfit",
+        "addon"
+      ],
+      "topics": null,
+      "guards": [],
+      "reply": [
+        "Are you interested in wearing our Discoverer outfit?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/decline",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        1,
+        2
+      ],
+      "guards": [],
+      "reply": [
+        "Farewell then."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/explain",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "reply": [
+        "I provide the outfit as well as two addons. For the outfit you need to fully discover ten areas of Tibia, for the first addon you have to discover fifteen. For the second addon you need to discover twenty areas. ...",
+        "Are you interested in dressing like a real discoverer?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/enrol",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        2
       ],
       "guards": [
         {
@@ -40,13 +167,87 @@
         }
       ],
       "reply": [
-        "Open your Cyclopedia to see your atlas. Find the points of interest in each surveyable subarea, then report back when you have charted ten regions."
+        "How many areas do you have fully discovered yet: ten, fifteen or twenty?"
       ],
       "effects": [
         {
           "kind": "set",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
           "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/ask",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "ge",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "How many areas do you have fully discovered yet: ten, fifteen or twenty?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/ten-gained",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "ten"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "ge",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "I'm sorry. But you already gained this outfit."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
         }
       ],
       "completes": false,
@@ -62,13 +263,10 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "ten"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
@@ -105,13 +303,17 @@
         }
       ],
       "reply": [
-        "Your first survey is accepted. The Discoverer outfit is yours. Report again at fifteen regions."
+        "Very good! You gained the Discoverer outfit."
       ],
       "effects": [
         {
           "kind": "set",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
           "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
         },
         {
           "kind": "outfit",
@@ -122,6 +324,10 @@
           "kind": "outfit",
           "look_type": 1094,
           "addon": 0
+        },
+        {
+          "kind": "achievement",
+          "name": "Widely Travelled"
         }
       ],
       "completes": false,
@@ -137,26 +343,63 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "ten"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
-          "op": "eq",
+          "op": "le",
           "value": 1
         }
       ],
       "reply": [
-        "Keep surveying. I can accept your next report once you have completed 10 regions."
+        "I'm sorry, that's not enough. Return if you have fully discovered ten areas."
       ],
-      "effects": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/fifteen-gained",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "fifteen"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "ge",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "I'm sorry. But you already gained the first addon to this outfit."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
       "completes": false,
       "sources": [
         "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
@@ -170,13 +413,10 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "fifteen"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
@@ -213,13 +453,17 @@
         }
       ],
       "reply": [
-        "I have recorded your second survey and unlocked the first addon. Chart twenty regions for the final report."
+        "Very good! You gained the first addon to the Discoverer outfit."
       ],
       "effects": [
         {
           "kind": "set",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
           "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
         },
         {
           "kind": "outfit_addon",
@@ -245,26 +489,63 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "fifteen"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
-          "op": "eq",
+          "op": "le",
           "value": 2
         }
       ],
       "reply": [
-        "Keep surveying. I can accept your next report once you have completed 15 regions."
+        "I'm sorry, that's not enough. Return if you have fully discovered fifteen areas."
       ],
-      "effects": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/twenty-gained",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "twenty"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "ge",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "I'm sorry. But you already gained the second addon to this outfit."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
       "completes": false,
       "sources": [
         "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
@@ -278,13 +559,10 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "twenty"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
@@ -321,13 +599,17 @@
         }
       ],
       "reply": [
-        "Your atlas is complete. I have recorded your final survey and unlocked the second addon."
+        "Very good! You gained the second addon to the Discoverer outfit."
       ],
       "effects": [
         {
           "kind": "set",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
           "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
         },
         {
           "kind": "outfit_addon",
@@ -338,10 +620,6 @@
           "kind": "outfit_addon",
           "look_type": 1094,
           "addon": 2
-        },
-        {
-          "kind": "achievement",
-          "name": "Widely Travelled"
         },
         {
           "kind": "achievement",
@@ -361,59 +639,28 @@
       "npc": "oteryn:npc.charos",
       "trigger": "say",
       "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
+        "twenty"
+      ],
+      "topics": [
+        3
       ],
       "guards": [
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
-          "op": "eq",
+          "op": "le",
           "value": 3
         }
       ],
       "reply": [
-        "Keep surveying. I can accept your next report once you have completed 20 regions."
+        "I'm sorry, that's not enough. Return if you have fully discovered twenty areas."
       ],
-      "effects": [],
-      "completes": false,
-      "sources": [
-        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
-        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
-        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
-      ]
-    },
-    {
-      "key": "oteryn:quest-npc/measuring-tibia/charos/complete",
-      "quest": "oteryn:quest.authored.measuring_tibia_quest",
-      "npc": "oteryn:npc.charos",
-      "trigger": "say",
-      "keywords": [
-        "discovering",
-        "map",
-        "atlas",
-        "survey",
-        "report",
-        "discoverer",
-        "outfit"
-      ],
-      "guards": [
+      "effects": [
         {
-          "kind": "storage",
-          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
-          "op": "eq",
-          "value": 4
+          "kind": "set_topic",
+          "value": 0
         }
       ],
-      "reply": [
-        "Your completed atlas is already in the guild records."
-      ],
-      "effects": [],
       "completes": false,
       "sources": [
         "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",

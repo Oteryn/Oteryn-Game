@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1600;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -1014,6 +1014,10 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
+        true,
+    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
     ))?);
@@ -1343,15 +1347,28 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
-            callback.quest != "oteryn:quest.dangerous_depths_quest"
-                || !callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+            // Only the two closed survey-tool owners chart from the player's tile.
+            let tools: &[&str] = match callback.quest.as_str() {
+                "oteryn:quest.dangerous_depths_quest"
+                    if callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/") =>
+                {
+                    &["oteryn:item.tibia.i27307", "oteryn:item.tibia.i27308"]
+                }
+                "oteryn:quest.authored.cartography_101_quest"
+                    if callback.key.starts_with("oteryn:quest-callback/authored-cartography-101-") =>
+                {
+                    &["oteryn:item.tibia.i22107"]
+                }
+                _ => &[],
+            };
+            tools.is_empty()
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.reusable
                         && tool.selected_instance
-                        && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
+                        && tools.contains(&tool.item.as_str())
                 })
                 || !valid_pos(minimum)
                 || minimum.floor != maximum.floor

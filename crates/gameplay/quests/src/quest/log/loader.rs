@@ -207,6 +207,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     entries.extend(windward_survey_journal(lowered));
+    if let Some(journal) = cartography_journal(lowered)? {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let journal = measuring_tibia_journal()?;
     if lowered
@@ -222,6 +226,77 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
     })
+}
+
+/// Ported from the unmerged q115 Cartography 101 branch (8a826f4641).
+fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQuest>, String> {
+    use super::super::world_callbacks;
+    use super::{JournalPiece, JournalText};
+    const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+    const ASSIGNMENT: &str = "oteryn:quest-progress/chosen/cartography-101/assignment";
+    const COUNT: &str = "oteryn:quest-progress/chosen/cartography-101/surveyed";
+    let Some(count) = lowered.catalogue().track(COUNT) else {
+        return Ok(None);
+    };
+    let mut missions = vec![QuestLogMission {
+        name: "Charting the World".into(),
+        track: ASSIGNMENT.into(),
+        start_value: 1,
+        end_value: 2,
+        journal: QuestJournal::PerStage(
+            [
+                (
+                    1,
+                    JournalText::Template(vec![
+                        JournalPiece::Text(
+                            "Use the Adventurer's Map at the landmarks on Rotem Valos's list. Charted: "
+                                .into(),
+                        ),
+                        JournalPiece::Track(COUNT.into()),
+                        JournalPiece::Text(format!(" of {}.", count.max)),
+                    ]),
+                ),
+                (
+                    2,
+                    JournalText::Text("Rotem Valos accepted your completed survey.".into()),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+    }];
+    for callback in world_callbacks::embedded_callbacks()?
+        .iter()
+        .filter(|c| c.quest == QUEST)
+    {
+        let name = callback
+            .key
+            .strip_prefix("oteryn:quest-callback/authored-cartography-101-")
+            .ok_or("Cartography landmark name")?;
+        missions.push(QuestLogMission {
+            name: name.replace('-', " "),
+            track: format!("oteryn:quest-progress/chosen/cartography-101/{name}"),
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, JournalText::Text("Not charted yet.".into())),
+                    (1, JournalText::Text("Charted.".into())),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        });
+    }
+    Ok(Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Cartography 101 Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((ASSIGNMENT.into(), 1)),
+        hide_when_completed: false,
+        missions,
+    }))
 }
 
 fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {

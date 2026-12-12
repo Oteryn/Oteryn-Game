@@ -752,25 +752,49 @@ mod tests {
     }
 
     #[test]
-    fn cartography_has_no_runtime_assignment_or_map_grant() -> Result<(), String> {
-        use super::super::reward_callbacks;
+    fn cartography_binds_the_map_eighteen_landmarks_and_the_report() -> Result<(), String> {
+        use super::super::{reward_callbacks, world_callbacks};
         const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
         const ASSIGNMENT: &str = "oteryn:quest-reward/cartography-101/assign";
-        const TRACK: &str = "oteryn:quest-progress/cartography-101/assignment";
+        const REPORT: &str = "oteryn:quest-reward/cartography-101/report";
+        const TRACK: &str = "oteryn:quest-progress/chosen/cartography-101/assignment";
+        const COUNT: &str = "oteryn:quest-progress/chosen/cartography-101/surveyed";
         let state = embedded();
         let catalogue = state.catalogue();
-        assert!(
-            reward_callbacks::offered_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
+        let offered = reward_callbacks::offered_for(catalogue)?;
+        let assign = offered
+            .iter()
+            .find(|row| row.key == ASSIGNMENT)
+            .ok_or("Rotem assignment")?;
+        assert!(assign.requires_premium);
+        assert_eq!(
+            assign.give.as_ref().map(|gift| gift.item.as_str()),
+            Some("oteryn:item.tibia.i22107")
         );
-        assert!(
-            reward_callbacks::load_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
-        );
-        assert!(catalogue.transition(ASSIGNMENT).is_none());
-        assert!(catalogue.track(TRACK).is_none());
+        let report = offered
+            .iter()
+            .find(|row| row.key == REPORT)
+            .ok_or("Rotem report")?;
+        assert!(report.completes);
+        assert!(catalogue.transition(ASSIGNMENT).is_some());
+        assert_eq!(catalogue.track(TRACK).map(|track| track.max), Some(2));
+        assert_eq!(catalogue.track(COUNT).map(|track| track.max), Some(18));
+        let landmarks: Vec<_> = world_callbacks::load_for(catalogue)?
+            .into_iter()
+            .filter(|callback| callback.quest == QUEST)
+            .collect();
+        assert_eq!(landmarks.len(), 18);
+        for site in &landmarks {
+            let anchor = site.selector.position.ok_or("landmark position")?;
+            assert!(site.admits_direct_use(anchor), "{}", site.key);
+            assert!(catalogue.transition(&site.key).is_some(), "{}", site.key);
+            assert_eq!(site.achievements, ["oteryn:achievement/cartography_101"]);
+            assert!(
+                site.item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.item == "oteryn:item.tibia.i22107" && tool.reusable)
+            );
+        }
         Ok(())
     }
 
@@ -1349,6 +1373,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),

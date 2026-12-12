@@ -3,14 +3,6 @@
 use super::TestResult;
 
 #[test]
-fn rotem_valos_does_not_offer_unimplemented_cartography() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-cartography-held")
-}
-
-#[test]
 fn qengine_l11_dream_warrior_complete_level_story() -> TestResult {
     super::qengine_rewards_fixtures::scenario_on_large_stack(
         "qengine-rewards-l11-dream-warrior-story",

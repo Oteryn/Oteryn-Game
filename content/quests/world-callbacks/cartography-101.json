@@ -1,0 +1,1535 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-asura-palace",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 32685,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/asura-palace",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32953,32685,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32946,
+            "y": 32678,
+            "floor": -7
+          },
+          {
+            "x": 32960,
+            "y": 32692,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-blood-shrine",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32999,
+          "y": 31611,
+          "floor": -11
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/blood-shrine",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32999,31611,11"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32992,
+            "y": 31604,
+            "floor": -11
+          },
+          {
+            "x": 33006,
+            "y": 31618,
+            "floor": -11
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-chakoya-iceberg",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32624,
+          "y": 32586,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/chakoya-iceberg",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:approach: iceberg, igloo room absent from the imported map:32624,32586,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32617,
+            "y": 32579,
+            "floor": -7
+          },
+          {
+            "x": 32631,
+            "y": 32593,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-corym-black-market",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32290,
+          "y": 32812,
+          "floor": -11
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/corym-black-market",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32290,32812,11"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32283,
+            "y": 32805,
+            "floor": -11
+          },
+          {
+            "x": 32297,
+            "y": 32819,
+            "floor": -11
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-desert-scarab-lair",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33321,
+          "y": 32637,
+          "floor": -12
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/desert-scarab-lair",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33321,32637,12"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33314,
+            "y": 32630,
+            "floor": -12
+          },
+          {
+            "x": 33328,
+            "y": 32644,
+            "floor": -12
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-dragon-caves",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33072,
+          "y": 32656,
+          "floor": -6
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/dragon-caves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33072,32656,6"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33065,
+            "y": 32649,
+            "floor": -6
+          },
+          {
+            "x": 33079,
+            "y": 32663,
+            "floor": -6
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-dryad-gardens",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33226,
+          "y": 32012,
+          "floor": -9
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/dryad-gardens",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33226,32012,9"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33219,
+            "y": 32005,
+            "floor": -9
+          },
+          {
+            "x": 33233,
+            "y": 32019,
+            "floor": -9
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-forbidden-sanctuary",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33315,
+          "y": 32675,
+          "floor": -9
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/forbidden-sanctuary",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:approach: temple floor -2 anywhere:33315,32675,9"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33284,
+            "y": 32644,
+            "floor": -9
+          },
+          {
+            "x": 33346,
+            "y": 32706,
+            "floor": -9
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-grimvale",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33338,
+          "y": 31679,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/grimvale",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:approach: Grimvale island footprint:33338,31679,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33317,
+            "y": 31664,
+            "floor": -7
+          },
+          {
+            "x": 33359,
+            "y": 31694,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-hive-outpost",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32163,
+          "y": 32838,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/hive-outpost",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:approach: outpost ramp, surface:32163,32838,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32153,
+            "y": 32828,
+            "floor": -7
+          },
+          {
+            "x": 32173,
+            "y": 32848,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-medusa-tower",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32865,
+          "y": 32830,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/medusa-tower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32865,32830,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32858,
+            "y": 32823,
+            "floor": -7
+          },
+          {
+            "x": 32872,
+            "y": 32837,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-mountain-scarab-lair",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33078,
+          "y": 32532,
+          "floor": -10
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/mountain-scarab-lair",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33078,32532,10"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33071,
+            "y": 32525,
+            "floor": -10
+          },
+          {
+            "x": 33085,
+            "y": 32539,
+            "floor": -10
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-old-fortress",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33223,
+          "y": 31648,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/old-fortress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33223,31648,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33216,
+            "y": 31641,
+            "floor": -7
+          },
+          {
+            "x": 33230,
+            "y": 31655,
+            "floor": -7
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-quara-grotto",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32208,
+          "y": 32887,
+          "floor": -8
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/quara-grotto",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:approach: grotto ramp, floor -1:32208,32887,8"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32198,
+            "y": 32877,
+            "floor": -8
+          },
+          {
+            "x": 32218,
+            "y": 32897,
+            "floor": -8
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-swamp-of-lost-souls",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32730,
+          "y": 31895,
+          "floor": -8
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/swamp-of-lost-souls",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32729,31895,8"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32722,
+            "y": 31888,
+            "floor": -8
+          },
+          {
+            "x": 32736,
+            "y": 31902,
+            "floor": -8
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-tiquanda-spider-caves",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32880,
+          "y": 32909,
+          "floor": -9
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/tiquanda-spider-caves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32880,32909,9"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32873,
+            "y": 32902,
+            "floor": -9
+          },
+          {
+            "x": 32887,
+            "y": 32916,
+            "floor": -9
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-treeling-witch",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33321,
+          "y": 31950,
+          "floor": -8
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/treeling-witch",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:33321,31950,8"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33314,
+            "y": 31943,
+            "floor": -8
+          },
+          {
+            "x": 33328,
+            "y": 31957,
+            "floor": -8
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-cartography-101-water-elemental-caverns",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32679,
+          "y": 32964,
+          "floor": -8
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/water-elemental-caverns",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You have charted this location on your map.",
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "oteryn-authored:cartography-101:spoiler use spot:32679,32964,8"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32672,
+            "y": 32957,
+            "floor": -8
+          },
+          {
+            "x": 32686,
+            "y": 32971,
+            "floor": -8
+          }
+        ],
+        "magic": {
+          "effect": 10
+        },
+        "achievement_at": {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        }
+      }
+    }
+  ]
+}

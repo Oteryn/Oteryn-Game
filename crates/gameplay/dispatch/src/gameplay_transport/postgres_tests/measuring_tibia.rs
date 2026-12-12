@@ -60,13 +60,20 @@ fn charos_requires_persisted_complete_areas_and_settles_each_reward_once() -> Te
             let fence = owner.current_quest_fence(deps.admitted.game_session_id)
                 .await.map_err(|()| "quest fence")?.ok_or("active session")?;
             let permit = owner.spell_lane_permit().await.ok_or("NPC lane")?;
+            // Global dialogue: outfit -> yes (topic 1) -> yes (topic 2) -> count (topic 3).
             let request = |number, branch: &str| -> TestResult<_> {
+                let (message, topic) = match branch {
+                    "enrol" => ("yes", 2),
+                    "report-10" => ("ten", 3),
+                    "report-15" => ("fifteen", 3),
+                    _ => ("twenty", 3),
+                };
                 Ok(NpcProgramRequest {
                     command: CommandRef::new(fence.game_session_id, CommandId::new(number).map_err(debug)?),
                     npc: "oteryn:npc.charos".into(),
                     trigger: NpcRuleTrigger::Say,
-                    message: "report".into(),
-                    topic: 0,
+                    message: message.into(),
+                    topic,
                     transition_key: format!("oteryn:quest-npc/measuring-tibia/charos/{branch}"),
                 })
             };
@@ -85,7 +92,7 @@ fn charos_requires_persisted_complete_areas_and_settles_each_reward_once() -> Te
                     &permit, fence, request(number, &branch)?, catalogue.clone(), &items, &Premium)
                     .await.map_err(debug)?;
                 assert!(blocked.read_only);
-                assert!(blocked.reply.join(" ").contains("Keep surveying"));
+                assert!(blocked.reply.join(" ").contains("that's not enough"));
                 assert_eq!(grant_count(&h).await?, i64::try_from(index)?);
 
                 seed_progress(&h, &pairs[..threshold], true).await?;
@@ -120,6 +127,7 @@ fn charos_requires_persisted_complete_areas_and_settles_each_reward_once() -> Te
                 &permit, fence, request(111, "report-20")?, catalogue, &items, &Premium)
                 .await.map_err(debug)?;
             assert!(repeat.read_only);
+            assert!(repeat.reply.join(" ").contains("already gained"));
             assert_eq!(grant_count(&h).await?, 3);
             let journal: (i64, i64) = sqlx::query_as("SELECT
                 (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL),

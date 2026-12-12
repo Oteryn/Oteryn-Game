@@ -4,7 +4,7 @@ an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_i
 authored.asura_palace_quest	Slice	engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure	Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission.
 authored.bewitched	Slice	qready1_world_clocks::qready1_bewitched_daily_contribution_real_dispatch	Daily offering consumption, cooldown and historical replay. Does not cover Bane Bringer or completion.
 authored.braindeath_quest	Journey	questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay	Exploration, creature death and the chosen coffin claim.
-authored.cartography_101_quest	Slice	qengine_level_stories::rotem_valos_does_not_offer_unimplemented_cartography	Rotem greeting and refusal only. No map assignment or survey credit.
+authored.cartography_101_quest	Journey	cartography_101::cartography_101_map_use_and_rotem_hand_in_postgres	Rotem map assignment, eighteen charted landmarks with the achievement on the last, refused recharting and the single hand-in.
 authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training	Framed spear lesson. Separate rune lesson also starts at its own predecessor.
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
 authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
@@ -12,7 +12,7 @@ authored.elvenbane_quest	Journey	elvenbane_treasure::elvenbane_source_treasure_e
 authored.kingdom_of_kormarak_quest	Slice	questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs	Native cache guardian and four outputs.
 authored.magic_sword_quest	Slice	questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once	Native demon quotas and both caches.
 authored.make_believe_quest	Slice	questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe	Wayland eligibility. The final report and access binding remain held.
-authored.measuring_tibia_quest	Slice	f_w12_donation_refusals::discovery_speed_boundaries_change_the_routed_step_wait	Persisted area count and Discoverer ineligibility below ten completed areas. No Charos hand-in.
+authored.measuring_tibia_quest	Journey	measuring_tibia::charos_requires_persisted_complete_areas_and_settles_each_reward_once	Charos enrolment, ten, fifteen and twenty completed areas, Discoverer outfit and both addons once each, achievements and replay refusal.
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
 authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.

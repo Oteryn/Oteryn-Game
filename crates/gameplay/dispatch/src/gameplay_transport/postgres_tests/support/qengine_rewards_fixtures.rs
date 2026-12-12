@@ -1110,11 +1110,9 @@ pub(super) async fn exercise(
         return pin_reward_fixture!(super::s06_stampor_fixtures::exercise(owner, admitted, h))
             .await;
     }
-    if name == "qengine-rewards-cartography-held" {
-        return pin_reward_fixture!(super::qengine_level_stories_fixtures::cartography_held(
-            owner, admitted, h,
-        ))
-        .await;
+    if name == super::cartography_101_fixtures::NAME {
+        return pin_reward_fixture!(super::cartography_101_fixtures::exercise(owner, admitted, h))
+            .await;
     }
     if name == super::afflicted_loot_fixtures::HUNT {
         return pin_reward_fixture!(super::afflicted_loot_fixtures::hunt(owner, admitted, h)).await;

@@ -2580,15 +2580,15 @@ fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<()
     let track = &program.document.tracks[0].key;
     let inventory = NpcInventorySnapshot::default();
     let outfits = BTreeMap::new();
-    let plan = |stage, completed_areas: Option<&BTreeSet<u32>>| {
+    let plan = |message, topic, stage, completed_areas: Option<&BTreeSet<u32>>| {
         source
             .plan_outfit_exchange_with_areas(
                 &NpcRuleInput {
                     npc: "oteryn:npc.charos",
                     trigger: NpcRuleTrigger::Say,
-                    message: "report",
+                    message,
                     player_name: None,
-                    topic: 0,
+                    topic,
                     tracks: &BTreeMap::from([(track.clone(), stage)]),
                     inventory: &inventory,
                     now_epoch_seconds: 0,
@@ -2601,10 +2601,15 @@ fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<()
                 },
                 completed_areas,
             )?
-            .ok_or_else(|| NpcRuleError::Invalid("missing Charos report branch".into()))
+            .ok_or_else(|| NpcRuleError::Invalid("missing Charos branch".into()))
     };
-    assert_eq!(plan(0, None)?.track_changes[0].after, 1);
-    for (stage, minimum) in [(1, 10), (2, 15), (3, 20)] {
+    // Global transcript: outfit -> yes -> yes -> "ten, fifteen or twenty?".
+    assert_eq!(plan("outfit", 0, 0, None)?.next_topic, 1);
+    assert_eq!(plan("yes", 1, 0, None)?.next_topic, 2);
+    let enrol = plan("yes", 2, 0, None)?;
+    assert_eq!((enrol.next_topic, enrol.track_changes[0].after), (3, 1));
+    assert!(plan("yes", 2, 2, None)?.track_changes.is_empty());
+    for (stage, minimum, word) in [(1, 10, "ten"), (2, 15, "fifteen"), (3, 20, "twenty")] {
         let areas = program
             .document
             .rules
@@ -2618,12 +2623,14 @@ fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<()
                 _ => None,
             })
             .ok_or_else(|| NpcRuleError::Invalid("missing area milestone".into()))?;
-        assert!(plan(stage, None)?.track_changes.is_empty());
+        assert!(plan(word, 3, stage, None)?.track_changes.is_empty());
         let mut completed: BTreeSet<_> = areas[..minimum - 1].iter().copied().collect();
         completed.insert(1024);
-        assert!(plan(stage, Some(&completed))?.track_changes.is_empty());
+        let short = plan(word, 3, stage, Some(&completed))?;
+        assert!(short.track_changes.is_empty());
+        assert!(short.reply[0].contains("not enough"));
         completed.insert(areas[minimum - 1]);
-        let report = plan(stage, Some(&completed))?;
+        let report = plan(word, 3, stage, Some(&completed))?;
         assert_eq!(report.track_changes[0].after, stage + 1);
         assert_eq!(report.completes, minimum == 20);
         assert_eq!(
@@ -2637,7 +2644,30 @@ fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<()
                 .count(),
             2
         );
-        assert!(plan(4, Some(&completed))?.effects.is_empty());
+        let achievements: Vec<_> = report
+            .effects
+            .iter()
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::Achievement { name } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            achievements,
+            match stage {
+                1 => vec!["Widely Travelled"],
+                3 => vec!["Measuring the World"],
+                _ => vec![],
+            }
+        );
+        let gained = plan(word, 3, stage + 1, Some(&completed))?;
+        assert!(
+            gained
+                .effects
+                .iter()
+                .all(|effect| matches!(effect, NpcRuleEffect::SetTopic { .. }))
+        );
+        assert!(gained.reply[0].contains("already gained"));
     }
     Ok(())
 }

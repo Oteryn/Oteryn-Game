@@ -2,11 +2,22 @@
   "schema": 1,
   "tracks": [
     {
-      "key": "oteryn:quest-progress/cartography-101/assignment",
+      "key": "oteryn:quest-progress/chosen/cartography-101/assignment",
       "quest": "oteryn:quest.authored.cartography_101_quest",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 18,
       "writable": true,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
@@ -25,7 +36,7 @@
       "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
           "minimum": 0,
           "maximum": 0,
           "set": 1
@@ -40,10 +51,53 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The guild needs a survey of eighteen landmarks. Take this map and use it at each site."
+        "Alright, here is a map of Tibia including some areas we have marked only vaguely. It can be folded and shows various locations above and below sea level. ...",
+        "I will also give you a list of interesting spots and landmarks we have not covered. If you venture there in your travels - please try to draw them on your map as good as you can. The more adventurers to help us, the more detailed our maps will become!"
       ],
       "sources": [
-        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/cartography-101/report",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "map"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Looks like you found all the locations! A lot of the things we heard were true it seems - does that tell us something about rumours or not? You even marked some of the harder to reach landmarks - good job!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61"
+      ],
+      "completes": true,
+      "failure_reply": [
+        "How is it going? Did you find anything worth charting? Make sure to show us the results once you have visited all the locations from our list."
       ]
     }
   ]
