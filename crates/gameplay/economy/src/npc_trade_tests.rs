@@ -637,18 +637,21 @@ fn npc_trade_capacity_counts_only_slots_retained_after_burn() {
 
     let sale = request(NpcTradeSide::Sell, 4, 1);
     let inventory = [entry(2, 2, sword(), 3), entry(3, 1, sword(), 2)];
-    let plan = super::plan_sell_for(&input(&sale), 4, 4, 2, &inventory).unwrap();
-    assert_eq!(
-        plan.lines
-            .iter()
-            .map(|line| line.quantity_after)
-            .collect::<Vec<_>>(),
-        [0, 1, 4]
-    );
-    assert!(matches!(
-        super::plan_sell_for(&input(&sale), 4, 4, 1, &inventory),
-        Err(PlanError::DoesNotFit)
-    ));
+    for (units, slots, remainder) in [(4, 2, 1), (5, 1, 0)] {
+        let total = u64::from(units);
+        let plan = super::plan_sell_for(&input(&sale), total, units, slots, &inventory).unwrap();
+        assert_eq!(
+            plan.lines
+                .iter()
+                .map(|line| line.quantity_after)
+                .collect::<Vec<_>>(),
+            [0, remainder, units]
+        );
+        assert!(matches!(
+            super::plan_sell_for(&input(&sale), total, units, slots - 1, &inventory),
+            Err(PlanError::DoesNotFit)
+        ));
+    }
 }
 
 #[test]
