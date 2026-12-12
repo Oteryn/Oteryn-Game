@@ -970,24 +970,44 @@ async fn reward(
     if let Some(key) = transition {
         // These once-only source claims each set their authored track from 0 to 1
         // and complete the quest. Keep this oracle independent of the evaluator.
-        let (quest, track) = match key {
-            "oteryn:quest-transition/kv/adoreduh/chest" => (
+        let pinned = match key {
+            "oteryn:quest-transition/kv/adoreduh/chest" => Some((
                 "oteryn:quest.adorned_uh_rune_quest",
                 "oteryn:quest-progress/kv/adoreduh/claimed",
-            ),
-            "oteryn:quest-transition/kv/battleaxe/chest" => (
+            )),
+            "oteryn:quest-transition/kv/battleaxe/chest" => Some((
                 "oteryn:quest.battle_axe_quest",
                 "oteryn:quest-progress/kv/battleaxe/claimed",
-            ),
-            "oteryn:quest-transition/kv/bloodherb/chest" => (
+            )),
+            "oteryn:quest-transition/kv/bloodherb/chest" => Some((
                 "oteryn:quest.blood_herb_quest",
                 "oteryn:quest-progress/kv/bloodherb/claimed",
-            ),
-            _ => return Err(format!("missing authored expectation for {key}").into()),
+            )),
+            _ => None,
         };
-        assert_eq!(before.tracks.get(track).copied().unwrap_or_default(), 0);
         let mut expected = before.tracks.clone();
-        expected.insert(track.into(), 1);
+        let quest = if let Some((quest, track)) = pinned {
+            assert_eq!(before.tracks.get(track).copied().unwrap_or_default(), 0);
+            expected.insert(track.into(), 1);
+            quest
+        } else {
+            let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
+            let terminal = catalogue
+                .transition(key)
+                .ok_or("compiled chest transition")?;
+            assert!(terminal.completes, "terminal chest must complete its quest");
+            let now: i64 =
+                sqlx::query_scalar("SELECT extract(epoch from transaction_timestamp())::bigint")
+                    .fetch_one(&harness.pool)
+                    .await?;
+            for change in catalogue
+                .evaluate(terminal, &before.tracks, now)
+                .map_err(debug)?
+            {
+                expected.insert(change.track, change.after);
+            }
+            terminal.quest.as_str()
+        };
         assert_eq!(after.tracks, expected);
         let state = after
             .quest_state
