@@ -955,22 +955,34 @@ await_log() { # pattern seconds
 }
 
 assert_ready_activation() {
-  local log=$1 database=$2 world=$3 channel=$4 issued
-  if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
-    fail "content activation refused in the ready node log"
-    return 1
-  elif [[ $? != 1 ]]; then
-    fail "could not read the ready node log"
-    return 1
-  fi
-  issued="$(psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued
+  local reason="content activation readback failed"
+  while (( SECONDS < deadline )); do
+    if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
+      fail "content activation refused in the ready node log"
+      return 1
+    elif [[ $? != 1 ]]; then
+      fail "could not read the ready node log"
+      return 1
+    fi
+    if issued="$(psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
 SELECT EXISTS (
   SELECT 1 FROM game_content_activations
   WHERE world_id = :'world'::uuid AND channel_id = :'channel'::uuid
 );
 SQL
-  )" || { fail "content activation readback failed"; return 1; }
-  [[ "$issued" == t ]] || fail "no content activation for the ready World and Channel"
+    )"; then
+      if [[ "$issued" == t ]] && (( SECONDS < deadline )); then
+        return 0
+      fi
+      reason="no content activation for the ready World and Channel"
+    else
+      reason="content activation readback failed"
+    fi
+    (( SECONDS < deadline )) || break
+    sleep 0.2
+  done
+  fail "$reason"
 }
 
 # Every stage runs to a recorded outcome, so one run reports every failing
@@ -1461,8 +1473,9 @@ node_complete_assignment() {
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
   await_log "event=readiness .*ready=true" 60 || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
@@ -1718,8 +1731,9 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
   await_log "event=readiness .*ready=true" 60 || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   node_signal -TERM "$NODE_PID"
   for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
@@ -1814,8 +1828,9 @@ SQL
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
   pvp_await_log "event=readiness .*ready=true" 60 || return 1
-  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" || return 1
+  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then

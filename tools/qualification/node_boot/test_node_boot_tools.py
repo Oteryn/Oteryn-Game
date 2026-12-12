@@ -66,7 +66,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 """
 
     def check_ready(self, extra_log='', setup=None, first_read=''):
-        start = '  await_log "event=readiness .*ready=true" 60'
+        start = '  local ready_deadline=$((SECONDS + 60))'
         end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
@@ -99,7 +99,7 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                     fi
                 }
                 ready_stage() {
-                ''' + section(start, end) + '}\nready_stage',
+                ''' + section(start, end).replace('SECONDS + 60', 'SECONDS + 2') + '}\nready_stage',
                 {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
