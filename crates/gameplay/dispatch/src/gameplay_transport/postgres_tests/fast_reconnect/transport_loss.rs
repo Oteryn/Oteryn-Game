@@ -320,12 +320,13 @@ impl std::fmt::Display for MissingInitialProof {
 
 impl std::error::Error for MissingInitialProof {}
 
+pub(super) const OVERLAP_BOUND: Duration = Duration::from_secs(14);
+
 pub(super) async fn reconnect_overlap(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     bootstrap: &[u8],
     overlap: Overlap,
-    overlap_deadline: &mut Option<Instant>,
 ) -> TestResult {
     let points: &[At] = match overlap {
         Overlap::BeforeEnd(_)
@@ -560,15 +561,17 @@ pub(super) async fn reconnect_overlap(
         );
         Ok(())
     };
-    let scenario_bound = if overlap == Overlap::FramedTimeout {
-        Duration::from_secs(22)
-    } else {
-        Duration::from_secs(14)
+    let run = async {
+        tokio::select! {
+            result = drive => result,
+            () = serve => Err("listener stopped before driving overlap".into()),
+        }
     };
-    let deadline = *overlap_deadline.get_or_insert_with(|| Instant::now() + scenario_bound);
-    tokio::select! {
-        result = tokio::time::timeout_at(deadline, drive) => result?,
-        () = serve => Err("listener stopped before driving overlap".into()),
+    match overlap {
+        // The retrying fixture owns this case's deadline, starting before database setup.
+        Overlap::BeforeEnd(Failure::Write) => run.await,
+        Overlap::FramedTimeout => timeout(Duration::from_secs(22), run).await?,
+        _ => timeout(OVERLAP_BOUND, run).await?,
     }
 }
 

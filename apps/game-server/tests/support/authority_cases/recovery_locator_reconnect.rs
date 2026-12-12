@@ -1,5 +1,6 @@
 use super::recovery_locator_postgres::{assert_row, bind_assignment, run};
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug, id};
+use crate::durability::content_activation::ContentActivationRequest;
 use crate::durability::native_admission_source::{DescriptorRegistration, FreshStoreProvenance};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -27,7 +28,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::Mutex,
 };
@@ -40,6 +41,9 @@ const CHANNEL: &str = "2b020304-0506-7008-800a-0b0c0d0e0f2b";
 
 #[test]
 fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("locator_reconnect", async |h| {
         bind_assignment(h).await?;
         let (evidence, peer) = platform(h, 1).await?;
@@ -69,6 +73,28 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
             world, None,
         );
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
+         VALUES (session_user, encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 4)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert!(
+        h.root
+            .record_content_activation(&ContentActivationRequest {
+                world_id: world,
+                channel_id: channel,
+                activation_sequence: pin.activation_sequence(),
+                previous_sequence: None,
+                server_artifact_digest: pin.identity().server_artifact_digest(),
+                client_artifact_digest: pin.identity().client_artifact_digest(),
+                frame_binding_digest: pin.frame_binding().digest(),
+            })
+            .await?,
+        "the fixture's native content activation must commit before admission"
+    );
     let room = pin.qualified_room();
     let start = room.entry_start();
     let assignment = h
@@ -191,12 +217,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         .map_err(debug)?;
         client.write_u32(frame.len().try_into()?).await?;
         client.write_all(&frame).await?;
-        let length = usize::try_from(client.read_u32().await?)?;
-        if length > 1 << 20 {
-            return Err("unbounded bootstrap response".into());
-        }
-        let mut accepted = vec![0; length];
-        client.read_exact(&mut accepted).await?;
+        let accepted = read_join_frame(&mut client).await?;
         assert_eq!(
             decode_wire_envelope(&accepted)
                 .map_err(debug)?
@@ -204,6 +225,20 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
             MessageType::ServerAccepted
         );
         assert_row(h, Some((true, 1))).await?;
+        // Acceptance acknowledges the durable admission before the playable
+        // join snapshot. Disconnect only once that snapshot has committed.
+        loop {
+            let frame = read_join_frame(&mut client).await?;
+            match decode_wire_envelope(&frame).map_err(debug)?.message_type() {
+                MessageType::SnapshotBegin | MessageType::SnapshotChunk => {}
+                MessageType::SnapshotCommit => break,
+                kind => {
+                    return Err(
+                        format!("unexpected {kind:?} before the join snapshot commit").into(),
+                    );
+                }
+            }
+        }
         drop(client);
         let session: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(game_session_id) FROM game_durability_reconnect_sessions",
@@ -250,6 +285,16 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     };
     let ((), result) = tokio::join!(Box::pin(serving), checked);
     result
+}
+
+async fn read_join_frame(stream: &mut (impl AsyncRead + Unpin)) -> TestResult<Vec<u8>> {
+    let length = usize::try_from(stream.read_u32().await?)?;
+    if length > 1 << 20 {
+        return Err("unbounded join response".into());
+    }
+    let mut frame = vec![0; length];
+    stream.read_exact(&mut frame).await?;
+    Ok(frame)
 }
 
 pub(super) fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'static>)> {
