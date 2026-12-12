@@ -379,7 +379,7 @@ pub(super) fn use_key_observed(
         actor,
         key_action,
         target,
-        (admit, |_| KeyDoorOpeningDecision::Open),
+        (|pos| pos == actor, admit, |_| KeyDoorOpeningDecision::Open),
     )
 }
 
@@ -390,7 +390,8 @@ pub(super) fn use_key_checked(
     actor: TilePos,
     key_action: u16,
     target: &WorldObjectTarget,
-    (admit, before_open): (
+    (occupied, admit, before_open): (
+        impl FnOnce(TilePos) -> bool,
         impl FnOnce() -> bool,
         impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
     ),
@@ -402,7 +403,7 @@ pub(super) fn use_key_checked(
         content_generation,
         actor,
         target,
-        |key, _| {
+        |key, pos| {
             if !admit() {
                 return outcome(UseDisposition::Exhausted);
             }
@@ -410,6 +411,7 @@ pub(super) fn use_key_checked(
                 key,
                 target.expected_revision,
                 key_action,
+                overlay.has_added_item(pos) || occupied(pos),
                 before_open,
             );
             opening = observed;

@@ -484,7 +484,7 @@ impl DoorBook {
     /// Applies a Crystal key action id to a key door. A matching key toggles the lock and the
     /// visible open state in one revision; a wrong key changes nothing.
     pub fn use_key(&self, key: u64, expected_revision: u64, action: u16) -> Option<DoorUse> {
-        self.use_key_if(key, expected_revision, action, |_| {
+        self.use_key_if(key, expected_revision, action, false, |_| {
             KeyDoorOpeningDecision::Open
         })
     }
@@ -494,6 +494,7 @@ impl DoorBook {
         key: u64,
         expected_revision: u64,
         action: u16,
+        occupied: bool,
         before_open: impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
     ) -> Option<DoorUse> {
         let door = self.find(key)?;
@@ -510,10 +511,13 @@ impl DoorBook {
         {
             return Some(DoorUse::Locked);
         }
+        let opening = current & 3 == 2;
+        if !opening && occupied {
+            return Some(DoorUse::Occupied);
+        }
         let revision = (current >> 2)
             .checked_add(1)
             .filter(|r| *r <= u64::MAX >> 2)?;
-        let opening = current & 3 == 2;
         let pose = if opening {
             match before_open(KeyDoorOpening::new(key, action, revision)) {
                 KeyDoorOpeningDecision::Open => 1,

@@ -116,6 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 action,
                 target,
                 (
+                    |pos| map_door::doorway_occupied(&runtime, actor, actor_tile, pos),
                     || {
                         self.states.world_gate.lock().is_ok_and(|mut gate| {
                             gate.admit_use_with(actor, self.clock_origin.elapsed())
