@@ -294,6 +294,84 @@ fn chord_violations() -> Result<bool, Box<dyn Error>> {
     Ok(missing)
 }
 
+fn movement_violations() -> Result<bool, Box<dyn Error>> {
+    // Hold any subset of movement keys, in either binding table shape (with or
+    // without live movement bindings), then press an unmodified target key.
+    let movement = [
+        KeyCode::KEY_W,
+        KeyCode::KEY_A,
+        KeyCode::KEY_S,
+        KeyCode::KEY_D,
+        KeyCode::ARROW_UP,
+        KeyCode::ARROW_DOWN,
+        KeyCode::ARROW_LEFT,
+        KeyCode::ARROW_RIGHT,
+    ];
+    let context = ContextId::new("property.movement".into())?;
+    let walk = ActionId::new("property.walk".into())?;
+    let target = ActionId::new("property.unmodified".into())?;
+    let mut blocked = false;
+    for code in [KeyCode::KEY_E, KeyCode::KEY_F, KeyCode::new(58)?] {
+        for with_walk in [false, true] {
+            let mut bindings = vec![Binding::new(
+                context.clone(),
+                InputChord::new(Modifiers::NONE, vec![InputAtom::Key(code)])?,
+                target.clone(),
+                RepeatPolicy::Ignore,
+            )];
+            if with_walk {
+                for key in movement {
+                    bindings.push(Binding::new(
+                        context.clone(),
+                        InputChord::new(Modifiers::NONE, vec![InputAtom::Key(key)])?,
+                        walk.clone(),
+                        RepeatPolicy::Allow,
+                    ));
+                }
+            }
+            let map = BindingMap::new(
+                vec![ContextDefinition::new(
+                    context.clone(),
+                    ContextKind::Gameplay,
+                    0,
+                )],
+                bindings,
+                &[],
+            )?;
+            for held in 1_u32..(1 << movement.len()) {
+                let mut router = InputRouter::new(map.clone());
+                router.set_context_active(&context, true)?;
+                for (index, key) in movement.iter().enumerate() {
+                    if held & (1 << index) != 0 {
+                        let events = router.process(&NormalizedInputEvent::Key {
+                            code: *key,
+                            state: oteryn_input_actions::ButtonState::Pressed,
+                            modifiers: Modifiers::NONE,
+                            repeat: false,
+                        });
+                        assert!(events.iter().all(|event| event.action() != &target));
+                    }
+                }
+                let events = router.process(&NormalizedInputEvent::Key {
+                    code,
+                    state: oteryn_input_actions::ButtonState::Pressed,
+                    modifiers: Modifiers::NONE,
+                    repeat: false,
+                });
+                let started = events
+                    .iter()
+                    .filter(|event| {
+                        event.action() == &target && event.phase() == ActionPhase::Started
+                    })
+                    .count();
+                assert!(started <= 1, "held={held:b} code={code:?}");
+                blocked |= started == 0;
+            }
+        }
+    }
+    Ok(blocked)
+}
+
 fn unmapped_violations() -> Result<bool, Box<dyn Error>> {
     let mut reset = false;
     for bits in 1..16 {
@@ -347,6 +425,12 @@ fn held_key_subsets_activate_bindings() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn held_movement_keys_never_block_unmodified_bindings() -> Result<(), Box<dyn Error>> {
+    assert!(!movement_violations()? || ALLOWLIST.lines().any(|entry| entry == INPUT_CHORD));
+    Ok(())
+}
+
+#[test]
 fn unmapped_keys_preserve_held_modifiers() -> Result<(), Box<dyn Error>> {
     assert!(!unmapped_violations()? || ALLOWLIST.lines().any(|entry| entry == UNMAPPED_KEY));
     Ok(())
@@ -355,7 +439,7 @@ fn unmapped_keys_preserve_held_modifiers() -> Result<(), Box<dyn Error>> {
 #[test]
 fn held_input_allowlist_has_only_live_entries() -> Result<(), Box<dyn Error>> {
     let observed: Vec<_> = [
-        (INPUT_CHORD, chord_violations()?),
+        (INPUT_CHORD, chord_violations()? || movement_violations()?),
         (UNMAPPED_KEY, unmapped_violations()?),
     ]
     .into_iter()
