@@ -210,6 +210,9 @@ select_images() {
 
 clean_checkout() {
   local actual status
+  # A sparse checkout omits workspace members (for example crates/admin/agent)
+  # yet reports a clean status; only the committed archive is complete.
+  [[ "$(git -C "$1" config --bool core.sparseCheckout 2>/dev/null)" != true ]] || return 1
   actual="$(git -C "$1" rev-parse HEAD)" || return 1
   # Docker would also copy ignored files (for example a local target directory).
   status="$(git -C "$1" status --porcelain --untracked-files=normal --ignored=matching)" || return 1
