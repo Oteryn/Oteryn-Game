@@ -36,9 +36,9 @@ Uwagi do dwóch wierszy:
 
 Pozostałe DONE serwera (105 wierszy, w tym cztery awansowane) mają ścieżki dowodowe niezmienione od AUD1125 lub potwierdzone porównaniem statycznym AUD1212. W JSON mają `server_verified` = `2026-12-12 @ 0788bb68`. Wiersze EXCLUDED i N/A mają wartość `n/a`.
 
-**Klient.** Niezweryfikowane po refaktoryzacji pozostaje 80 wierszy DONE klienta (`client_verified` = `unverified` w JSON). Zestawienie AUD1212 podaje 78, lecz jego lista zawiera 80 identyfikatorów; zapisano wszystkie z listy. Wiersze:
+**Klient.** 80 wierszy DONE klienta, których AUD1212 nie potwierdził po refaktoryzacji (zestawienie AUD1212 podaje 78, lecz jego lista zawiera 80 identyfikatorów), zweryfikowano statycznie na `0788bb68`: **67 potwierdzonych, 0 regresji, 13 niejasnych**. Potwierdzone mają `client_verified` = `2026-12-12 @ 0788bb68`. Niejasne mają `client_verified` = `unclear: <powód>`: klient obsługuje je tylko wspólnym dekodowaniem USE i widokiem komunikatu, bez testu klienta tej mechaniki; ich stan klienta (DONE) czeka na decyzję właściciela, czy to wystarcza:
 
-`C03 C04 C06 C07 C09 C12 C15 C16a C16b C16c C18a C18b C20a C20c C20d S08 S13c M02 M05 M06 M07 M08 M09 ADD-0146 I03 I05 I07 I08 I09 I11 I12 I13 I14 I15 I18b I18c I19 W19a W19b W19e E01 E03 E04 E05 E07 E08 E09 E10 E12 P01 P03 P05 P09 P12a P12b P12c P14 P15 S16b W08 P04 W15a P17 S01 S02 S06 S11 S17b S18 S05 S07 W18 W12 W03 W07 W21 ADD-0066 S12 UI-CHARACTERS UI-SPELL-BAR`
+`C06 M05 M06 I08 I11 I12 I13 I14 I18b I19 W19a W19b W19e`
 
 Pozostałe DONE klienta (w tym awansowany W11) mają `client_verified` = `2026-12-12 @ 0788bb68`.
 
