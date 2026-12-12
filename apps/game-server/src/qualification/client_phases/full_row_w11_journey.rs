@@ -1,5 +1,6 @@
 use super::*;
-use oteryn_dev_client::{EntityKind, EntityRef, SessionEvent};
+use crate::map::floor::FloorTable;
+use oteryn_dev_client::{EntityKind, EntityRef, SessionEvent, StepOutcome};
 use oteryn_protocol_oteryn::{
     activity_scope::ActivityScope,
     attack::{AttackIntentDisposition, ChaseMode, FightModes},
@@ -9,6 +10,36 @@ use oteryn_protocol_oteryn::{
 
 const FIRST_NPC: &str = "oteryn:npc.flickering_soul";
 const ROUTE_BUDGET: usize = 500_000;
+
+const REWARD_APPROACH: TilePos = TilePos {
+    x: 33621,
+    y: 31417,
+    floor: -10,
+};
+const REWARD_GATE: TilePos = TilePos {
+    y: 31416,
+    ..REWARD_APPROACH
+};
+const REWARD_ROOM: TilePos = TilePos {
+    y: 31411,
+    ..REWARD_APPROACH
+};
+const REWARD_EXIT: TilePos = TilePos {
+    x: 33623,
+    y: 31399,
+    ..REWARD_APPROACH
+};
+const REWARD_ALT_EXIT: TilePos = TilePos {
+    y: 31413,
+    ..REWARD_APPROACH
+};
+const REWARD_TOWN_LANDING: TilePos = TilePos {
+    x: 32343,
+    y: 32223,
+    floor: -7,
+};
+const HUNT_GATE_X: [u16; 5] = [33615, 33618, 33621, 33624, 33627];
+const HUNT_GATE_Y: u16 = 31422;
 
 const SOUL: &[&str] = &[
     "oteryn:creature.goshnar_s_malice",
@@ -55,7 +86,9 @@ pub(super) async fn complete(
     .await?;
     check_access(clients, true).await?;
     chain(clients, client, world, SOUL, true).await?;
+    enter_soul_reward_room(client, world).await?;
     let soul_item = claim_soul_reward(client, world).await?;
+    exit_soul_reward_room(client, world).await?;
 
     speak(
         client,
@@ -414,6 +447,161 @@ async fn attack(
     }
 }
 
+fn step_entry(at: TilePos, direction: StepDirection) -> Option<TilePos> {
+    let (dx, dy) = direction.delta();
+    Some(TilePos {
+        x: u16::try_from(i32::from(at.x) + dx).ok()?,
+        y: u16::try_from(i32::from(at.y) + dy).ok()?,
+        ..at
+    })
+}
+
+fn reward_walk_landing(
+    floors: &FloorTable,
+    at: TilePos,
+    direction: StepDirection,
+    resolve: impl FnOnce(TilePos, StepDirection) -> Option<TilePos>,
+) -> Option<TilePos> {
+    let entered = step_entry(at, direction)?;
+    if [REWARD_GATE, REWARD_EXIT, REWARD_ALT_EXIT].contains(&entered)
+        || (entered.floor == REWARD_APPROACH.floor
+            && entered.y == HUNT_GATE_Y
+            && HUNT_GATE_X.contains(&entered.x))
+        || floors.teleport(entered).is_some()
+    {
+        return None;
+    }
+    // Keep only ordinary walk edges, including when a blocker detour replans.
+    // A blocked teleport can resolve to its source, so check the entry above as well.
+    resolve(at, direction).filter(|&landed| landed == entered)
+}
+
+fn reward_crossing_direction(
+    at: TilePos,
+    entry: TilePos,
+    map_landing: TilePos,
+    resolve: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+) -> Option<StepDirection> {
+    CARDINAL_STEPS.into_iter().find(|&direction| {
+        step_entry(at, direction) == Some(entry) && resolve(at, direction) == Some(map_landing)
+    })
+}
+
+async fn walk_reward_to(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    stage: &str,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult<TilePos> {
+    let from = tile(client.world_spatial().actor_position)?;
+    let landing = |at, direction| {
+        reward_walk_landing(world.floors(), at, direction, |at, direction| {
+            destination(world, at, direction)
+        })
+    };
+    let path = journey_route(from, &goal, landing, ROUTE_BUDGET)
+        .map_err(|reason| format!("W11 {stage} route from {from:?}: {reason}"))?;
+    walk_with_landings(client, &path, landing)
+        .await
+        .map_err(|error| format!("W11 {stage} walk from {from:?}: {error}"))?;
+    let observed = tile(client.world_spatial().actor_position)?;
+    if !goal(observed) {
+        return Err(format!("W11 {stage} walk from {from:?} ended at {observed:?}").into());
+    }
+    Ok(observed)
+}
+
+async fn enter_soul_reward_room(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let at = walk_reward_to(client, world, "reward gate approach", |at| {
+        at == REWARD_APPROACH
+    })
+    .await?;
+    let Some(direction) =
+        reward_crossing_direction(at, REWARD_GATE, REWARD_GATE, |at, direction| {
+            destination(world, at, direction)
+        })
+        .filter(|_| world.floors().teleport(REWARD_GATE).is_none())
+    else {
+        let mapped = destination(world, at, StepDirection::North);
+        return Err(format!(
+            "W11 reward gate from {at:?}: north must enter {REWARD_GATE:?} without a static teleport; map landing={mapped:?}, expected scripted landing={REWARD_ROOM:?}"
+        )
+        .into());
+    };
+    step_to_reward_landing(client, "reward gate", direction, REWARD_ROOM).await
+}
+
+async fn exit_soul_reward_room(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let bound = world.floors().teleport(REWARD_EXIT);
+    if bound != Some(REWARD_TOWN_LANDING) {
+        return Err(format!(
+            "W11 reward exit 1949 at {REWARD_EXIT:?}: expected static landing={REWARD_TOWN_LANDING:?}, map binding={bound:?}"
+        )
+        .into());
+    }
+    let exit_step = |at| {
+        reward_crossing_direction(at, REWARD_EXIT, REWARD_TOWN_LANDING, |at, direction| {
+            destination(world, at, direction)
+        })
+    };
+    let at = walk_reward_to(client, world, "reward exit approach", |at| {
+        exit_step(at).is_some()
+    })
+    .await?;
+    let direction = exit_step(at).ok_or_else(|| {
+        format!("W11 reward exit 1949: no STEP from {at:?} through {REWARD_EXIT:?} to {REWARD_TOWN_LANDING:?}")
+    })?;
+    step_to_reward_landing(client, "reward exit 1949", direction, REWARD_TOWN_LANDING).await
+}
+
+async fn step_to_reward_landing(
+    client: &mut DevClientSession,
+    stage: &'static str,
+    direction: StepDirection,
+    expected: TilePos,
+) -> TestResult {
+    let origin = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await.map_err(|error| {
+        format!(
+            "W11 {stage} STEP {direction:?} from {origin:?}: expected={expected:?}, observed={:?}, exchange error={error}",
+            client.world_spatial().actor_position
+        )
+    })?;
+    require_reward_landing(
+        stage,
+        origin,
+        expected,
+        client.world_spatial().actor_position,
+        &outcome,
+    )?;
+    verdict::Harness::global().progress(stage);
+    Ok(())
+}
+
+fn require_reward_landing(
+    stage: &str,
+    origin: ActorPosition,
+    expected: TilePos,
+    applied: ActorPosition,
+    outcome: &StepOutcome,
+) -> TestResult {
+    let expected_position = spatial_basis::Basis::Native.position(expected);
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || applied != expected_position
+        || !outcome.world_spatial_delta.as_ref().is_some_and(|delta| {
+            delta.server_sequence > outcome.result_server_sequence
+                && delta.value.actor_position == applied
+        })
+    {
+        return Err(format!(
+            "W11 {stage} STEP from {origin:?}: expected={expected:?}, observed={applied:?}, outcome={outcome:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn claim_soul_reward(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -424,7 +612,7 @@ async fn claim_soul_reward(
         y: 31400,
         floor: -10,
     };
-    walk_to(client, world, "Brass-Shod Chest", |at| {
+    walk_reward_to(client, world, "Brass-Shod Chest", |at| {
         at.floor == chest.floor && at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y)) == 1
     })
     .await?;
@@ -534,6 +722,218 @@ pub(super) async fn verify_rewards(
 #[cfg(test)]
 mod route_tests {
     use super::*;
+
+    #[test]
+    fn w11_reward_routes_reserve_gate_and_exit_steps() -> TestResult {
+        let mut floors = FloorTable::default();
+        floors.add_teleport(REWARD_EXIT, REWARD_TOWN_LANDING);
+        let unrelated_teleport = TilePos {
+            x: REWARD_EXIT.x + 1,
+            y: REWARD_EXIT.y + 1,
+            ..REWARD_EXIT
+        };
+        floors.add_teleport(unrelated_teleport, REWARD_TOWN_LANDING);
+
+        assert_eq!(
+            reward_crossing_direction(REWARD_APPROACH, REWARD_GATE, REWARD_GATE, step_entry),
+            Some(StepDirection::North)
+        );
+        assert_eq!(
+            reward_crossing_direction(REWARD_APPROACH, REWARD_GATE, REWARD_GATE, |_, _| None),
+            None
+        );
+
+        for entered in HUNT_GATE_X
+            .map(|x| TilePos {
+                x,
+                y: HUNT_GATE_Y,
+                ..REWARD_APPROACH
+            })
+            .into_iter()
+            .chain([
+                REWARD_GATE,
+                REWARD_EXIT,
+                REWARD_ALT_EXIT,
+                unrelated_teleport,
+            ])
+        {
+            let from = step_entry(entered, StepDirection::South).ok_or("test approach")?;
+            // A suppressed or blocked teleport can resolve to its own source.
+            assert_eq!(
+                reward_walk_landing(&floors, from, StepDirection::North, step_entry),
+                None
+            );
+        }
+        assert_eq!(
+            reward_walk_landing(&floors, REWARD_APPROACH, StepDirection::West, |_, _| {
+                Some(REWARD_ALT_EXIT)
+            }),
+            None
+        );
+
+        let start = TilePos {
+            y: HUNT_GATE_Y + 1,
+            ..REWARD_APPROACH
+        };
+        let landing = |at, direction| {
+            reward_walk_landing(&floors, at, direction, |at, direction| {
+                step_entry(at, direction).filter(|at| {
+                    at.x.abs_diff(REWARD_APPROACH.x) <= 1
+                        && (REWARD_APPROACH.y..=start.y).contains(&at.y)
+                })
+            })
+        };
+        let path = journey_route(start, |at| at == REWARD_APPROACH, landing, ROUTE_BUDGET)?;
+        assert_eq!(path.len(), usize::from(start.y - REWARD_APPROACH.y) + 2);
+        assert_eq!(
+            path.into_iter().try_fold(start, landing),
+            Some(REWARD_APPROACH)
+        );
+
+        let exit_from =
+            step_entry(REWARD_EXIT, StepDirection::South).ok_or("test exit approach")?;
+        // Even a map edge reaching town by another tile must not qualify as this exit.
+        let to_town =
+            |at, direction| step_entry(at, direction).and_then(|entry| floors.teleport(entry));
+        assert_eq!(
+            to_town(exit_from, StepDirection::East),
+            Some(REWARD_TOWN_LANDING)
+        );
+        assert_eq!(
+            reward_crossing_direction(
+                exit_from,
+                REWARD_EXIT,
+                REWARD_TOWN_LANDING,
+                |at, direction| {
+                    to_town(at, direction).filter(|_| direction != StepDirection::North)
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            reward_crossing_direction(exit_from, REWARD_EXIT, REWARD_TOWN_LANDING, to_town),
+            Some(StepDirection::North)
+        );
+        assert_eq!(
+            reward_crossing_direction(exit_from, REWARD_EXIT, REWARD_TOWN_LANDING, step_entry),
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn w11_reward_crossings_require_a_fresh_matching_step_delta() -> TestResult {
+        use oteryn_dev_client::AppliedDelta;
+
+        let position = |at| spatial_basis::Basis::Native.position(at);
+        for (stage, origin, wrong, expected) in [
+            ("reward gate", REWARD_APPROACH, REWARD_GATE, REWARD_ROOM),
+            (
+                "reward exit 1949",
+                REWARD_ROOM,
+                REWARD_EXIT,
+                REWARD_TOWN_LANDING,
+            ),
+        ] {
+            let origin = position(origin);
+            let applied = position(expected);
+            let delta = |server_sequence, actor_position| {
+                Some(AppliedDelta {
+                    server_sequence,
+                    base_revision: 1,
+                    new_revision: 2,
+                    value: WorldSpatialObservation {
+                        content_generation: [0; 32],
+                        actor_position,
+                    },
+                })
+            };
+            let mut outcome = StepOutcome {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                disposition: StepDisposition::Moved,
+                step_wait_ms: 0,
+                result_server_sequence: 2,
+                world_spatial_delta: delta(3, applied),
+                world_object_overlay_delta: None,
+                gate_message_id: None,
+            };
+            require_reward_landing(stage, origin, expected, applied, &outcome)?;
+            assert!(require_reward_landing(stage, origin, expected, origin, &outcome).is_err());
+            for observation in [None, delta(2, applied), delta(3, position(wrong))] {
+                outcome.world_spatial_delta = observation;
+                assert!(
+                    require_reward_landing(stage, origin, expected, applied, &outcome).is_err()
+                );
+            }
+            outcome.world_spatial_delta = delta(3, applied);
+            for disposition in [
+                StepDisposition::Blocked,
+                StepDisposition::Rejected,
+                StepDisposition::TooEarly,
+            ] {
+                outcome.disposition = disposition;
+                assert!(
+                    require_reward_landing(stage, origin, expected, applied, &outcome).is_err()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn w11_full_caller_propagates_crossing_failures_before_use_and_dialogue() -> TestResult {
+        let (_, row) = include_str!("world.rs")
+            .split_once("verdict::indexed(\"W11.full\", async {")
+            .ok_or("missing W11.full caller")?;
+        assert!(
+            row.trim_start()
+                .starts_with("full_row_w11::run_packet(clients).await;")
+        );
+        let packet = include_str!("full_row_w11.rs");
+        assert!(packet.contains("verdict::observe(journey(clients))"));
+        assert!(packet.contains("#[path = \"full_row_w11_journey.rs\"]\nmod live;"));
+        assert!(packet.contains("live::complete(clients, &mut client).await?;"));
+
+        let source = include_str!("full_row_w11_journey.rs");
+        let (_, complete) = source
+            .split_once("pub(super) async fn complete(")
+            .ok_or("W11 complete")?;
+        let (mut complete, _) = complete
+            .split_once("async fn check_access(")
+            .ok_or("W11 complete end")?;
+        for boundary in [
+            "chain(clients, client, world, SOUL, true).await?;",
+            "enter_soul_reward_room(client, world).await?;",
+            "let soul_item = claim_soul_reward(client, world).await?;",
+            "exit_soul_reward_room(client, world).await?;",
+            "\"oteryn:npc.bloodshade_sacrifice\"",
+        ] {
+            let (_, rest) = complete.split_once(boundary).ok_or(boundary)?;
+            complete = rest;
+        }
+        let (crossings, _) = source
+            .split_once("async fn claim_soul_reward(")
+            .ok_or("missing chest claim boundary")?;
+        assert!(crossings.contains(
+            "step_to_reward_landing(client, \"reward gate\", direction, REWARD_ROOM).await"
+        ));
+        assert!(crossings.contains(
+            "step_to_reward_landing(client, \"reward exit 1949\", direction, REWARD_TOWN_LANDING).await"
+        ));
+        let (_, validator) = crossings
+            .split_once("async fn step_to_reward_landing(")
+            .ok_or("missing framed STEP adapter")?;
+        let (validator, _) = validator
+            .split_once("fn require_reward_landing(")
+            .ok_or("missing STEP landing validator")?;
+        assert!(validator.contains("client.step(direction).await"));
+        let (_, observation_check) = validator
+            .split_once("require_reward_landing(")
+            .ok_or("missing observation check in framed STEP adapter")?;
+        assert!(observation_check.contains("&outcome,\n    )?;"));
+        Ok(())
+    }
 
     #[test]
     fn w11_talk_range_uses_same_floor_chebyshev_distance() -> TestResult {

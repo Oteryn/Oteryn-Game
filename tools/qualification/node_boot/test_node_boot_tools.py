@@ -497,19 +497,41 @@ w11_route_diagnostic
     def test_w11_includes_the_vengoth_ferry_and_zarganash_return(self):
         # Both ferry contacts, their arrivals and the return from Zarganash must
         # exist in the W11 selection. This does not grant the ferry prerequisite.
-        cells = {
-            'Julius': (32830, 31276),
-            'Harlow': (32836, 31364),
-            'Yalahar arrival': (32837, 31366),
-            'Harlow in Vengoth': (32856, 31549),
-            'Vengoth arrival': (32858, 31549),
-            'Vengoth entrance west': (32962, 31497),
-            'Vengoth entrance east': (32963, 31497),
-            'Zarganash arrival': (33647, 31438),
-            'Zarganash return': (33649, 31438),
-            'return landing': (32963, 31498),
-        }
-        self.assert_w11_profiles_cover({(x // 256, y // 256) for x, y in cells.values()})
+        def bindings(records, field, expected):
+            matches = [record for record in records if record[field] in expected]
+            self.assertCountEqual([record[field] for record in matches], expected)
+            return matches
+
+        # A loose script supplies content beside run.sh. Its
+        # scratch GAME_SOURCE links only the world subtree of that tree.
+        content = (FIXTURE_ROOT if RUN_ROOT is not None else RUN_SH.parent) / 'content'
+        placements = (
+            record['declaration']
+            for path in (content / 'world/npc-placements').glob('placements-*.json')
+            for record in json.loads(path.read_text())['records']
+        )
+        contacts = bindings(placements, 'npc', {
+            'oteryn:npc.julius', 'oteryn:npc.harlow', 'oteryn:npc.harlow_vengoth',
+        })
+        travel = json.loads((content / 'services/travel/crystal-helpers.json').read_text())
+        arrivals = bindings(travel, 'key', {
+            'oteryn:service.travel.harlow/vengoth',
+            'oteryn:service.travel.harlow_vengoth/yalahar',
+        })
+        vengoth = json.loads((content / 'quests/world-callbacks/feaster-vengoth.json').read_text())
+        entrances = bindings(vengoth['callbacks'], 'key', {
+            'oteryn:quest-callback/feaster-vengoth-west',
+            'oteryn:quest-callback/feaster-vengoth-east',
+        })
+
+        positions = [contact['cell'] for contact in contacts] + arrivals
+        for entrance in entrances:
+            positions.extend((entrance['selector']['position'], entrance['teleport']))
+
+        # The static return and its landing are also checked against the map below.
+        cells = {(33649, 31438), (32963, 31498)}
+        cells.update((position['x'], position['y']) for position in positions)
+        self.assert_w11_profiles_cover({(x // 256, y // 256) for x, y in cells})
 
     def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
         def cell(position):
