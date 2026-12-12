@@ -131,14 +131,15 @@ pub(super) async fn exercise(
             assert_eq!(carried(h, 10217).await?, 6);
             prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
             if horizons {
-                use super::classic_quests_fixtures::{install, talk};
+                use super::classic_quests_fixtures::install;
                 let [chrak, ongulf] = install(owner, admitted, ["oteryn:npc.chrak", "oteryn:npc.ongulf"]).await?;
-                for (npc, cmd, value) in [(chrak, 19000, 1), (ongulf, 19010, 2)] {
-                    talk(owner, admitted, npc, cmd, "hi").await?;
-                    talk(owner, admitted, npc, cmd + 1, "mission").await?;
+                for (npc, key, value) in [
+                    (chrak, "l2-new-horizons-chrak", 1),
+                    (ongulf, "l2-new-horizons-ongulf", 2),
+                ] {
+                    assert_eq!(grant(owner, admitted, npc, key).await?.0, NpcIntentDisposition::Ok);
                     assert_eq!(stage(h, &format!("{FRONTIER}mission10_1")).await?, Some(value));
                     assert_eq!(stage(h, &format!("{FRONTIER}questline")).await?, Some(27 + value));
-                    talk(owner, admitted, npc, cmd + 2, "bye").await?;
                 }
             }
         }
@@ -172,8 +173,9 @@ pub(super) async fn exercise(
     if horizons {
         use super::classic_quests_fixtures::{install, talk};
         let [chemar] = install(owner, admitted, ["oteryn:npc.chemar"]).await?;
-        talk(owner, admitted, chemar, 19100, "hi").await?;
-        let quote = talk(owner, admitted, chemar, 19101, "zao").await?;
+        use super::kill_reward_e2e_fixtures::scenario_thread::pin_future;
+        pin_future(|| talk(owner, admitted, chemar, 19100, "hi")).await?;
+        let quote = pin_future(|| talk(owner, admitted, chemar, 19101, "zao")).await?;
         assert!(quote.iter().any(|line| line.ends_with("for 60 gold?")), "{quote:?}");
     }
     if name.ends_with("-extra") {
