@@ -445,6 +445,29 @@ mod tests {
     }
 
     #[test]
+    fn slot_writers_that_commit_themselves_keep_no_cursor_across_their_write() {
+        // An owner deadline can drop a slot writer after its COMMIT. A writer that runs its own
+        // commit takes the revision from `write_cursor`, which keeps no cursor while the write
+        // is awaited; a cached `cursor()` would stay at the revision before that commit.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/durability/character_revision_sequencer");
+        let mut stale = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("sequencer directory") {
+            let path = entry.expect("directory entry").path();
+            let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+            if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("writer source");
+            if source.contains(".cursor(root, authority)") {
+                stale.push(name.to_owned());
+            }
+        }
+        stale.sort();
+        assert!(stale.is_empty(), "writers holding a cached cursor: {stale:?}");
+    }
+
+    #[test]
     fn a_slot_refuses_another_characters_fence() {
         let sequencer = CharacterRevisionSequencer::new();
         let result = block_on(async {
