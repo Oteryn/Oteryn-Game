@@ -238,6 +238,13 @@ fn bed_sleep_native_acl_denies_uninvited_and_accepts_guest_and_subowner() -> Tes
             sqlx::query("INSERT INTO game_house_acl SELECT world_id,house_key,list_id,revision_after,allow_everyone,members,receipt_id FROM game_house_acl_receipts")
                 .execute(&mut *acl_tx).await?;
             acl_tx.commit().await?;
+            let expected = if list == -1 { "guest" } else { "subowner" };
+            let grants: Vec<String> = sqlx::query_scalar(
+                "SELECT list_key FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid
+                 AND house_key=$2 AND character_id=encode($3,'hex')::uuid"
+            ).bind(id(WORLD).as_slice()).bind(HOUSE_KEY).bind(id(CHARACTER).as_slice())
+                .fetch_all(&h.pool).await?;
+            assert_eq!(grants, [expected]);
             assert_eq!(commit_authorized(&h, &recovery, request()?).await?, BedSleepOutcome::Slept);
             drop(recovery);
             drop(seal);

@@ -298,6 +298,7 @@ async fn editor_order(h: &Harness) -> TestResult {
     // actual release deletion after the save relinquishes its Character lock.
     // Use a fresh, unconsumed editor to isolate missing-token revalidation.
     let fresh = edit(h, &recovery, 3, None).await?.map_err(debug)?;
+    assert_eq!(fresh.members, vec![id(41)]);
     let deleted =
         sqlx::query("DELETE FROM game_house_editors WHERE editor_id=encode($1,'hex')::uuid")
             .bind(fresh.editor_id.as_slice())
@@ -314,4 +315,41 @@ async fn editor_order(h: &Harness) -> TestResult {
     );
     eprintln!("HOUSE_ACL_PG_EXECUTED property_before_editor_lock PASS");
     Ok(())
+}
+
+#[test]
+fn house_spell_acl_rejects_wildcard_without_consuming_editor() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            (|| -> TestResult {
+                runtime()?.block_on(async {
+                    let h = Harness::create(admin, "acl_wildcard", true).await?;
+                    sqlx::query(include_str!("../owned_house_fixture.sql"))
+                        .bind(id(42).as_slice())
+                        .bind(HOUSE)
+                        .bind(id(41).as_slice())
+                        .execute(&h.pool)
+                        .await?;
+                    {
+                        let seal = h.recovery.seal_current().map_err(debug)?;
+                        let recovery = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                        let editor = edit(&h, &recovery, 1, None).await?.map_err(debug)?;
+                        let refused = edit(&h, &recovery, 2, Some((&editor, "*"))).await?;
+                        assert!(matches!(refused, Err(SpellItemError::Rejected("House wildcard grants unavailable"))), "{refused:?}");
+                        assert_eq!(h.count("game_house_management_receipts").await?, 0);
+                        assert_eq!(h.count("game_house_acl_entries").await?, 0);
+                        edit(&h, &recovery, 3, Some((&editor, "Fixture Hero"))).await?.map_err(debug)?;
+                        assert_eq!(h.count("game_house_management_receipts").await?, 1);
+                    }
+                    h.cleanup().await
+                })
+            })().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "House wildcard worker failed")?
+        .map_err(Into::into)
 }

@@ -63,6 +63,7 @@ async fn managed_house(admin: String, tag: &str, key: &str) -> TestResult<Harnes
     .bind(id(41).as_slice())
     .execute(&h.pool)
     .await?;
+    assert_eq!(h.count("game_character_creation_receipts").await?, 2);
     sqlx::query(include_str!("../owned_house_fixture.sql"))
         .bind(id(42).as_slice())
         .bind(key)
@@ -248,6 +249,10 @@ async fn spell_case(admin: String) -> TestResult {
     .map(|bytes| bytes.try_into().map_err(|_| "fixture CharacterId length"))
     .collect::<Result<_, _>>()?;
     assert_eq!(members.len(), HOUSE_ACL_MEMBERS_MAX + 1);
+    assert_eq!(
+        h.count("game_character_creation_receipts").await?,
+        i64::try_from(HOUSE_ACL_MEMBERS_MAX)? + 3
+    );
     let over_limit = replace(
         &h,
         &recovery,
@@ -291,6 +296,15 @@ async fn bed_case(admin: String) -> TestResult {
     let h = managed_house(admin, "managed_bed_acl", key).await?;
     handoff::seed(&h).await?;
     seed_guest_house_session(&h, key).await?;
+    let handoffs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_house_scope_handoffs h
+         JOIN game_durability_reconnect_sessions s ON s.game_session_id=h.source_game_session_id
+         WHERE h.destination_game_session_id=encode($1,'hex')::uuid AND h.state=2 AND s.session_state=3",
+    )
+    .bind(id(94).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(handoffs, 1);
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
