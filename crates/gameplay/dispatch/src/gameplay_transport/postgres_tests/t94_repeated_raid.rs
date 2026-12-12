@@ -52,7 +52,7 @@ async fn exercise(h: &Harness) -> TestResult {
             entries: vec![WaveEntry {
                 creature: ProductionKey::new("oteryn:creature.rat").map_err(debug)?,
                 count: 1,
-                area_anchor: ProductionKey::new("oteryn:raid-area.test").map_err(debug)?,
+                area_anchor: ProductionKey::new("oteryn:raid-area.t94_repeat").map_err(debug)?,
             }],
         }],
     };

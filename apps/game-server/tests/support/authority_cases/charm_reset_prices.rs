@@ -4,18 +4,17 @@ use sqlx::{Connection, PgConnection};
 
 #[test]
 fn charm_reset_price_commits_at_every_level_for_free_and_expansion() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
                 .block_on(async {
-                    let admin = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL")?;
                     let db = Database::create(admin.clone(), "charm_price").await?;
                     let prices = sweep(&db.url).await;
                     db.cleanup().await?;

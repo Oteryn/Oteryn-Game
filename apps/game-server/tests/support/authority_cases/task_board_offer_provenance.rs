@@ -38,6 +38,14 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
         .bind(f::id(f::WORLD).as_slice()).bind([1_u8;32].as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active(world_id,reset_epoch) VALUES(encode($1,'hex')::uuid,0)")
         .bind(f::id(f::WORLD).as_slice()).execute(&h.pool).await?;
+    // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,1,encode($2,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vocation='knight'")
+        .bind(f::id(f::CHARACTER).as_slice()).bind(f::id(30).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
     let catalogue = Arc::new(TaskBoardCatalogue {
         creatures: ["rat", "cave_rat", "troll"]
             .map(|race| TaskBoardCreature {

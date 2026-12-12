@@ -465,7 +465,8 @@ async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResul
             };
             if action == FieldAction::ContendedPush {
                 let (lane_available, disposition) =
-                    push_with_blocked_ground_read(&harness, &owner, admitted, intent).await?;
+                    push_with_blocked_ground_read(&harness, &owner, admitted, intent, product)
+                        .await?;
                 assert!(
                     lane_available,
                     "another owner can enter the lane during the SQL tile read"
@@ -653,13 +654,17 @@ async fn push_with_blocked_ground_read(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     intent: CreaturePushIntent,
+    product: &str,
 ) -> TestResult<(bool, CreaturePushDisposition)> {
     let mut lock = harness.pool.begin().await?;
     let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *lock)
         .await?;
-    sqlx::query("LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *lock)
+    // Lock only the field item: the push's tile read takes it FOR UPDATE, while
+    // the item loop's plain ground read (which holds the spell lane) is not blocked.
+    sqlx::query("SELECT 1 FROM game_item_instances WHERE definition_production_key=$1 FOR UPDATE")
+        .bind(product)
+        .fetch_all(&mut *lock)
         .await?;
     let actor = admitted.runtime_actor.ok_or("pusher")?;
     let push = owner.push_creature(actor, admitted.game_session_id, intent);

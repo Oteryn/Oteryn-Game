@@ -109,6 +109,10 @@ fn postgres_case(
                     .bind(pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO game_world_reset_active(world_id,reset_epoch) VALUES(encode($1,'hex')::uuid,0)")
                     .bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
+                // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
+                sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($2,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vocation='knight'")
+                    .bind(id(41).as_slice()).bind(id(30).as_slice()).execute(&mut *tx).await?;
                 tx.commit().await?;
                 exercise(&owner, &h, admitted).await
             }.await;
