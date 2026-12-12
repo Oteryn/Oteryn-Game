@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import atexit
 import importlib.util
 import json
 import os
@@ -18,12 +19,37 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 # NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
-RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')).absolute()
+RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')).resolve()
 RUN_TEXT = RUN_SH.read_text()
 BOOT_DIR = Path('tools/qualification/node_boot')
 RUN_ROOT = RUN_SH.parents[3] if RUN_SH.parent.parts[-3:] == BOOT_DIR.parts else None
-# A saved script may use files beside it, but never borrow the runner's checkout.
-FIXTURE_ROOT = RUN_ROOT or RUN_SH.parent
+
+
+def fixture_root():
+    """Give whole-script and fragment tests the same GAME_SOURCE."""
+    if RUN_SH.parent in (HERE, HERE.parents[2]) and RUN_SH != HERE / 'run.sh':
+        raise ValueError('Save a baseline outside the runner root and node_boot directory')
+    if RUN_ROOT is not None:
+        return RUN_ROOT
+
+    # A standalone script takes node_boot files from its siblings, plus checkout
+    # inputs from adjacent subtrees. Never fill gaps from the runner's checkout.
+    scratch = tempfile.TemporaryDirectory(prefix='node-boot-baseline-')
+    atexit.register(scratch.cleanup)
+    root = Path(scratch.name)
+    (root / BOOT_DIR).parent.mkdir(parents=True)
+    (root / BOOT_DIR).symlink_to(RUN_SH.parent, target_is_directory=True)
+    # The preflight resolves the spell manifest and requires it inside GAME_SOURCE.
+    (root / 'content').mkdir()
+    manifest = Path('content/spells.manifest.json')
+    if (RUN_SH.parent / manifest).is_file():
+        (root / manifest).write_bytes((RUN_SH.parent / manifest).read_bytes())
+    for subtree in ('apps', 'content/world', 'tools/qualification/game_platform'):
+        (root / subtree).symlink_to(RUN_SH.parent / subtree, target_is_directory=True)
+    return root
+
+
+FIXTURE_ROOT = fixture_root()
 WORLD_ENV = {'GAME_SOURCE': str(FIXTURE_ROOT)}
 
 
@@ -151,7 +177,7 @@ class KnobTests(unittest.TestCase):
         git.write_text(textwrap.dedent(f'''\
             #!/bin/sh
             case "$1" in
-              rev-parse) printf "%s\\n" {str(FIXTURE_ROOT)!r} ;;
+              rev-parse) printf "%s\\n" {shlex.quote(str(FIXTURE_ROOT))} ;;
               -C) [ -n "${{PREFLIGHT_PLATFORM_PIN:-}}" ] || exit 1
                   printf "%s\\n" "$PREFLIGHT_PLATFORM_PIN" ;;
               *) exit 1 ;;
@@ -176,7 +202,7 @@ class KnobTests(unittest.TestCase):
                  'NODE_BOOT_RESULT=BLOCKED reason=unprivileged_requires_disposable_stack mode=unprivileged'),
             ):
                 with self.subTest(opt_in=opt_in):
-                    result = bash(f'exec /bin/bash "{RUN_SH}"', env | opt_in, FIXTURE_ROOT)
+                    result = bash(f'exec /bin/bash {shlex.quote(str(RUN_SH))}', env | opt_in, FIXTURE_ROOT)
                     self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                     self.assertEqual(result.stdout.strip(), expected)
 
@@ -201,7 +227,7 @@ class KnobTests(unittest.TestCase):
                    'NODE_BOOT_SPELLS': '1', 'NODE_BOOT_WORLD': '0',
                    'RUNNER_TEMP': str(work), 'FOREIGN_WORK_ANCESTOR': str(parent),
                    'PREFLIGHT_PLATFORM_PIN': pin[1]}
-            result = bash(f'exec /bin/bash "{RUN_SH}"', env, FIXTURE_ROOT)
+            result = bash(f'exec /bin/bash {shlex.quote(str(RUN_SH))}', env, FIXTURE_ROOT)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(),
                              'NODE_BOOT_RESULT=BLOCKED reason=unprivileged_work_ancestor_not_owned mode=unprivileged')
@@ -324,6 +350,8 @@ NODE_REQUIRED_CAPABILITIES=[]
             self.assertIs(config['platform']['world_event_outcomes']['enabled'], False)
 
     def test_spell_manifest_initializes_world_epoch_without_a_bundle(self):
+        expected_sql = RUN_SH.with_name('world_epoch.sql').read_text().strip()
+        self.assertTrue(expected_sql)
         assignment = function('node_complete_assignment')
         epoch_setup = assignment.split('|| fail "content activation rows"\n', 1)[1].split(
             '  local control_socket_mode=', 1
@@ -344,6 +372,7 @@ MAP_REVISION=map-s3b-1
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('world_epoch=0 source=control_initializer bundle=none', result.stdout)
             sql = Path(work, 'epoch.sql').read_text()
+            self.assertIn(expected_sql, sql)
             self.assertEqual(sql.count("NULL, 'map-s3b-1');"), 2, sql)
 
     def test_only_the_disposable_town_profile_selects_the_m03_portal(self):
@@ -453,19 +482,9 @@ echo live
                 self.assertEqual(len(set(accounts)), count)
 
 
-def world_selection():
-    script = section('node_boot_row_selection() {', '# A kept or reused stack')
-    if RUN_ROOT is None:
-        # A loose saved script can carry region files alongside it without a checkout.
-        for name in ('town-regions.txt', 'w11-regions.txt'):
-            sibling = RUN_SH.with_name(name)
-            script = script.replace(f'"$GAME_SOURCE/{BOOT_DIR}/{name}"', shlex.quote(str(sibling)))
-    return script
-
-
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
-    WORLD_SELECTION = world_selection()
+    WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')
 
     def run_guard(self, temp, mode, extra=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'

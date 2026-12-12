@@ -67,9 +67,16 @@ class BaselineTests(unittest.TestCase):
                 import test_diagnostics as diagnostics
                 import test_node_boot_tools as tools
 
-                self.assertEqual(tools.FIXTURE_ROOT, source.parent)
+                self.assertEqual((tools.FIXTURE_ROOT / tools.BOOT_DIR).resolve(), source.parent)
                 self.assertEqual(diagnostics.KNOWN_ROWS, source.with_name("known_fail_rows.txt"))
                 self.assertRaises(FileNotFoundError, diagnostics.KNOWN_ROWS.read_text)
+                with self.assertRaisesRegex(FileNotFoundError, "world_epoch.sql"):
+                    tools.WorldFixtureTests().test_spell_manifest_initializes_world_epoch_without_a_bundle()
+                with self.assertRaisesRegex(AssertionError, "known_fail_rows.txt"):
+                    diagnostics.KnownFailRowsTests().test_w19a_shards_require_the_expected_live_verdict()
+                source.with_name("world_epoch.sql").write_text("SELECT 1;")
+                with self.assertRaisesRegex(FileNotFoundError, "christmas_epoch.sql"):
+                    diagnostics.ChristmasFixtureTests().test_assignment_waits_for_rendered_christmas_epoch()
                 (source.parent / "town-regions.txt").write_text("1,2")
                 script = "set -eu\n" + tools.ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
                 missing = tools.bash(script, tools.WORLD_ENV)
@@ -79,6 +86,17 @@ class BaselineTests(unittest.TestCase):
                 selected = tools.bash(script, tools.WORLD_ENV)
                 self.assertEqual(selected.returncode, 0, selected.stderr)
                 self.assertEqual(selected.stdout.strip(), "1,2;3,4")
+
+    def test_saved_copy_cannot_inherit_runner_fixtures(self):
+        import test_node_boot_tools as tools
+
+        for directory in (tools.HERE, tools.HERE.parents[2]):
+            with (
+                self.subTest(directory=directory),
+                patch.object(tools, "RUN_SH", directory / "saved-run.sh"),
+                self.assertRaisesRegex(ValueError, "outside the runner"),
+            ):
+                tools.fixture_root()
 
     def test_positional_script_selects_imported_world_regions(self):
         with tempfile.TemporaryDirectory() as work:
@@ -772,6 +790,7 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
     def test_w19a_shards_require_the_expected_live_verdict(self):
+        self.assertTrue(KNOWN_ROWS.is_file(), f"missing baseline list at {KNOWN_ROWS}")
         helpers = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
@@ -891,6 +910,8 @@ sleep() { :; }
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):
+        for name in ("world_epoch.sql", "christmas_epoch.sql"):
+            self.assertTrue(SOURCE.with_name(name).read_text().strip(), name)
         script = r"""
 set -Eeuo pipefail
 GAME_SOURCE=$1; node_log=$2
