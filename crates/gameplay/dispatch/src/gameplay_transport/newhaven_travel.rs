@@ -142,8 +142,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let tutorial_enabled = self.tutorial_enabled().await;
         let (route, conversation, catalogue, capture, work, npc_key) = {
-            let mut runtime = self.runtime.lock().await;
-            if self.states.spell_states.lock().await.is_dead(actor) {
+            let (mut runtime, spells) = self.runtime_with_spell_states().await;
+            if spells.is_dead(actor) {
                 return ordinary;
             }
             let Some(npc) = self.states.chat.engaged(session) else {
@@ -216,10 +216,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             text == "yes" || text == "sure"
         };
-        if anna && (passage || yes) {
+        let under_level = if anna && (passage || yes) {
             let Ok(Some(fence)) = self.current_quest_fence(session).await else {
                 return ordinary;
             };
+            if fence.item_fence() != capture.session {
+                return ordinary;
+            }
             let Ok(Some(progress)) = self
                 .root
                 .read_character_progression(self.character, fence.character_id)
@@ -227,23 +230,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return ordinary;
             };
-            if progress.level < route.min_level() {
-                if yes
-                    && !passage
-                    && let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock()
-                {
-                    prompts.remove(&session);
-                }
-                return NpcConversations::bank_reply(
-                    &intent,
-                    if passage {
-                        "You need to be at least level 8 to travel to Targuna. Keep training!"
-                    } else {
-                        "You need to be at least level 8 to travel."
-                    }
-                    .into(),
-                );
+            progress.level < route.min_level()
+        } else {
+            false
+        };
+        let (runtime, spells) = self.runtime_with_spell_states().await;
+        if capture.session.game_session_id != session
+            || spells.is_dead(actor)
+            || !super::composed_admission::current_item_actor(
+                &runtime,
+                &spells,
+                actor,
+                capture.session,
+            )
+            || !runtime.read_actor_position(actor).is_ok_and(|position| {
+                position.context() == capture.content
+                    && position.revision() == capture.position_revision
+            })
+            || self
+                .states
+                .npc_conversations
+                .current_npc(&self.states.chat, &runtime, actor, session, &intent)
+                .is_none_or(|context| {
+                    context.0 != catalogue || context.1 != conversation || context.2 != npc_key
+                })
+        {
+            return ordinary;
+        }
+        if under_level {
+            if yes
+                && !passage
+                && let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock()
+            {
+                prompts.remove(&session);
             }
+            return NpcConversations::bank_reply(
+                &intent,
+                if passage {
+                    "You need to be at least level 8 to travel to Targuna. Keep training!"
+                } else {
+                    "You need to be at least level 8 to travel."
+                }
+                .into(),
+            );
         }
         let prompt = {
             let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock() else {
@@ -346,7 +375,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut slot = TravelHoldSlot::default();
         {
-            let runtime = self.runtime.lock().await;
             let Ok(owner) = runtime.owner_fence() else {
                 return ordinary;
             };
@@ -380,6 +408,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             );
         }
+        drop(spells);
+        drop(runtime);
         let known = self.reconcile_newhaven_travel(actor, session).await;
         match known {
             Some(true) => {
