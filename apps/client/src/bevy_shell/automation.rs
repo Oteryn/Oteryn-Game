@@ -403,44 +403,76 @@ fn drive(
 #[test]
 fn failed_admission_event_carries_public_error_variant() -> Result<(), Box<dyn std::error::Error>> {
     use crate::GameplayEntryError;
+    use oteryn_platform_client::native_login::PublicClass;
+
+    use GameplayEntryError as Error;
     for (error, expected) in [
-        (GameplayEntryError::ChannelFull, "ChannelFull"),
         (
-            GameplayEntryError::DirectoryUnavailable,
-            "DirectoryUnavailable",
+            Error::NativeProtocolUnavailable,
+            "NativeProtocolUnavailable",
         ),
+        (Error::InvalidConfiguration, "InvalidConfiguration"),
         (
-            GameplayEntryError::PremiumRequired { feature: None },
-            "PremiumRequired",
+            Error::PreselectedCharacterUnavailable,
+            "PreselectedCharacterUnavailable",
         ),
+        (Error::WorldUnavailable, "WorldUnavailable"),
+        (Error::DirectoryEmpty, "DirectoryEmpty"),
+        (Error::DirectoryDisabled, "DirectoryDisabled"),
+        (Error::DirectoryUnavailable, "DirectoryUnavailable"),
+        (Error::DirectoryInvalid, "DirectoryInvalid"),
+        (Error::DirectoryRequestFailed, "DirectoryRequestFailed"),
         (
-            GameplayEntryError::ClientUpdateRequired {
+            Error::TopologySelectionRequired,
+            "TopologySelectionRequired",
+        ),
+        (Error::TopologyUnavailable, "TopologyUnavailable"),
+        (Error::CharacterWorldMismatch, "CharacterWorldMismatch"),
+        (Error::ChannelFull, "ChannelFull"),
+        (Error::PremiumRequired { feature: None }, "PremiumRequired"),
+        (
+            Error::ClientUpdateRequired {
                 manual_download_url: "https://example.invalid/private-fixture".into(),
-                updater_started: false,
+                updater_started: true,
             },
             "ClientUpdateRequired",
         ),
+        (
+            Error::Maintenance {
+                retry_at: Instant::now(),
+            },
+            "Maintenance",
+        ),
+        (Error::Rejected(PublicClass::SessionUnavailable), "Rejected"),
     ] {
-        let log = tempfile::NamedTempFile::new()?;
-        let run = Run {
-            scenario: RefCell::new(Some(Scenario::parse("steps = []", "toml")?)),
-            log: Rc::new(RefCell::new(log.reopen()?)),
-            status: Rc::new(Cell::new(Status::Running)),
-            start: Instant::now(),
-        };
-        let mut app = App::new();
-        app.insert_non_send(HostOwner::new(None)?);
-        run.install(&mut app);
-        app.world_mut()
-            .non_send_mut::<HostOwner>()
-            .finish_admission(Err(error), None);
-        app.update();
-        let raw = std::fs::read_to_string(log.path())?;
-        assert!(!raw.contains("private-fixture"));
-        let event: serde_json::Value = serde_json::from_str(raw.trim())?;
-        assert_eq!(event["event"], "scenario_failed");
-        assert_eq!(event["reason"], "admission_failed");
-        assert_eq!(event["admission_error"], expected);
+        for (source, event_name) in [
+            (r#"{"steps":[]}"#, "scenario_failed"),
+            (
+                r#"{"steps":[{"kind":"await_admitted","timeout_seconds":30}]}"#,
+                "step_failed",
+            ),
+        ] {
+            let log = tempfile::NamedTempFile::new()?;
+            let run = Run {
+                scenario: RefCell::new(Some(Scenario::parse(source, "json")?)),
+                log: Rc::new(RefCell::new(log.reopen()?)),
+                status: Rc::new(Cell::new(Status::Running)),
+                start: Instant::now(),
+            };
+            let mut app = App::new();
+            app.insert_non_send(HostOwner::new(None)?);
+            run.install(&mut app);
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .finish_admission(Err(error.clone()), None);
+            app.update();
+            let raw = std::fs::read_to_string(log.path())?;
+            assert!(!raw.contains("private-fixture"));
+            let event: serde_json::Value = serde_json::from_str(raw.trim())?;
+            assert_eq!(event["event"], event_name);
+            assert_eq!(event["reason"], "admission_failed");
+            assert_eq!(event["admission_error"], expected);
+        }
     }
     Ok(())
 }
