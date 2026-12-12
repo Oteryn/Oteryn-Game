@@ -112,7 +112,7 @@ async fn read_held(
 ) -> Result<(TimedItemResult, Option<timed::StoredTimedState>)> {
     // Custody changes serialize on the fenced character root. Mutations also lock the item.
     macro_rules! held_item_query {
-        ($suffix:literal) => { concat!("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,i.lifecycle,i.world_id::text, EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.item_instance_id=i.item_instance_id AND s.character_id=encode($2,'hex')::uuid) AS equipped, EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_character_equipment_slots e WHERE e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid) AS held FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid", $suffix) };
+        ($suffix:literal) => { concat!("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,i.lifecycle,i.world_id::text, EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.item_instance_id=i.item_instance_id AND s.character_id=encode($2,'hex')::uuid) AS equipped, EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_character_equipment_slots e WHERE e.item_instance_id=i.item_instance_id AND e.character_id=encode($2,'hex')::uuid) OR ($3 AND EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.item_instance_id=i.item_instance_id AND game_item_timed_nested_parent(n.parent_item_instance_id,encode($2,'hex')::uuid,n.world_id))) AS held FROM game_item_instances i WHERE i.item_instance_id=encode($1,'hex')::uuid", $suffix) };
     }
     let query = if matches!(request.operation, TimedOperation::Inspect) {
         held_item_query!("")
@@ -120,7 +120,9 @@ async fn read_held(
         held_item_query!(" FOR UPDATE OF i")
     };
     let row = sqlx::query(query)
-        .bind(request.item.as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
+        .bind(request.item.as_slice()).bind(fence.character_id.as_bytes().as_slice())
+        .bind(matches!(request.operation, TimedOperation::Use { elapsed_ms: 0 }))
+        .fetch_optional(&mut ***tx).await?;
     let Some(row) = row else {
         return Err(TimedWriteError::NotHeld);
     };
