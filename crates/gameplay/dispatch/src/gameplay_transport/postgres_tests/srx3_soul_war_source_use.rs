@@ -41,7 +41,19 @@ fn srx3_sanity_issued_source_remains_pending_when_holder_expires_postgres() -> T
     sanity_use_case(Some(RecoveryPoint::BusyUntilExpiry))
 }
 
+#[test]
+fn srx3_sanity_prewrite_refusal_replies_on_the_same_connection() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    sanity_use_scenario(None, true)
+}
+
 fn sanity_use_case(recovery: Option<RecoveryPoint>) -> TestResult {
+    sanity_use_scenario(recovery, false)
+}
+
+fn sanity_use_scenario(recovery: Option<RecoveryPoint>, busy_gate: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -179,6 +191,27 @@ fn sanity_use_case(recovery: Option<RecoveryPoint>) -> TestResult {
             );
             let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                 .map_err(debug)?;
+            if busy_gate {
+                owner.hold_source_use_gate_for_test(actor, command.game_session_id)
+                    .await.map_err(debug)?;
+                super::srx3_soul_war_source_use_fixtures::assert_rejected_source_use_connection(
+                    &owner, admitted, &payload,
+                ).await?;
+                assert_eq!(sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_soul_war_source_use_proofs",
+                ).fetch_one(&h.pool).await?, 0);
+                assert_eq!(sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_character_quest_receipts
+                     WHERE transition_key='oteryn:quest-transition/soul-war/source-items/cleansed-sanity'",
+                ).fetch_one(&h.pool).await?, 0);
+                assert_eq!(sqlx::query_scalar::<_, i64>(
+                    "SELECT quantity FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i33950' AND lifecycle=1",
+                ).fetch_one(&h.pool).await?, 1);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let reply = if let Some(point) = recovery {
                 recover_source_use(
                     &owner,
