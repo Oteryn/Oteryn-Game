@@ -147,6 +147,48 @@ mod tests {
         }
     }
     #[test]
+    fn all_podium_ordinals_follow_the_wire_contract() {
+        for (ordinal, kind) in [
+            (1, PodiumKind::Renown),
+            (2, PodiumKind::Vigour),
+            (3, PodiumKind::Tenacity),
+        ] {
+            assert_eq!(PodiumKind::from_ordinal(ordinal), Some(kind));
+            assert_eq!(kind.ordinal(), ordinal);
+        }
+        for (ordinal, kind) in [
+            (1, DisplayKind::Outfit),
+            (2, DisplayKind::Mount),
+            (3, DisplayKind::Creature),
+        ] {
+            assert_eq!(DisplayKind::from_ordinal(ordinal), Some(kind));
+        }
+        assert_eq!(PodiumKind::from_ordinal(0), None);
+        assert_eq!(DisplayKind::from_ordinal(0), None);
+        for reserved in 4..=u8::MAX {
+            assert_eq!(PodiumKind::from_ordinal(reserved), None);
+            assert_eq!(DisplayKind::from_ordinal(reserved), None);
+        }
+    }
+
+    #[test]
+    fn podium_direction_uses_the_four_cardinal_ordinals() {
+        for direction in 0..=u8::MAX {
+            let display = Display {
+                kind: DisplayKind::Outfit,
+                key: "oteryn:content.outfit.citizen",
+                direction,
+            };
+            let expected = if direction < 4 {
+                Ok(PodiumKind::Renown)
+            } else {
+                Err(Refusal::InvalidVariant)
+            };
+            assert_eq!(admit_kind(PodiumKind::Renown, display, &Known), expected);
+        }
+    }
+
+    #[test]
     fn podium_matrix_and_content_are_closed() {
         let d = |kind, key| Display {
             kind,

@@ -286,6 +286,106 @@ mod tests {
     }
 
     #[test]
+    fn escrow_resize_preserves_contributors_across_targets() -> Result<(), GuildhallRefusal> {
+        for guild in 0..=3 {
+            for leader in 0..=3 {
+                let escrow = Escrow { guild, leader };
+                let current = guild + leader;
+                for guild_balance in 0..=3 {
+                    for leader_balance in 0..=3 {
+                        for target in 0..=current + guild_balance + leader_balance + 1 {
+                            for allow_debit in [false, true] {
+                                let result = escrow.resize(
+                                    target,
+                                    guild_balance,
+                                    leader_balance,
+                                    allow_debit,
+                                );
+                                if target == current {
+                                    assert_eq!(result, Err(GuildhallRefusal::NoChange));
+                                } else if !allow_debit && target > current + guild_balance {
+                                    assert_eq!(result, Err(GuildhallRefusal::StaleLeader));
+                                } else if target > current + guild_balance + leader_balance {
+                                    assert_eq!(result, Err(GuildhallRefusal::InsufficientFunds));
+                                } else {
+                                    let change = result?;
+                                    assert_eq!(change.escrow_before, escrow);
+                                    assert_eq!(change.escrow_after.total()?, target);
+                                    assert_eq!(
+                                        change.escrow_after.guild + change.guild_balance_after,
+                                        guild + guild_balance
+                                    );
+                                    assert_eq!(
+                                        change.escrow_after.leader + change.leader_balance_after,
+                                        leader + leader_balance
+                                    );
+                                    if target > current {
+                                        assert!(change.escrow_after.leader >= leader);
+                                        assert_eq!(
+                                            change.escrow_after.guild,
+                                            (target - leader).min(guild + guild_balance)
+                                        );
+                                    } else {
+                                        assert_eq!(change.escrow_after.guild, target.min(guild));
+                                        assert!(change.escrow_after.leader <= leader);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn escrow_balance_limits_are_inclusive_for_inputs_and_refunds() {
+        for delta in [0, 1] {
+            let capped = if delta == 0 {
+                Err(GuildhallRefusal::NoChange)
+            } else {
+                Err(GuildhallRefusal::BalanceLimit)
+            };
+            assert_eq!(
+                Escrow::default().resize(0, GUILD_BALANCE_MAX + delta, 0, false),
+                capped
+            );
+            assert_eq!(
+                Escrow::default().resize(0, 0, ACCOUNT_BALANCE_MAX + delta, false),
+                capped
+            );
+            let guild = Escrow {
+                guild: GUILD_BALANCE_MAX + delta,
+                leader: 0,
+            };
+            assert_eq!(guild.resize(guild.guild, 0, 0, false), capped);
+            let leader = Escrow {
+                guild: 0,
+                leader: ACCOUNT_BALANCE_MAX + delta,
+            };
+            assert_eq!(leader.resize(leader.leader, 0, 0, false), capped);
+        }
+
+        for (guild, leader, cap) in [(1, 0, GUILD_BALANCE_MAX), (0, 1, ACCOUNT_BALANCE_MAX)] {
+            let escrow = Escrow { guild, leader };
+            assert_eq!(
+                escrow.resize(0, guild * (cap - 1), leader * (cap - 1), false),
+                Ok(FundingChange {
+                    escrow_before: escrow,
+                    escrow_after: Escrow::default(),
+                    guild_balance_after: guild * cap,
+                    leader_balance_after: leader * cap,
+                })
+            );
+            assert_eq!(
+                escrow.resize(0, guild * cap, leader * cap, false),
+                Err(GuildhallRefusal::BalanceLimit)
+            );
+        }
+    }
+
+    #[test]
     fn membership_is_the_access_revocation_source() {
         assert_eq!(rank_access(Some(1)), HouseAccess::Subowner);
         assert_eq!(rank_access(Some(2)), HouseAccess::Subowner);

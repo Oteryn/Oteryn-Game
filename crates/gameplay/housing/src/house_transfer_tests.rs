@@ -22,3 +22,22 @@ fn house_transfer_batches_are_bounded_sorted_and_have_exact_subjects() {
     assert!(!valid_step(&[(id(1), [0; 16])]));
     assert!(valid_step(&[]));
 }
+
+#[test]
+fn transfer_requires_both_uuid_tags_on_each_identity() {
+    let uuid = |version, variant| {
+        let mut value = [1; 16];
+        value[6] = version;
+        value[8] = variant;
+        value
+    };
+    let valid = uuid(0x75, 0x9f);
+    for version in [0x45, 0x75, 0x85] {
+        for variant in [0x1f, 0x5f, 0x9f, 0xdf] {
+            let candidate = uuid(version, variant);
+            let expected = version == 0x75 && variant == 0x9f;
+            assert_eq!(valid_step(&[(candidate, valid)]), expected);
+            assert_eq!(valid_step(&[(valid, candidate)]), expected);
+        }
+    }
+}
