@@ -193,8 +193,18 @@ impl CoinOwner {
   let receipt=r.try_get::<Option<String>,_>("canonical_receipt")?.map(|s|serde_json::from_str::<Value>(&s).map_err(|_|invalid())).transpose()?;
   let viewer=id.account()?.to_owned();
   let receipt=receipt.map(|value|public_receipt(value,&viewer));
-  Ok(json!({"result":"ok","operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"price":r.try_get::<i64,_>("price")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?,"receipt":receipt}))
+  let phase=r.try_get::<i16,_>("phase")?;let error=r.try_get::<String,_>("last_error")?;
+  Ok(json!({"result":settled_result(phase,&error),"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"price":r.try_get::<i64,_>("price")?,"pending":phase!=1,"error":error,"receipt":receipt}))
  })).await
+    }
+}
+/// The reply result of an operation: one that a final Platform refusal closed reports
+/// that refusal, so the client does not show it as confirmed.
+fn settled_result(phase: i16, error: &str) -> &str {
+    if phase == 1 && !error.is_empty() {
+        error
+    } else {
+        "ok"
     }
 }
 fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
