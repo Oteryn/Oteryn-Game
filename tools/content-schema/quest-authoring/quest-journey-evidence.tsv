@@ -1,8 +1,11 @@
 quest_key_suffix	status	test	scope
 alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
 an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
+authored.a_pirate_s_death_to_me	Slice	qengine_m01a_production_talk::m01a_pirates_death_production_talk_dispatch_postgres	Smaralda's Torch mark opens the first stage only. The Scum Bag captures, upper-deck visit, lower-deck kills and the crew report have no native binding.
 authored.asura_palace_quest	Slice	engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure	Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission.
+authored.bank_robbery_mini_world_change	Slice	bankrob::returns::bankrob_hand_in_rewards	Naji's native hand-in of the stolen-gold bag with its platinum and Honest Finder rewards. Spawn, loot and save expiry have separate cases. The authored Naji, Jesse counter and bag tracks have no dispatch case.
 authored.braindeath_quest	Journey	questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay	Exploration, creature death and the chosen coffin claim.
+authored.chakoya_iceberg_mini_world_change	Slice	m01b_explore::iceberg_chamber::m01b_chakoya_chamber_native_visit_requires_first_survey_kills_and_premium	Premium iceberg entry and chamber visit steps only. The three Chakoya kills and the patrol record have no native binding.
 authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training	Framed spear lesson. Separate rune lesson also starts at its own predecessor.
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
 authored.drift_watch	Journey	drift_watch_journey::drift_watch_native_journey_and_replay_postgres	Journal, survey briefing, live Rat observation, final report and replay over the wire.
