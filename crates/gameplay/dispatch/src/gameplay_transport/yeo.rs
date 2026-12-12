@@ -188,9 +188,22 @@ pub(super) async fn apply(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let Step::Commit(mut pending) = step else {
         return NpcConversations::bank_reply(&intent,"I can barter one bottle of gloo for ten shrimp. Place the shrimp in your main backpack. Do you agree?".into());
+    };
+    let attempted = pending.request.as_ref().map(|request| request.command);
+    let opened = pending.opened;
+    let rejected = || {
+        if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+            && let Some(state) = sessions.get_mut(&command.game_session_id)
+            && state.yeo.as_ref().is_some_and(|current| {
+                current.opened == opened
+                    && current.request.as_ref().map(|request| request.command) == attempted
+            })
+        {
+            state.yeo = None;
+        }
+        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
     let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
@@ -329,7 +342,7 @@ pub(super) async fn apply(
     {
         let mut sessions = match admission.states.npc_conversations.sessions.lock() {
             Ok(s) => s,
-            Err(_) => return rejected(),
+            Err(_) => return NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
         };
         sessions.entry(command.game_session_id).or_default().yeo = Some(*pending.clone());
     }
@@ -359,7 +372,7 @@ pub(super) async fn apply(
         }
         Err(npc_trade::NpcTradeError::Unavailable(_)) => NpcTalkOutcome {
             unknown: true,
-            ..rejected()
+            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
         _ => {
             clear(admission, command.game_session_id);
