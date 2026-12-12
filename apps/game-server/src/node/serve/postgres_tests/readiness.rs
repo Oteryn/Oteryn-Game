@@ -2,6 +2,51 @@
 use super::*;
 
 #[test]
+fn readiness_publish_refuses_activation_issued_only_for_another_channel()
+-> crate::bestiary_postgres_harness::TestResult {
+    use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            fixture::runtime().map_err(debug)?.block_on(async {
+                let h = Harness::create_with_admission_seed(admin, "readiness_exact_activation", false, false).await?;
+                let result: TestResult = async {
+                    let scope = fixture::scope()?;
+                    let channel = scope.channel_id().ok_or("expected Channel scope")?;
+                    let mut other_channel = *channel.as_bytes();
+                    other_channel[15] ^= 0x80;
+                    sqlx::query("INSERT INTO game_content_activations (world_id, channel_id, activation_sequence, server_artifact_digest, client_artifact_digest, frame_binding_digest, issued_by, issued_at) VALUES (encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 1, $3, $3, $3, session_user, 0)")
+                        .bind(scope.world_id().as_bytes().as_slice())
+                        .bind(other_channel.as_slice())
+                        .bind([1_u8; 32].as_slice())
+                        .execute(&h.pool).await?;
+
+                    let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+                    config.readiness.source_authority = "game-runtime-publisher".into();
+                    let readiness = Readiness { root: &h.root, proof: &h.node, scope, generation: 1, config: &config };
+                    let published = readiness.publish(true, None).await;
+                    assert!(
+                        matches!(published, Err(BootError::ContentActivation("no issuance for ready scope"))),
+                        "{published:?}"
+                    );
+                    let ready: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM game_durability_admission_runtime_guards WHERE ready)",
+                    ).fetch_one(&h.pool).await?;
+                    assert!(!ready, "a foreign activation must never publish ready");
+                    Ok(())
+                }.await;
+                h.cleanup().await?;
+                result
+            }).map_err(debug)
+        })?
+        .join().map_err(|_| "readiness activation scenario panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn readiness_publish_boot_database_errors_are_bounded()
 -> crate::bestiary_postgres_harness::TestResult {
     std::thread::Builder::new()
