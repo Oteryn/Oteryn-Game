@@ -130,7 +130,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                         else:
                             shard = f"{archive[-1]}/{shard_count}"
                             units = "separate" if shard_count >= 4 else "unset"
-                            jobs = "2"
+                            jobs = "1"
                             selected = [dispatch]
                         actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
                         self.assertEqual((actual_shard, actual_units, actual_jobs), (shard, units, jobs))
