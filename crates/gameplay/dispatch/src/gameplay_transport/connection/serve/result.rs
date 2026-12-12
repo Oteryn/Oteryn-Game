@@ -300,7 +300,10 @@ pub(super) fn encode(
                 ),
             )
         }
-        Dispatch::CarriedBatch(reply) => (CommandStatus::Accepted, reply.encode().to_vec()),
+        Dispatch::CarriedBatch(reply) => (
+            CommandStatus::Accepted,
+            reply.encode().ok_or(ServeEnd::Disconnected)?.to_vec(),
+        ),
         Dispatch::ContainerSort(_) => (CommandStatus::Accepted, vec![1]),
         Dispatch::ContainerPage(page, _) => (CommandStatus::Accepted, page.encode().to_vec()),
         Dispatch::ContainerView(outcome, _) => (

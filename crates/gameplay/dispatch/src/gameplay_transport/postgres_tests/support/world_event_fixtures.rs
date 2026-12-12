@@ -30,7 +30,7 @@ pub(super) fn scenario_with_native_deaths(epochs: u64, creature: &'static str, a
 }
 
 pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool, native_deaths: Option<(&'static str, bool)>) -> TestResult {
-    scenario_run_inner(epochs, seasonal, consumers, native_deaths, None)
+    scenario_run_inner(epochs, seasonal, consumers, native_deaths, None, None)
 }
 
 pub(super) fn scenario_client(clock: &'static str, announcement: &'static str) -> TestResult {
@@ -38,12 +38,25 @@ pub(super) fn scenario_client(clock: &'static str, announcement: &'static str) -
         return Ok(());
     }
     std::thread::Builder::new().stack_size(256 << 20)
-        .spawn(move || scenario_run_inner(2, Some(clock), false, None, Some(announcement)).map_err(|error| error.to_string()))?
+        .spawn(move || scenario_run_inner(2, Some(clock), false, None, Some(announcement), None).map_err(|error| error.to_string()))?
         .join().map_err(|_| "world event client E2E panicked")??;
     Ok(())
 }
 
-fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, native_deaths: Option<(&'static str, bool)>, client: Option<&str>) -> TestResult {
+struct AnnouncementLimits<'a> {
+    date: (u8, u8),
+    refused: &'a mut Vec<u8>,
+}
+
+pub(super) fn announcement_limits(epochs: u64, date: (u8, u8)) -> TestResult<Vec<u8>> {
+    let mut refused = Vec::new();
+    scenario_run_inner(epochs, None, false, None, None, Some(AnnouncementLimits {
+        date, refused: &mut refused,
+    }))?;
+    Ok(refused)
+}
+
+fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, native_deaths: Option<(&'static str, bool)>, client: Option<&str>, limits: Option<AnnouncementLimits<'_>>) -> TestResult {
     run(async move |admin| {
         reset();
         let h =
@@ -51,7 +64,14 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         let clock = seasonal.or_else(|| native_deaths.and_then(|(creature, active)| {
             (creature == "werewolf").then_some(if active { "QworldGrimvaleActive" } else { "QworldGrimvaleInactive" })
         }));
-        if clock.is_some() {
+        if let Some(limits) = limits.as_ref() {
+            let (month, day) = limits.date;
+            // Only the fixture's typed calendar date enters the trigger definition.
+            let clock_sql = format!("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2024-{month:02}-{day:02} 06:00 Europe/Berlin'; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$");
+            sqlx::query(&clock_sql).execute(&h.pool).await?;
+            sqlx::query("CREATE TRIGGER seasonal_fixture_clock BEFORE INSERT ON game_world_reset_epochs FOR EACH ROW EXECUTE FUNCTION seasonal_fixture_clock()")
+                .execute(&h.pool).await?;
+        } else if clock.is_some() {
             // Fixture clock set before the real reset writer creates its epoch;
             // admission, publication and mutation guards remain enabled.
             if clock == Some("A Piece of Cake") {
@@ -236,6 +256,44 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             .await
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        if let Some(limits) = limits {
+            use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
+            let names = [("fury_gates", "Fury Gates"), ("grimvale", "Grimvale"), ("their_masters_voice", "Their Master's Voice")];
+            let masks = 1_u8 << names.len();
+            for mask in 0..masks {
+                for (index, (key, _)) in names.iter().enumerate() {
+                    let updated = sqlx::query("UPDATE game_world_change_states SET active=$1 WHERE world_id=encode($2,'hex')::uuid AND reset_epoch=$3::text::numeric AND change_key=$4")
+                        .bind(mask & (1 << index) != 0).bind(world.as_bytes().as_slice()).bind(epochs.to_string())
+                        .bind(key).execute(&h.pool).await?;
+                    assert_eq!(updated.rows_affected(), 1, "{key}");
+                }
+                let command = u64::from(mask) + 1;
+                match h.root.query_world_event(&authority, &h.node, item_fence, command, epochs).await {
+                    Ok(bytes) => {
+                        assert!(bytes.len() <= wire::MAX_WORLD_EVENT_RESULT_BYTES);
+                        let state = wire::decode_world_event_state(&bytes).map_err(debug)?;
+                        assert_eq!(state.reset_epoch, epochs);
+                        assert!(state.announcement.len() <= wire::MAX_ANNOUNCEMENT_BYTES);
+                        for (index, (_, name)) in names.iter().enumerate() {
+                            assert_eq!(state.announcement.contains(name), mask & (1 << index) != 0, "{name}");
+                        }
+                        assert_eq!(
+                            h.root.query_world_event(&authority, &h.node, item_fence, command, epochs).await?,
+                            bytes
+                        );
+                    }
+                    Err(CharacterProgressionError::Unavailable(DurabilityError::InvalidStoredState)) => {
+                        limits.refused.push(mask);
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            assert_eq!(receipt_count(&h).await?, i64::from(masks) - i64::try_from(limits.refused.len())?);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if seasonal == Some("Christmas") {
             santa_present_scenario(&h, &owner, actor, admitted.game_session_id, item_fence).await?;
         }

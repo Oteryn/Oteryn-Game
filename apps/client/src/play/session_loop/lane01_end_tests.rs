@@ -315,7 +315,7 @@ async fn managed_wrong_action(confirm: bool) -> Result<(), Error> {
                 sequence,
                 request.command_id,
                 wire::CommandStatus::Accepted,
-                &Reply::Preview(3).encode(),
+                &Reply::Preview(3).encode().ok_or("valid preview reply")?,
             )?,
         )
         .await?;
