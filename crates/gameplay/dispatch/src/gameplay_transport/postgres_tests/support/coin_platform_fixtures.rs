@@ -3,6 +3,7 @@ use crate::native_admission_source::{coins as c,store,descriptor::Operation};
 use std::{collections::BTreeMap,future::Future,pin::Pin,sync::{Arc,Mutex}};
 #[derive(Default)]pub(super) struct Wallet{pub transferable:i64,pub non_transferable:i64,pub reserved:i64}
 #[derive(Default)]pub(super) struct State {
+ pub unavailable:std::collections::BTreeSet<String>,
  pub wallets:BTreeMap<String,Wallet>,pub reservations:BTreeMap<String,(String,i64)>,pub receipts:BTreeMap<String,(String,c::Mutation)>,
  pub entries:BTreeMap<String,Vec<c::Entry>>,pub dropped_ack:bool,pub mutations:usize,sequence:u64,
 }
@@ -27,6 +28,7 @@ impl c::Transport for Peer {
    }
    assert_eq!(method,"POST");let value:serde_json::Value=serde_json::from_str(body)?;
    let id=value["operation_id"].as_str().ok_or(c::Error::Invalid)?.to_owned();
+   if s.unavailable.contains(&id){return Ok(refusal("unavailable",503));}
    let binding=format!("{method} {path} {body}");
    if let Some((original,r))=s.receipts.get(&id){
     if original!=&binding{return Ok(refusal("idempotency_conflict",409));}
