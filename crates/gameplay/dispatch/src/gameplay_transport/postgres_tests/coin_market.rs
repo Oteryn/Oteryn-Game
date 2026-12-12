@@ -33,6 +33,7 @@ fn coin_market_sell_offer_fee_uses_2026_10_cap() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
+    SellFees,
     Market,
     Gift,
     CappedFee,
@@ -191,6 +192,11 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  if case == Scenario::CappedFee {
      return check_capped_fee(h, owner, &mut admitted).await;
  }
+ if case == Scenario::SellFees {
+     let worker = h.root.coin_owner(authority, &h.node, admitted.world_id, None)?;
+     let buyer = h.root.coin_owner(authority, &h.node, admitted.world_id, Some(peer_fence))?;
+     return check_sell_fees(h, owner, &mut admitted, &worker, &buyer, &shared).await;
+ }
  let fence=admitted.item_fence.ok_or("coin fence")?;let world=admitted.world_id;
  let buyer=h.root.coin_owner(authority,&h.node,world,Some(peer_fence))?;
  let worker=h.root.coin_owner(authority,&h.node,world,None)?;
@@ -240,16 +246,13 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let expired=call(owner,&mut admitted,12,Request{action:4,amount:1,price:1,operation:id(111),..Default::default()}).await?;assert_eq!(expired["pending"],false);
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(111))).execute(&h.pool).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert_eq!(bank(h,id(40)).await?,11374);
- {
-  let mut state=shared.lock().map_err(|_|"coin peer")?;let wallet=state.wallets.get_mut(&uuid(&id(40))).ok_or("seller wallet")?;wallet.transferable=0;wallet.non_transferable=100;
- }
- let refused=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
- assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11312);
- assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
+ shared.lock().map_err(|_|"coin peer")?.dropped_ack=true;
+ let uncertain=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
+ assert_eq!(uncertain["pending"],true);assert_eq!(uncertain["error"],"unavailable");assert_eq!(bank(h,id(40)).await?,11312);
+ assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.reserved,25);
  assert_eq!(game_gold_supply(h).await?,initial_supply-206,"pending opening fee stays in supply");
- // A delayed reserve cannot open an already expired offer or consume its opening fee.
+ // A delayed reserve acknowledgement cannot open an already expired offer or consume its fee.
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(112))).execute(&h.pool).await?;
- shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  assert_eq!(bank(h,id(40)).await?,11374);
@@ -262,6 +265,188 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  if case == Scenario::Gift { gifts::exercise(h,authority,owner,&mut admitted).await?; }
  Ok(())
 }
+#[test]
+fn coin_market_sell_fee_releases_on_final_refusal_and_stays_spent_after_close() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("coin-sell-fees", || {
+        scenario(Scenario::SellFees)
+    })
+}
+
+async fn check_sell_fees(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    worker: &crate::durability::coin_market::CoinOwner,
+    buyer: &crate::durability::coin_market::CoinOwner,
+    shared: &peer::Shared,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::gameplay_transport::coin_market::reconcile_coin_market;
+    use oteryn_protocol_oteryn::CommandStatus;
+
+    let seller = id(40);
+    let seller_wallet = uuid(&seller);
+    shared
+        .lock()
+        .map_err(|_| "coin peer")?
+        .wallets
+        .get_mut(&seller_wallet)
+        .ok_or("seller wallet")?
+        .transferable = 0;
+
+    let refused = Request {
+        action: 3,
+        amount: 64_000,
+        price: 1,
+        operation: id(101),
+        ..Default::default()
+    };
+    for amount in [0, 64_001] {
+        assert_eq!(
+            wire::encode(&Request {
+                amount,
+                ..refused.clone()
+            }),
+            Err(oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError::Malformed),
+        );
+    }
+    let payload = wire::encode(&refused).map_err(debug)?;
+    let (status, original) = exchange(owner, admitted, 1, wire::COMMAND, &payload).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        bank(h, seller).await?,
+        10_000,
+        "a final refusal releases the 1,600 held gold immediately"
+    );
+    let reply: Value = serde_json::from_str(&wire::decode_reply(&original).map_err(debug)?)?;
+    assert_eq!(reply["error"], "insufficient_transferable");
+    assert_eq!(reply["pending"], false);
+    assert_eq!(reply["receipt"], Value::Null);
+
+    let refused_id = uuid(&refused.operation);
+    sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid")
+        .bind(&refused_id).execute(&h.pool).await?;
+    {
+        let mut platform = shared.lock().map_err(|_| "coin peer")?;
+        assert_eq!(platform.mutations, 0);
+        platform
+            .wallets
+            .get_mut(&seller_wallet)
+            .ok_or("seller wallet")?
+            .transferable = 64_000;
+    }
+    let mut restarted = peer::client(shared);
+    assert!(reconcile_coin_market(worker, &mut restarted).await);
+    assert_eq!(
+        exchange(owner, admitted, 1, wire::COMMAND, &payload).await?,
+        (CommandStatus::DuplicateReplay, original),
+    );
+    assert_eq!(call(owner, admitted, 2, refused).await?, reply);
+    assert_eq!(bank(h, seller).await?, 10_000);
+    assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 0);
+    let refused_state: (i16, i64, Option<String>, i16, i64) = sqlx::query_as(
+        "SELECT p.phase,p.held_gold,p.buyer::text,o.state,o.remaining
+         FROM game_coin_operations p JOIN game_coin_market_offers o ON o.offer_id=p.sell_offer
+         WHERE p.operation_id=$1::uuid",
+    )
+    .bind(&refused_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(refused_state, (1, 0, None, 3, 0));
+    assert_eq!(
+        gold_events(h, &refused_id).await?,
+        vec![(-1_600, 1_600, 0), (1_600, -1_600, 0)],
+    );
+
+    for (command, operation, expires, balance) in
+        [(3, id(102), false, 9_980), (5, id(104), true, 9_960)]
+    {
+        let offer = call(
+            owner,
+            admitted,
+            command,
+            Request {
+                action: 3,
+                amount: 1,
+                price: 1,
+                operation,
+                ..Default::default()
+            },
+        )
+        .await?;
+        assert_eq!(offer["pending"], false);
+        assert_eq!(offer["receipt"]["receipt"]["kind"], "reserve");
+        assert_eq!(bank(h, seller).await?, balance);
+        let offer_id = uuid(&operation);
+        if expires {
+            sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid")
+                .bind(&offer_id).execute(&h.pool).await?;
+            assert!(reconcile_coin_market(worker, &mut restarted).await);
+        } else {
+            let cancel = Request {
+                action: 6,
+                offer: operation,
+                operation: id(103),
+                ..Default::default()
+            };
+            assert_eq!(
+                buyer.prepare(cancel.clone()).await?,
+                serde_json::json!({"result":"rejected"})
+            );
+            assert_eq!(
+                buyer
+                    .prepare(Request {
+                        action: 5,
+                        amount: 2,
+                        offer: operation,
+                        operation: id(105),
+                        ..Default::default()
+                    })
+                    .await?,
+                serde_json::json!({"result":"invalid_amount"}),
+            );
+            let result = call(owner, admitted, command + 1, cancel).await?;
+            assert_eq!(result["pending"], false);
+            assert_eq!(result["receipt"]["receipt"]["kind"], "release");
+        }
+        let closed: (i16, i64) = sqlx::query_as(
+            "SELECT state,remaining FROM game_coin_market_offers WHERE offer_id=$1::uuid",
+        )
+        .bind(&offer_id)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(closed, (3, 0));
+        assert_eq!(bank(h, seller).await?, balance);
+        assert_eq!(
+            gold_events(h, &offer_id).await?,
+            vec![(-20, 20, 0), (0, -20, 20)]
+        );
+    }
+    let platform = shared.lock().map_err(|_| "coin peer")?;
+    let wallet = platform
+        .wallets
+        .get(&seller_wallet)
+        .ok_or("seller wallet")?;
+    assert_eq!(
+        (platform.mutations, wallet.transferable, wallet.reserved),
+        (4, 64_000, 0)
+    );
+    Ok(())
+}
+
+async fn gold_events(h: &Harness, operation: &str) -> TestResult<Vec<(i64, i64, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT bank_delta,escrow_delta,burn FROM game_coin_gold_events
+         WHERE operation_id=$1::uuid ORDER BY bank_delta",
+    )
+    .bind(operation)
+    .fetch_all(&h.pool)
+    .await?)
+}
+
 async fn check_capped_fee(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
