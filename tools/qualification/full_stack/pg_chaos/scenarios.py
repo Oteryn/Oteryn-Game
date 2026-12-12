@@ -1,5 +1,6 @@
 """Disrupt only the disposable Game PostgreSQL started by the full-stack harness."""
 
+from ipaddress import IPv4Address
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from threading import Event
 from time import monotonic, sleep
 
 # serve.rs CONTROL_DEADLINE includes reading the request and writing the reply.
-# The extra second covers the local sudo/driver boundary only.
+# The extra second covers the local container exec boundary only.
 CONTROL_SECONDS = 30
 CONTROL_WATCHDOG = CONTROL_SECONDS + 1
 # db.rs ROOT_RECOVERY_WINDOW (5s) plus serve.rs MAINTENANCE_POLL (1s). Allow six
@@ -28,7 +29,6 @@ STORM_ROUNDS = 5
 # Two serial requests on the single control listener, each with its own deadline.
 HALF_OPEN_SECONDS = 2 * CONTROL_WATCHDOG + 2
 DROP_CLEANUP_SECONDS = 4
-FIREWALL = ["sudo", "-n", "iptables", "-w", "2", "-t", "raw"]
 ANCHOR = "01934f10-7c04-7001-805b-3b1122334401"  # game_node_start bootstrap
 OUTAGE = (
     "01934f10-7c04-702a-805b-3b1122334401",
@@ -86,23 +86,42 @@ def run(command, limit, reason, *, sql=None):
     return result.stdout.strip()
 
 
-def drop_tag(container):
-    # The container name includes the run's private mktemp workspace suffix.
-    require(
-        re.fullmatch(r"full-stack-e2e-[a-z0-9-]+-game-postgres", container),
-        "not a disposable full-stack Game container",
+def container_id(value):
+    require(re.fullmatch(r"[0-9a-f]{64}", value), "expected an exact Compose container ID")
+    return value
+
+
+def compose_service(container, service):
+    project = os.environ.get("COMPOSE_PROJECT_NAME", "")
+    require(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project), "invalid Compose project")
+    identity = run(
+        ["docker", "inspect", "-f",
+         '{{index .Config.Labels "com.docker.compose.project"}}/{{index .Config.Labels "com.docker.compose.service"}}',
+         container_id(container)],
+        3,
+        "Compose container identification",
     )
-    return f"{container}-pg-chaos-s3"
+    require(identity == f"{project}/{service}", f"container is not this Compose project's {service}")
+    return container
 
 
-def remove_drop_rules(container):
-    """Remove this run's rules, including duplicate installs, before reusing its UID."""
+def drop_tag(container):
+    return f"{container_id(container)}-pg-chaos-s3"
+
+
+def firewall_command(toolbox):
+    return ["docker", "exec", container_id(toolbox), "iptables", "-w", "2", "-t", "raw"]
+
+
+def remove_drop_rules(container, toolbox):
+    """Remove and verify this run's rules in the private Game network namespace."""
     tag = drop_tag(container)
+    command = firewall_command(toolbox)
     deadline = monotonic() + DROP_CLEANUP_SECONDS
 
     def firewall(*args):
         return subprocess.run(
-            [*FIREWALL, *args],
+            [*command, *args],
             capture_output=True,
             text=True,
             timeout=min(1, remaining(deadline)),
@@ -172,34 +191,27 @@ def poll(deadline, condition):
 
 
 class Stack:
-    def __init__(self, container, log, work, control, uid, port):
-        self.container, self.log, self.work, self.socket = (
-            container,
-            Path(log),
-            Path(work),
-            control,
-        )
+    def __init__(self, container, log, work, portal, toolbox, pg_ip, origin_port):
+        self.container = compose_service(container, "game-pg")
+        self.portal = compose_service(portal, "portal")
+        self.toolbox = compose_service(toolbox, "chaos-tools")
+        self.log, self.work = Path(log), Path(work)
         self.drop_tag = drop_tag(container)
-        require(
-            uid.isdecimal()
-            and int(uid) > 0
-            and port.isdecimal()
-            and 1024 <= int(port) <= 65535,
-            "invalid fault target",
-        )
-        # The raw OUTPUT hook runs before Docker can DNAT the published loopback port.
+        require(origin_port.isdecimal() and 1024 <= int(origin_port) <= 65535, "invalid Portal port")
+        # Game and the toolbox share edge's network namespace. Match Game's
+        # shipping UID and the Game database endpoint on this Compose network.
         self.drop_rule = [
             "OUTPUT",
             "-d",
-            "127.0.0.1/32",
+            f"{IPv4Address(pg_ip)}/32",
             "-p",
             "tcp",
             "--dport",
-            port,
+            "5432",
             "-m",
             "owner",
             "--uid-owner",
-            uid,
+            "1001",
             "-m",
             "comment",
             "--comment",
@@ -215,7 +227,7 @@ class Stack:
         self.origin = json.loads((self.work / "portal-extra.json").read_text())[
             "OTERYN_PUBLIC_ORIGIN"
         ]
-        require(self.origin == "https://localhost:18443", "unexpected browser origin")
+        require(self.origin == f"https://localhost:{origin_port}", "unexpected browser origin")
 
     def sql(self, query, limit=3):
         return run(
@@ -321,28 +333,20 @@ class Stack:
         return receipts
 
     def seed(self, operation, name):
-        composition = (
-            Path(__file__).resolve().parents[2] / "game_platform/composition.py"
-        )
-        run(
-            [
-                sys.executable,
-                str(composition),
-                "bootstrap",
-                str(self.work),
-                self.writer["accountId"],
-                self.world,
-                operation,
-                "nb-profile-1",
-                "nb-ruleset-1",
-                "s3b-content-1",
-                "newhaven-starter-r1",
-                name,
-                "Knight",
-            ],
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from compose_fixture import bootstrap_intent, validate_bootstrap_intent
+
+        account = self.writer["accountId"]
+        args = bootstrap_intent(account, self.world, operation, name)
+        result = json.loads(run(
+            ["docker", "exec", self.portal, "/app/oteryn-portal", "seed", "bootstrap-intent", json.dumps(args)],
             21,
             "Platform bootstrap intent",
-        )
+        ))
+        try:
+            validate_bootstrap_intent(args, result)
+        except ValueError as error:
+            raise Failure(str(error)) from None
         self.intent_names[operation] = name
 
     def log_since(self, offset):
@@ -355,13 +359,14 @@ class Stack:
         started = monotonic()
         reply = run(
             [
-                "sudo",
-                "-n",
-                sys.executable,
+                "docker",
+                "exec",
+                self.toolbox,
+                "python3",
                 "-I",
-                __file__,
+                "/chaos/scenarios.py",
                 "socket",
-                self.socket,
+                "/qualification/state/run/control.sock",
                 operation,
             ],
             min(CONTROL_WATCHDOG, remaining(deadline)),
@@ -370,8 +375,13 @@ class Stack:
         require(reply in ("committed", "unavailable", "eof"), "invalid probe response")
         if reply == "eof":
             # The server deliberately closes without a reply at CONTROL_DEADLINE.
+            # Delivery through docker logs may trail the control-socket response.
+            markers = self.log_since(offset).count(DEADLINE_MARKER)
+            while markers == 0 and (left := deadline - monotonic()) > 0:
+                sleep(min(0.05, left))
+                markers = self.log_since(offset).count(DEADLINE_MARKER)
             require(
-                self.log_since(offset).count(DEADLINE_MARKER) == 1,
+                markers == 1,
                 "node closed the socket without the command deadline marker",
             )
         if label:
@@ -593,9 +603,10 @@ class Stack:
             "fse_runtime|" in self.sql(ACTIVITY_SQL),
             "no live Game PG backend to blackhole",
         )
+        firewall = firewall_command(self.toolbox)
         try:
             run(
-                [*FIREWALL, "-I", *self.drop_rule],
+                [*firewall, "-I", *self.drop_rule],
                 4,
                 "install Game PG packet drop",
             )
@@ -603,7 +614,7 @@ class Stack:
             for operation in OUTAGE:
                 self.outage_probe(operation, deadline)
             counters = run(
-                [*FIREWALL, "-L", "OUTPUT", "-n", "-v", "-x"],
+                [*firewall, "-L", "OUTPUT", "-n", "-v", "-x"],
                 4,
                 "read DROP counters",
             )
@@ -619,7 +630,7 @@ class Stack:
                 max(0, deadline - monotonic())
             )  # Hold the fault for its declared duration.
         finally:
-            remove_drop_rules(self.container)
+            remove_drop_rules(self.container, self.toolbox)
         self.recover(browser, OUTAGE)
 
     def diagnostics(self, scenario):
@@ -666,7 +677,8 @@ if __name__ == "__main__":
         if sys.argv[1] == "socket":
             print(socket_reply(*sys.argv[2:]))
         elif sys.argv[1] == "cleanup-drop":
-            remove_drop_rules(*sys.argv[2:])
+            container, toolbox = sys.argv[2:]
+            remove_drop_rules(container, compose_service(toolbox, "chaos-tools"))
         else:
             signal.signal(signal.SIGTERM, interrupted)
             signal.signal(signal.SIGINT, interrupted)
