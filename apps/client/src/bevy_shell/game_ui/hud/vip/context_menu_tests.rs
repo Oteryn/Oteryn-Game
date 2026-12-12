@@ -352,3 +352,47 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn vip_grouped_edit_updates_icon_and_membership_together() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (mut app, _, outbox) = super::super::tests::app().map_err(|err| err.to_string())?;
+            app.world_mut()
+                .resource_mut::<presentation::Preferences>()
+                .grouped = true;
+            publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+            app.update();
+
+            let updated = CONTACTS.replace(
+                r#""icon":2,"notify":true,"groups":[1]"#,
+                r#""icon":3,"notify":true,"groups":[]"#,
+            );
+            publish(&outbox, &updated, 5, VipPresenceStatus::Online);
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.update())).is_ok(),
+                "projecting the grouped VIP edit must not panic"
+            );
+
+            let world = app.world_mut();
+            let groups: Vec<_> = world
+                .query::<&Row>()
+                .iter(world)
+                .filter(|row| row.entry == 73)
+                .map(|row| row.group)
+                .collect();
+            assert_eq!(groups, [None]);
+            let icons: Vec<_> = world
+                .query::<(&VipMetadata, &Text)>()
+                .iter(world)
+                .filter(|(role, _)| role.entry == 73 && !role.description)
+                .map(|(_, text)| text.0.as_str())
+                .collect();
+            assert_eq!(icons, ["ϟ"]);
+            Ok(())
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    Ok(())
+}
