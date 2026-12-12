@@ -12,9 +12,12 @@ const require = createRequire(path.join(e2e, 'package.json'));
 const { SMTPServer } = require('smtp-server');
 const { mailSinkOptions } = await import(pathToFileURL(path.join(e2e, 'support/mail-sink.mjs')).href);
 const env = JSON.parse(fs.readFileSync(path.join(work, 'portal-extra.json'), 'utf8'));
+const compose = process.env.FULL_STACK_COMPOSE === '1';
+const bind = compose ? '0.0.0.0' : '127.0.0.1';
+const certDir = compose ? '/fixture' : work;
 const tls = {
-  cert: fs.readFileSync(path.join(work, 'localhost.pem')),
-  key: fs.readFileSync(path.join(work, 'localhost.key')),
+  cert: fs.readFileSync(path.join(certDir, 'localhost.pem')),
+  key: fs.readFileSync(path.join(certDir, 'localhost.key')),
 };
 
 const sink = new SMTPServer(mailSinkOptions({
@@ -27,7 +30,7 @@ const sink = new SMTPServer(mailSinkOptions({
 }));
 const proxy = https.createServer(tls, (request, response) => {
   const upstream = http.request({
-    hostname: '127.0.0.1', port: process.env.GAME_PLATFORM_HTTP_PORT || 18080,
+    hostname: compose ? 'portal' : '127.0.0.1', port: process.env.GAME_PLATFORM_HTTP_PORT || 18080,
     path: request.url, method: request.method, headers: request.headers,
   }, result => {
     response.writeHead(result.statusCode, result.headers);
@@ -44,7 +47,7 @@ const proxy = https.createServer(tls, (request, response) => {
 function listen(server, port) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, bind, () => {
       server.removeListener('error', reject);
       server.on('error', () => console.error('full-stack loopback listener error'));
       resolve();
@@ -54,7 +57,7 @@ function listen(server, port) {
 
 try {
   await listen(sink, Number(env.OTERYN_SMTP_PORT));
-  await listen(proxy, Number(new URL(env.OTERYN_PUBLIC_ORIGIN).port));
+  await listen(proxy, compose ? 8443 : Number(new URL(env.OTERYN_PUBLIC_ORIGIN).port));
   fs.writeFileSync(path.join(work, 'network-ready'), '');
 } catch {
   console.error('full-stack HTTPS or SMTP listener could not start');

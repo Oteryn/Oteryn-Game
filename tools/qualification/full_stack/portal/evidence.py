@@ -87,6 +87,10 @@ def clean_log(source, destination, work, revisions):
             entry = json.loads(path.read_text())
             for account in entry.get("accounts", [entry]):
                 secrets.extend(account[key] for key in fields)
+    for secret in (work / "config").glob("*-password"):
+        value = secret.read_text().strip()
+        if value:
+            secrets.append(value)
     contents = source.read_text(errors="replace")
     for value in sorted(secrets, key=len, reverse=True):
         contents = contents.replace(value, "[REDACTED]")
