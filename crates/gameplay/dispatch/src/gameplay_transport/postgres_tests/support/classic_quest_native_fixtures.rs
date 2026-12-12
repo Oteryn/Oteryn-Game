@@ -20,6 +20,9 @@ use oteryn_protocol_oteryn::world_spatial::{
     decode_step_result_profile, encode_step_intent,
 };
 
+#[path = "classic_quest_native_fixtures/q6.rs"]
+mod q6;
+
 pub(super) const fn p(x: u16, y: u16, z: i8) -> Position {
     Position { x, y, floor: -z }
 }
@@ -77,7 +80,7 @@ fn start(route: &str) -> TestResult<Position> {
         }
         "bags" | "bags-reverse" => p(32804, 31584, 2),
         "tower" | "tower-reverse" => p(33073, 32170, 2),
-        _ => return Err("classic quest route".into()),
+        other => return q6::start(other).ok_or_else(|| "classic quest route".into()),
     })
 }
 
@@ -197,6 +200,9 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(sites) = q6::sites(route) {
+        return super::qc_pinned_world::world_near(native, sites);
+    }
     if let Some(route) = super::q3_reward_fixtures::route(route) {
         return super::qc_pinned_world::world_near(native, &[(route.chest.x, route.chest.y)]);
     }
@@ -902,7 +908,7 @@ pub(super) async fn exercise(
             )
             .await?;
         }
-        _ => return Err("classic quest dispatch route".into()),
+        other => q6::exercise(owner, admitted, h, other).await?,
     }
     Ok(())
 }

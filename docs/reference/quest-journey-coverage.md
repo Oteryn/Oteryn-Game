@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 70 selected journeys, 37
+Server evidence covers 75 selected journeys, 37
 slices and 2 quests assigned to other lanes.
-The remaining 243 definitions have no mapped journey.
+The remaining 238 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -283,23 +283,23 @@ the indexed Quest definitions.
 | `oteryn:quest.silver_amulet_quest` | Silver Amulet Quest | Journey | [`q5_reward_journeys::silver_amulet_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | Silver amulet chest, once-only USE and refusal after reload. |
 | `oteryn:quest.silver_brooch_quest` | Silver Brooch Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.sinatuki_quest` | Sinatuki Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.six_rubies_quest` | Six Rubies Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.six_rubies_quest` | Six Rubies Quest | Journey | [`q6_journeys::six_rubies_hole_descent_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs) | Thais hole descent to the ruby cave, small hole 6156 claimed once with six rubies, replay refused and reload checked. |
 | `oteryn:quest.skeleton_decoration_quest` | Skeleton Decoration Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.skull_of_ratha` | Skull of Ratha Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.small_health_potion` | Small Health Potion Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.soil_guardian_outfits_quest` | Soil Guardian Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.soul_war_quest` | Soul War Quest | Other lane | [`w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w11_world_journeys.rs) | Soul War lane. |
-| `oteryn:quest.spike_sword_quest` | Spike Sword Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.spike_sword_quest` | Spike Sword Quest | Journey | [`q6_journeys::spike_sword_cave_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs) | Walk through the pinned cave to the slain skeleton 6171, claim once, replay refused and reload checked. The cave entry is a floor transfer outside the data. |
 | `oteryn:quest.spike_task` | Spike Task | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.spirithunters_quest` | Spirithunters Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.stampede_mini_world_change` | Stampede Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.steal_from_thieves_quest` | Steal From Thieves Quest | Journey | [`qd_steal_from_thieves::qd_steal_from_thieves_mission_bag_return_and_global_reward`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qd_steal_from_thieves.rs) | Ahmet briefing, native oasis box and return for the chosen reward. |
-| `oteryn:quest.stealth_ring_quest` | Stealth Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.stealth_ring_quest` | Stealth Ring Quest | Journey | [`q6_journeys::stealth_ring_pyramid_stairs_to_both_coffin_claims_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs) | Pyramid stairs into the chamber, coffins 6174 and 6175 each claimed once, replay refused and reload checked. |
 | `oteryn:quest.steamship_world_change` | Steamship World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.steel_helmet_quest` | Steel Helmet Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.strong_potions_quest` | Strong Potions Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.studded_legs_quest` | Studded Legs Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.studded_shield_quest` | Studded Shield Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.studded_legs_quest` | Studded Legs Quest | Journey | [`q6_journeys::studded_legs_flower_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs) | Walk to the honey flower 6182, claim once, replay refused and reload checked. |
+| `oteryn:quest.studded_shield_quest` | Studded Shield Quest | Journey | [`q6_journeys::studded_shield_both_palms_access_to_claims_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q6_journeys.rs) | Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate. |
 | `oteryn:quest.swamp_fever_world_change` | Swamp Fever World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.targuna_quest` | Targuna Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.thais_lighthouse_quest` | Thais Lighthouse Quest | Journey | [`thais_lighthouse_journey::thais_lighthouse_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/thais_lighthouse_journey.rs) | Native map route and canonical once claims. |
