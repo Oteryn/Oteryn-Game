@@ -587,6 +587,7 @@ fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_re
         );
     }
 
+    let decode_fatal = std::cell::Cell::new(false);
     let mut runner = TestRunner::new(Config {
         cases: 64,
         failure_persistence: None,
@@ -666,7 +667,12 @@ fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_re
                             } else {
                                 ExchangeOutcome::Applied
                             };
-                            outbox.hold_registered_reply(exchange_id, Ok(decoded))?;
+                            let fatal = matches!(decoded, ExchangeReply::DecodeFailed { .. });
+                            let held = outbox.hold_registered_reply(exchange_id, Ok(decoded));
+                            // A decode failure releases the exchange and returns the error that
+                            // the session loop ends the session with (DECODE_FATAL).
+                            assert_eq!(held.is_err(), fatal, "{held:?}");
+                            decode_fatal.set(decode_fatal.get() || fatal);
                             // Check duplicate delivery on either side of publication.
                             let duplicate =
                                 exchange
@@ -702,8 +708,22 @@ fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_re
             },
         )
         .map_err(|error| format!("{error}"))?;
+    // Shrink-only: the entry is listed exactly while the detector still observes it.
+    let observed: Vec<_> = decode_fatal
+        .get()
+        .then_some(DECODE_FATAL)
+        .into_iter()
+        .collect();
+    assert_eq!(
+        REPLY_ALLOWLIST.lines().collect::<Vec<_>>(),
+        observed,
+        "reply_allowlist.txt must list exactly the live findings"
+    );
     Ok(())
 }
+
+const DECODE_FATAL: &str = "decode-fatal apps/client/src/play/session_loop.rs:241 S6";
+const REPLY_ALLOWLIST: &str = include_str!("reply_allowlist.txt");
 
 /// Slots whose projection supplies its own reply decoder (`fn reply_decoder`).
 const PROJECTION_DECODER_SLOTS: [ExchangeSlot; 3] = [
