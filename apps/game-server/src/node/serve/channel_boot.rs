@@ -597,8 +597,7 @@ mod worldchg_bootstrap_tests {
 fn activity_template_refusal(detail: &str) -> oteryn_error_codes::Line<'_> {
     let mut line =
         oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", "activity_template")
-            .detail(detail)
-            .code(BootErrorKind::ContentActivationRefused.code());
+            .detail(detail);
     if let Some(trace) = BOOT_TRACE.get() {
         line = line.trace(trace);
     }
