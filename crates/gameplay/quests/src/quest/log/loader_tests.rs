@@ -218,6 +218,21 @@ fn quarry_survey_preserves_drift_watch_and_completed_journal() {
         })
     );
 
+    let landing = gate.teleport.expect("quarry landing");
+    let (north, east, last_north) = (2, 9, 1);
+    assert_eq!(
+        marker.selector.position,
+        Some(world_callbacks::Position {
+            x: landing.x + east,
+            y: landing.y - north - last_north,
+            ..landing
+        })
+    );
+    // The exit is a published world teleport, not a quest callback.
+    let route = format!(
+        "From the landing, go {north} north, {east} east, then {last_north} north to inspect the floor."
+    );
+
     for (stage, allowed) in [
         (0, Some(assign)),
         (1, Some(inspect)),
@@ -257,7 +272,14 @@ fn quarry_survey_preserves_drift_watch_and_completed_journal() {
         stage: 0,
     };
     assert!(loaded.content.line(&facts, index).is_none());
-    for (stage, expected) in [(1, "inspect"), (2, "Report"), (3, "logged")] {
+    for (stage, expected) in [
+        (1, route.as_str()),
+        (
+            2,
+            "exit portal 2 south of the landing. Report the fresh spoil to Neris Vale. Say quarry report.",
+        ),
+        (3, "Neris logged the fresh spoil in the survey ledger."),
+    ] {
         facts.stage = stage;
         let line = loaded
             .content

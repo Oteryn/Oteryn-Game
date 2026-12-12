@@ -269,11 +269,11 @@ fn quarry_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                 [
                     (
                         1,
-                        "Enter the quarry below the Warrens and inspect the floor.",
+                        "Enter the quarry below the Warrens. From the landing, go 2 north, 9 east, then 1 north to inspect the floor.",
                     ),
                     (
                         2,
-                        "Report the fresh spoil to Neris Vale. Say quarry report.",
+                        "Take the exit portal 2 south of the landing. Report the fresh spoil to Neris Vale. Say quarry report.",
                     ),
                     (3, "Neris logged the fresh spoil in the survey ledger."),
                 ]
@@ -346,7 +346,10 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
     // The briefing gives directions, not a guarantee that the landing is clear.
-    let briefing = "In Venore, look for the storehouse passage one step northwest of Wayland.";
+    let briefing = "In Venore, take the storehouse passage one step northwest of Wayland. \
+                    Set aside 200 gold for the return trip. At the Thalassara dock, \
+                    Captain Corsarah is one step north of the landing. \
+                    Say 'hi', then 'venore', then 'yes' to accept the fare.";
     let end_value = track.max.checked_add(1)?;
     Some(QuestLogQuest {
         key: track.quest.clone(),

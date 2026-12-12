@@ -37,10 +37,10 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I have entered your name in the register. Say {radiant expedition}, then {yes} to sail. There's no shelter, so stay together. Mira Sedge stands one tile south of where you land. To get back, greet her and say {return}, then {mainland quay}, then {yes}."
+        "I have entered your name in the register. Say {radiant expedition}, then {yes} to sail. There's no shelter, so stay together. Mira Sedge stands one tile south of where you land. To get back, greet her and say 'return', then 'mainland quay', then 'yes'."
       ],
       "failure_reply": [
-        "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
+        "You need level 300 to register or sail from here. If you are already registered and meet that level, ask for the {radiant expedition}. To return, greet Mira Sedge one tile south of the landing. Say 'return', then 'mainland quay', then 'yes'."
       ],
       "sources": [
         "oteryn:content/quests/authored-recipes/radiant-expedition.json"

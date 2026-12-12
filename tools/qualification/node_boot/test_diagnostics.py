@@ -11,9 +11,17 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+# Select the script before the imported tests capture sections at class definition.
+if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
+    os.environ["NODE_BOOT_RUN_SH"] = sys.argv.pop(1)
 
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_node_boot_tools import (  # noqa: F401
+    RUN_ROOT,
+    RUN_SH,
+    RUN_TEXT,
     FailureSummaryTests,
     KnobTests,
     PgObserveTests,
@@ -24,11 +32,10 @@ from test_node_boot_tools import (  # noqa: F401
     WorldFixtureTests,
 )
 
-SOURCE = Path(__file__).resolve().with_name("run.sh")
-# An explicit source path also runs the same fixture against a saved baseline.
-if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
-    SOURCE = Path(sys.argv.pop(1))
-TEXT = SOURCE.read_text()
+SOURCE, TEXT = RUN_SH, RUN_TEXT
+KNOWN_ROWS = SOURCE.with_name("known_fail_rows.txt")
+if RUN_ROOT is None and not KNOWN_ROWS.is_file():
+    KNOWN_ROWS = Path(__file__).with_name("known_fail_rows.txt")
 
 
 def function(name):
@@ -39,6 +46,35 @@ def function(name):
     )
     found = re.search(rf"(?ms)^{name}\(\).*?{ending}", TEXT)
     return found.group(0) if found else ""
+
+
+class BaselineTests(unittest.TestCase):
+    def test_positional_script_selects_imported_world_regions(self):
+        with tempfile.TemporaryDirectory() as work:
+            baseline = Path(work, "tools/qualification/node_boot")
+            baseline.mkdir(parents=True)
+            source = baseline / "run.sh"
+            source.write_text(
+                'node_boot_row_selection() { :; }\n'
+                'WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"\n'
+                '# A kept or reused stack\n'
+            )
+            (baseline / "w11-regions.txt").write_text("alternate\n")
+            # A fresh import captures the class-level section just as the CLI does.
+            with patch.dict(sys.modules), patch.dict(os.environ, NODE_BOOT_RUN_SH=str(SOURCE)):
+                sys.modules.pop("test_node_boot_tools", None)
+                sys.modules.pop("test_diagnostics", None)
+                with patch.object(sys, "argv", [__file__, str(source)]):
+                    import test_diagnostics as diagnostics
+                    import test_node_boot_tools as tools
+
+                self.assertEqual(diagnostics.TEXT, source.read_text())
+                self.assertEqual(tools.RUN_TEXT, diagnostics.TEXT)
+                result = tools.bash(
+                    tools.ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"', tools.WORLD_ENV
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "alternate")
 
 
 class RuntimeEvidenceTests(unittest.TestCase):
@@ -57,7 +93,9 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.assertEqual(
             served.replace("${INTERPRETATION[2]}", interpretation[2]), interpretation[2]
         )
-        harness = SOURCE.parents[3].joinpath("apps/game-server/src/qualification.rs")
+        if RUN_ROOT is None:
+            return
+        harness = RUN_ROOT / "apps/game-server/src/qualification.rs"
         if harness.exists():
             rust = harness.read_text()
             content = re.search(
@@ -699,7 +737,7 @@ class KnownFailRowsTests(unittest.TestCase):
             "e2e_all scenario=W19a.full status=FAIL evidence=Messenger_absent\n"
             "e2e_all scenario=W19a.client status=FAIL evidence=Messenger_absent\n"
         )
-        known = SOURCE.with_name("known_fail_rows.txt").read_text()
+        known = KNOWN_ROWS.read_text()
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
     def test_w19a_shards_require_the_expected_live_verdict(self):
@@ -765,7 +803,7 @@ class KnownFailRowsTests(unittest.TestCase):
                     )
 
     def test_seed_list_has_one_reason_per_row(self):
-        listed = SOURCE.with_name("known_fail_rows.txt").read_text().splitlines()
+        listed = KNOWN_ROWS.read_text().splitlines()
         rows = [
             line.split(None, 1)
             for line in listed

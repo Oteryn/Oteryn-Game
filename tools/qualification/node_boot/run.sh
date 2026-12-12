@@ -458,6 +458,20 @@ compose() {
 }
 psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"; }
 evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
+# Observe the compiled W11 route independently of live entry. Never count this as a scenario.
+w11_route_diagnostic() {
+  [[ -n "$w11_rows" && -n "$NODE_BOOT_LIBTEST" ]] || return 0
+  local route_test=qualification::client_world::full_row_w11::live::route_tests::w11_compiled_route_from_town_to_first_npc
+  local output rc=0 result=unproven
+  output="$(NODE_BOOT_WORLD_BUNDLE="$BASE/world/world.otbundle" NODE_BOOT_WORLD_PIN="$BASE/world/world.json" \
+    timeout -k 5s 120s "$NODE_BOOT_LIBTEST" "$route_test" --ignored --exact --nocapture 2>&1)" || rc=$?
+  printf '%s\n' "$output"
+  if (( rc == 0 )) && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$output" &&
+    grep -Fq 'W11 reached oteryn:npc.flickering_soul talk range' <<< "$output"; then
+    result=reached
+  fi
+  evidence "w11_compiled_route=$result digest=$WORLD_DIGEST exit=$rc"
+}
 install_owned() {
   local owner=$1
   shift
@@ -767,6 +781,7 @@ PY_REGION_PIN
   install_owned root:root -d -m 0755 "$BASE/world"
   install_owned root:root -m 0644 "$WORK/world.otwb" "$BASE/world/world.otbundle"
   install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"
+  w11_route_diagnostic
   python3 "$GAME_SOURCE/deploy/synology-game/stage_npc_data.py" \
     "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data"
   "${as_operator[@]}" cp -R "$WORK/npc-data" "$BASE/npc-data"

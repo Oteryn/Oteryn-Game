@@ -260,7 +260,7 @@ async fn journey(h: &Harness) -> TestResult {
     assert_eq!(brief.disposition, NpcIntentDisposition::Rejected);
     assert_eq!(
         line(&brief),
-        "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
+        "You need level 300 to register or sail from here. If you are already registered and meet that level, ask for the {radiant expedition}. To return, greet Mira Sedge one tile south of the landing. Say 'return', then 'mainland quay', then 'yes'."
     );
     let progress: Option<i64> = sqlx::query_scalar(
         "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
@@ -282,7 +282,7 @@ async fn journey(h: &Harness) -> TestResult {
     assert!(briefing.contains("entered your name"));
     assert!(briefing.contains("Say {radiant expedition}, then {yes}"));
     assert!(briefing.contains("Mira Sedge stands one tile south of where you land"));
-    assert!(briefing.contains("say {return}, then {mainland quay}, then {yes}"));
+    assert!(briefing.contains("say 'return', then 'mainland quay', then 'yes'"));
     set_level(h, 299).await?;
     owner.clock_origin = owner
         .clock_origin

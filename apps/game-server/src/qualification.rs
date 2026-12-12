@@ -357,7 +357,7 @@ fn producer_descriptor_with_leaf(
 
 fn hex32(text: &str) -> TestResult<[u8; 32]> {
     let text = text.trim();
-    if text.len() != 64 {
+    if text.len() != 64 || !text.is_ascii() {
         return Err("expected 32 hex bytes".into());
     }
     let mut out = [0_u8; 32];
@@ -365,6 +365,16 @@ fn hex32(text: &str) -> TestResult<[u8; 32]> {
         *byte = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16)?;
     }
     Ok(out)
+}
+
+#[test]
+fn hex32_checks_boundaries_before_decoding_byte_pairs() -> TestResult {
+    assert_eq!(hex32(&format!(" {}\n", "aF".repeat(32)))?, [0xaf; 32]);
+    assert!(hex32(&"0".repeat(63)).is_err());
+    assert!(hex32(&"g".repeat(64)).is_err());
+    // Exactly 64 bytes, but the first pair ends inside a code point.
+    assert!(hex32(&format!("aé{}", "0".repeat(61))).is_err());
+    Ok(())
 }
 
 fn v7(tag: u8, lane: u8) -> [u8; 16] {

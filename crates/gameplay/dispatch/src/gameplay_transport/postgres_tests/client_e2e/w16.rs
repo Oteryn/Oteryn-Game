@@ -86,11 +86,30 @@ pub(super) async fn exercise(
         }
         assert!(panel.open);
         assert_eq!(panel.target, Some(arden));
-        assert!(!panel.lines.is_empty());
         assert_eq!(
-            durable_state(h).await?,
-            (before.0 + 1, Some(1), 1, before.3)
+            panel.lines,
+            [concat!(
+                "I have entered your name in the register. Say {radiant expedition}, then {yes} to sail. ",
+                "There's no shelter, so stay together. Mira Sedge stands one tile south of where you land. ",
+                "To get back, greet her and say 'return', then 'mainland quay', then 'yes'."
+            )]
         );
+        // Mira's commands must not appear as clickable shortcuts for Arden.
+        assert_eq!(panel.keywords(), ["radiant expedition", "yes"]);
+        let registered = durable_state(h).await?;
+        assert_eq!(registered, (before.0 + 1, Some(1), 1, before.3));
+
+        // A player who lost the first reply can recover the directions without signing up twice.
+        clock.set(start + 2 * RATE_WINDOW_MICROS);
+        let intent = panel.request(arden, "briefing").ok_or("repeat briefing")?;
+        let result = talk(&mut peer, &intent).await?;
+        assert_eq!(result, NpcIntentDisposition::Rejected);
+        panel.result(result);
+        panel.apply(conversation_reply(&mut peer).await?);
+        assert!(panel.text().contains("Mira Sedge one tile south of the landing"));
+        assert!(panel.text().contains("Say 'return', then 'mainland quay', then 'yes'"));
+        assert_eq!(panel.keywords(), ["radiant expedition"]);
+        assert_eq!(durable_state(h).await?, registered);
         Ok(())
     })
     .await?;

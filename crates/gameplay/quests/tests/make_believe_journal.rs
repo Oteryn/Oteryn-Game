@@ -44,7 +44,10 @@ fn make_believe_shows_the_storehouse_direction_only_after_the_briefing() -> Resu
         let expected = if stage == 1 {
             "Ask Wayland about infiltration to hear the Venore storehouse briefing."
         } else {
-            "In Venore, look for the storehouse passage one step northwest of Wayland."
+            "In Venore, take the storehouse passage one step northwest of Wayland. \
+             Set aside 200 gold for the return trip. At the Thalassara dock, \
+             Captain Corsarah is one step north of the landing. \
+             Say 'hi', then 'venore', then 'yes' to accept the fare."
         };
         assert_eq!(mission.text, expected, "story stage {stage}");
     }

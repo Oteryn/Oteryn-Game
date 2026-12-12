@@ -44,6 +44,7 @@ const WALL: Position = point(32519, 32486, -1);
 const STANCE: Position = point(WALL.x, WALL.y + 1, WALL.floor);
 const EXTERIOR: Position = point(32429, 32490, -5);
 
+const INSPECTION_GUIDANCE: &str = "You check the join between the floor stones. Use the middle tile of the north wall to return. Find Onfroi by the entrance during the day and say 'windward report'.";
 const NPC: &str = "oteryn:npc.onfroi_day";
 const QUEST: &str = "oteryn:quest.authored.windward_survey";
 const TRACK: &str = "oteryn:quest-progress/windward-survey/stage";
@@ -61,7 +62,26 @@ fn windward_survey_room_native_route_and_optional_report() -> TestResult {
     run_survey(false)
 }
 
+#[test]
+fn windward_survey_room_delivers_inspection_system_chat() -> TestResult {
+    run_case(SurveyCase::InspectionChat)
+}
+
+enum SurveyCase {
+    Native,
+    Dialogue,
+    InspectionChat,
+}
+
 fn run_survey(client: bool) -> TestResult {
+    run_case(if client {
+        SurveyCase::Dialogue
+    } else {
+        SurveyCase::Native
+    })
+}
+
+fn run_case(case: SurveyCase) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -298,7 +318,7 @@ fn run_survey(client: bool) -> TestResult {
             seed_quest_prerequisites(&h, &owner, &admitted, &[(STAG.into(), RESTORED)], 180)
                 .await?;
             owner.refresh_quest_session(session, false).await;
-            if client {
+            if matches!(case, SurveyCase::Dialogue) {
                 client_e2e::exercise(&h, &owner, admitted, npc, character).await?;
                 drop(owner);
                 drop(authority);
@@ -360,6 +380,16 @@ fn run_survey(client: bool) -> TestResult {
             )
             .await?;
             assert_eq!(survey_progress(&h, character).await?, (1, 1, 0));
+            if matches!(case, SurveyCase::InspectionChat) {
+                owner.clock_origin -= Duration::from_secs(2);
+                inspect_with_client(&owner, admitted).await?;
+                assert_eq!(survey_progress(&h, character).await?, (2, 2, 0));
+                println!("POSTGRES_CASE_COMPLETED windward_survey_room_inspection_chat");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             step(
                 &mut owner,
                 &mut admitted,
@@ -374,7 +404,7 @@ fn run_survey(client: bool) -> TestResult {
                 .find(|row| row.key == "oteryn:quest-callback/authored-windward-survey-inspect")
                 .and_then(|row| row.committed_message(&[]))
                 .ok_or("Windward inspection guidance")?;
-            assert!(guidance.contains("during the day") && guidance.contains("windward report"));
+            assert_eq!(guidance, INSPECTION_GUIDANCE);
             walk_to(&mut owner, &mut admitted, STANCE).await?;
             return_through_wall(&mut owner, &mut admitted).await?;
             owner.refresh_quest_session(session, false).await;
@@ -410,6 +440,57 @@ fn run_survey(client: bool) -> TestResult {
             Ok(())
         })
     })
+}
+
+async fn inspect_with_client(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_protocol_oteryn::chat::{
+        CAPABILITY_CHAT_SYSTEM_MESSAGE_V1, CAPABILITY_CHAT_V1, ChatLine,
+    };
+    use oteryn_session::SessionEvent;
+
+    let capabilities = &[
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_CHAT_V1,
+        CAPABILITY_PACED_MOVEMENT_V1,
+        CAPABILITY_CHAT_SYSTEM_MESSAGE_V1,
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
+            .ok_or("Windward movement and system chat capabilities")?;
+    assert_eq!(
+        admitted.continuity.selected_capabilities.as_slice(),
+        capabilities
+    );
+    super::client_e2e_runtime::play_selected(owner, admitted, async |mut peer| {
+        let step = peer.step_retrying(StepDirection::North).await?;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        let position = peer.world_spatial().actor_position;
+        let expected = local(INSPECT);
+        assert_eq!(
+            (position.x, position.y, position.floor),
+            (expected.x, expected.y, expected.floor)
+        );
+
+        // wait_for_events drains events queued during STEP before reading later frames.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let remaining = deadline
+                .checked_duration_since(tokio::time::Instant::now())
+                .ok_or("timed out waiting for Windward inspection system chat")?;
+            for event in peer.wait_for_events(remaining).await? {
+                if let SessionEvent::ChatLine(delta) = event
+                    && matches!(delta.value, ChatLine::System { text } if text == INSPECTION_GUIDANCE)
+                {
+                    return Ok(());
+                }
+            }
+        }
+    })
+    .await
 }
 
 async fn step(

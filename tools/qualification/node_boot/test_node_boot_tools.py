@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import socket
 import stat
 import subprocess
@@ -17,8 +18,12 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 # NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
-RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh'))
+RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')).absolute()
 RUN_TEXT = RUN_SH.read_text()
+BOOT_DIR = Path('tools/qualification/node_boot')
+RUN_ROOT = RUN_SH.parents[3] if RUN_SH.parent.parts[-3:] == BOOT_DIR.parts else None
+FIXTURE_ROOT = RUN_ROOT or HERE.parents[2]
+WORLD_ENV = {'GAME_SOURCE': str(FIXTURE_ROOT)}
 
 
 def load(name):
@@ -356,6 +361,47 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
+    def test_w11_route_diagnostic_requires_an_executed_route_and_keeps_live_attempt(self):
+        script = 'set -eu\n' + function('w11_route_diagnostic') + r'''
+evidence() { echo "$*"; }
+BASE=/fixture
+WORLD_DIGEST=expected
+timeout() {
+    shift 3
+    [[ "$1" == libtest && "$2" == qualification::client_world::full_row_w11::live::route_tests::w11_compiled_route_from_town_to_first_npc &&
+        "$3 $4 $5" == '--ignored --exact --nocapture' &&
+        "$NODE_BOOT_WORLD_BUNDLE" == /fixture/world/world.otbundle &&
+        "$NODE_BOOT_WORLD_PIN" == /fixture/world/world.json ]] || return 99
+    echo "$PROBE_OUTPUT"
+    return "$PROBE_EXIT"
+}
+w11_route_diagnostic
+echo live
+'''
+        marker = 'W11 reached oteryn:npc.flickering_soul talk range at destination in 40 steps'
+        passed = 'test result: ok. 1 passed; 0 failed; 0 ignored; 4 filtered out'
+        success = f'{marker}\n{passed}'
+        for rows, executable, output, code, result in [
+            ('22', 'libtest', success, 0, 'reached'),
+            ('22', 'libtest', passed, 0, 'unproven'),
+            ('22', 'libtest', marker, 0, 'unproven'),
+            ('22', 'libtest', success, 124, 'unproven'),
+            ('', 'libtest', success, 0, None),
+            ('22', '', success, 0, None),
+        ]:
+            with self.subTest(rows=rows, executable=executable, output=output, code=code):
+                run = bash(script, {
+                    'w11_rows': rows, 'NODE_BOOT_LIBTEST': executable,
+                    'PROBE_OUTPUT': output, 'PROBE_EXIT': str(code),
+                })
+                self.assertEqual(run.returncode, 0, run.stderr)
+                if result is None:
+                    self.assertEqual(run.stdout, 'live\n')
+                else:
+                    self.assertTrue(run.stdout.endswith(
+                        f'w11_compiled_route={result} digest=expected exit={code}\nlive\n'
+                    ), run.stdout)
+
     def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
         def regions(value):
             return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
@@ -370,7 +416,7 @@ WORK=.
             ((33567, 31538, 10), (33621, 31427, 10)),
         }
         transitions = set()
-        for path in (HERE.parents[2] / 'content/world/transitions').glob('teleports-*.json'):
+        for path in (FIXTURE_ROOT / 'content/world/transitions').glob('teleports-*.json'):
             for record in json.loads(path.read_text())['records']:
                 declaration = record['declaration']
                 transitions.add((cell(declaration['from']), cell(declaration['to'])))
@@ -381,7 +427,7 @@ WORK=.
         for profile in ('town', 'quests'):
             with self.subTest(profile=profile):
                 result = bash(script, {
-                    'GAME_SOURCE': str(HERE.parents[2]),
+                    **WORLD_ENV,
                     'NODE_BOOT_WORLD_PROFILE': profile,
                     'NODE_BOOT_WORLD': '1',
                     'NODE_BOOT_SPELLS': '0',
@@ -404,9 +450,20 @@ WORK=.
                 self.assertEqual(len(set(accounts)), count)
 
 
+def world_selection():
+    script = section('node_boot_row_selection() {', '# A kept or reused stack')
+    if RUN_ROOT is None:
+        # A loose saved script can carry region files alongside it without a checkout.
+        for name in ('town-regions.txt', 'w11-regions.txt'):
+            sibling = RUN_SH.with_name(name)
+            if sibling.is_file():
+                script = script.replace(f'"$GAME_SOURCE/{BOOT_DIR}/{name}"', shlex.quote(str(sibling)))
+    return script
+
+
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
-    WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')
+    WORLD_SELECTION = world_selection()
 
     def run_guard(self, temp, mode, extra=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'
@@ -414,7 +471,6 @@ class ReuseTests(unittest.TestCase):
             set -Eeuo pipefail
             WORK={temp}/fresh; mkdir -p "$WORK"
             BASE={temp}/base
-            GAME_SOURCE={HERE.parents[2]}
             NODE_BOOT_REUSE_STACK={mode}
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
             NODE_BOOT_E2E_ONLY=rows
@@ -427,7 +483,7 @@ class ReuseTests(unittest.TestCase):
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             {extra}
             ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
-        return bash(script)
+        return bash(script, WORLD_ENV)
 
     def save_state(self, temp, batch='0:15'):
         script = textwrap.dedent(f'''\
@@ -435,7 +491,6 @@ class ReuseTests(unittest.TestCase):
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
             NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH={batch}
-            GAME_SOURCE={HERE.parents[2]}
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
             WORK={temp}/kept; node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
@@ -449,7 +504,7 @@ class ReuseTests(unittest.TestCase):
             NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=/srv/a b/m.json")
             PG_OBS="$WORK/postgres"
             ''') + self.WORLD_SELECTION + function('save_reuse_state') + '\nsave_reuse_state\necho "kept=$STACK_KEPT"\n'
-        return bash(script)
+        return bash(script, WORLD_ENV)
 
     def test_saved_state_is_owner_only_and_restores_the_seam_inputs(self):
         with tempfile.TemporaryDirectory() as temp:
