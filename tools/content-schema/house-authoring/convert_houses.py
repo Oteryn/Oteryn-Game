@@ -205,7 +205,8 @@ def convert(
     for client_id, house_id in ENGINE_HOUSE_BY_MAP.items():
         partner = by_house_id.get(house_id, {}).get("client_id")
         if (
-            partner in (None, client_id)
+            client_id not in engine
+            or partner in (None, client_id)
             or ENGINE_HOUSE_BY_MAP.get(partner) != engine[client_id]["house_id"]
         ):
             raise ValueError(f"stale ENGINE_HOUSE_BY_MAP entry {client_id}")
