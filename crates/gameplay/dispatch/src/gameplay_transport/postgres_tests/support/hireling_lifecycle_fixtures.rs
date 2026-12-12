@@ -151,7 +151,7 @@ pub(super) fn bed_rest_case() -> TestResult {
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
-    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+    let Some(admin) = super::fixture::configured_admin()? else {
         return Ok(());
     };
     run_case_with_admin(case, admin)
