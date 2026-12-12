@@ -3,6 +3,7 @@
 //! A refusal returns before any position commit, so nothing moves.
 use super::*;
 use super::actor_spell::ChannelSpellStates;
+use super::paced_movement::MovementWitness;
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::durability::native_world_items::SpellGroundTarget;
 use crate::durability::spell_item_transaction::{
@@ -258,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         target_session,
                         direction,
                         Some(snapshot),
-                        Some((actor, pusher)),
+                        Some(MovementWitness::ForcedPush(actor, pusher)),
                     )
                     .await;
                 #[cfg(test)]

@@ -2,6 +2,7 @@
 //! reads only pause existing DOT; they never install or refresh an entry condition.
 use super::super::ComposedFreshAdmission;
 use super::ChannelSpellStates;
+use crate::gameplay_transport::paced_movement::MovementWitness;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -466,7 +467,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         direction: CardinalStep,
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
-        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
     ) -> super::actor_movement::StepInChannel {
         self.step_with_field_publication(
             turn,
@@ -477,7 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             direction,
             blocking,
             equipment_delta,
-            follow,
+            witness,
             None,
         )
         .await
@@ -499,7 +500,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         direction: CardinalStep,
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
-        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
         mut step_publication: Option<
             &mut crate::gameplay_transport::paced_movement::StepPublication<'_>,
         >,
@@ -711,10 +712,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let current = FieldStepTurn::try_resume(owner, &lane, object_revision)?;
             let (runtime, states) = (&current.runtime, &current.states);
             if !step.matches_current(runtime)
-                || follow.is_some_and(|(target, expected)| {
-                    states.is_dead(target)
-                        || states.player_hidden_from(runtime, actor, target, owner.owner_now())
-                        || runtime.read_actor_position(target) != Ok(expected)
+                || witness.is_some_and(|witness| {
+                    !witness.is_current(runtime, states, actor, owner.owner_now())
                 })
                 || (!pz_blocked && super::super::pvp_live::pz_blocked(states, actor, session, owner.owner_now()))
             {
@@ -770,10 +769,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             || current.runtime.read_actor_position(actor) != Ok(origin)
                             || !current.runtime.player_step_allowed(actor, session, direction.delta())
                             || current.states.has_pending_spell_commit(actor, session)
-                            || follow.is_some_and(|(target, expected)| {
-                                current.states.is_dead(target)
-                                    || current.states.player_hidden_from(&current.runtime, actor, target, owner.owner_now())
-                                    || current.runtime.read_actor_position(target) != Ok(expected)
+                            || witness.is_some_and(|witness| {
+                                !witness.is_current(&current.runtime, &current.states, actor, owner.owner_now())
                             })
                             || (!pz_blocked && super::super::pvp_live::pz_blocked(&current.states, actor, session, owner.owner_now()))
                         {
