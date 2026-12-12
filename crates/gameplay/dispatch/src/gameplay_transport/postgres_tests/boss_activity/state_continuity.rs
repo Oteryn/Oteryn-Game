@@ -3,7 +3,9 @@
 //! attack entry can satisfy these assertions.
 use super::{Harness, TestResult, debug, exchange_command, wire};
 use crate::combat_attack::AttackState;
-use crate::foundation::{CommandRef, ExactActorRef, GameSessionState, RuntimeScopeRefV1};
+use crate::foundation::{
+    CommandRef, ExactActorRef, GameSessionId, GameSessionState, RuntimeScopeRefV1,
+};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::AdmittedSession;
 use oteryn_protocol_oteryn::activity_scope::ActivityScope;
@@ -12,7 +14,11 @@ use oteryn_protocol_oteryn::boss_encounter::BossActivityReply;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
+const REST_STREAK: u32 = 7;
+
 pub(super) struct AttackContinuity {
+    source_session: GameSessionId,
+    source_actor: ExactActorRef,
     state: AttackState<ExactActorRef, CommandRef>,
     modes: ExpertFightModes,
     observed_at: SemanticTimeMicros,
@@ -24,6 +30,14 @@ pub(super) async fn prepare_attack(
     admitted: AdmittedSession,
 ) -> TestResult<AttackContinuity> {
     let actor = admitted.runtime_actor.ok_or("source attack actor")?;
+    let resting = &owner.states.resting_areas;
+    resting.install(admitted.game_session_id, actor, REST_STREAK);
+    for _ in 1..120 {
+        assert_eq!(
+            resting.cadence(admitted.game_session_id, actor, true, true, 2520, 120),
+            (false, false),
+        );
+    }
     let now = owner.owner_now();
     let runtime = owner.runtime.lock().await;
     let mut attack = owner.states.attack.lock().await;
@@ -46,6 +60,8 @@ pub(super) async fn prepare_attack(
     let deadline = state.in_fight_until().ok_or("source in-fight deadline")?;
     assert!(state.in_fight(now));
     Ok(AttackContinuity {
+        source_session: admitted.game_session_id,
+        source_actor: actor,
         state,
         modes,
         observed_at: now,
@@ -94,6 +110,22 @@ pub(super) async fn assert_entry_and_timeout_return(
 ) -> TestResult {
     assert_attack(instance, *admitted, &expected).await?;
     let source = *admitted;
+    let instance_actor = source.runtime_actor.ok_or("Instance resting actor")?;
+    assert_eq!(
+        instance
+            .states
+            .resting_areas
+            .streak(source.game_session_id, instance_actor),
+        Some(REST_STREAK),
+        "the entered Instance owns the same resting streak",
+    );
+    assert_eq!(
+        origin
+            .states
+            .resting_areas
+            .streak(expected.source_session, expected.source_actor),
+        None,
+    );
     let (deadline, now): (i64, i64) = sqlx::query_as(
         "SELECT deadline,floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_boss_room_activities",
     ).fetch_one(&h.pool).await?;
@@ -147,6 +179,34 @@ pub(super) async fn assert_entry_and_timeout_return(
             + 1,
     );
     assert_attack(origin, *admitted, &expected).await?;
+    let returned_actor = admitted.runtime_actor.ok_or("returned resting actor")?;
+    let resting = &origin.states.resting_areas;
+    assert_eq!(
+        resting.streak(admitted.game_session_id, returned_actor),
+        Some(REST_STREAK),
+    );
+    assert_eq!(
+        resting.tier(admitted.game_session_id, returned_actor, true),
+        crate::gameplay_transport::resting_area::RESTING_TIER,
+    );
+    assert_eq!(
+        resting.cadence(
+            admitted.game_session_id,
+            returned_actor,
+            true,
+            true,
+            2520,
+            120
+        ),
+        (false, true),
+    );
+    assert_eq!(
+        instance
+            .states
+            .resting_areas
+            .streak(source.game_session_id, instance_actor),
+        None,
+    );
     assert_eq!(
         origin.runtime.lock().await.hazard_level(
             admitted.runtime_actor.ok_or("returned Channel actor")?,

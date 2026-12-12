@@ -118,6 +118,9 @@ fn srx3_rotten_essence_activity_scope_real_handoff_postgres() -> TestResult {
 
 #[test]
 fn boss_activity_postgres_real_wire_native_entry_and_scope_barrier() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_scenario(Case::Entry)
 }
 
