@@ -77,6 +77,8 @@ pub mod npc_magic;
 pub mod npc_rules;
 pub mod planegazer_finale;
 mod published_quest_pins;
+#[cfg(test)]
+mod quest_integrity_tests;
 mod quests_2_focus;
 pub mod reward_callbacks;
 pub mod rotten_blood;
