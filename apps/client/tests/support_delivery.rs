@@ -48,6 +48,26 @@ struct Peer {
     sent: tokio::sync::mpsc::UnboundedSender<(u32, Vec<u8>)>,
 }
 impl Stepper for Peer {
+    // The play loop sends feature commands through the logout exchange
+    // registry; record the synthetic first write as the client's own fixtures do.
+    async fn feature_exchange(
+        &mut self,
+        command: &FeatureCommand,
+        _: Option<oteryn_client::play::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        if !self.feature_selected(command.capability) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: command.capability,
+            });
+        }
+        let reply = self.feature(command).await?;
+        if progress.fixture_first_write(command.kind, reply.command_id) {
+            Ok(reply)
+        } else {
+            Err(SessionError::LogoutInterrupted { sent: false })
+        }
+    }
     fn feature_selected(&self, capability: u32) -> bool {
         self.selected && capability == 462
     }
@@ -196,6 +216,22 @@ fn support_delivery_feedback(kind: u32, subject: &'static str) -> Result<(), Str
                                 .map_err(|e| e.to_string())?;
                             }
                         }
+                        // Settle the queued delivery before logout closes the exchange queue.
+                        let notice = format!("{subject} {expected}");
+                        let shown = || {
+                            let chat = link.chat_panel();
+                            chat.console
+                                .notices
+                                .text(chat.console.filters, chat.console.display)
+                                .contains(&notice)
+                        };
+                        tokio::time::timeout(Duration::from_secs(3), async {
+                            while !shown() {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?;
                         link.request_logout();
                         tokio::time::timeout(Duration::from_secs(3), task)
                             .await
