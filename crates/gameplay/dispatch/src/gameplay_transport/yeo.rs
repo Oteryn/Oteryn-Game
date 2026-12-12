@@ -339,6 +339,8 @@ pub(super) async fn apply(
     {
         state.yeo_last_request = Some(request.clone());
     }
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .commit_yeo_barter(
@@ -347,6 +349,7 @@ pub(super) async fn apply(
             pending.fence,
             request,
             POSITION,
+            &weights,
         )
         .await
     {

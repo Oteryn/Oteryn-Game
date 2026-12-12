@@ -250,9 +250,12 @@ fn scenario(check_capacity: bool) -> TestResult {
             .ok_or("retained original source request")?;
         let line_units:(i64,i64)=sqlx::query_as("SELECT coalesce(sum(quantity_before-quantity_after) FILTER(WHERE line_kind=3),0)::bigint,coalesce(sum(quantity_after) FILTER(WHERE line_kind=4),0)::bigint FROM game_npc_trade_lines").fetch_one(&h.pool).await?;
         assert_eq!(line_units, (10, 1));
+        let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(
+            active.native_gameplay().ok_or("native items")?,
+        );
         assert!(matches!(
             h.root
-                .commit_yeo_barter(&authority, &h.node, fence, first.clone(), POSITION)
+                .commit_yeo_barter(&authority, &h.node, fence, first.clone(), POSITION, &weights)
                 .await
                 .map_err(debug)?,
             NpcTradeOutcome::AlreadyCommitted(_)
@@ -271,7 +274,7 @@ fn scenario(check_capacity: bool) -> TestResult {
         rekey(&mut wrong, session, npc, 41)?;
         assert!(
             h.root
-                .commit_yeo_barter(&authority, &h.node, fence, wrong, (x + 1, y, z))
+                .commit_yeo_barter(&authority, &h.node, fence, wrong, (x + 1, y, z), &weights)
                 .await
                 .is_err()
         );
@@ -284,7 +287,7 @@ fn scenario(check_capacity: bool) -> TestResult {
         };
         assert!(
             h.root
-                .commit_yeo_barter(&authority, &h.node, stale, stale_request, POSITION)
+                .commit_yeo_barter(&authority, &h.node, stale, stale_request, POSITION, &weights)
                 .await
                 .is_err()
         );

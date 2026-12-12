@@ -622,6 +622,7 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::rejected()));
     }
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
+    let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     let result = if let Some(selection) = hireling {
         admission
             .root
@@ -632,10 +633,10 @@ pub(super) async fn trade(
                 request,
                 selection,
                 sell_all,
+                &weights,
             )
             .await
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
-        let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         admission
             .root
             .commit_npc_shop_buy(
