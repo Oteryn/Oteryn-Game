@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 55 selected journeys, 37
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 258 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -207,21 +207,21 @@ the indexed Quest definitions.
 | `oteryn:quest.illuminator_outfits_quest` | Illuminator Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.in_service_of_yalahar_quest` | In Service of Yalahar Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.inukaya_quest` | Inukaya Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.iron_hammer_quest` | Iron Hammer Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.iron_hammer_quest` | Iron Hammer Quest | Journey | [`q3_reward_journeys::iron_hammer_reward_access`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q3_reward_journeys.rs) | Walk from the west aisle to the hammer chest. Verify refusal and durable reward after reload. |
 | `oteryn:quest.iron_helmet_quest` | Iron Helmet Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.iron_ore_quest` | Iron Ore Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.isle_of_the_mists_quest` | Isle of the Mists Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.iron_ore_quest` | Iron Ore Quest | Journey | [`q3_reward_journeys::iron_ore_reward_access`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q3_reward_journeys.rs) | Follow the north passage to the ore chest. Verify refusal and durable reward after reload. |
+| `oteryn:quest.isle_of_the_mists_quest` | Isle of the Mists Quest | Journey | [`q3_reward_journeys::isle_of_the_mists_reward_access`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q3_reward_journeys.rs) | Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload. |
 | `oteryn:quest.katana_quest` | Katana Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.killing_in_the_name_of_quest` | Killing in the Name of... Quest | Journey | [`killing_in_the_name_of_journey::killing_in_the_name_of_earns_the_campaign_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/killing_in_the_name_of_journey.rs) | Grizzly enlistment, all required hunt and boss credits, promotion, journal and atomic final rewards. |
 | `oteryn:quest.kilmaresh_quest` | Kilmaresh Quest | Slice | [`qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qcx_kilmaresh.rs) | Alyxo's two item hand-ins and emblem only. |
-| `oteryn:quest.knight_outfits_quest` | Knight Outfits Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.knight_outfits_quest` | Knight Outfits Quest | Journey | [`q3_reward_journeys::knight_outfits_reward_access`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q3_reward_journeys.rs) | Refuse Ramsay’s door, load Gregor’s saved fang hand-in progress and cross to the helmet. Verify refusal and durable reward after reload. |
 | `oteryn:quest.koshei_the_deathless_quest` | Koshei the Deathless Quest | Journey | [`koshei_the_deathless_journey::koshei_the_deathless_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/koshei_the_deathless_journey.rs) | Native Koshei route through its terminal reward. |
 | `oteryn:quest.krailos_quest` | Krailos Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.life_ring_quest` | Life Ring Quest | Journey | [`questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_life_ring.rs) | Native exploration, pick, descent, cache and once reward. |
 | `oteryn:quest.lion_trophy_quest` | Lion Trophy Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.lions_rock` | Lion's Rock Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.liquid_black_quest` | Liquid Black Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.lone_medusa_quest` | Lone Medusa Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.lone_medusa_quest` | Lone Medusa Quest | Journey | [`q3_reward_journeys::lone_medusa_reward_access`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q3_reward_journeys.rs) | Walk from the eastern ledge to the four-gem cache. Verify refusal and durable reward after reload. |
 | `oteryn:quest.longsword_quest` | Longsword Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.machinery_of_war_quest` | Machinery of War Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.mad_mage_room_quest` | Mad Mage Room Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |

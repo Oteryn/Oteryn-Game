@@ -20,7 +20,7 @@ use oteryn_protocol_oteryn::world_spatial::{
     decode_step_result_profile, encode_step_intent,
 };
 
-const fn p(x: u16, y: u16, z: i8) -> Position {
+pub(super) const fn p(x: u16, y: u16, z: i8) -> Position {
     Position { x, y, floor: -z }
 }
 
@@ -51,6 +51,9 @@ const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return Ok(route.start);
+    }
     Ok(match route {
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
@@ -187,6 +190,9 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::qc_pinned_world::world_near(native, &[(route.chest.x, route.chest.y)]);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -372,7 +378,7 @@ fn target(
     })
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -803,6 +809,9 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::q3_reward_fixtures::exercise(owner, admitted, h, route).await;
+    }
     match route {
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
@@ -1342,7 +1351,7 @@ fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     ) == Ok(CollisionClass::Walkable)
 }
 
-async fn walk_to(
+pub(super) async fn walk_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
