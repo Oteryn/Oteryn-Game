@@ -96,3 +96,42 @@ impl PlayLink {
         )
     }
 }
+
+#[cfg(test)]
+mod paging_properties {
+    use super::*;
+    use oteryn_session::CommandStatus;
+
+    #[test]
+    fn boss_capture_bounds_strictly_advancing_cursor_pages() {
+        for namespace in [b'a', b'z'] {
+            let mut scan = BossCapture::default();
+            for page in 0..64 {
+                let mut payload = vec![8, 0];
+                for row in 0..64 {
+                    let key = format!("{}:{:04}", char::from(namespace), page * 64 + row);
+                    payload.extend_from_slice(&[34, 10, 10, 6]);
+                    payload.extend_from_slice(key.as_bytes());
+                    payload.extend_from_slice(&[16, 1]);
+                }
+                let after = format!("{}:{:04}", char::from(namespace), page * 64 + 63);
+                payload.extend_from_slice(&[50, 6]);
+                payload.extend_from_slice(after.as_bytes());
+                let reply = GatedCommandResult {
+                    command_id: page + 1,
+                    status: CommandStatus::Accepted,
+                    server_sequence: page + 1,
+                    payload,
+                };
+                assert!(boss_encounter::decode(&reply.payload).is_some());
+                scan.waiting = true;
+                assert!(scan.receive(&reply));
+                if scan.cursor.is_empty() {
+                    break;
+                }
+                assert_eq!(scan.cursor, after);
+            }
+            assert!(scan.cursor.is_empty(), "capture did not stop within 64 pages");
+        }
+    }
+}
