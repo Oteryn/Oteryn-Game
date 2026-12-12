@@ -1425,35 +1425,63 @@ async fn read_in_transaction(
         .pop()
         .ok_or_else(corrupt)?;
     let id = i64::try_from(snapshot.snapshot_id).map_err(|_| corrupt())?;
-    let start = i64::from(page - 1) * i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
-    let end = start + i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
+    let width = i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
+    let start = i64::from(page - 1) * width;
+    let end = start + width;
     let filter = i16::try_from(filter).map_err(|_| corrupt())?;
-    // docs/reference/tibia-manual/combat.md:263: auctioned Characters leave Drome
-    // leaderboards immediately. Like account detachment, this withdraws captured rows;
-    // it never reranks or fills gaps in a retained snapshot, or changes other categories.
+    // Detachment and Drome withdrawal remove rows from the visible list.
+    // Page positions follow that list, while each row keeps its captured rank.
     let drome = matches!(
         category,
         TIBIADROME_LIFETIME_CATEGORY | PHOSPHORUS_RECORD_CATEGORY | TIBIADROME_ROTATION_CATEGORY
     );
-    let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,rank,name,vocation,level,value_primary,value_progress FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $5::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND position>$3 AND position<=$4 ORDER BY position LIMIT 50")
-        .bind(id).bind(filter).bind(start).bind(end).bind(drome).fetch_all(&mut **tx).await?
-        .into_iter().map(stored_row).collect::<Result<Vec<_>>>()?;
-    let has_more = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND position>$3)")
-        .bind(id).bind(filter).bind(end).bind(drome).fetch_one(&mut **tx).await?;
-    let own = sqlx::query("SELECT position,uuid_send(character_id) AS character_id,rank,name,vocation,level,value_primary,value_progress FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND character_id=encode($3,'hex')::uuid")
-        .bind(id).bind(filter).bind(character.as_bytes().as_slice()).bind(drome).fetch_optional(&mut **tx).await?
-        ;
-    let own_page = own
-        .as_ref()
-        .map(|row| {
-            let position: i32 = row.try_get("position")?;
-            if !(1..=1000).contains(&position) {
-                return Err(corrupt());
+    let visible = sqlx::query(
+        "WITH visible AS (
+            SELECT character_id,rank,name,vocation,level,value_primary,value_progress,
+                   row_number() OVER (ORDER BY position) AS visible_position
+            FROM game_world_highscore_rows hs
+            WHERE snapshot_id=$1 AND filter=$2
+              AND NOT game_account_closure_detached(character_id)
+              AND (NOT $5::boolean OR EXISTS(
+                  SELECT 1 FROM game_character_roots live
+                  WHERE live.character_id=hs.character_id AND live.lifecycle=1))
+        )
+        SELECT uuid_send(character_id) AS character_id,rank,name,vocation,level,
+               value_primary,value_progress,visible_position,
+               character_id=encode($6,'hex')::uuid AS is_own
+        FROM visible
+        WHERE (visible_position>$3 AND visible_position<=$4+1)
+           OR character_id=encode($6,'hex')::uuid
+        ORDER BY visible_position",
+    )
+    .bind(id)
+    .bind(filter)
+    .bind(start)
+    .bind(end)
+    .bind(drome)
+    .bind(character.as_bytes().as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut rows = Vec::new();
+    let mut has_more = false;
+    let mut own_page = None;
+    let mut own_row = None;
+    for row in visible {
+        let position: i64 = row.try_get("visible_position")?;
+        let is_own: bool = row.try_get("is_own")?;
+        let on_page = (start + 1..=end).contains(&position);
+        has_more |= position == end + 1;
+        if is_own || on_page {
+            let row = stored_row(row)?;
+            if is_own {
+                own_page = Some(u32::try_from((position - 1) / width + 1).map_err(|_| corrupt())?);
+                own_row = Some(row.clone());
             }
-            Ok((position as u32 - 1) / PAGE_ROWS as u32 + 1)
-        })
-        .transpose()?;
-    let own_row = own.map(stored_row).transpose()?;
+            if on_page {
+                rows.push(row);
+            }
+        }
+    }
     Ok(SnapshotPage {
         own_page,
         snapshot,
