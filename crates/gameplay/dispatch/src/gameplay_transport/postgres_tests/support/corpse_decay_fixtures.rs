@@ -1082,6 +1082,6 @@ pub(super) async fn qualify_liveness(
     ).await?;
     let attempts: bool = sqlx::query_scalar("SELECT is_called FROM fixture_decay_attempts").fetch_one(&h.pool).await?;
     assert!(attempts, "the real retirement writer must encounter the refusal");
-    worker_liveness::assert_allowlisted("decay-01", violations, Violations::BLOCKED);
+    worker_liveness::assert_allowlisted("decay-01", violations, Violations::POISON_PENDING);
     Ok(())
 }
