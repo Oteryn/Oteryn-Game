@@ -21,10 +21,13 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 pub(super) const BATCH_SCENARIO: &str = "qengine-rewards-corpse-decay-batch";
 
+pub(super) const POISON_SCENARIO: &str = "qengine-rewards-corpse-decay-poison";
+
 pub(super) async fn qualify_batch(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
+    poison: bool,
 ) -> TestResult {
     owner
         .active_generation
@@ -60,6 +63,21 @@ pub(super) async fn qualify_batch(
         assert!(corpse.decay_at_unix_ms.is_some_and(|deadline| deadline <= schedule.database_now_unix_ms));
     }
     assert_eq!(owner.background_start("corpse", schedule.corpses.len()), 0);
+    if poison {
+        let item = Uuid::from_bytes(first.corpse_item_instance_id);
+        let poison = format!(
+            "CREATE FUNCTION fixture_reject_corpse_retirement() RETURNS trigger
+             LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture corpse refuses retirement'; END; $$;
+             CREATE TRIGGER fixture_reject_corpse_retirement BEFORE INSERT ON game_item_decay_retire_receipts
+             FOR EACH ROW WHEN (NEW.item_instance_id = '{item}'::uuid)
+             EXECUTE FUNCTION fixture_reject_corpse_retirement();"
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(poison)).execute(&h.pool).await?;
+        owner.drain_corpse_deadlines().await;
+        assert_retired_corpses(h, scope, &before, &[]).await?;
+        owner.drain_corpse_deadlines().await;
+        return assert_retired_corpses(h, scope, &before, &[unrelated.corpse_item_instance_id]).await;
+    }
     let hunted = [first.corpse_item_instance_id, last.corpse_item_instance_id];
     owner.drain_corpse_deadline_batch(hunted.len()).await;
     assert_retired_corpses(h, scope, &before, &hunted).await

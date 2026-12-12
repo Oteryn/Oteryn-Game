@@ -803,3 +803,158 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+struct CarriedUseRoutes(Cell<[Option<ItemKey>; 2]>);
+
+impl FreshAdmissionAuthority for CarriedUseRoutes {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe_container(
+        &self,
+        _: ExactActorRef,
+        _: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: ItemKey,
+    ) -> Option<ContainerObservation> {
+        Some(if target == ItemKey::Instance(id(60)) {
+            ContainerObservation::Container {
+                parent: None,
+                capacity: 20,
+                entries: vec![carried_route_item(61)],
+            }
+        } else if target == ItemKey::Instance(id(61)) {
+            ContainerObservation::Container {
+                parent: Some(ItemKey::Instance(id(60))),
+                capacity: 20,
+                entries: vec![carried_route_item(62), carried_route_item(63)],
+            }
+        } else {
+            ContainerObservation::NotAContainer
+        })
+    }
+
+    async fn use_item_completion(
+        &self,
+        _: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+    ) -> Option<UseOutcome> {
+        let mut used = self.0.get();
+        let index = usize::try_from(command.command_id.checked_sub(3)?).ok()?;
+        *used.get_mut(index)? = Some(item);
+        self.0.set(used);
+        Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        })
+    }
+}
+
+fn carried_route_item(tag: u8) -> ViewItem {
+    ViewItem {
+        key: ItemKey::Instance(id(tag)),
+        item_definition_ref: NonZeroU32::new(u32::from(tag)).unwrap_or(NonZeroU32::MIN),
+        appearance_id: 0,
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    }
+}
+
+#[test]
+fn rune_capability_preserves_backpack_bag_food_and_timed_use_routes() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(carried_use_routes())
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .unwrap_or_else(|error| std::panic::resume_unwind(error))
+}
+
+async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    // Capability 14 also requires 12. Without it the production selector drops 14.
+    for supported in [&[4, 12, 14, 15][..], &[4, 12, 14, 15, 22][..]] {
+        let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+            .ok_or("capability selection")?;
+        assert_eq!(selected.as_slice(), supported);
+        let mut admitted = AdmittedSession {
+            game_session_id: GameSessionId::decode(&id(3))?,
+            world_id,
+            channel_id,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity {
+                selected_capabilities: selected,
+                ..SessionContinuity::FRESH
+            },
+            item_fence: None,
+        };
+        let mut view = SessionItemView::resume(Default::default());
+        view.snapshot(
+            InventoryItems {
+                main_backpack: Some(carried_route_item(60)),
+                ..InventoryItems::default()
+            },
+            None,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let mut item_view = Some(view);
+        let mut containers = Some(ContainerViewState::default());
+        let authority = CarriedUseRoutes(Cell::new([None, None]));
+        for (command_id, tag) in [(1, 60), (2, 61), (3, 62), (4, 63)] {
+            let key = ItemKey::Instance(id(tag));
+            let handle = (1..=4)
+                .filter_map(NonZeroU64::new)
+                .find(|handle| item_view.as_ref().and_then(|view| view.resolve(*handle)) == Some(key))
+                .ok_or("visible carried handle")?;
+            let payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(handle),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let dispatch = route(
+                &authority,
+                actor,
+                &mut admitted,
+                ClientCommandView {
+                    command_id,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload: &payload,
+                },
+                &mut item_view,
+                &mut containers,
+                &None,
+            )
+            .await;
+            if command_id <= 2 {
+                assert!(matches!(
+                    dispatch,
+                    Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+                ), "container {tag} must open with {supported:?}");
+            } else {
+                assert!(matches!(
+                    dispatch,
+                    Ok(Dispatch::Use(UseOutcome { disposition: UseDisposition::Committed, .. }))
+                ), "nested item {tag} must reach carried USE with {supported:?}");
+            }
+        }
+        assert_eq!(authority.0.get(), [Some(ItemKey::Instance(id(62))), Some(ItemKey::Instance(id(63)))]);
+    }
+    Ok(())
+}

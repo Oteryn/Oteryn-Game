@@ -213,3 +213,64 @@ pub(super) async fn recover_source_use(
     }
     Ok(payload)
 }
+
+pub(super) async fn assert_rejected_source_use_connection(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    payload: &[u8],
+) -> TestResult {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, decode_use_result};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_wire_envelope, encode_client_command,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, admitted, owner).await
+    };
+    let receiving = async move {
+        let mut replies = Vec::new();
+        'commands: for command_id in [1, 2] {
+            let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+                command_id, command_type: COMMAND_TYPE_USE_INTENT, payload,
+            }).map_err(debug)?;
+            client.write_all(&u32::try_from(frame.len())?.to_be_bytes()).await?;
+            client.write_all(&frame).await?;
+            loop {
+                let mut prefix = [0; 4];
+                if client.read(&mut prefix[..1]).await? == 0 {
+                    break 'commands;
+                }
+                client.read_exact(&mut prefix[1..]).await?;
+                let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
+                client.read_exact(&mut frame).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    replies.push((result.command_id, result.status, decode_use_result(result.payload).map_err(debug)?));
+                    break;
+                }
+            }
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(replies)
+    };
+    let (end, replies) = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        super::fixture::join_two(serving, receiving),
+    ).await?;
+    assert_eq!(
+        replies?,
+        [(1, CommandStatus::Rejected, UseDisposition::Rejected),
+         (2, CommandStatus::Rejected, UseDisposition::Rejected)],
+        "both refusals must reply on the original socket",
+    );
+    let ConnectionEnd::AdmittedThenDisconnected(final_session) = end else {
+        return Err(format!("client shutdown must end the connection: {end:?}").into());
+    };
+    assert_eq!(final_session.continuity.next_command_id, 3);
+    Ok(())
+}

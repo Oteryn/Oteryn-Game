@@ -648,8 +648,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
             }
             Ok(intent) if transport::rune_use_bridge::routes(
-                &intent, &admitted.continuity.selected_capabilities,
-            ) => match transport::rune_use_bridge::dispatch(
+                authority, &intent, &admitted.continuity.selected_capabilities,
+                item_view.as_ref(), container_views.as_ref(),
+            ).await => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -660,7 +661,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 &admitted.continuity.selected_capabilities,
             ).await {
                 Some(outcome) => {
-                    // Plain carried USE can fall through this bridge to a scroll.
                     if authority.item_use_pending(actor, admitted.game_session_id).await {
                         return Err(issued_unknown);
                     }
@@ -669,6 +669,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // A rune charge or spell commit may still be pending.
                 None => return Err(issued_unknown),
             },
+            Ok(UseIntent { target: UseTarget::Item(handle), use_with, use_with_position, use_with_map_item: None })
+                if (use_with.is_some() || use_with_position.is_some())
+                    && admitted.continuity.selected_capabilities.contains(
+                        oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
+                    )
+                    && item_view.as_ref().and_then(|view| view.resolve(handle)).is_none()
+                => Dispatch::Use(UseOutcome {
+                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::StaleState,
+                    ..UseOutcome::rejected()
+                }),
             // ITEM-USE-WIRE-1: fields 4 and 5 decode only under capability 15.
             // Creature and unrouted position targets still fail closed here.
             Ok(UseIntent {

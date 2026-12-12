@@ -411,8 +411,8 @@ pub(in crate::durability) async fn read_carried_inventory(
     content_revision: String,
     ruleset_revision: String,
 ) -> Result<ItemUseInventory> {
-    // At most 500 tree items plus nine slots. Read one overflow sentinel and one excess
-    // depth level, refusing the whole read rather than silently truncating it.
+    // At most one root, 500 descendants and nine equipment slots. The tree sorts first,
+    // so the row limit still exposes an overflow descendant even with full equipment.
     let rows = sqlx::query(
         "WITH RECURSIVE tree(item, world, parent, ordinal, depth) AS ( \
            SELECT item_instance_id, world_id, NULL::uuid, 0::numeric, 0 \
@@ -495,10 +495,6 @@ pub(in crate::durability) async fn read_carried_inventory(
             }
             continue;
         }
-        tree_items += 1;
-        if tree_items > ITEM_LOOP_TREE_ITEMS_MAX {
-            return Err(ItemUseError::StaleState);
-        }
         if depth == 0 {
             if inventory.backpack.is_some() {
                 return Err(ItemUseError::StaleState);
@@ -509,6 +505,10 @@ pub(in crate::durability) async fn read_carried_inventory(
                 fluids: Default::default(),
             });
         } else {
+            tree_items += 1;
+            if tree_items > ITEM_LOOP_TREE_ITEMS_MAX {
+                return Err(ItemUseError::StaleState);
+            }
             let parent = uuid_text(&row.try_get::<String, _>("parent")?)?;
             let entry = BackpackEntry {
                 item,

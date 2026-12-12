@@ -429,7 +429,7 @@ impl DurabilityRoot {
                       AND CASE WHEN $9::text IS NULL THEN g.runtime_scope_ownership_generation=$4::text::numeric
                                   AND g.spatial_position=ANY($3) AND NOT game_ordinary_corpse_loop_ground(g.item_instance_id)
                                ELSE g.content_revision='sha256:'||encode(pin.server_artifact_digest,'hex')
-                                  AND g.native_room_placement_context=pin.frame_binding_digest
+                                  AND game_elemental_placement_frame_matches(g.world_id,$9,g.native_room_placement_context,pin.frame_binding_digest)
                                   AND ((g.map_revision=$9 AND g.spatial_position=ANY($8))
                                     OR (g.map_revision='sha256:'||encode(sha256(convert_to($9,'UTF8')),'hex')
                                         AND g.spatial_position=ANY($3))) END

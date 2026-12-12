@@ -1104,6 +1104,10 @@ pub trait FreshAdmissionAuthority {
         async { Some(UseOutcome::rejected()) }
     }
 
+    fn is_rune_use_source(&self, _definition: std::num::NonZeroU32) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// Capability 22's exact direct-entry Rune adapter. Unknown commits keep the command open.
     fn use_rune(
         &self,
