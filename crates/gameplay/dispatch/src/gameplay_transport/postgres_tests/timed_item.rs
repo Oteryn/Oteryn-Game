@@ -255,14 +255,44 @@ fn n3_timed_item_wire_uses_minimal_capability_and_fresh_repair_handle_postgres()
     Ok(())
 }
 fn scenario() -> TestResult {
-    scenario_with_lost_ack(false, false)
+    scenario_with_lost_ack(false, false, None)
 }
 
 pub(super) fn timed_item_lost_ack_scenario() -> TestResult {
-    scenario_with_lost_ack(true, false)
+    scenario_with_lost_ack(true, false, None)
 }
 
-fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResult {
+#[derive(Clone, Copy)]
+enum TimedRefusalCase {
+    PendingReplay,
+    NoCharges,
+}
+
+#[test]
+fn timed_clock_release_clears_definitively_refused_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("timed-replay-refusal", || {
+        scenario_with_lost_ack(false, true, Some(TimedRefusalCase::PendingReplay))
+    })
+}
+
+#[test]
+fn timed_use_without_charges_never_commits_an_expiry() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("timed-use-no-charges", || {
+        scenario_with_lost_ack(false, false, Some(TimedRefusalCase::NoCharges))
+    })
+}
+
+fn scenario_with_lost_ack(
+    lost_ack: bool,
+    equipped_checkpoint: bool,
+    refusal: Option<TimedRefusalCase>,
+) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "timed_item_wire", true, false).await?;
         prepare_current_session(&h).await?;
@@ -382,6 +412,13 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
             },
             ..deps.admitted
         };
+        if let Some(refusal) = refusal {
+            recovery::exercise_refusal(&owner, &h, admitted, refusal).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         authority::exercise(&owner, &h, admitted, !equipped_checkpoint).await?;
         if equipped_checkpoint {
             let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
@@ -726,7 +763,7 @@ fn n3_equipped_checkpoint_orders_with_authenticated_recovery_postgres() -> super
     std::thread::Builder::new()
         .name("timed-equipped-lost-ack".into())
         .stack_size(64 << 20)
-        .spawn(|| scenario_with_lost_ack(true, true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario_with_lost_ack(true, true, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "timed equipped lost-ack scenario panicked")?
         .map_err(Into::into)
