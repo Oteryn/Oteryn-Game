@@ -1,6 +1,6 @@
-# finding	quest	file:line	owning lane
-storage-graph-state-limit	oteryn:quest.the_explorer_society_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_new_frontier_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_paradox_tower_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.the_shattered_isles_quest	content/quests/definitions/quests-00200-00299.json:1	C6
-storage-graph-state-limit	oteryn:quest.threatened_dreams_quest	content/quests/definitions/quests-00200-00299.json:1	C6
+# finding	quest	subject	file:line	owning lane
+storage-graph-state-limit	oteryn:quest.the_explorer_society_quest	oteryn:quest.the_explorer_society_quest	content/quests/definitions/quests-00200-00299.json:1	C6
+storage-graph-state-limit	oteryn:quest.the_new_frontier_quest	oteryn:quest.the_new_frontier_quest	content/quests/definitions/quests-00200-00299.json:1	C6
+storage-graph-state-limit	oteryn:quest.the_paradox_tower_quest	oteryn:quest.the_paradox_tower_quest	content/quests/definitions/quests-00200-00299.json:1	C6
+storage-graph-state-limit	oteryn:quest.the_shattered_isles_quest	oteryn:quest.the_shattered_isles_quest	content/quests/definitions/quests-00200-00299.json:1	C6
+storage-graph-state-limit	oteryn:quest.threatened_dreams_quest	oteryn:quest.threatened_dreams_quest	content/quests/definitions/quests-00200-00299.json:1	C6

@@ -1,4 +1,5 @@
 mod native;
+mod supply;
 
 use super::authored_bindings::{BoundQuest, compiled_quest_documents};
 use serde_json::Value;
@@ -218,6 +219,7 @@ fn compiled_findings() -> TestResult<BTreeMap<String, String>> {
         .collect();
     let content = native::Content::load(items.clone())?;
     let callbacks = super::reward_callbacks::offered_for(catalogue)?;
+    let supply = supply::Supply::load(catalogue, &callbacks)?;
     let mut declared_claims = BTreeSet::new();
     indexed_records("content/interactions/reward_claims/index.json", |row| {
         declared_claims.insert(text_field(row, "/definition/identity/key")?.to_owned());
@@ -247,6 +249,10 @@ fn compiled_findings() -> TestResult<BTreeMap<String, String>> {
         }
         if let Some(binding) = bindings.get(quest.as_str()) {
             native::check_tracks(binding, catalogue, &mut findings);
+            supply.check(binding, &mut findings);
+            if let Some(recipe) = recipe(&definition.value) {
+                native::check_admission_and_rewards(recipe, binding, &mut findings)?;
+            }
             native::check_stage_reachability(binding, catalogue, &mut findings)?;
             for stage in &binding.stages {
                 content.check(
@@ -267,7 +273,10 @@ fn compiled_findings() -> TestResult<BTreeMap<String, String>> {
         findings.dedup();
         let location = format!("{}:1#{}", definition.path, definition.pointer);
         for entry in &findings {
-            let id = format!("{}\t{}\t{}:1", entry.class, entry.subject, definition.path);
+            let id = format!(
+                "{}\t{quest}\t{}\t{}:1",
+                entry.class, entry.subject, definition.path
+            );
             assert!(
                 all_findings
                     .insert(

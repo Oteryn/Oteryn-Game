@@ -201,3 +201,120 @@ pub(super) fn check_stage_reachability(
     }
     Ok(())
 }
+
+pub(super) fn check_admission_and_rewards(
+    recipe: &Value,
+    binding: &BoundQuest,
+    findings: &mut Vec<Finding>,
+) -> TestResult {
+    use crate::quest::authored_bindings::Trigger;
+
+    let first = recipe["stages"]
+        .as_array()
+        .and_then(|stages| stages.first())
+        .ok_or("recipe start stage")?;
+    if let Some(stage) = binding
+        .stages
+        .iter()
+        .find(|stage| first["key"] == stage.key)
+    {
+        let requirements = &recipe["requirements"];
+        let wanted_level = requirements["min_level"]
+            .as_u64()
+            .ok_or("recipe minimum level")?;
+        let wanted_premium = requirements["premium"]
+            .as_bool()
+            .ok_or("recipe premium gate")?;
+        let wanted_promotion = requirements["prerequisites"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|requirement| requirement == "Vocation promotion");
+        let level = u64::from(
+            binding
+                .admission
+                .as_ref()
+                .map_or(0, |gate| gate.minimum_level),
+        );
+        let premium = binding.admission.as_ref().is_some_and(|gate| gate.premium);
+        let mut check = |local_level: u32, local_premium, promotion| {
+            let level = level.max(u64::from(local_level));
+            if level.max(1) != wanted_level.max(1) {
+                findings.push(finding("entry-level-mismatch", &stage.key));
+            }
+            if (premium || local_premium) != wanted_premium {
+                findings.push(finding("entry-premium-mismatch", &stage.key));
+            }
+            if promotion != wanted_promotion {
+                findings.push(finding("entry-vocation-promotion-mismatch", &stage.key));
+            }
+        };
+        match &stage.trigger {
+            Trigger::NpcDialogue {
+                callback,
+                alternatives,
+            } => {
+                for callback in std::iter::once(callback.as_ref()).chain(alternatives) {
+                    check(
+                        callback.minimum_level.unwrap_or_default().max(
+                            callback
+                                .requirements
+                                .as_ref()
+                                .map_or(0, |requirements| requirements.min_level),
+                        ),
+                        callback.requires_premium
+                            || callback
+                                .requirements
+                                .as_ref()
+                                .is_some_and(|requirements| requirements.premium),
+                        false,
+                    );
+                }
+            }
+            Trigger::MapUse { callback } | Trigger::StepIn { callback } => {
+                let character = callback.character_requirements.as_ref();
+                let admission = callback.admission.as_ref();
+                check(
+                    callback.minimum_level.unwrap_or_default(),
+                    callback.requires_premium
+                        || callback.premium_required
+                        || character.is_some_and(|gate| gate.premium)
+                        || admission.is_some_and(|gate| gate.premium),
+                    character.is_some_and(|gate| gate.promoted)
+                        || admission.is_some_and(|gate| gate.promotion),
+                );
+            }
+            _ => check(0, false, false),
+        }
+    }
+    if recipe["repeat"]["kind"] == "once" {
+        for stage in binding.stages.iter().filter(|stage| stage.completes) {
+            let recurring_payout = match &stage.trigger {
+                Trigger::NpcDialogue {
+                    callback,
+                    alternatives,
+                } => std::iter::once(callback.as_ref())
+                    .chain(alternatives)
+                    .any(recurring_item_payout),
+                Trigger::CarriedUse { callback } => recurring_item_payout(callback),
+                Trigger::MapUse { callback } | Trigger::StepIn { callback } => {
+                    callback.effects.item_reward_per_use
+                        || callback.effects.item_reward_cycle.is_some()
+                }
+                _ => false,
+            };
+            if recurring_payout {
+                findings.push(finding("recurring-once-only-terminal-reward", &stage.key));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn recurring_item_payout(callback: &crate::quest::reward_callbacks::RewardCallback) -> bool {
+    (callback.give.is_some() || !callback.weighted_rewards.is_empty())
+        && (callback.repeatable
+            || callback.per_occurrence_mint
+            || callback.is_paid_exchange()
+            || callback.counter.is_some())
+}
