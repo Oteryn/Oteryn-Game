@@ -108,7 +108,7 @@ mod tests {
             WorldEventState {
                 reset_epoch: u64::MAX,
                 active: true,
-                announcement: "a".repeat(MAX_ANNOUNCEMENT_BYTES),
+                announcement: "a".repeat(128),
             },
         ] {
             let bytes = encode_world_event_state(&state)?;
@@ -136,7 +136,7 @@ mod tests {
             encode_world_event_state(&WorldEventState {
                 reset_epoch: 1,
                 active: true,
-                announcement: "a".repeat(MAX_ANNOUNCEMENT_BYTES + 1),
+                announcement: "a".repeat(129),
             }),
             Err(WorldEventWireError::LimitExceeded),
         );
