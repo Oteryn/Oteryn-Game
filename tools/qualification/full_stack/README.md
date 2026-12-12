@@ -90,9 +90,7 @@ and [the node-boot negative cases](../node_boot/run.sh#L1335).
   Coin reservation, and the unchanged name and balance.
 - `test_character_services_delete_restore` schedules deletion, observes the
   Game-confirmed retention deadline, and restores the character to its available
-  state under its original name. DELFIX-1 tracks deletion for characters that
-  have never entered Game. This test runs as a strict expected failure, so a
-  successful deletion and restore will fail the job until the marker is removed.
+  state under its original name, using a character that has never entered Game.
 
 The Portal suite submits at most six logins. The optional client adds two.
 The HTTPS proxy and authenticated SMTP sink use a per-run CA. Failure artifacts contain redacted logs,

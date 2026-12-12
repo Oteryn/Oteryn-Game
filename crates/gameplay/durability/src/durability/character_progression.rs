@@ -295,14 +295,13 @@ impl DurabilityRoot {
             .await?
     }
 
-    /// D88: give a bootstrap-only Character (CharacterRevision one without
-    /// typed state) its initial progression, level 1 and total experience 0,
+    /// D88: give a Character with only creation and optional pre-admission
+    /// deletion transitions its initial progression, level 1 and total experience 0,
     /// exactly once.  Fenced exactly like `commit_character_experience`
     /// (recovery fence, admission relation locks, FND-04 session/lease/scope,
     /// current scope assignment and node incarnation, locked root at the
-    /// expected revision) in the same transaction as the write.  The 0009
-    /// triggers admit this row at revision one without a receipt, so the
-    /// CharacterRevision does not advance.  An existing row is never
+    /// expected revision) in the same transaction as the write. Initialization
+    /// uses the locked root revision. An existing row is never
     /// overwritten or regressed: the same binding (context, policy and reward
     /// revisions) is an idempotent no-op that returns the stored state, any
     /// other binding fails closed.  The stored state is the constant D88
@@ -403,6 +402,31 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(authority, character_id, None)
+            .await
+    }
+
+    /// A missing row returns Ok(None) only when admission may attempt initialization.
+    /// The writer rechecks eligibility under the fenced root lock.
+    pub async fn read_character_progression_for_binding(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(
+            authority,
+            fence.character_id,
+            Some(fence.expected_character_revision),
+        )
+        .await
+    }
+
+    async fn read_progression_state(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+        initialization_revision: Option<CharacterRevision>,
+    ) -> Result<Option<CharacterProgressionState>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -426,8 +450,16 @@ impl DurabilityRoot {
                         .as_ref()
                         .map(|row| decode_state(row, character_id))
                         .transpose()?;
+                    let outcome = if state.is_none()
+                        && let Some(revision) = initialization_revision
+                        && !initialization::eligible(&mut tx, character_id, revision.get()).await?
+                    {
+                        Err(CharacterProgressionError::MissingProgressionState)
+                    } else {
+                        Ok(state)
+                    };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(state))
+                    Ok(outcome)
                 })
             })
             .await?
