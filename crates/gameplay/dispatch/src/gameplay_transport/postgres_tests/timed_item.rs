@@ -284,7 +284,7 @@ fn timed_use_without_charges_never_commits_an_expiry() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("timed-use-no-charges", || {
-        scenario_with_lost_ack(false, false, Some(TimedRefusalCase::NoCharges))
+        scenario_with_lost_ack(false, true, Some(TimedRefusalCase::NoCharges))
     })
 }
 
