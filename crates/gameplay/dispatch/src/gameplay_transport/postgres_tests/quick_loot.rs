@@ -497,7 +497,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             return harness.cleanup().await;
         }
         if matches!(scenario, LootScenario::BundleFrame) {
-            use crate::durability::item_loop_move::{QuickLootCommand, QuickLootInput};
+            use crate::durability::item_loop_move::{LoopMoveRefusal, QuickLootCommand, QuickLootInput};
             use crate::foundation::{CommandId, CommandRef};
 
             let [first, second] = items.as_slice() else {
@@ -507,6 +507,11 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             let bundle = super::qn1_elemental_world_pin_fixtures::world(native, false)?;
             let bundle_frame = bundle.frame_binding_digest(world);
             assert_ne!(bundle_frame, frame_digest);
+            let sql_bundle_frame: Vec<u8> = sqlx::query_scalar(
+                "SELECT game_elemental_bundle_frame($1,$2)",
+            ).bind(sqlx::types::Uuid::from_bytes(*world.as_bytes()))
+                .bind(bundle.map_revision()).fetch_one(&harness.pool).await?;
+            assert_eq!(sql_bundle_frame, bundle_frame);
             let cell: [u8; 10] =
                 crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
                     .try_into()
@@ -527,7 +532,17 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             assert_eq!(changed.rows_affected(), 1);
             tx.commit().await?;
             let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
-            let execute = async |number, request, selected_corpse| -> TestResult<QuickLootResult> {
+            let click_wire = quick_loot_click_payload(std::num::NonZeroU64::MIN);
+            let execute = async |number, request: QuickLootRequest, selected_corpse| -> TestResult<Result<QuickLootResult, LoopMoveRefusal>> {
+                let input = if request.action == QuickLootAction::Click {
+                    QuickLootInput::Managed {
+                        command_type: COMMAND_TYPE_QUICK_LOOT,
+                        payload: &click_wire,
+                        request: Some(request),
+                    }
+                } else {
+                    QuickLootInput::Legacy(request)
+                };
                 let reply = harness.root.commit_quick_loot(
                     &permit, &authority, &harness.node, fence, &NativeItemWeights(native),
                     QuickLootCommand {
@@ -535,22 +550,30 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                         cell,
                         loop_map_revision: Some(bundle.map_revision().into()),
                         premium: true,
-                        input: QuickLootInput::Legacy(request),
+                        input,
                         selected_corpse,
                     },
-                ).await?.map_err(debug)?;
-                Ok(decode_quick_loot_result(&reply).map_err(debug)?)
+                ).await?;
+                match reply {
+                    Ok(bytes) => Ok(Ok(decode_quick_loot_result(&bytes).map_err(debug)?)),
+                    Err(refusal) => Ok(Err(refusal)),
+                }
             };
-            assert_eq!(execute(1, assign, None).await?, QuickLootResult { items: vec![] });
+            assert_eq!(execute(1, assign, None).await?, Ok(QuickLootResult { items: vec![] }));
             let click = QuickLootRequest { corpse: Some(*first), ..request(QuickLootAction::Click) };
             let clicked = QuickLootResult { items: vec![QuickLootItemResult { item: *first, accepted: true }] };
-            assert_eq!(execute(2, click, Some(*first)).await?, clicked);
-            assert_eq!(execute(2, click, Some(*first)).await?, clicked);
+            let selected = execute(2, click, Some(*first)).await?;
+            let replay = execute(2, click, Some(*first)).await?;
+            let bulk = execute(3, all, None).await?;
             assert_eq!(
-                execute(3, all, None).await?,
-                QuickLootResult { items: vec![QuickLootItemResult { item: *second, accepted: true }] },
+                (selected, replay, bulk),
+                (
+                    Ok(clicked.clone()),
+                    Ok(clicked),
+                    Ok(QuickLootResult { items: vec![QuickLootItemResult { item: *second, accepted: true }] }),
+                ),
             );
-            assert_eq!(execute(4, all, None).await?, QuickLootResult { items: vec![] });
+            assert_eq!(execute(4, all, None).await?, Ok(QuickLootResult { items: vec![] }));
             drop(permit);
             drop(owner);
             drop(authority);
