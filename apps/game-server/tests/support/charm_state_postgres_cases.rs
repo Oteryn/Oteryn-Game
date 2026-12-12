@@ -2858,3 +2858,90 @@ fn the_database_binds_charm_rows_to_one_receipt_chain() -> TestResult {
         harness.cleanup().await
     })
 }
+
+/// Compose a real paid Reset-All at the first priced level above the threshold.
+pub(super) async fn assert_paid_reset_at_level_101(admin: String) -> TestResult {
+    for entitlement in [
+        CharmSlotEntitlement::Free,
+        CharmSlotEntitlement::CharmExpansion,
+    ] {
+        let harness = Harness::create(admin.clone(), "reset_101", true).await?;
+        let result = paid_reset_at_level_101(&harness, entitlement).await;
+        harness.cleanup().await?;
+        result?;
+    }
+    Ok(())
+}
+
+async fn paid_reset_at_level_101(
+    harness: &Harness,
+    entitlement: CharmSlotEntitlement,
+) -> TestResult {
+    seed_remove_fee_items(&harness.pool).await?;
+    let mut seed = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("UPDATE game_character_progression_state SET level = 101")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_item_instances
+         SET definition_production_key = 'oteryn:item.tibia.i3043', quantity = 30
+         WHERE item_instance_id = encode($1,'hex')::uuid",
+    )
+    .bind(id(83).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+    if entitlement == CharmSlotEntitlement::CharmExpansion {
+        sqlx::query("INSERT INTO game_character_charm_expansions(character_id) VALUES (encode($1,'hex')::uuid)")
+            .bind(id(41).as_slice())
+            .execute(&harness.pool)
+            .await?;
+    }
+
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let mut facts = Facts::new(&[1000], &[("rat", 3)]);
+    facts.slots = entitlement;
+    committed(harness, &authority, 1, unlock(60, "wound"), &facts).await?;
+    let request = CharmCommandRequest {
+        occurrence: occurrence(70),
+        command: CharmCommand::ResetAll {
+            charm: charm("reset_all"),
+            fee: Box::new(charm_fee(70)),
+        },
+        catalogue_revision: "content-1".into(),
+        catalogue: catalogue(),
+    };
+    let receipt = committed(harness, &authority, 2, request.clone(), &facts).await?;
+    let fee = crate::domain::charm::reset_all_fee(101, entitlement).ok_or("Rust reset fee")?;
+    assert_eq!(
+        receipt.effect,
+        CharmCommandEffect::Reset {
+            fee_gold_units: fee
+        }
+    );
+    let replay = harness
+        .root
+        .commit_charm_command(&authority, &harness.node, fence(2)?, request, facts)
+        .await
+        .map_err(debug)?;
+    assert_eq!(replay, CharmCommandOutcome::AlreadyCommitted(receipt));
+    let stored: (i64, i64, i64) = sqlx::query_as(
+        "SELECT r.fee_gold_units, b.fee_gold_units, (SELECT count(*) FROM game_character_charm_unlocks)
+         FROM game_character_charm_receipts r JOIN game_item_fee_burns b
+           ON r.fee_transaction_id = b.transaction_id
+           AND r.character_id = b.character_id
+         WHERE r.command_kind = 4",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(stored, (i64::try_from(fee)?, i64::try_from(fee)?, 0));
+    Ok(())
+}
