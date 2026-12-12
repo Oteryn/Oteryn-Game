@@ -4,7 +4,9 @@
 use super::runtime::*;
 use crate::content::{LogicalCell, NativeEntryMovementCells};
 use crate::domain::soulpit::EncounterPhase;
-use crate::durability::activity_handoff::{ActivityReturnReason, soulpit::SoulpitMembership};
+use crate::durability::activity_handoff::{
+    ActivityRefusal, ActivityReturnReason, soulpit::SoulpitMembership,
+};
 use crate::durability::admission_journal::party_target_binding::{
     CurrentVisibleActorObservation, observe_current_visible_actor_for_source_read,
 };
@@ -507,15 +509,22 @@ async fn return_members<'a, 'f, 's>(
         let result = admission
             .return_due_activity(admitted, ActivityReturnReason::SoulpitTerminal)
             .await
-            .map_err(|_| SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity"))?;
+            .map_err(|_| {
+                SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity_failed")
+            })?;
         match result {
             NativeActivityOutcome::Committed(commit) => {
                 admission.publish_activity_commit(&commit).map_err(|_| {
                     SoulpitRuntimeError::AdapterUnavailable.at("publish_activity_commit")
                 })?
             }
-            NativeActivityOutcome::Refused(_) => {
+            NativeActivityOutcome::Refused(ActivityRefusal::NoCapacity) => {
                 return Err(SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity"));
+            }
+            NativeActivityOutcome::Refused(_) => {
+                return Err(
+                    SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity_refused")
+                );
             }
         }
     }
