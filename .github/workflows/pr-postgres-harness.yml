@@ -24,14 +24,14 @@ on:
     # Drafts are still being authored; the harness runs once the PR is ready.
     # `edited` covers a retarget into main (staging -> main); other edits only
     # mirror the latest heavy-gate of the head.
-    types: [opened, reopened, synchronize, ready_for_review, labeled, edited]
+    types: [opened, reopened, synchronize, ready_for_review, labeled, unlabeled, edited]
 
 permissions: {}
 
 concurrency:
   # Adding any other label or editing anything but the base must not cancel a
   # running harness, so those (skipped) runs get a group of their own.
-  group: pr-postgres-harness-${{ github.event.pull_request.number }}${{ ((github.event.action == 'labeled' && github.event.label.name != 'heavy-tests') || (github.event.action == 'edited' && github.event.changes.base == null)) && format('-label-{0}', github.run_id) || '' }}
+  group: pr-postgres-harness-${{ github.event.pull_request.number }}${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'heavy-tests') || (github.event.action == 'edited' && github.event.changes.base == null)) && format('-label-{0}', github.run_id) || '' }}
   # The standing staging -> main promotion PR moves faster than one harness run:
   # its run finishes and the newest push waits as the one pending run.
   cancel-in-progress: ${{ github.event.pull_request.head.ref != 'staging' || github.event.pull_request.head.repo.full_name != github.repository }}
@@ -69,7 +69,7 @@ jobs:
     if: >-
       github.event.pull_request.draft == false
       && contains(github.event.pull_request.labels.*.name, 'heavy-tests')
-      && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests')
+      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests')
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -365,7 +365,7 @@ jobs:
       github.event.pull_request.draft == false
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && contains(github.event.pull_request.labels.*.name, 'node-boot')
-      && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
+      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -478,7 +478,7 @@ jobs:
       && github.event.pull_request.draft == false
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && contains(github.event.pull_request.labels.*.name, 'node-boot')
-      && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
+      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     # W20a's natural day and W20b's light decay run serially for almost two hours.
@@ -674,7 +674,7 @@ jobs:
       && github.event.pull_request.draft == false
       && github.event.pull_request.user.login != 'dependabot[bot]'
       && contains(github.event.pull_request.labels.*.name, 'node-boot')
-      && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
+      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'node-boot')
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -749,7 +749,7 @@ jobs:
           SCOPE_RESULT: ${{ needs.unlabelled_scope.result }}
           SCOPE_PACKAGES: ${{ needs.unlabelled_scope.outputs.packages }}
           IS_HEAVY: ${{ github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'heavy-tests') }}
-          IS_REAL_RUN: ${{ (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests') && (github.event.action != 'edited' || github.event.changes.base != null) }}
+          IS_REAL_RUN: ${{ github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests') && (github.event.action != 'edited' || github.event.changes.base != null) }}
           PREPARE_RESULT: ${{ needs.prepare.result }}
           EMPTY_SCOPE: ${{ needs.prepare.outputs.empty }}
           PG_AFFINITY: ${{ needs.prepare.outputs.pg_affinity }}
@@ -931,6 +931,7 @@ jobs:
     steps:
       - name: Republish heavy-gate after in-flight mirrors
         env:
+          WAS_LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'heavy-tests') }}
           GATE_RESULT: ${{ needs.heavy_gate.result }}
           IS_REAL: ${{ needs.prepare.result != 'skipped' }}
           IS_ELIGIBLE: ${{ github.event.pull_request.draft == false }}
@@ -968,6 +969,10 @@ jobs:
           }
           echo "heavy_gate result: $GATE_RESULT"
           live_labels=$(gh api "repos/$REPOSITORY/issues/$PR_NUMBER/labels" --paginate --jq '.[].name')
+          if [[ "$WAS_LABELLED" == 'true' ]] && ! grep -Fxq 'heavy-tests' <<< "$live_labels"; then
+            echo 'heavy-tests was removed; the unlabelled scope check must qualify this head.'
+            exit 1
+          fi
           if [[ "$IS_ELIGIBLE" != 'true' ]] || ! grep -Fxq 'heavy-tests' <<< "$live_labels"; then
             test "$GATE_RESULT" = 'success'
             exit
@@ -989,5 +994,7 @@ jobs:
             done
           fi
           conclusion=$(real_verdict)
+          # A removal can finish while this run waits for mirrors.
+          gh api "repos/$REPOSITORY/issues/$PR_NUMBER/labels" --paginate --jq '.[].name' | grep -Fx 'heavy-tests'
           echo "Newest real heavy-gate on this head: $conclusion"
           test "$conclusion" = 'success'

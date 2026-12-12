@@ -635,14 +635,14 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                 self.assertIn("still running", result.stdout)
 
     def run_reconcile(self, *, worlds, gate_result="success", is_real="true", eligible="true",
-                      labels=("heavy-tests",), labels_exit=0):
+                      labels=("heavy-tests",), labels_exit=0, labelled="false"):
         script = step_script(WORKFLOW, "Republish heavy-gate after in-flight mirrors")
         self.assertNotIn("${{", script)
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             env = self.gh_env(directory, worlds=worlds, labels=labels, labels_exit=labels_exit)
             result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={
                 **env, "GATE_RESULT": gate_result, "IS_REAL": is_real, "IS_ELIGIBLE": eligible,
-                "GITHUB_RUN_ID": "70",
+                "GITHUB_RUN_ID": "70", "WAS_LABELLED": labelled,
             }, text=True, capture_output=True)
             counter = Path(env["WORLD_COUNTER"])
             listings = int(counter.read_text()) if counter.exists() else 0
@@ -693,6 +693,13 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         result, _ = self.run_reconcile(worlds=[[]], labels_exit=1)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_label_removal_rechecks_scope_and_rejects_stale_success(self):
+        self.assertIn("labeled, unlabeled, edited]", self.text)
+        self.assertIn("github.event.action != 'unlabeled'", self.job)
+        self.assertNotEqual(self.run_gate(heavy="false", packages='["server"]').returncode, 0)
+        result, _ = self.run_reconcile(worlds=[[]], labels=(), labelled="true")
+        self.assertNotEqual(result.returncode, 0)
+
     def test_reconcile_job_contract(self):
         job = indented_yaml_mapping_block(self.text, "heavy_gate_reconcile", 2)
         self.assertIsNotNone(job)
@@ -722,6 +729,8 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             (False, "owner", ["heavy-tests"], "synchronize", "", True, True),
             (False, "owner", ["heavy-tests"], "labeled", "heavy-tests", True, True),
             (False, "owner", ["heavy-tests"], "labeled", "bug", True, False),
+            (False, "owner", ["heavy-tests"], "unlabeled", "bug", True, False),
+            (False, "owner", [], "unlabeled", "heavy-tests", False, False),
             (True, "owner", ["heavy-tests"], "opened", "", False, True),
             (False, "dependabot[bot]", ["heavy-tests"], "opened", "", True, True),
             (False, "owner", [], "opened", "", False, True),
@@ -1186,7 +1195,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         )
         self.assertIn(
             "  group: pr-postgres-harness-${{ github.event.pull_request.number }}"
-            "${{ ((github.event.action == 'labeled' && github.event.label.name != 'heavy-tests')"
+            "${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'heavy-tests')"
             " || (github.event.action == 'edited' && github.event.changes.base == null))"
             " && format('-label-{0}', github.run_id) || '' }}\n", concurrency,
         )
