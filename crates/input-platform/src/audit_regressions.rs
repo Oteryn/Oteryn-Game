@@ -222,64 +222,72 @@ fn chord_violations() -> Result<bool, Box<dyn Error>> {
             if held & required != required {
                 continue;
             }
-            let modifiers = Modifiers::from_bits((held % 16) as u8)?;
-            let atoms = keys
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| required & (1 << index) != 0)
-                .map(|(_, code)| KeyCode::new(*code).map(InputAtom::Key))
-                .collect::<Result<Vec<_>, _>>()?;
-            let order = (0..keys.len())
-                .cycle()
-                .skip(held as usize % keys.len())
-                .take(keys.len());
-            let (before, required_order): (Vec<_>, Vec<_>) = order
-                .filter(|index| held & (1 << index) != 0)
-                .partition(|index| required & (1 << index) == 0);
-            let mut bindings = vec![Binding::new(
-                context.clone(),
-                InputChord::new(modifiers, atoms)?,
-                action.clone(),
-                RepeatPolicy::Ignore,
-            )];
-            for index in 0..keys.len() {
-                if required & (1 << index) == 0 {
-                    bindings.push(Binding::new(
-                        context.clone(),
-                        InputChord::new(
-                            modifiers,
-                            vec![InputAtom::Key(KeyCode::new(keys[index])?)],
-                        )?,
-                        decoy.clone(),
-                        RepeatPolicy::Ignore,
-                    ));
-                }
-            }
-            let map = BindingMap::new(
-                vec![ContextDefinition::new(
+            for bits in [0, 1 + (held % 15) as u8] {
+                let modifiers = Modifiers::from_bits(bits)?;
+                let atoms = keys
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| required & (1 << index) != 0)
+                    .map(|(_, code)| KeyCode::new(*code).map(InputAtom::Key))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let order = (0..keys.len())
+                    .cycle()
+                    .skip(held as usize % keys.len())
+                    .take(keys.len());
+                let (before, required_order): (Vec<_>, Vec<_>) = order
+                    .filter(|index| held & (1 << index) != 0)
+                    .partition(|index| required & (1 << index) == 0);
+                let mut bindings = vec![Binding::new(
                     context.clone(),
-                    ContextKind::Global,
-                    0,
-                )],
-                bindings,
-                &[],
-            )?;
-            let mut router = InputRouter::new(map);
-            let mut events = Vec::new();
-            for index in before.into_iter().chain(required_order) {
-                events = router.process(&NormalizedInputEvent::Key {
-                    code: KeyCode::new(keys[index])?,
-                    state: oteryn_input_actions::ButtonState::Pressed,
-                    modifiers,
-                    repeat: false,
-                });
-            }
-            if held != required && events.is_empty() {
-                missing = true;
-            } else {
-                assert_eq!(events.len(), 1, "held={held:b} required={required:b}");
-                assert_eq!(events[0].action(), &action);
-                assert_eq!(events[0].phase(), ActionPhase::Started);
+                    InputChord::new(modifiers, atoms)?,
+                    action.clone(),
+                    RepeatPolicy::Ignore,
+                )];
+                // Vary which unrelated single-key bindings are present.
+                let decoys = required.wrapping_mul(17) ^ held.rotate_right(3);
+                for (index, code) in keys.iter().copied().enumerate() {
+                    if required & (1 << index) == 0 && decoys & (1 << index) != 0 {
+                        bindings.push(Binding::new(
+                            context.clone(),
+                            InputChord::new(modifiers, vec![InputAtom::Key(KeyCode::new(code)?)])?,
+                            decoy.clone(),
+                            RepeatPolicy::Ignore,
+                        ));
+                    }
+                }
+                let map = BindingMap::new(
+                    vec![ContextDefinition::new(
+                        context.clone(),
+                        ContextKind::Global,
+                        0,
+                    )],
+                    bindings,
+                    &[],
+                )?;
+                let mut router = InputRouter::new(map);
+                let mut events = Vec::new();
+                let presses = before.into_iter().chain(required_order);
+                let press_count = held.count_ones() as usize;
+                for (position, index) in presses.enumerate() {
+                    events = router.process(&NormalizedInputEvent::Key {
+                        code: KeyCode::new(keys[index])?,
+                        state: oteryn_input_actions::ButtonState::Pressed,
+                        modifiers,
+                        repeat: false,
+                    });
+                    if position + 1 < press_count {
+                        assert!(events.iter().all(|event| event.action() != &action));
+                    }
+                }
+                assert_eq!(router.held_inputs().len(), press_count);
+                assert_eq!(router.modifiers(), modifiers);
+                if held != required && events.is_empty() {
+                    missing = true;
+                } else {
+                    assert_eq!(events.len(), 1, "held={held:b} required={required:b}");
+                    assert_eq!(events[0].action(), &action);
+                    assert_eq!(events[0].phase(), ActionPhase::Started);
+                }
             }
         }
     }
@@ -290,7 +298,13 @@ fn unmapped_violations() -> Result<bool, Box<dyn Error>> {
     let mut reset = false;
     for bits in 1..16 {
         let modifiers = Modifiers::from_bits(bits)?;
-        for code in [None, Some(u16::MAX), Some(0)] {
+        for code in [
+            None,
+            Some(0),
+            Some(oteryn_input_actions::MAX_KEY_CODE + 1),
+            Some(u16::MAX / 2),
+            Some(u16::MAX),
+        ] {
             for state in [Pressed, Released] {
                 let mut adapter = InputPlatformAdapter::new();
                 let mut router = router(modifiers)?;
@@ -310,7 +324,9 @@ fn unmapped_violations() -> Result<bool, Box<dyn Error>> {
                 if events == [NormalizedInputEvent::DeviceLost] {
                     assert_eq!(actions.len(), 1);
                     assert_eq!(actions[0].phase(), ActionPhase::Cancelled);
+                    assert_eq!(adapter.modifiers()?, Modifiers::NONE);
                     assert_eq!(router.modifiers(), Modifiers::NONE);
+                    assert!(router.held_inputs().is_empty());
                     reset = true;
                 } else {
                     assert!(actions.is_empty());
