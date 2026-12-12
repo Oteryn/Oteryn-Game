@@ -51,6 +51,20 @@ KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
 class ReadyActivationTests(unittest.TestCase):
+    local_query = """
+import os
+import sqlite3
+import sys
+
+bindings = dict(arg.split('=', 1) for arg in sys.argv[1:] if '=' in arg)
+query = sys.stdin.read()
+db = sqlite3.connect(':memory:')
+db.executescript(os.environ['FIXTURE_SETUP'])
+for key, value in bindings.items():
+    query = query.replace(f":'{key}'::uuid", f":{key}")
+print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
+"""
+
     def check_ready(self, extra_log='', setup=None):
         start = '  await_log "event=readiness .*ready=true" 60'
         end = '  if [[ -n "$w19a" ]]; then'
@@ -67,6 +81,10 @@ class ReadyActivationTests(unittest.TestCase):
                     if [[ -z "$FIXTURE_SETUP" ]]; then
                         cat >/dev/null
                         printf 't\n'
+                    elif [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
+                        # The workflow self-tests run before PostgreSQL starts.
+                        # Exercise the same predicate and psql bindings on SQLite.
+                        python3 -c "$LOCAL_QUERY" "$@"
                     else
                         { printf '%s\n' "$FIXTURE_SETUP"; cat; } |
                             psql -XAtq -v ON_ERROR_STOP=1 "$OTERYN_TEST_POSTGRES_ADMIN_URL" "$@"
@@ -74,7 +92,7 @@ class ReadyActivationTests(unittest.TestCase):
                 }
                 ready_stage() {
                 ''' + section(start, end) + '}\nready_stage',
-                {'node_log': str(log), 'FIXTURE_SETUP': setup or '',
+                {'node_log': str(log), 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
             )
@@ -90,8 +108,6 @@ class ReadyActivationTests(unittest.TestCase):
         )
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
-    @unittest.skipUnless(os.environ.get('OTERYN_TEST_POSTGRES_ADMIN_URL'),
-                         'requires a disposable PostgreSQL admin route')
     def test_ready_requires_activation_for_exact_world_and_channel(self):
         setup = '''
             CREATE TEMP TABLE game_content_activations (world_id uuid, channel_id uuid);
@@ -103,7 +119,8 @@ class ReadyActivationTests(unittest.TestCase):
         self.assertNotEqual(denied.returncode, 0, denied.stdout)
         self.assertIn('no content activation for the ready World and Channel', denied.stdout)
         accepted = self.check_ready(setup=setup + '''
-            INSERT INTO game_content_activations VALUES (:'world'::uuid, :'channel'::uuid);
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
         ''')
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
