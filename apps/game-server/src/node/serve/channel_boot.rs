@@ -620,7 +620,7 @@ fn optional_template_refusal<'a>(
 #[cfg(test)]
 mod activity_template_tests {
     #[test]
-    fn missing_soul_war_hook_is_an_optional_template_diagnostic() {
+    fn missing_soul_war_hook_is_an_optional_template_diagnostic() -> Result<(), String> {
         use crate::content::bosses::activity_template::{
             ActivityTemplateDiagnostic, ActivityTemplateRefusal,
         };
@@ -634,7 +634,8 @@ mod activity_template_tests {
             super::report_activity_template_refusals(vec![refusal], oteryn_error_codes::emit);
         });
         assert_eq!(lines.len(), 1);
-        let diagnostic = oteryn_error_codes::parse_line(&lines[0]).expect("activity diagnostic");
+        let diagnostic = oteryn_error_codes::parse_line(&lines[0])
+            .map_err(|error| format!("activity diagnostic: {error:?}"))?;
         assert_eq!(diagnostic.event, "activity_template");
         assert!(
             diagnostic.code.is_none(),
@@ -646,5 +647,6 @@ mod activity_template_tests {
                 r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#
             ),
         );
+        Ok(())
     }
 }
