@@ -979,12 +979,22 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, YASIR, Some(source_position)).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    // One open source per Character on each account it belongs to: after a
+                    // Bazaar transfer the new account earns its own award.
+                    let account: sqlx::types::Uuid = sqlx::query_scalar(
+                        "SELECT account_id FROM game_character_roots \
+                          WHERE character_id = encode($1,'hex')::uuid",
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    let source = [fence.character_id.as_bytes().as_slice(), account.as_bytes()].concat();
                     grant_missing(
                         &mut tx,
                         fence.character_id,
                         &npc_trade_achievement::keys(YASIR),
                         npc_trade_achievement::OPEN_SOURCE_KIND,
-                        fence.character_id.as_bytes(),
+                        &source,
                     )
                     .await?;
                     tx.commit(deadline).await?;
