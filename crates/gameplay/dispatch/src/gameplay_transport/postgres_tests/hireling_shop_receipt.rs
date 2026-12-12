@@ -18,3 +18,12 @@ fn hireling_shop_buy_checks_weight_at_exact_capacity() -> TestResult {
     }
     run_case(Case::BuyWeight)
 }
+
+#[test]
+fn hireling_shop_buy_uses_trader_stack() {
+    use super::hireling_lifecycle_fixtures::scenario_stack;
+    use super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES;
+
+    assert_eq!(scenario_stack(Case::Trader), LARGE_STACK_BYTES);
+    assert_eq!(scenario_stack(Case::BuyWeight), LARGE_STACK_BYTES);
+}
