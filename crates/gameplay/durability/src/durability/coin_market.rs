@@ -53,6 +53,7 @@ pub struct Pending {
     pub operation: String,
     pub request: PlatformRequest,
     reservation_attempt: Option<String>,
+    refund_due: bool,
 }
 impl DurabilityRoot {
     pub fn coin_owner(
@@ -110,7 +111,7 @@ impl CoinOwner {
             .await
     }
     pub async fn pending(&self) -> Result<Option<Pending>> {
-        self.run(|tx, id| {
+        let pending = self.run(|tx, id| {
             Box::pin(async move {
                 let row = sqlx::query(
                     "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
@@ -118,7 +119,7 @@ impl CoinOwner {
                    FROM game_coin_operations
                   WHERE world_id=$1::uuid AND next_attempt<=clock_timestamp()
                     AND (phase=0 OR (phase=2 AND kind='reserve' AND held_gold>0))
-                  ORDER BY created_at,operation_id LIMIT 1",
+                  ORDER BY next_attempt,created_at,operation_id LIMIT 1",
                 )
                 .bind(&id.world)
                 .fetch_optional(&mut *tx)
@@ -127,29 +128,35 @@ impl CoinOwner {
                     return Ok(None);
                 };
                 let mut pending = pending_of(&row)?;
-                if row.try_get::<i16, _>("phase")? == 2 {
-                    finish::refund_fee(tx, &id.world, &pending.operation).await?;
-                    return Ok(None);
-                }
-                if matches!(pending.request, PlatformRequest::Reserve { .. }) {
-                    // A deadline permits another try, never disposal of the older attempt.
-                    // Both inline and background workers commit a token before sending.
-                    pending.reservation_attempt = Some(
-                        sqlx::query_scalar(
-                            "WITH attempt AS (SELECT game_character_uuid_v7() AS token)
+                // Every attempt moves behind work already due, even if the worker
+                // crashes or committing the receipt (or local refund) fails.
+                pending.reservation_attempt = sqlx::query_scalar(
+                    "WITH attempt AS (SELECT CASE WHEN $2 THEN game_character_uuid_v7() END AS token)
                      UPDATE game_coin_operations
                         SET next_attempt=clock_timestamp()+interval '10 seconds',
-                            reservation_attempts=CASE WHEN reservation_attempts IS NOT NULL
-                                THEN array_append(reservation_attempts, token) END
+                            reservation_attempts=CASE
+                                WHEN token IS NULL THEN reservation_attempts
+                                WHEN reservation_attempts IS NOT NULL THEN array_append(reservation_attempts, token) END
                        FROM attempt WHERE operation_id=$1::uuid RETURNING token::text",
-                        )
-                        .bind(&pending.operation)
-                        .fetch_one(tx)
-                        .await?,
-                    );
-                }
+                )
+                .bind(&pending.operation)
+                .bind(!pending.refund_due && matches!(pending.request, PlatformRequest::Reserve { .. }))
+                .fetch_one(tx)
+                .await?;
                 Ok(Some(pending))
             })
+        }).await?;
+        match pending {
+            Some(p) if p.refund_due => {
+                self.refund_fee(p.operation).await?;
+                Ok(None)
+            }
+            other => Ok(other),
+        }
+    }
+    async fn refund_fee(&self, operation: String) -> Result<()> {
+        self.run(move |tx, id| {
+            Box::pin(async move { finish::refund_fee(tx, &id.world, &operation).await })
         })
         .await
     }
@@ -219,10 +226,7 @@ impl CoinOwner {
         // Commit the refusal before attempting the credit. A full bank or crash
         // leaves only a local fee refund due, never another Platform reservation.
         if let Some(operation) = refund {
-            self.run(move |tx, id| {
-                Box::pin(async move { finish::refund_fee(tx, &id.world, &operation).await })
-            })
-            .await?;
+            self.refund_fee(operation).await?;
         }
         Ok(())
     }
@@ -288,6 +292,7 @@ fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
         operation,
         request,
         reservation_attempt: None,
+        refund_due: r.try_get::<i16, _>("phase")? == 2,
     })
 }
 fn uuid(bytes: &[u8]) -> Result<String> {
