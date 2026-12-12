@@ -24,9 +24,14 @@ impl Settlements {
 struct Projection {
     id: Option<ExchangeId>,
     settlements: Arc<Settlements>,
+    decoder: Option<ExchangeReplyDecoder>,
 }
 
 impl ExchangeProjection for Projection {
+    fn reply_decoder(&self) -> Option<ExchangeReplyDecoder> {
+        self.decoder
+    }
+
     fn reserve(&mut self, _: &mut Mailbox, id: ExchangeId) -> bool {
         self.id = Some(id);
         true
@@ -408,5 +413,108 @@ fn f_fifo_read_rearms_with_a_fresh_marker_after_refusal() -> Result<(), TestErro
     let fresh = take(&outbox, commands.try_recv()?).ok_or("dequeue rearmed read")?;
     assert_ne!(fresh.id, id);
     assert_eq!(settlements.snapshot(), [ExchangeOutcome::Rearmed(fresh.id)]);
+    Ok(())
+}
+
+#[test]
+fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_replies()
+-> Result<(), TestError> {
+    use ExchangeSlot as Slot;
+    use oteryn_session::CommandStatus;
+    use proptest::{
+        collection::vec,
+        prelude::*,
+        test_runner::{Config, TestRunner},
+    };
+
+    let slots = [
+        Slot::Stash,
+        Slot::Party,
+        Slot::Gift,
+        Slot::Highscores,
+        Slot::ServerInfo,
+        Slot::Returner,
+        Slot::CyclopediaMap,
+        Slot::Subarea,
+        Slot::Modal,
+        Slot::ChannelSwitch,
+        Slot::Training,
+        Slot::House,
+        Slot::Spellbook,
+        Slot::Proficiency,
+        Slot::CharacterAchievements,
+        #[cfg(bevy_shell)]
+        Slot::ManagedMove,
+    ];
+    let decoders = slots
+        .into_iter()
+        .map(|slot| {
+            feature_decoders::for_slot(slot)
+                .map(|decoder| (format!("{slot:?}"), decoder))
+                .ok_or("missing registered decoder")
+        })
+        .chain([Ok((
+            "Support".into(),
+            feature_decoders::support_ack as ExchangeReplyDecoder,
+        ))])
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut runner = TestRunner::new(Config {
+        cases: 64,
+        failure_persistence: None,
+        ..Config::default()
+    });
+    runner.run(&(any::<u8>(), vec(any::<u8>(), 0..256), any::<bool>()), |(selector, bytes, selected)| {
+        for (name, decoder) in &decoders {
+            let result = (|| -> Result<(), TestError> {
+                let (link, mut commands, outbox) = play_channel();
+                let command = FeatureCommand {
+                    capability: if name == "Stash" { oteryn_client_runtime::stash::stash::CAPABILITY_STASH_V1 } else { 42 },
+                    kind: match name.as_str() {
+                        "Stash" => oteryn_client_runtime::stash::stash::COMMAND_TYPE_STASH_INTENT,
+                        "Party" => oteryn_session::party::COMMAND_TYPE_PARTY_QUERY,
+                        "Subarea" => oteryn_session::COMMAND_TYPE_SUBAREA_QUERY,
+                        "Returner" => oteryn_session::daily_reward::returner::QUERY,
+                        "Spellbook" => oteryn_client_runtime::spell_catalog::spellbook_details::COMMAND_TYPE_SPELLBOOK_QUERY,
+                        "Proficiency" => oteryn_session::weapon_proficiency::COMMAND_TYPE_PROFICIENCY_BROWSE,
+                        _ => u32::from(selector),
+                    },
+                    payload: vec![],
+                };
+                let settlements = Arc::new(Settlements::default());
+                for (id, status, payload) in [
+                    (1, CommandStatus::Accepted, bytes.clone()),
+                    (2, CommandStatus::DuplicateReplay, bytes.clone()),
+                    (3, CommandStatus::Rejected, vec![1]),
+                ] {
+                    let projection = Projection {
+                        decoder: (id != 3).then_some(*decoder),
+                        settlements: Arc::clone(&settlements),
+                        ..Projection::default()
+                    };
+                    let exchange_id = lock(&link.mailbox).register_fifo_exchange(&link.commands, ExchangeRequest {
+                        kind: ExchangeKind::Read,
+                        command: ExchangeCommand::Feature(command.clone()),
+                        stamp: None,
+                        recovery: None,
+                        projection: Box::new(projection),
+                    }).ok_or("reserve feature exchange")?;
+                    let exchange = take(&outbox, commands.try_recv()?).ok_or("take feature exchange")?;
+                    assert_eq!(exchange.id, exchange_id);
+                    assert!(exchange.progress.fixture_first_write(command.kind, id));
+                    let reply = GatedCommandResult { command_id: id, server_sequence: id, status, payload };
+                    let decoded = exchange.decode_feature_reply(&command, reply.clone(), &|_| selected);
+                    outbox.hold_registered_reply(exchange_id, Ok(decoded))?;
+                    let (ended, child) = outbox.publish_exchange_reply_and_next(exchange_id);
+                    assert!(!ended && child.is_none());
+                    let duplicate = exchange.decode_feature_reply(&command, reply, &|_| selected);
+                    outbox.hold_registered_reply(exchange_id, Ok(duplicate))?;
+                    assert_eq!(settlements.snapshot().len(), id as usize);
+                }
+                Ok(())
+            })();
+            prop_assert!(result.is_ok(), "{name}: {result:?}");
+        }
+        Ok(())
+    }).map_err(|error| format!("{error}"))?;
     Ok(())
 }

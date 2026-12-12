@@ -75,6 +75,7 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Secu
 winit.workspace = true
 
 [dev-dependencies]
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets", features = ["test-support"] }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }

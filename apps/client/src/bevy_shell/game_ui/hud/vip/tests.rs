@@ -376,3 +376,113 @@ fn vip_native_checkbox_uses_typed_value_change_and_missing_edit_metadata_is_not_
 }
 
 include!("presentation_cases.rs");
+
+#[test]
+fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
+    use crate::bevy_shell::{
+        game_ui,
+        owner::{ActivePlay, Phase},
+    };
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+    use proptest::{
+        collection::vec,
+        prelude::*,
+        test_runner::{Config, TestRunner},
+    };
+
+    let mut runner = TestRunner::new(Config {
+        cases: 12,
+        failure_persistence: None,
+        ..Config::default()
+    });
+    runner.run(&vec((any::<u8>(), any::<i16>(), any::<bool>()), 64), |frames| {
+        let result = (|| -> TestResult {
+            let (link, mut commands, outbox) = crate::play::play_channel();
+            let mut owner = HostOwner::new(None)?;
+            owner.phase = Phase::Playing;
+            owner.play = Some(ActivePlay {
+                link,
+                view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+            });
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+                .init_asset::<Image>()
+                .insert_non_send(owner)
+                .init_resource::<game_ui::viewport::WorldViewport>()
+                .init_resource::<crate::bevy_shell::scene::SceneCache>()
+                .add_plugins((
+                    bevy::input::InputPlugin,
+                    oteryn_client_ui_bevy::GlobalUiPlugin,
+                    bevy::input_focus::tab_navigation::TabNavigationPlugin,
+                ))
+                .add_systems(Startup, (crate::bevy_shell::ui::setup, game_ui::setup).chain())
+                .add_systems(Update, game_ui::project);
+            game_ui::pointer_layout::install(&mut app, UVec2::new(1024, 720));
+            crate::bevy_shell::ui::window_layout::install(&mut app);
+            crate::bevy_shell::window_drag::install(&mut app);
+            game_ui::install(&mut app);
+
+            let handle = 99.try_into()?;
+            publish(&outbox, CONTACTS, 1, VipPresenceStatus::Online);
+            app.update();
+            assert!(control(&mut app, |action| matches!(action, Action::Add)).is_ok());
+            for (frame, (action, coordinate, flag)) in frames.into_iter().enumerate() {
+                match action % 6 {
+                    0 => publish(&outbox, CONTACTS, frame as u64 + 2, if flag {
+                        VipPresenceStatus::Online
+                    } else {
+                        VipPresenceStatus::Offline
+                    }),
+                    1 => {
+                        if let Ok(entity) = control(&mut app, |action| {
+                            matches!(action, Action::Edit(73)) && flag || matches!(action, Action::Add) && !flag
+                        }) {
+                            app.world_mut().trigger(Activate { entity });
+                        }
+                    }
+                    2 => {
+                        if set_text(&mut app, &format!("contact {coordinate}")).is_ok()
+                            && let Ok(entity) = control(&mut app, |action| matches!(action, Action::Save(_) | Action::Cancel(_)))
+                        {
+                            app.world_mut().trigger(Activate { entity });
+                        }
+                    }
+                    3 => crate::play::PlayLink::bevy_items_fixture(&outbox, None, Some(ContainerViews {
+                        views: if flag {
+                            vec![ContainerView {
+                                view_id: 1,
+                                container_handle: handle,
+                                parent_handle: None,
+                                capacity: 20,
+                                entries: vec![],
+                                browse: None,
+                            }]
+                        } else {
+                            vec![]
+                        }
+                    }), true, true),
+                    4 => {
+                        let world = app.world_mut();
+                        let mut windows = world.query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>();
+                        windows.single_mut(world)?.position = bevy::window::WindowPosition::At(
+                            IVec2::new(i32::from(coordinate), i32::from(coordinate) / 2)
+                        );
+                    }
+                    _ => {
+                        let world = app.world_mut();
+                        let mut rows = world.query_filtered::<Entity, With<Row>>();
+                        if let Some(entity) = rows.iter(world).next() {
+                            world.entity_mut(entity).despawn();
+                        }
+                    }
+                }
+                app.update();
+                while commands.try_recv().is_ok() {}
+            }
+            Ok(())
+        })();
+        prop_assert!(result.is_ok(), "{result:?}");
+        Ok(())
+    }).map_err(|error| format!("{error}"))?;
+    Ok(())
+}
