@@ -2860,7 +2860,10 @@ fn the_database_binds_charm_rows_to_one_receipt_chain() -> TestResult {
 }
 
 /// Compose a real paid Reset-All at the first priced level above the threshold.
-#[allow(dead_code, reason = "Only the auto-mounted authority suite calls this shared fixture")]
+#[allow(
+    dead_code,
+    reason = "Only the auto-mounted authority suite calls this shared fixture"
+)]
 pub(super) async fn assert_paid_reset_at_level_101(admin: String) -> TestResult {
     for entitlement in [
         CharmSlotEntitlement::Free,
