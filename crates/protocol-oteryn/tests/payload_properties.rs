@@ -50,7 +50,7 @@ proptest! {
         codec(
             container_sort::Request { view, key, descending, recursive },
             view <= 15,
-            |value| Some(value.encode().to_vec()),
+            |value| value.encode().map(|bytes| bytes.to_vec()),
             container_sort::Request::decode,
         )?;
     }

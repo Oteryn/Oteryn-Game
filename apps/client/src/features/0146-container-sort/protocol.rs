@@ -13,12 +13,11 @@ pub(in crate::play) fn command(panel: &Panel, _: Intent) -> Result<FeatureComman
             .parse()
             .map_err(|_| tr!("Enter numeric sort options"))?;
     }
-    let request =
-        wire::Request::decode(&bytes).ok_or(tr!("Choose view 0-15, key 1-4 and flags 0-1"))?;
+    wire::Request::decode(&bytes).ok_or(tr!("Choose view 0-15, key 1-4 and flags 0-1"))?;
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_CONTAINER_SORT_V1,
         kind: wire::COMMAND_TYPE_CONTAINER_SORT,
-        payload: request.encode().to_vec(),
+        payload: bytes.to_vec(),
     })
 }
 

@@ -375,7 +375,10 @@ fn tool_activate(
                 descending,
                 recursive,
             };
-            for (index, value) in request.encode().into_iter().enumerate() {
+            let Some(bytes) = request.encode() else {
+                return;
+            };
+            for (index, value) in bytes.into_iter().enumerate() {
                 play.link.container_sort_edit(index, value.to_string());
             }
             play.link

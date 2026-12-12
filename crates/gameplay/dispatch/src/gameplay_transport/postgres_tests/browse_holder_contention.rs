@@ -312,7 +312,7 @@ async fn sort_with_busy_browse_refresh(
             descending: false,
             recursive: false,
         };
-        send(&mut client, 3, COMMAND_TYPE_CONTAINER_SORT, &sort.encode()).await?;
+        send(&mut client, 3, COMMAND_TYPE_CONTAINER_SORT, &sort.encode().ok_or("valid sort request")?).await?;
         {
             let result = command_result(&mut client, 3);
             tokio::pin!(result);
