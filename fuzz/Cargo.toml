@@ -1,0 +1,29 @@
+[package]
+name = "oteryn-protocol-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+oteryn-protocol-oteryn = { path = "../crates/protocol-oteryn", features = ["decoder-fuzz"] }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "client_decoder"
+path = "fuzz_targets/client_decoder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_decoder"
+path = "fuzz_targets/server_decoder.rs"
+test = false
+doc = false
+bench = false

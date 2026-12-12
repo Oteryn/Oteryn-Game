@@ -399,8 +399,8 @@ fn observer_round_trip(v: &Values) -> std::result::Result<(), TestCaseError> {
         SpectateMessage::GrantSet(Audience::Contacts),
         SpectateMessage::GrantRevoke,
         SpectateMessage::TargetState {
-            active: v.counter % 2 == 0,
-            count: if v.counter % 2 == 0 {
+            active: v.counter.is_multiple_of(2),
+            count: if v.counter.is_multiple_of(2) {
                 (v.number % 51) as u8
             } else {
                 0

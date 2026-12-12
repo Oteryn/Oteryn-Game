@@ -13,14 +13,19 @@ build = "build.rs"
 category = "protocol-oteryn"
 release-role = "production"
 
+[features]
+decoder-fuzz = []
+
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true
+syn.workspace = true
 
 [dev-dependencies]
+allocation-counter = "=0.8.1"
 proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 oteryn-test-support = { version = "=0.1.0", path = "../test-support" }
 serde_json.workspace = true
