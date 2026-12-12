@@ -2,6 +2,7 @@
 //! Canary `Game::playerMoveCreature` order: movability, throw range, adjacency, zones, room.
 //! A refusal returns before any position commit, so nothing moves.
 use super::*;
+use super::actor_spell::ChannelSpellStates;
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::durability::native_world_items::SpellGroundTarget;
 use crate::durability::spell_item_transaction::{
