@@ -360,16 +360,23 @@ WORK=.
         def regions(value):
             return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
 
+        def cell(position):
+            return position['x'], position['y'], position['floor']
+
+        # Unrelated teleports share these regions, including on other floors.
+        expected = {
+            ((32345, 32168, 12), (33459, 31499, 13)),
+            ((33426, 31741, 13), (33553, 31624, 13)),
+            ((33567, 31538, 10), (33621, 31427, 10)),
+        }
         transitions = set()
         for path in (HERE.parents[2] / 'content/world/transitions').glob('teleports-*.json'):
             for record in json.loads(path.read_text())['records']:
                 declaration = record['declaration']
-                source, destination = declaration['from'], declaration['to']
-                transitions.add(((source['x'] // 256, source['y'] // 256),
-                                 (destination['x'] // 256, destination['y'] // 256)))
+                transitions.add((cell(declaration['from']), cell(declaration['to'])))
 
-        route = ((126, 125), (130, 123), (131, 123), (131, 122))
-        self.assertTrue(all(edge in transitions for edge in zip(route, route[1:])))
+        self.assertLessEqual(expected, transitions)
+        required_regions = {(x // 256, y // 256) for edge in expected for x, y, _ in edge}
         script = 'set -Eeuo pipefail\n' + ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
         for profile in ('town', 'quests'):
             with self.subTest(profile=profile):
@@ -382,7 +389,7 @@ WORK=.
                     'OTERYN_E2E_ROW_BATCH': '22:1',
                 })
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertLessEqual(set(route), regions(result.stdout.strip()))
+                self.assertLessEqual(required_regions, regions(result.stdout.strip()))
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')

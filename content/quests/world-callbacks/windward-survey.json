@@ -30,7 +30,7 @@
       "offerings": [],
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You check the join between the floor stones. Use the north wall to return. Find Onfroi by the entrance during the day and say 'windward report'.",
+      "success_message": "You check the join between the floor stones. Use the middle tile of the north wall to return. Find Onfroi by the entrance during the day and say 'windward report'.",
       "requires_world_admission": true,
       "sources": [
         "oteryn-authored:content/quests/authored-recipes/windward-survey.json"

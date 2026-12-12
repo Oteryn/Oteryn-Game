@@ -304,7 +304,7 @@ fn windward_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest>
             journal: QuestJournal::PerStage(
                 [
                     (1, "Enter the Windward Survey Room and check the floor one pace north of the entrance."),
-                    (2, "Use the north wall to return and say windward report to Onfroi during the day."),
+                    (2, "Use the middle tile of the north wall to return and say windward report to Onfroi during the day."),
                     (3, "Onfroi logged the floor check in the survey ledger."),
                 ]
                 .into_iter()
