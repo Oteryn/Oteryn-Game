@@ -171,7 +171,8 @@ fn scenario(case: Case) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(h, &authority);
         owner.movement_cells = (&cells).into();
-        owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&combat_room));
+        owner.rooms =
+            crate::gameplay_transport::composed_test_owner::test_rooms(None, Some(&combat_room));
         owner.active_generation = Some(generation);
         if let Some(recovery) = &recovery {
             owner.evidence = &recovery.evidence;
@@ -671,9 +672,9 @@ async fn verify_speed_and_record_frames(
         .await
         .map_err(debug)?;
     // Two completed regions out of three: 100 + floor(95 / 2) = 147.
-    let midpoint = owner
+    let summary = owner
         .root
-        .read_cyclopedia_speed(
+        .read_discovery_summary(
             owner.character,
             owner.holder,
             fence,
@@ -682,7 +683,10 @@ async fn verify_speed_and_record_frames(
         )
         .await
         .map_err(debug)?;
+    let midpoint = summary.speed;
     assert_eq!(midpoint, 147);
+    assert_eq!(summary.completed_areas, 2);
+    assert!(summary.discoverer_reward().is_none());
     drop(slot);
 
     for (label, kind, payload) in [

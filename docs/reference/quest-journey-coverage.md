@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 50 selected journeys, 40
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 260 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -39,9 +39,9 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.annual_autumn_vintage` | Annual Autumn Vintage | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.asura_palace_quest` | Asura Palace Quest | Slice | [`engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_asura_dispatch.rs) | Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission. |
 | `oteryn:quest.authored.bank_robbery_mini_world_change` | Bank Robbery Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.bewitched` | Bewitched | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.bewitched` | Bewitched | Slice | [`qready1_world_clocks::qready1_bewitched_daily_contribution_real_dispatch`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qready1_world_clocks.rs) | Daily offering consumption, cooldown and historical replay. Does not cover Bane Bringer or completion. |
 | `oteryn:quest.authored.braindeath_quest` | Braindeath Quest | Journey | [`questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_authored_programmes.rs) | Exploration, creature death and the chosen coffin claim. |
-| `oteryn:quest.authored.cartography_101_quest` | Cartography 101 Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.cartography_101_quest` | Cartography 101 Quest | Slice | [`qengine_level_stories::rotem_valos_does_not_offer_unimplemented_cartography`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_level_stories.rs) | Rotem greeting and refusal only. No map assignment or survey credit. |
 | `oteryn:quest.authored.chakoya_iceberg_mini_world_change` | Chakoya Iceberg Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.child_of_destiny_quest` | Child of Destiny Quest | Slice | [`engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_ordinary_hits.rs) | Framed spear lesson. Separate rune lesson also starts at its own predecessor. |
 | `oteryn:quest.authored.citizen_of_issavi_outfits_quest` | Citizen of Issavi Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -67,7 +67,7 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.magic_sword_quest` | Magic Sword Quest | Slice | [`questpc8_magic_sword::questpc8_magic_sword_two_and_four_native_demons_both_caches_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_magic_sword.rs) | Native demon quotas and both caches. |
 | `oteryn:quest.authored.make_believe_quest` | Make Believe Quest | Slice | [`questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_wayland.rs) | Wayland eligibility. The final report and access binding remain held. |
 | `oteryn:quest.authored.mastermind_potion_quest` | Mastermind Potion Quest | Slice | [`questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_mastermind.rs) | Premium, payment and both native caches. |
-| `oteryn:quest.authored.measuring_tibia_quest` | Measuring Tibia Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.measuring_tibia_quest` | Measuring Tibia Quest | Slice | [`f_w12_donation_refusals::discovery_speed_boundaries_change_the_routed_step_wait`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_w12_donation_refusals.rs) | Persisted area count and Discoverer ineligibility below ten completed areas. No Charos hand-in. |
 | `oteryn:quest.authored.mystery_of_the_valley_quest` | Mystery of the Valley Quest | Slice | [`questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_mystery_geometry.rs) | Lai and native landmarks. Component assembly has a separate case. |
 | `oteryn:quest.authored.nimmersatt_s_lair` | Nimmersatt's Lair | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.nomads_land_quest` | Nomads Land Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
