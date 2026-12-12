@@ -43,6 +43,7 @@ jobs:
       rust_source: ${{ steps.prior.outputs.source }}
       reuse_rust: ${{ steps.prior.outputs.reuse }}
       rust: ${{ steps.classify.outputs.rust }}
+      integration: ${{ steps.classify.outputs.integration }}
       windows: ${{ steps.classify.outputs.windows }}
       atlas_fullworld: ${{ steps.classify.outputs.atlas_fullworld }}
       server_qualification: ${{ steps.classify.outputs.server_qualification }}
@@ -1570,10 +1571,21 @@ jobs:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
         run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
 
+  integration:
+    name: Merge gate / integration
+    needs: scope
+    if: needs.scope.outputs.integration != 'false'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/integration-shards-dispatch.yml
+    with:
+      ref: ${{ needs.scope.outputs.target_sha }}
+
   validate:
     name: Merge gate / validate
     if: always() && (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref)
-    needs: [scope, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui]
+    needs: [scope, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui, integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1586,6 +1598,8 @@ jobs:
           DEPENDENCY_REVIEW: ${{ needs.dependency_review.result }}
           ROUTING_CONTRACT: ${{ needs.routing_contract.result }}
           REUSE_RUST: ${{ needs.scope.outputs.reuse_rust }}
+          INTEGRATION_REQUIRED: ${{ needs.scope.outputs.integration }}
+          INTEGRATION: ${{ needs.integration.result }}
           RUST_ROUTE: ${{ needs.runner_route.result }}
           RUST_REQUIRED: ${{ needs.scope.outputs.rust }}
           WINDOWS_REQUIRED: ${{ needs.scope.outputs.windows }}
@@ -1605,6 +1619,9 @@ jobs:
           import sys
 
           failures: list[str] = []
+          integration_expected = 'skipped' if os.environ['INTEGRATION_REQUIRED'] == 'false' else 'success'
+          if os.environ['INTEGRATION'] != integration_expected:
+              failures.append(f"INTEGRATION={os.environ['INTEGRATION']} (expected {integration_expected})")
           for name in ('SCOPE', 'GOVERNANCE', 'DEPENDENCY_REVIEW', 'ROUTING_CONTRACT'):
               if os.environ[name] != 'success':
                   failures.append(f'{name}={os.environ[name]}')

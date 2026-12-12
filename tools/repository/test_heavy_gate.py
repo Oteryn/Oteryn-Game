@@ -485,7 +485,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def run_gate(self, *, heavy="true", real="true", archive="success", legacy="skipped",
                  prepare="success", empty="false", affinity="true", worlds=None, api_exit=0,
-                 eligible="true", labels=(), labels_exit=0, forbid_api=False):
+                 eligible="true", labels=(), labels_exit=0, forbid_api=False, scope="success", packages="null"):
         self.assertIsNotNone(self.job)
         script = step_script(WORKFLOW, "Require the heavy PostgreSQL harness")
         self.assertNotIn("${{", script)
@@ -494,7 +494,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             output = Path(directory) / "output"
             result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={
                 **env, "IS_ELIGIBLE": eligible, "IS_HEAVY": heavy, "IS_REAL_RUN": real,
-                "PREPARE_RESULT": prepare, "EMPTY_SCOPE": empty,
+                "SCOPE_RESULT": scope, "SCOPE_PACKAGES": packages, "PREPARE_RESULT": prepare, "EMPTY_SCOPE": empty,
                 "ARCHIVE_RESULT": archive, "LEGACY_RESULT": legacy, "PG_AFFINITY": affinity,
                 "GITHUB_OUTPUT": str(output),
             }, text=True, capture_output=True)
@@ -531,14 +531,10 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertNotEqual(self.run_gate(empty="true", affinity="false", archive="failure").returncode, 0)
         self.assertNotEqual(self.run_gate(empty="true", affinity="false", archive="success").returncode, 0)
 
-    def test_non_eligible_succeeds_without_api_or_harness(self):
-        for reason in ("draft", "dependabot"):
-            with self.subTest(reason=reason):
-                result = self.run_gate(eligible="false", heavy="false", real="false",
-                                       archive="skipped", legacy="skipped", api_exit=1,
-                                       labels_exit=1, forbid_api=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(result.stdout.splitlines()), 1)
+    def test_draft_requires_empty_scope_without_calling_labels_api(self):
+        for packages in ("null", "[]"):
+            result = self.run_gate(eligible="false", heavy="false", packages=packages, forbid_api=True)
+            self.assertEqual(result.returncode == 0, packages == "[]", result.stderr)
 
     def test_unlabelled_payload_with_live_heavy_label_fails(self):
         result = self.run_gate(heavy="false", labels=("bug", "heavy-tests", "enhancement"))
@@ -546,12 +542,15 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertIn("heavy-tests was added after this event; the heavy-tests run publishes heavy-gate",
                       result.stdout)
 
-    def test_unlabelled_payload_without_live_heavy_label_passes(self):
+    def test_unlabelled_payload_without_live_heavy_label_requires_empty_scope(self):
         for labels in ((), ("bug",), ("heavy-tests-extra",)):
-            with self.subTest(labels=labels):
-                result = self.run_gate(heavy="false", labels=labels)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("Not a heavy-tests PR", result.stdout)
+            for packages in ("null", '["oteryn-gameplay-dispatch"]', "", "[]"):
+                with self.subTest(labels=labels, packages=packages):
+                    result = self.run_gate(heavy="false", labels=labels, packages=packages)
+                    self.assertEqual(result.returncode == 0, packages == "[]", result.stderr)
+                    if packages != "[]":
+                        self.assertIn("add the heavy-tests label", result.stdout)
+        self.assertNotEqual(self.run_gate(heavy="false", scope="failure", packages="[]").returncode, 0)
 
     def test_unlabelled_payload_fails_closed_on_labels_api_error(self):
         result = self.run_gate(heavy="false", labels_exit=1)
@@ -712,7 +711,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def test_job_contract_and_event_classification(self):
         self.assertIsNotNone(self.job)
-        for fragment in ("    name: heavy-gate\n", "    needs: [prepare, archive_lanes, legacy_harness]\n",
+        for fragment in ("    name: heavy-gate\n", "    needs: [prepare, archive_lanes, legacy_harness, unlabelled_scope]\n",
                          "    if: always()\n", "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
                          "      checks: read\n", "      pull-requests: read\n",
                          "          PR_NUMBER: ${{ github.event.pull_request.number }}\n", "          GH_TOKEN: ${{ github.token }}\n"):
@@ -724,7 +723,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             (False, "owner", ["heavy-tests"], "labeled", "heavy-tests", True, True),
             (False, "owner", ["heavy-tests"], "labeled", "bug", True, False),
             (True, "owner", ["heavy-tests"], "opened", "", False, True),
-            (False, "dependabot[bot]", ["heavy-tests"], "opened", "", False, True),
+            (False, "dependabot[bot]", ["heavy-tests"], "opened", "", True, True),
             (False, "owner", [], "opened", "", False, True),
             # A retarget into main is a real run; any other edit only mirrors.
             (False, "owner", ["heavy-tests"], "edited", "", True, True),
@@ -735,7 +734,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             context = {"event": {"pull_request": {"draft": draft, "user": {"login": author},
                        "labels": [{"name": name} for name in labels]}, "action": action, "label": {"name": label},
                        "changes": {"base": base_change}}}
-            for key, expected in (("IS_ELIGIBLE", not draft and author != "dependabot[bot]"),
+            for key, expected in (("IS_ELIGIBLE", not draft),
                                   ("IS_HEAVY", heavy), ("IS_REAL_RUN", real)):
                 expression = expressions[key].replace("labels.*.name", "labels.map(x=>x.name)")
                 script = "const github=JSON.parse(process.argv[1]);const contains=(a,b)=>a.includes(b);process.stdout.write(JSON.stringify(" + expression + "));"
@@ -799,6 +798,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     self.assertIn(f"    if: needs.node_boot_plan.result == 'success' && {shared}\n", build)
                     # PR node boot is opt-in through its own `node-boot` label (owner 2026-11-18).
                     node_boot_if = heavy_if.replace("'heavy-tests'", "'node-boot'")
+                    node_boot_if = node_boot_if.replace("      && contains", "      && github.event.pull_request.user.login != 'dependabot[bot]'\n      && contains", 1)
                     self.assertEqual(heavy_if.count("'heavy-tests'"), 2)
                     self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0], node_boot_if)
                     eligibility = shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]

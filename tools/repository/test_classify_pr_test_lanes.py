@@ -631,7 +631,7 @@ def check_pr_audit_blob_rotation(pin, other_pin):
                 reason="merge-authority-audit-pin-only", routing_health="modelled",
             ), result
             assert wire == dict(
-                rust="false", windows="false", atlas_fullworld="false",
+                rust="false", windows="false", integration="false", atlas_fullworld="false",
                 server_qualification="false", world_bundle="false", surface=result["surface"],
                 reason=result["reason"], routing_health="modelled",
             ), wire
@@ -859,7 +859,7 @@ def test_scope_file_count_drift(module):
                     assert run.returncode == 0, run
                     lanes = dict(line.split("=", 1) for line in lane_output.read_text().splitlines())
                     assert lanes == {
-                        "rust": "true", "windows": "true", "atlas_fullworld": "true",
+                        "rust": "true", "windows": "true", "integration": "true", "atlas_fullworld": "true",
                         "server_qualification": "true", "world_bundle": "true",
                         "surface": "unknown", "reason": "classifier-or-metadata-failure",
                         "routing_health": "degraded",
@@ -1288,6 +1288,7 @@ def test_aggregate():
     mandatory = ("SCOPE", "GOVERNANCE", "DEPENDENCY_REVIEW", "ROUTING_CONTRACT")
     fast_rust = ("RUST_POLICY", "RUST_FAST", "RUST_CLIPPY", "RUST_SUPPLY_CHAIN")
     env = dict.fromkeys(mandatory + fast_rust, "success")
+    env.update(INTEGRATION_REQUIRED="true", INTEGRATION="success")
     env.update(WORLD_BUNDLE="success", RUST_REQUIRED="true", WINDOWS_REQUIRED="true")
     env.update(RUST_CLIENT_UI_REQUIRED="true", RUST_CLIENT_UI="success")
     env.update(RUST_FAST_BUILD_REQUIRED="true", RUST_FAST_BUILD="success")
@@ -1301,6 +1302,9 @@ def test_aggregate():
                 return False
 
     assert accepts({})
+    assert accepts({"INTEGRATION_REQUIRED": "false", "INTEGRATION": "skipped"})
+    for result in ("skipped", "cancelled", "failure"):
+        assert not accepts({"INTEGRATION": result})
     reused = {"REUSE_RUST": "true", "RUST_ROUTE": "skipped", "RUST_FAST": "skipped", "RUST_CLIPPY": "skipped",
               "RUST_FAST_BUILD": "skipped", "RUST_CLIENT_UI": "skipped"}
     assert accepts(reused)

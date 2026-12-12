@@ -41,8 +41,8 @@ EXPECTED_MERGE_GATE_TRIGGER_BLOCK = """on:
       - synchronize
       - edited
 """
-EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "6fb327140ef89d79f3ec14d57497faaa6181238ba9d9bfe41435fff07aa665c6"
-EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "5aa12bca6801f9ea9f08d393c263ec185b784464fc06e8608941efc1b9995572"
+EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "ca3f10c813e68b33b1e8978bea9cacd17cec9e54812a4ff35a08895e3d22252f"
+EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "e60cb47a8e6207d5b3c6c346ccfb02d938ee610c08d60beeae0a4181ceed6205"
 EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757bb00ac35b3599900d3a98d08"
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
@@ -407,7 +407,7 @@ def main() -> int:
         if world_digest != EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256:
             errors.append("merge gate World bundle must retain its reviewed fail-closed qualification")
         jobs = yaml_mapping_keys_at_indent(top_level_yaml_mapping_block(text, "jobs") or "", 2)
-        if jobs != ["scope", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "validate", "game_gate"]:
+        if jobs != ["scope", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "integration", "validate", "game_gate"]:
             errors.append("merge gate must contain only the canonical fast PR jobs")
         validate_block = indented_yaml_mapping_block(text, "validate", 2)
         validate_digest = hashlib.sha256(validate_block.encode("utf-8")).hexdigest() if validate_block else None
