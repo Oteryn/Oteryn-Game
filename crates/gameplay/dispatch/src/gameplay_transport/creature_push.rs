@@ -75,7 +75,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if let Some(player) = entities
             .players
             .iter()
-            .find(|entry| matches(entry.actor, entry.generation))
+            .find(|entry| {
+                matches(entry.actor, entry.generation)
+                    && !states.player_hidden_from(&runtime, actor, entry.actor, self.owner_now())
+            })
         {
             let census = runtime.positioned_melee_census().unwrap_or_default();
             let Some((_, snapshot, Some(target_session))) = census
