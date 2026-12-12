@@ -113,18 +113,18 @@ async fn exercise(h: &Harness) -> TestResult {
         let first = read_frame(&mut client).await?;
         let first = crate::foundation::decode_wire_envelope(&first).map_err(debug)?;
         assert_eq!(first.message_type(), MessageType::ServerAccepted);
-        eprintln!("ServerAccepted");
         loop {
             let frame = read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::ProtocolError {
                 let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
                     .map_err(debug)?;
-                panic!(
+                return Err(format!(
                     "generation {} E{}",
                     envelope.connection_generation(),
                     error.error_code
-                );
+                )
+                .into());
             }
             if envelope.message_type() == MessageType::SnapshotCommit {
                 assert_eq!(envelope.connection_generation(), 1);
