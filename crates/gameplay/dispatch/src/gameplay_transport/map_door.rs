@@ -514,6 +514,136 @@ mod tests {
     }
 
     #[test]
+    fn key_cannot_relock_an_occupied_open_door() -> Result<(), Box<dyn std::error::Error>> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                (|| -> Result<(), Box<dyn std::error::Error>> {
+                    use crate::map::boot::{BootPins, boot, tests::bundle_with_items};
+                    use crate::map::facts::ItemDefinition;
+                    use crate::map::overlay::{VolatileItem, map_revision};
+                    use oteryn_world_bundle::{bundle, writer};
+
+                    let (bytes, mut pins) =
+                        bundle_with_items("oteryn:item.tibia.i5097", "oteryn:item.tibia.i1000");
+                    let mut authored = bundle::read(&bytes)?;
+                    let number = 3520;
+                    let tile = authored
+                        .sectors
+                        .iter_mut()
+                        .flat_map(|sector| &mut sector.tiles)
+                        .find(|tile| (tile.x, tile.y) == (DOOR_AT.x, DOOR_AT.y))
+                        .ok_or("authored doorway")?;
+                    tile.items.get_mut(1).ok_or("authored door")?.attrs.action = Some(number);
+                    let bytes =
+                        writer::write(&authored.manifest, &authored.sectors, &Default::default())?;
+                    pins.digest = bundle::read(&bytes)?.digest;
+                    let base = crate::map::load(&bytes, &pins)?;
+                    let ids = door_world()?;
+                    let world_id = ids.overlay().runtime_scope().world_id();
+                    let channel_id = ids
+                        .overlay()
+                        .runtime_scope()
+                        .channel_id()
+                        .ok_or("door channel")?;
+                    let world = boot(
+                        &bytes,
+                        &BootPins {
+                            bundle: pins,
+                            map_revision: map_revision(&base),
+                            start: at(2),
+                        },
+                        world_id,
+                        channel_id,
+                        |key| {
+                            let (reference, solid, door) = match key {
+                                "oteryn:item.tibia.i5097" => (1, true, true),
+                                "oteryn:item.tibia.i5098" => (5098, true, true),
+                                "oteryn:item.tibia.i5099" => (5099, false, false),
+                                "oteryn:item.tibia.i1000" => (2, false, false),
+                                _ => return None,
+                            };
+                            Some(ItemDefinition {
+                                reference: std::num::NonZeroU32::new(reference)?,
+                                solid: Some(solid),
+                                blocks_projectile: solid,
+                                pickupable: !door,
+                                door,
+                            })
+                        },
+                    )?;
+                    let mut overlay = ChannelOverlay::new(
+                        std::sync::Arc::clone(world.base()),
+                        world_id,
+                        channel_id,
+                    );
+                    let key = door_key();
+                    let use_at = |overlay: &ChannelOverlay, actor, revision, action| {
+                        use_key_observed(
+                            overlay,
+                            world.facts(),
+                            GENERATION,
+                            actor,
+                            action,
+                            &target(world.base().digest(), key, revision),
+                            || true,
+                        )
+                        .0
+                        .disposition
+                    };
+                    let doors = world.facts().doors();
+                    assert_eq!(
+                        use_at(&overlay, at(7), 0, number + 1),
+                        UseDisposition::KeyMismatch
+                    );
+                    assert_eq!(
+                        use_at(&overlay, at(7), 0, number),
+                        UseDisposition::Committed
+                    );
+                    assert_eq!(doors.revision(key), 1);
+                    assert!(!doors.blocks(DOOR_AT));
+                    assert_eq!(
+                        use_at(&overlay, DOOR_AT, 1, number),
+                        UseDisposition::Occupied
+                    );
+                    assert_eq!(doors.revision(key), 1);
+                    assert!(!doors.blocks(DOOR_AT));
+
+                    let item = overlay.add_volatile(
+                        DOOR_AT,
+                        VolatileItem {
+                            id: 1,
+                            count: 1,
+                            attributes: Vec::new(),
+                        },
+                        None,
+                    )?;
+                    assert_eq!(use_at(&overlay, at(7), 1, number), UseDisposition::Occupied);
+                    assert_eq!(doors.revision(key), 1);
+                    assert!(!doors.blocks(DOOR_AT));
+                    overlay.remove(DOOR_AT, item)?;
+
+                    assert_eq!(
+                        use_at(&overlay, at(7), 1, number),
+                        UseDisposition::Committed
+                    );
+                    assert_eq!(doors.revision(key), 2);
+                    assert!(doors.blocks(DOOR_AT));
+                    assert_eq!(
+                        use_at(&overlay, at(7), 1, number),
+                        UseDisposition::StaleState
+                    );
+                    assert_eq!(doors.revision(key), 2);
+                    Ok(())
+                })()
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "key door scenario panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn reach_is_same_floor_chebyshev_one() {
         assert!(reachable(at(5), DOOR_AT) && reachable(at(6), DOOR_AT));
         assert!(!reachable(at(4), DOOR_AT));
