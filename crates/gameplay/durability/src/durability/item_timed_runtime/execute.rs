@@ -29,7 +29,7 @@ pub(super) async fn apply(
     match request.operation {
         TimedOperation::Use { elapsed_ms } => {
             lane.advance(elapsed_ms);
-            if lane.is_active() && !lane.spend_charge() {
+            if !lane.spend_charge() {
                 return Err(TimedWriteError::NotAStoreableChange);
             }
         }
