@@ -17,8 +17,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: integration-shards-${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ inputs.ref }}
-  cancel-in-progress: true
+  group: integration-shards-${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ inputs.ref }}${{ (github.event.action == 'edited' && github.event.changes.base == null) && '-edits' || '' }}
+  cancel-in-progress: ${{ !(github.event.action == 'edited' && github.event.changes.base == null) }}
 
 jobs:
   resolve:

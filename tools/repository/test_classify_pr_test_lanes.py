@@ -1278,6 +1278,9 @@ def test_metadata_events():
     assert "      actions: read\n" in final
     assert gate.startswith("name: Merge gate\n\nrun-name: Merge gate • pull_request • "
                            "${{ github.event.pull_request.number }}${{ github.event.changes.base && ' • retargeted' || '' }}\n")
+    integration = (ROOT / ".github/workflows/integration-shards-dispatch.yml").read_text()
+    assert "group: integration-shards-${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ inputs.ref }}${{ (github.event.action == 'edited' && github.event.changes.base == null) && '-edits' || '' }}" in integration
+    assert "cancel-in-progress: ${{ !(github.event.action == 'edited' && github.event.changes.base == null) }}" in integration
     print("Metadata concurrency PASS: isolated edits, retarget cancellation and canonical full game-gate")
 
 
