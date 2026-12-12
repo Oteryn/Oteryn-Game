@@ -72,7 +72,7 @@ const INVENTORY: &[Worker] = &[
         name: "boss respawn claims",
         owner: "boss_spawn_pass",
         source: "crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs",
-        line: 122,
+        line: 129,
         case: None,
         finding: "",
     },
