@@ -664,24 +664,31 @@ async fn push_with_blocked_ground_read(
     let actor = admitted.runtime_actor.ok_or("pusher")?;
     let push = owner.push_creature(actor, admitted.game_session_id, intent);
     let inspect = async {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        let lane_available = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut saw_tile_read = false;
             loop {
+                // Match the scoped read's position check near the start of
+                // the SQL, before PostgreSQL truncates the activity text.
                 let waiting: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
                      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
-                       AND query LIKE '%g.spatial_position%')",
+                       AND query LIKE '%g.stack_ordinal::text,%ARRAY[octet_length(g.spatial_position)%')",
                 )
                 .bind(blocker)
                 .fetch_one(&harness.pool)
                 .await?;
                 if waiting {
-                    break Ok::<(), sqlx::Error>(());
+                    saw_tile_read = true;
+                    if owner.spell_lane.try_acquire().is_some() {
+                        break Ok::<bool, sqlx::Error>(true);
+                    }
+                } else if saw_tile_read {
+                    break Ok(false);
                 }
                 tokio::task::yield_now().await;
             }
         })
         .await??;
-        let lane_available = owner.spell_lane.try_acquire().is_some();
         lock.rollback().await?;
         Ok::<_, Box<dyn std::error::Error>>(lane_available)
     };
