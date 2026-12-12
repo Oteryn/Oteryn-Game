@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 55 selected journeys, 37
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 258 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -224,19 +224,19 @@ the indexed Quest definitions.
 | `oteryn:quest.lone_medusa_quest` | Lone Medusa Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.longsword_quest` | Longsword Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.machinery_of_war_quest` | Machinery of War Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.mad_mage_room_quest` | Mad Mage Room Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.mad_mage_room_quest` | Mad Mage Room Quest | Journey | [`q4_journeys::mad_mage_room_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs) | Level 40 hall visit, carried prisoner key 3666, lower lock and separate upper hall approach to 6080. |
 | `oteryn:quest.makeshift_warrior_outfits_quest` | Makeshift Warrior Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.marlin_trophy_quest` | Marlin Trophy Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.medusa_shield_quest` | Medusa Shield Quest | Journey | [`medusa_shield_journey::medusa_shield_from_drefia_guardians_through_the_full_cache`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/medusa_shield_journey.rs) | Two Vampire deaths, Demon Skeleton death, expertise door and complete shield cache. Transfers between guardian floors use fixture relocation. |
 | `oteryn:quest.minotaur_hell_quest` | Minotaur Hell Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.minotaur_leather_quest` | Minotaur Leather Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.mintwallin_cyclops_quest` | Mintwallin Cyclops Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.naginata_quest` | Naginata Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.minotaur_leather_quest` | Minotaur Leather Quest | Journey | [`q4_journeys::minotaur_leather_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs) | Walk to the ungated container 6149 and claim one leather. |
+| `oteryn:quest.mintwallin_cyclops_quest` | Mintwallin Cyclops Quest | Journey | [`q4_journeys::mintwallin_cyclops_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs) | Key 3667 source, lever scene, keyed door and chest 6138 across native map sections. |
+| `oteryn:quest.naginata_quest` | Naginata Quest | Journey | [`quest_reward_claims::naginata_gate_pick_and_reward_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_reward_claims.rs) | Level boundary, six pick hits, rope, descent and chest 6135. |
 | `oteryn:quest.newhaven_legion_helmet_quest` | Newhaven Legion Helmet Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.newhaven_quest` | Newhaven Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.nightmare_isles_mini_world_change` | Nightmare Isles Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.nightmare_outfits_quest` | Nightmare Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.nightmare_teddy_quest` | Nightmare Teddy Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.nightmare_teddy_quest` | Nightmare Teddy Quest | Journey | [`q4_journeys::nightmare_teddy_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q4_journeys.rs) | Premium approach inside the island to 6305. Island activation is outside this route. |
 | `oteryn:quest.no_rest_for_the_wicked_quest` | No Rest for the Wicked Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.noble_armor_quest` | Noble Armor Quest | Journey | [`noble_armor_journey::noble_armor_from_skjaar_quiz_through_both_crypt_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_journey.rs) | Skjaar paid quiz and numbered key, native level door and crypt lock, both once-only rewards. |
 | `oteryn:quest.nobleman_outfits_quest` | Nobleman Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
