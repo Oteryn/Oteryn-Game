@@ -56,16 +56,25 @@ impl Stepper for CastReplies {
     }
 }
 
-#[test]
-fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
--> Result<(), Box<dyn std::error::Error>> {
+const RUNE_DEFINITION: u32 = 18938;
+const RUNE_SOURCE_ID: u32 = 3155;
+const OTHER_ITEM_DEFINITION: u32 = 256;
+
+type RuneFixture = (
+    crate::play::PlayLink,
+    tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    Outbox,
+    crate::play::PlayView,
+);
+
+fn rune_fixture(other_item: bool) -> Result<RuneFixture, Box<dyn std::error::Error>> {
     use crate::play::{BarAction, ItemUseMode, SpellAim};
     use oteryn_client_runtime::world_interaction::{Selection, Target};
-    use oteryn_session::{ActorCooldown, ActorCooldownKind, ActorCooldowns, spell_catalog::*};
+    use oteryn_session::spell_catalog::*;
     use std::num::{NonZeroU32, NonZeroU64};
-    let (link, mut commands, outbox) = play_channel();
-    let mut view = view()?;
-    let definition = NonZeroU32::new(256).ok_or("definition")?;
+    let (link, commands, outbox) = play_channel();
+    let view = view()?;
+    let definition = NonZeroU32::try_from(RUNE_DEFINITION)?;
     let entries = [
         SpellCatalogEntry {
             cast_index: 71,
@@ -78,7 +87,7 @@ fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
             learned: true,
             available: true,
             cooldown_groups: vec![2],
-            rune_item: Some(256),
+            rune_item: Some(RUNE_SOURCE_ID),
             needs_direction: None,
             target_or_direction: None,
         },
@@ -103,15 +112,26 @@ fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
         Some(encode_catalog(&entries).map_err(|e| format!("{e:?}"))?),
     )?;
     outbox.targeting_initialize(true);
+    let other_definition = NonZeroU32::try_from(OTHER_ITEM_DEFINITION)?;
+    let mut items = vec![oteryn_session::ItemEntry {
+        appearance_id: 0,
+        handle: NonZeroU64::MIN,
+        item_definition_ref: definition,
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    }];
+    if other_item {
+        items.push(oteryn_session::ItemEntry {
+            appearance_id: 0,
+            handle: NonZeroU64::try_from(2)?,
+            item_definition_ref: other_definition,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        });
+    }
     outbox.inventory_initialize(
         Some(oteryn_session::CharacterInventory {
-            entries: vec![oteryn_session::ItemEntry {
-                appearance_id: 0,
-                handle: NonZeroU64::MIN,
-                item_definition_ref: definition,
-                count: NonZeroU32::MIN,
-                sub_type: 0,
-            }],
+            entries: items,
             ..Default::default()
         }),
         true,
@@ -128,60 +148,147 @@ fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
             binding: None,
         },
     ));
-    assert!(link.assign_bar_action(
-        0,
-        BarAction::Multi {
-            actions: vec![
-                BarAction::Use {
-                    definition,
-                    sub_type: None,
-                    mode: ItemUseMode::CursorPosition
-                },
-                BarAction::Spell {
-                    name: "Spell".into(),
-                    words: "spell".into(),
-                    aim: SpellAim::Target
-                }
-            ]
-        }
-    ));
-    for blocked in [true, false] {
-        outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
-            server_sequence: 1,
-            base_revision: 0,
-            new_revision: 1,
-            value: oteryn_session::ActorCooldownUpdate {
-                value: ActorCooldowns {
-                    server_now_ms: 100,
-                    rtt_ms: None,
-                    entries: if blocked {
-                        vec![ActorCooldown {
-                            kind: ActorCooldownKind::Group,
-                            id: 2,
-                            expires_at_ms: 60100,
-                        }]
-                    } else {
-                        vec![]
-                    },
-                },
-                received_at: std::time::Instant::now(),
-                snapshot: true,
-            },
-        })]);
-        view.cast(NonZeroU32::MIN);
-        view.tick(&link).map_err(|_| "tick")?;
-        if blocked {
-            assert!(
-                matches!(commands.try_recv()?,crate::combat_input::PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(index)) if index.get()==72)
-            );
-        } else {
-            assert!(
-                matches!(commands.try_recv()?,crate::combat_input::PlayCommand::WorldContext(command) if command.action==oteryn_client_runtime::world_interaction::Action::UseOn(NonZeroU64::MIN))
-            );
-        }
-        assert!(commands.try_recv().is_err());
+    let rune = BarAction::Use {
+        definition,
+        sub_type: None,
+        mode: ItemUseMode::CursorPosition,
+    };
+    let mut actions = vec![
+        rune.clone(),
+        BarAction::Spell {
+            name: "Spell".into(),
+            words: "spell".into(),
+            aim: SpellAim::Target,
+        },
+    ];
+    if other_item {
+        actions.push(BarAction::Use {
+            definition: other_definition,
+            sub_type: None,
+            mode: ItemUseMode::CursorPosition,
+        });
     }
+    assert!(link.assign_bar_action(0, BarAction::Multi { actions }));
+    assert!(link.assign_bar_action(1, rune));
+    assert!(link.assign_spell_slot(2, Some(71)));
+    Ok((link, commands, outbox, view))
+}
+
+fn rune_cooldown(outbox: &Outbox, blocked: bool) -> std::time::Instant {
+    use oteryn_session::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
+    let now = std::time::Instant::now();
+    outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_session::ActorCooldownUpdate {
+            value: ActorCooldowns {
+                server_now_ms: 100,
+                rtt_ms: None,
+                entries: if blocked {
+                    vec![ActorCooldown {
+                        kind: ActorCooldownKind::Group,
+                        id: 2,
+                        expires_at_ms: 60100,
+                    }]
+                } else {
+                    vec![]
+                },
+            },
+            received_at: now,
+            snapshot: true,
+        },
+    })]);
+    now
+}
+
+fn on_rune_scenario_stack(
+    test: fn() -> Result<(), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || test().map_err(|err| err.to_string()))?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
     Ok(())
+}
+
+#[test]
+fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        use oteryn_client_runtime::world_interaction::Action;
+        use std::num::{NonZeroU32, NonZeroU64};
+
+        let (link, mut commands, outbox, mut view) = rune_fixture(false)?;
+        outbox.bar_item_cooldowns_initialize(false);
+        for blocked in [true, false] {
+            rune_cooldown(&outbox, blocked);
+            view.cast(NonZeroU32::MIN);
+            view.tick(&link).map_err(|_| "tick")?;
+            let queued = commands.try_recv();
+            if blocked {
+                assert!(
+                    matches!(queued, Ok(PlayCommand::Combat(CombatCommand::Cast(index))) if index.get() == 72),
+                    "a cooling rune must fall through to spell 72 with capability 463 unselected"
+                );
+            } else {
+                assert!(
+                    matches!(queued, Ok(PlayCommand::WorldContext(cmd)) if cmd.action == Action::UseOn(NonZeroU64::MIN)),
+                    "a ready rune must use its live handle with capability 463 unselected"
+                );
+            }
+            assert!(commands.try_recv().is_err());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn multiaction_item_cooldown_payload_excludes_rune_definition()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, mut commands, outbox, mut view) = rune_fixture(true)?;
+        outbox.bar_item_cooldowns_initialize(true);
+        view.cast(std::num::NonZeroU32::MIN);
+        view.tick(&link).map_err(|_| "tick")?;
+        let PlayCommand::Feature(query) = commands.try_recv()? else {
+            return Err("expected an item cooldown query".into());
+        };
+        assert_eq!((query.capability, query.kind), (463, 6147));
+        assert_eq!(
+            oteryn_client_runtime::action_bar_cooldowns::decode_query(&query.payload),
+            Some(vec![OTHER_ITEM_DEFINITION])
+        );
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    })
+}
+
+#[test]
+fn rune_shortcut_shows_cooldown_and_multiaction_previews_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, _, outbox, _) = rune_fixture(false)?;
+        let now = rune_cooldown(&outbox, true);
+        let labels = link.spell_slot_labels_at(now);
+        assert_eq!(labels[1].lines().last(), Some("60000 ms"));
+        assert_eq!(labels[0], "1: Next 2/2: Spell");
+        #[cfg(bevy_shell)]
+        assert!(link.slot_cooldown_fills()[1] > 0, "the rune icon must show an overlay");
+        Ok(())
+    })
+}
+
+#[test]
+fn archived_rune_slot_counts_visible_definition()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, _, _, _) = rune_fixture(false)?;
+        let labels = link.spell_slot_labels();
+        assert_eq!(labels[2].lines().last(), Some("Visible: 1"));
+        Ok(())
+    })
 }
 
 #[test]
