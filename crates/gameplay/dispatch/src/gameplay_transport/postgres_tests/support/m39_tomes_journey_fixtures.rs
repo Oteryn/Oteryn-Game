@@ -65,12 +65,20 @@ pub(super) async fn exercise(
     if shared_claim {
         return once_identity(owner, admitted, h, name.ends_with("-legacy-first")).await;
     }
-    let [cael, curos, zalamon] = super::classic_quests_fixtures::install_above(
-        owner,
-        admitted,
-        ["oteryn:npc.cael", "oteryn:npc.curos", "oteryn:npc.zalamon"],
-    )
-    .await?;
+    let ([cael, curos, zalamon], reports) = if horizons {
+        let [cael, curos, zalamon, chrak, ongulf, chemar] =
+            super::classic_quests_fixtures::install_with_offsets(
+                owner, admitted,
+                ["oteryn:npc.cael", "oteryn:npc.curos", "oteryn:npc.zalamon",
+                 "oteryn:npc.chrak", "oteryn:npc.ongulf", "oteryn:npc.chemar"],
+                Some([(0,-1), (1,-1), (2,-1), (-1,-1), (-1,0), (-1,1)]),
+            ).await?;
+        ([cael, curos, zalamon], Some((chrak, ongulf, chemar)))
+    } else {
+        (super::classic_quests_fixtures::install_above(
+            owner, admitted, ["oteryn:npc.cael", "oteryn:npc.curos", "oteryn:npc.zalamon"],
+        ).await?, None)
+    };
     prerequisites::apply(owner, admitted, "frontier-ready", 18_000).await?;
     assert_eq!(
         grant(owner, admitted, cael, "l2-cael-tome-1").await?.0,
@@ -130,9 +138,7 @@ pub(super) async fn exercise(
             refuse_busy_offer(owner, admitted, cael).await?;
             assert_eq!(carried(h, 10217).await?, 6);
             prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
-            if horizons {
-                use super::classic_quests_fixtures::install;
-                let [chrak, ongulf] = install(owner, admitted, ["oteryn:npc.chrak", "oteryn:npc.ongulf"]).await?;
+            if let Some((chrak, ongulf, _)) = reports {
                 for (npc, key, value) in [
                     (chrak, "l2-new-horizons-chrak", 1),
                     (ongulf, "l2-new-horizons-ongulf", 2),
@@ -170,9 +176,8 @@ pub(super) async fn exercise(
     for flag in ["snake_head_teleport", "corruption_hole", "zao_palace_doors"] {
         assert_eq!(stage(h, &format!("{FRONTIER}{flag}")).await?, Some(1));
     }
-    if horizons {
-        use super::classic_quests_fixtures::{install, talk};
-        let [chemar] = install(owner, admitted, ["oteryn:npc.chemar"]).await?;
+    if let Some((_, _, chemar)) = reports {
+        use super::classic_quests_fixtures::talk;
         use super::kill_reward_e2e_fixtures::scenario_thread::pin_future;
         pin_future(|| talk(owner, admitted, chemar, 19100, "hi")).await?;
         let quote = pin_future(|| talk(owner, admitted, chemar, 19101, "zao")).await?;
