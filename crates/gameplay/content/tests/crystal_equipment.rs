@@ -18,6 +18,45 @@ use std::{collections::BTreeMap, path::Path};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// The reviewed shield cohort whose base defence comes from the Global
+/// Cyclopedia capture (news 8833), not Crystal: `GLOBAL_SHIELD_DEFENCE_IDS` in
+/// tools/content-migration/item_detail_source_facts.py.
+const GLOBAL_SHIELD_DEFENCE_IDS: [u32; 43] = [
+    3417, 3422, 3423, 3427, 3437, 3438, 3444, 3445, 8076, 8090, 9372, 9377, 9380, 9401, 11688,
+    11691, 14769, 16107, 16116, 17810, 20088, 20089, 20090, 21401, 22755, 22758, 27650, 28721,
+    28722, 29420, 29426, 29430, 29431, 34153, 34154, 36656, 36672, 36673, 40594, 52355, 52356,
+    52357, 52649,
+];
+
+/// Base defence of the Global cohort, read from the capture the producer uses.
+fn global_shield_defence() -> TestResult<BTreeMap<u32, i32>> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        id: u32,
+        basic: BTreeMap<String, String>,
+    }
+    let capture = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl"),
+    )?;
+    let mut defence = BTreeMap::new();
+    for line in capture.lines() {
+        let row: Row = serde_json::from_str(line)?;
+        if GLOBAL_SHIELD_DEFENCE_IDS.contains(&row.id) {
+            let points = row
+                .basic
+                .get("Defence")
+                .and_then(|raw| raw.split_whitespace().next())
+                .ok_or_else(|| format!("{} missing Global defence", row.id))?;
+            defence.insert(row.id, points.parse()?);
+        }
+    }
+    if defence.len() != GLOBAL_SHIELD_DEFENCE_IDS.len() {
+        return Err("Global shield defence capture is incomplete".into());
+    }
+    Ok(defence)
+}
+
 #[test]
 fn crystal_equipment_third_quarter_qualifies_for_move_and_combat() -> TestResult {
     std::thread::Builder::new()
@@ -79,6 +118,7 @@ fn check_crystal_equipment() -> TestResult {
     let mut checked = 0;
     let mut elemental_checked = 0;
     let mut timed_checked = 0;
+    let global_defence = global_shield_defence()?;
     for source in capture.records {
         let key = format!("oteryn:item.tibia.i{}", source.id);
         let policy = content.equipment_policy(&key, "definition-r1");
@@ -166,6 +206,7 @@ fn check_crystal_equipment() -> TestResult {
                 (30393 | 31581, "skilldist") => Some(1),
                 (30399, "criticalhitchance") => Some(500),
                 (30399, "criticalhitdamage") => Some(2500),
+                (id, "defense") => global_defence.get(&id).copied(),
                 _ => None,
             };
             Ok(global_override
