@@ -20,7 +20,7 @@ use oteryn_protocol_oteryn::world_spatial::{
     decode_step_result_profile, encode_step_intent,
 };
 
-const fn p(x: u16, y: u16, z: i8) -> Position {
+pub(super) const fn p(x: u16, y: u16, z: i8) -> Position {
     Position { x, y, floor: -z }
 }
 
@@ -51,6 +51,9 @@ const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return Ok(route.start);
+    }
     Ok(match route {
         "mad-mage" => p(32397, 32138, 13),
         "mintwallin" => p(32575, 32216, 15),
@@ -194,6 +197,9 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::qc_pinned_world::world_near(native, &[(route.chest.x, route.chest.y)]);
+    }
     if let Some(route) = route.strip_prefix("q7-") {
         return super::q7_journey_fixtures::world(native, route);
     }
@@ -830,6 +836,9 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::q3_reward_fixtures::exercise(owner, admitted, h, route).await;
+    }
     match route {
         "mad-mage" | "mintwallin" | "minotaur-leather" | "nightmare-teddy" => {
             q4_access(owner, admitted, h, route).await?;
