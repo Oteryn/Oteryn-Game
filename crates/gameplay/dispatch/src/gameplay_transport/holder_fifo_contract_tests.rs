@@ -4,7 +4,9 @@
 #[test]
 fn creature_push_can_name_spell_state_without_test_reexports() {
     let push = include_str!("creature_push.rs");
-    let imports = push.split_once("enum Target").map_or("", |(imports, _)| imports);
+    let imports = push
+        .split_once("enum Target")
+        .map_or("", |(imports, _)| imports);
     assert!(
         imports.contains("use super::actor_spell::ChannelSpellStates;"),
         "creature push needs the production spell state import"

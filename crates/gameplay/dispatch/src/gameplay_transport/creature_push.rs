@@ -6,11 +6,8 @@ use super::actor_spell::ChannelSpellStates;
 use super::paced_movement::MovementWitness;
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::durability::native_world_items::SpellGroundTarget;
-use crate::durability::spell_item_transaction::{
-    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-    read_creature_scope_tile_in_transaction,
-};
-use crate::durability::{CheckoutOutcome, DurabilityError};
+use crate::durability::DurabilityError;
+use crate::durability::spell_item_transaction::run_detached_spell_map_read;
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
@@ -168,64 +165,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let scope = runtime.binding().runtime_scope();
                 let generation = runtime.binding().scope_generation().get();
-                drop((runtime, states));
+                let lane = permit.read_fence();
+                drop((runtime, states, permit));
 
-                let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
-                    CheckoutOutcome::Acquired(pass) => pass,
-                    CheckoutOutcome::Busy(busy) => {
-                        super::flag_busy(busy);
-                        return NotEnoughRoom;
-                    }
-                    CheckoutOutcome::Failed(error) => {
-                        super::report_checkout_failure(&error);
-                        return NotEnoughRoom;
-                    }
-                };
-                let mut context = (self, &permit, room);
-                pass.run_with_context(&mut context, move |holder, deadline, context| {
-                    Box::pin(async move {
-                        let (owner, permit, room) = context;
-                        let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                        let authority = assert_spell_item_scope_in_transaction(
-                            &mut tx, permit, owner.root, owner.character, owner.holder,
-                            scope, generation,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                        let items = read_creature_scope_tile_in_transaction(&mut tx, &authority, &tile)
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        if items.items.iter().any(|item| item.blocks_movement) {
-                            return Ok(NotEnoughRoom);
-                        }
+                let mut disposition = NotEnoughRoom;
+                let mut context = (self, &lane, room, &mut disposition);
+                let _ = run_detached_spell_map_read(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    scope,
+                    generation,
+                    &mut context,
+                    move |read, context| {
+                        Box::pin(async move {
+                            let (owner, lane, room, disposition) = context;
+                            let items = read.read_locked_tile(&tile)
+                                .await
+                                .map_err(|_| DurabilityError::Unavailable)?;
+                            if items.items.iter().any(|item| item.blocks_movement) {
+                                return Ok(());
+                            }
 
-                        // Keep the Ground lock through the synchronous relocation.
-                        // The owner may need the holder, so only try its locks here.
-                        let (Ok(mut runtime), Ok(states)) =
-                            (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
-                        else {
-                            return Ok(NotPossible);
-                        };
-                        if runtime.binding().runtime_scope() != scope
-                            || runtime.binding().scope_generation().get() != generation
-                            || SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
-                                .as_ref()
-                                != Ok(&tile)
-                            || runtime.read_actor_position(actor) != Ok(pusher)
-                            || runtime.read_actor_position(target) != Ok(expected)
-                            || states.is_dead(actor)
-                            || states.is_dead(target)
-                            || !owner.creature_pushable(&runtime, target)
-                            || owner.states.newhaven_travel.held(session)
-                            || runtime.player_control_revision(actor, session) != Ok(control_revision)
-                        {
-                            return Ok(NotPossible);
-                        }
-                        Ok(owner.commit_creature_push(&mut runtime, &states, target, from, destination))
-                    })
-                })
-                .await
-                .unwrap_or(NotEnoughRoom)
+                            // Keep Ground fenced through relocation, without waiting on
+                            // owners that might themselves need this SQL transaction.
+                            **disposition = NotPossible;
+                            let Some(permit) = owner.spell_lane.try_resume_read(lane) else {
+                                return Ok(());
+                            };
+                            permit.check_scope(scope)?;
+                            let (Ok(mut runtime), Ok(states)) =
+                                (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
+                            else {
+                                return Ok(());
+                            };
+                            if runtime.binding().runtime_scope() != scope
+                                || runtime.binding().scope_generation().get() != generation
+                                || SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
+                                    .as_ref()
+                                    != Ok(&tile)
+                                || runtime.read_actor_position(actor) != Ok(pusher)
+                                || runtime.read_actor_position(target) != Ok(expected)
+                                || states.is_dead(actor)
+                                || states.is_dead(target)
+                                || !owner.creature_pushable(&runtime, target)
+                                || owner.states.newhaven_travel.held(session)
+                                || runtime.player_control_revision(actor, session) != Ok(control_revision)
+                            {
+                                return Ok(());
+                            }
+                            **disposition = owner.commit_creature_push(
+                                &mut runtime, &states, target, from, destination,
+                            );
+                            Ok(())
+                        })
+                    },
+                )
+                .await;
+                disposition
             }
             Target::Player(target_session, snapshot) => {
                 let Ok(_physical_push) = runtime.prepare_player_push(
