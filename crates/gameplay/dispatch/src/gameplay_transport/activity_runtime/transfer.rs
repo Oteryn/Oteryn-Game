@@ -99,12 +99,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             let mut to = destination.states.premium_sessions.lock().map_err(|_| ())?;
             from.transfer_activity(&mut to, old, new);
         }
-        self.states.last_positions.transfer_activity(
-            &destination.states.last_positions,
-            old,
-            new,
-            actor,
-        )?;
+        self.transfer_activity_position(destination, old, new, actor, character)
+            .await?;
         if next.controller.is_none() {
             self.states
                 .transfer_lost_to(&destination.states, old, next)?;
