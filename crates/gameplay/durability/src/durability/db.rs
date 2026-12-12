@@ -2787,13 +2787,22 @@ pub async fn begin_transaction<'a>(
         };
         tokio::time::timeout_at(
             deadline,
-            // Keep a shorter transaction_timeout the caller already configured.
+            // A caller's transaction_timeout no longer than the pass deadline keeps its
+            // timer from BEGIN and is marked so the COMMIT never widens it; otherwise the
+            // timer restarts (disable, then arm) at the pass deadline. The inner
+            // set_config runs first because it is the outer's argument.
             sqlx::query(
-                "SELECT set_config('transaction_timeout', LEAST($3::bigint, NULLIF( \
-                     (SELECT setting::bigint FROM pg_catalog.pg_settings \
-                      WHERE name = 'transaction_timeout'), 0))::text || 'ms', true), \
+                "SELECT set_config('transaction_timeout', CASE \
+                     WHEN set_config('transaction_timeout', CASE WHEN caller BETWEEN 1 AND $3 \
+                         THEN caller::text || 'ms' ELSE '0' END, true) IS NULL THEN NULL \
+                     WHEN caller BETWEEN 1 AND $3 THEN caller::text || 'ms' \
+                     ELSE $3::text || 'ms' END, true), \
+                 set_config('oteryn.holder_caller_bound', \
+                     CASE WHEN caller BETWEEN 1 AND $3 THEN 'on' ELSE 'off' END, true), \
                  set_config('statement_timeout', $1, true), \
-                 set_config('lock_timeout', $2, true)",
+                 set_config('lock_timeout', $2, true) \
+                 FROM (SELECT setting::bigint AS caller FROM pg_catalog.pg_settings \
+                       WHERE name = 'transaction_timeout') AS current",
             )
             .bind(&timeout_value)
             .bind(lock_timeout)
@@ -3093,8 +3102,9 @@ pub async fn commit_holder_transaction_with_peer(
     // Bound the COMMIT on the server so a blocked COMMIT ends and never waits
     // forever. The bound is the remaining deadline plus a short grace, so this
     // client reports the outcome first and PostgreSQL rolls the COMMIT back right
-    // after. transaction_timeout is disabled and re-armed to restart its timer.
-    // The settings are transaction-local.
+    // after. transaction_timeout is disabled and re-armed to restart its timer,
+    // unless BEGIN kept a shorter caller bound, which is never widened. The
+    // settings are transaction-local.
     let bound = format!(
         "{}ms",
         (deadline.saturating_duration_since(TokioInstant::now()) + COMMIT_SERVER_GRACE)
@@ -3105,8 +3115,10 @@ pub async fn commit_holder_transaction_with_peer(
         sqlx::query(
             "SELECT set_config('lock_timeout', $1, true), \
              set_config('statement_timeout', $1, true), \
-             set_config('transaction_timeout', '0', true), \
-             set_config('transaction_timeout', $1, true)",
+             CASE WHEN current_setting('oteryn.holder_caller_bound', true) IS DISTINCT FROM 'on' \
+                 THEN set_config('transaction_timeout', CASE \
+                     WHEN set_config('transaction_timeout', '0', true) IS NULL THEN NULL \
+                     ELSE $1 END, true) END",
         )
         .bind(bound)
         .execute(&mut *transaction),

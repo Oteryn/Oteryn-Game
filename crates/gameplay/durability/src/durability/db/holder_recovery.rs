@@ -207,8 +207,10 @@ pub(super) struct RecoveryWorker {
 }
 
 async fn configure_session(connection: &mut sqlx::PgConnection) -> Result<(), DurabilityError> {
-    // A lost client releases the fence by TCP keepalive (about 30 s), not by an idle-session
-    // limit: a busy runtime can leave the holder idle without the node being gone.
+    // A lost client releases the fence within about 30 s by TCP keepalive while idle and by
+    // tcp_user_timeout while sent data is unacknowledged, not by an idle-session limit: a busy
+    // runtime can leave the holder idle without the node being gone. An inherited
+    // idle_session_timeout is cleared for the same reason.
     sqlx::raw_sql(
         "SET client_connection_check_interval = 0;
          SET lock_timeout = '2s';
@@ -217,7 +219,9 @@ async fn configure_session(connection: &mut sqlx::PgConnection) -> Result<(), Du
          SET idle_in_transaction_session_timeout = '2s';
          SET tcp_keepalives_idle = 10;
          SET tcp_keepalives_interval = 5;
-         SET tcp_keepalives_count = 4;",
+         SET tcp_keepalives_count = 4;
+         SET tcp_user_timeout = '30s';
+         SET idle_session_timeout = 0;",
     )
     .execute(&mut *connection)
     .await?;

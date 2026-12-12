@@ -177,7 +177,7 @@ fn blocked_commit_ends_by_its_deadline_without_landing_its_write() -> TestResult
             Err(DurabilityError::CommitOutcomeUnknown)
         ));
         // The blocker still holds its lock: the COMMIT ends on its own server-side bound.
-        tokio::time::timeout(super::DB_PASS_DEADLINE, async {
+        tokio::time::timeout(super::COMMIT_SERVER_GRACE * 2, async {
             while sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1 AND state = 'active')",
             )
@@ -874,6 +874,121 @@ fn maintenance_establishes_a_fresh_root_under_a_no_holder_wait_permit() -> TestR
         drop(no_wait);
         database.cleanup(&root.pool).await?;
         assert!(matches!(ready, Ok(true)), "{ready:?}");
+        Ok(())
+    })
+}
+
+async fn holder_setting(
+    root: &super::DurabilityRoot,
+    name: &'static str,
+) -> Result<String, Box<dyn Error>> {
+    let mut holder = root.try_acquire_ready()?;
+    Ok(sqlx::query_scalar("SELECT pg_catalog.current_setting($1)")
+        .bind(name)
+        .fetch_one(&mut *holder)
+        .await?)
+}
+
+// HOLDER1: TCP keepalive does not bound a lost client while sent data is unacknowledged;
+// tcp_user_timeout bounds how long a lost holder keeps its slot fence.
+#[test]
+fn holder_session_bounds_unacknowledged_data() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_user_timeout").await?;
+        let root = ready_root(&url).await?;
+        let bound = holder_setting(&root, "tcp_user_timeout")
+            .await
+            .map_err(|error| error.to_string());
+        database.cleanup(&root.pool).await?;
+        assert_eq!(bound?, "30000");
+        Ok(())
+    })
+}
+
+// HOLDER1: a database or role default idle_session_timeout cannot close an idle holder.
+#[test]
+fn inherited_idle_session_timeout_cannot_close_an_idle_holder() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_inherited_idle").await?;
+        let mut admin = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET idle_session_timeout = ''1s''',
+             current_database()); END $$",
+        )
+        .execute(&mut admin)
+        .await?;
+        admin.close().await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Blocks this current-thread runtime, so the idle probe cannot run either.
+        std::thread::sleep(Duration::from_millis(1500));
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the idle holder was closed: {pinged:?}");
+        Ok(())
+    })
+}
+
+// HOLDER1: the COMMIT bound never outlasts a shorter transaction_timeout the caller set
+// (the offline executor's own connection reaches this).
+#[test]
+fn blocked_commit_keeps_a_shorter_caller_transaction_bound() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_caller_bound").await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE holder_commit_probe (id integer PRIMARY KEY);
+             CREATE FUNCTION holder_commit_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(3); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER holder_commit_wait AFTER INSERT ON holder_commit_probe
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION holder_commit_wait();
+             SELECT pg_advisory_lock(3);",
+        )
+        .execute(&mut blocker)
+        .await?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await?;
+        let mut caller = pool.acquire().await?;
+        sqlx::query("SET transaction_timeout = '500ms'")
+            .execute(&mut *caller)
+            .await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *caller)
+            .await?;
+        let started = std::time::Instant::now();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+        let commit = async {
+            let mut tx = super::begin_transaction(&mut caller, deadline, None).await?;
+            sqlx::query("INSERT INTO holder_commit_probe VALUES (1)")
+                .execute(&mut *tx)
+                .await?;
+            super::commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(crate::durability::DurabilityError::from)
+        };
+        let (_, ended) = tokio::join!(commit, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            loop {
+                let open = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1
+                     AND state IN ('active', 'idle in transaction'))",
+                )
+                .bind(pid)
+                .fetch_one(&mut blocker)
+                .await?;
+                if !open {
+                    return Ok::<_, sqlx::Error>(started.elapsed());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let ended = ended?;
+        blocker.close().await?;
+        drop(caller);
+        database.cleanup(&pool).await?;
+        assert!(ended < Duration::from_millis(800), "the COMMIT ran {ended:?}");
         Ok(())
     })
 }
