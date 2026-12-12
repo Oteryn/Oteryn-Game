@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 75 selected journeys, 37
+Server evidence covers 77 selected journeys, 38
 slices and 2 quests assigned to other lanes.
-The remaining 238 definitions have no mapped journey.
+The remaining 235 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -95,13 +95,13 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.the_repenters_quest` | The Repenters Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.tibia_anniversary` | Tibia Anniversary | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.top_of_the_city_quest` | Top of the City Quest | Journey | [`top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/top_of_the_city_journey.rs) | Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation. |
-| `oteryn:quest.authored.torch_quest` | Torch Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.torch_quest` | Torch Quest | Journey | [`questpc8_bridge_routes::questpc8_torch_native_academy_lever_rat_and_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_bridge_routes.rs) | Native Academy lever and bridge, Rat death and the cache torch once, refused after cache reload. |
 | `oteryn:quest.authored.twisted_waters_world_change` | Twisted Waters World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.venore_daily_tasks_quest` | Venore Daily Tasks Quest | Journey | [`questpc8_venore::questpc8_venore_native_daily_circuit_and_exact_repeat_boundary`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_venore.rs) | Selected daily circuit and repeat boundary. |
-| `oteryn:quest.authored.voodoo_doll_quest` | Voodoo Doll Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.voodoo_doll_quest` | Voodoo Doll Quest | Journey | [`questpc8_voodoo::questpc8_voodoo_three_native_witches_two_boxes_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_voodoo.rs) | Native hole entry, three Witch deaths and both swamp boxes once each, refused after cache reload. |
 | `oteryn:quest.authored.war_against_the_hive_quest` | War Against the Hive Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.warpath_mini_world_change` | Warpath Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.waterskin_of_mead_quest` | Waterskin of Mead Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.waterskin_of_mead_quest` | Waterskin of Mead Quest | Slice | [`l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/l6_mead.rs) | Native eastern barrel with Premium and the accepted Ice Islands mission, one claim and replay refusals. The mission is seeded and the route starts inside the mine room. |
 | `oteryn:quest.awash_world_change` | Awash World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.barbarian_arena_quest` | Barbarian Arena Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.barbarian_axe_quest` | Barbarian Axe Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
