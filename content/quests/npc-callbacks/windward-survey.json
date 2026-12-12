@@ -43,7 +43,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Check the floor one pace north of where you enter the survey room. Come back and say {windward report}."
+        "Check the floor one pace north of where you enter the survey room. Meet me here during the day and say {windward report}."
       ],
       "failure_reply": [
         "I cannot start a survey for you right now."
