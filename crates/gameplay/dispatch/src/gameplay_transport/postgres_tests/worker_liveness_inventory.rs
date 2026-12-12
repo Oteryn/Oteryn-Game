@@ -83,9 +83,9 @@ const INVENTORY: &[Worker] = &[
         line: 15,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/coin_market_worker_liveness.rs",
-            "coin_market_worker_liveness_parks_bad_operation_and_finishes_successor",
+            "coin_market_worker_liveness_settles_refused_operation_and_finishes_successor",
         )),
-        finding: "trade-01",
+        finding: "",
     },
     Worker {
         name: "corpse retirement and projection",
