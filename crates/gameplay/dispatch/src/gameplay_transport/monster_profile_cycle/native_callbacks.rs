@@ -65,6 +65,18 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
 }
 impl NativeCallbackState {
     #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL refusal case is mounted in one shard"
+    )]
+    pub(in crate::gameplay_transport) fn set_source_cast_owner_for_test(
+        &mut self,
+        owner: oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackCastOwner,
+    ) {
+        self.casts = casts::NativeCasts::from_owner_for_test(owner);
+    }
+
+    #[cfg(test)]
     pub(in crate::gameplay_transport) fn source_cast_status_for_test(
         &self,
         issuer: crate::foundation::ExactActorRef,
