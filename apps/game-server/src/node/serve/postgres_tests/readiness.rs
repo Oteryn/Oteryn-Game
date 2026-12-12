@@ -47,7 +47,7 @@ fn readiness_publish_refuses_activation_issued_only_for_another_channel()
 
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
-                    let readiness = Readiness { root: &h.root, proof: &h.node, scope, generation: 1, config: &config };
+                    let readiness = Readiness { root: &h.root, proof: &h.node, scope, generation: 1, activation_sequence: 1, config: &config };
                     let published = readiness.publish(true, None).await;
                     assert!(
                         matches!(published, Err(BootError::ContentActivation("no issuance for ready scope"))),
@@ -87,7 +87,7 @@ fn readiness_publish_refuses_a_superseded_activation_sequence()
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
                     let readiness = Readiness {
-                        root: &h.root, proof: &h.node, scope, generation: 1, config: &config,
+                        root: &h.root, proof: &h.node, scope, generation: 1, activation_sequence: 1, config: &config,
                     };
                     // The issuer can advance the sequence without changing any digest.
                     let inserted = sqlx::query(
@@ -112,6 +112,8 @@ fn readiness_publish_refuses_a_superseded_activation_sequence()
                     ).fetch_one(&h.pool).await?;
                     assert!(!ready, "sequence one must never publish against sequence two");
                     readiness.publish(false, None).await.map_err(debug)?;
+                    let current = Readiness { activation_sequence: 2, ..readiness };
+                    current.publish(true, None).await.map_err(debug)?;
                     Ok(())
                 }.await;
                 h.cleanup().await?;
@@ -144,7 +146,7 @@ fn readiness_retry_scenario() -> crate::bestiary_postgres_harness::TestResult {
         config.readiness.source_authority = "game-runtime-publisher".into();
         let readiness = Readiness {
             root: &h.root, proof: &h.node, scope: fixture::fence(1)?.runtime_scope,
-            generation: 1, config: &config,
+            generation: 1, activation_sequence: 1, config: &config,
         };
         seed_readiness_issuance(&h, readiness.scope).await?;
         readiness.prepare(true, None).await.map_err(|error| format!("{error:?}"))?;
