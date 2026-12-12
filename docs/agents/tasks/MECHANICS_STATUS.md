@@ -85,3 +85,7 @@ In-flight work is omitted here by definition. Sizes are audit estimates for the 
 - **Totals:** 58 rows — **RUNTIME 46 / BACKEND 9 / NONE 3**; **6** rows have nothing left in “what remains”.
 - **Rows added/changed:** **22 added / 36 changed** relative to the previous 36-row audit (every prior row was re-verified and gained the client/in-flight classification).
 - **Unclassified mechanics:** none.
+
+## Reguła weryfikacji klienta (właściciel, 2026-12-12)
+
+Mechanika klienta liczy się jako zweryfikowana tylko z testem klienta tej konkretnej mechaniki. Wspólna ścieżka (np. ogólne dekodowanie USE i widok komunikatu serwera) nie wystarcza. 13 wierszy bez takiego testu (C06 M05 M06 I08 I11 I12 I13 I14 I18b I19 W19a W19b W19e) ma zlecone osobne testy w zadaniu CTEST-13; stan w rejestrze [MECHANICS-STATUS-2026-12-12](../../architecture/reviews/MECHANICS-STATUS-2026-12-12.md).

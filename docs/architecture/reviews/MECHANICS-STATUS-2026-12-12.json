@@ -69,7 +69,7 @@
     "server_evidence": "Produkcyjne USE/runy: crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs:442; test prawdziwego dispatch i obciążenia: crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge_postgres_tests.rs:10; crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge_postgres_tests.rs:40; tworzenie run i rollback: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/magic2_conjure.rs:20; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/magic2_conjure.rs:25",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: runy leczące i tworzące: tylko wspólny test celowania run"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): runy leczące i tworzące: tylko wspólny test celowania run"
   },
   {
     "id": "C07",
@@ -525,7 +525,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs:239; test: crates/gameplay/dispatch/src/gameplay_transport/world_map_domain_tests.rs:509",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0011-world-interaction/tests/play.rs:101; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "M06",
@@ -537,7 +537,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs:10; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m06q_quest_doors.rs:10",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0011-world-interaction/tests/play.rs:101; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "M07",
@@ -717,7 +717,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:97; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:24",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "I09",
@@ -753,7 +753,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:97; crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:113; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:61",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "I12",
@@ -765,7 +765,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:75; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/mining.rs:28",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "I13",
@@ -777,7 +777,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:97; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:14",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "I14",
@@ -789,7 +789,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/item_craft/dispenser.rs:597; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_craft_carried_fluid.rs:41; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crystal_consumables.rs:3",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny USE + widok komunikatu, brak testu klienta tej mechaniki"
   },
   {
     "id": "I15",
@@ -885,7 +885,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/connection/routing/item_move.rs:25; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/browse_field.rs:5",
     "client_evidence": "apps/client/src/features/0230-browse-field/native.rs:97 (przenoszenie, otwarcie i Up); dekodowanie: apps/client/src/features/0230-browse-field/native.rs:50; test: apps/client/src/features/0230-browse-field/tests/play.rs:132",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: browse_field_move wywoływane tylko z testów"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): browse_field_move wywoływane tylko z testów"
   },
   {
     "id": "I18c",
@@ -909,7 +909,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/item_craft.rs:91; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/gem_enchanting.rs:17",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: zaklinanie: tylko ogólny USE, brak testu"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): zaklinanie: tylko ogólny USE, brak testu"
   },
   {
     "id": "P18",
@@ -957,7 +957,7 @@
     "server_evidence": "crates/gameplay/dispatch/src/gameplay_transport/reward_bag_use.rs:87; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:29",
     "client_evidence": "crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; obsługa: apps/client/src/features/0011-world-interaction/protocol.rs:31; widok: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111; test: apps/client/src/features/0015-item-use/tests/play.rs:209; pojemniki: apps/client/src/features/0014-container-tree/protocol.rs:91; widok: apps/client/src/features/0014-container-tree/view.rs; test: apps/client/src/features/0014-container-tree/tests/play.rs:6; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: worki/prezenty: tylko ogólny USE, brak testu"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): worki/prezenty: tylko ogólny USE, brak testu"
   },
   {
     "id": "W19b",
@@ -969,7 +969,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/item_craft/planting.rs:7; crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks/execute.rs:2637; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/item_seed_planting.rs:37; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/srvwld_dryad_garden.rs:8",
     "client_evidence": "crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; obsługa: apps/client/src/features/0011-world-interaction/protocol.rs:31; widok: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111; test: apps/client/src/features/0015-item-use/tests/play.rs:209; zmiany przedmiotów: apps/client/src/features/0004-item-view-move/protocol.rs:119; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: sadzenie: brak kodu i testu klienta"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): sadzenie: brak kodu i testu klienta"
   },
   {
     "id": "W19c",
@@ -1005,7 +1005,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item.rs; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rust_lottery.rs:19; crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/reward_bag.rs:13",
     "client_evidence": "crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; obsługa: apps/client/src/features/0011-world-interaction/protocol.rs:31; widok: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111; test: apps/client/src/features/0015-item-use/tests/play.rs:209; zmiany przedmiotów: apps/client/src/features/0004-item-view-move/protocol.rs:119; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "unclear: rust remover/loteria/jubileusz: brak kodu i testu klienta"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): rust remover/loteria/jubileusz: brak kodu i testu klienta"
   },
   {
     "id": "W22a",

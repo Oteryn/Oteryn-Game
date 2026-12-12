@@ -36,7 +36,7 @@ Uwagi do dwóch wierszy:
 
 Pozostałe DONE serwera (105 wierszy, w tym cztery awansowane) mają ścieżki dowodowe niezmienione od AUD1125 lub potwierdzone porównaniem statycznym AUD1212. W JSON mają `server_verified` = `2026-12-12 @ 0788bb68`. Wiersze EXCLUDED i N/A mają wartość `n/a`.
 
-**Klient.** 80 wierszy DONE klienta, których AUD1212 nie potwierdził po refaktoryzacji (zestawienie AUD1212 podaje 78, lecz jego lista zawiera 80 identyfikatorów), zweryfikowano statycznie na `0788bb68`: **67 potwierdzonych, 0 regresji, 13 niejasnych**. Potwierdzone mają `client_verified` = `2026-12-12 @ 0788bb68`. Niejasne mają `client_verified` = `unclear: <powód>`: klient obsługuje je tylko wspólnym dekodowaniem USE i widokiem komunikatu, bez testu klienta tej mechaniki; ich stan klienta (DONE) czeka na decyzję właściciela, czy to wystarcza:
+**Klient.** 80 wierszy DONE klienta, których AUD1212 nie potwierdził po refaktoryzacji (zestawienie AUD1212 podaje 78, lecz jego lista zawiera 80 identyfikatorów), zweryfikowano statycznie na `0788bb68`: **67 potwierdzonych, 0 regresji, 13 niejasnych**. Potwierdzone mają `client_verified` = `2026-12-12 @ 0788bb68`. Niejasne mają `client_verified` = `test-pending CTEST-13 (…): <powód>`: klient obsługuje je tylko wspólnym dekodowaniem USE i widokiem komunikatu, bez testu klienta tej mechaniki. **Decyzja właściciela (2026-12-12): wspólna ścieżka USE nie wystarcza; każda z 13 mechanik dostaje osobny test klienta (zadanie CTEST-13).** Po zmergowaniu testów `client_verified` zmienia się na datę weryfikacji; do tego czasu tych wierszy nie liczy się jako zweryfikowanych i nie weryfikuje się ich ponownie:
 
 `C06 M05 M06 I08 I11 I12 I13 I14 I18b I19 W19a W19b W19e`
 
