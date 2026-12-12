@@ -1,4 +1,4 @@
-use super::{HolderOwner, HolderPriority, HolderQueue, ROOT_RECOVERY_WINDOW, Turn, holder_queue};
+use super::{HolderOwner, HolderQueue, ROOT_RECOVERY_WINDOW};
 use crate::durability::{DurabilityError, SchemaCompatibility, schema};
 use sqlx::PgPool;
 use sqlx::pool::PoolConnectionReturnDisposition;
@@ -6,14 +6,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant as TokioInstant;
 
 // Reserved namespace in PostgreSQL’s two-integer advisory key space.
 const FENCE_NAMESPACE: i32 = 0x4f54_4852;
-const PROBE_INTERVAL: Duration = Duration::from_secs(5);
-const PROBE_BUDGET: Duration = Duration::from_millis(250);
 
 pub(super) struct HolderRecovery {
     pub(super) started: AtomicBool,
@@ -67,7 +65,6 @@ impl HolderRecovery {
             recovery,
             pool,
             queue,
-            priority,
             owner,
         }) = worker
         else {
@@ -75,7 +72,6 @@ impl HolderRecovery {
         };
         let mut generation = 0_u64;
         let mut delay = Duration::from_millis(25);
-        let mut probe_at = TokioInstant::now() + PROBE_INTERVAL;
         while let Some(state) = recovery.upgrade() {
             if pool.is_closed() {
                 break;
@@ -105,7 +101,6 @@ impl HolderRecovery {
                         queue.wake_oldest(TokioInstant::now());
                     }
                     eprintln!("DURABILITY_ROOT_REESTABLISHED");
-                    probe_at = TokioInstant::now() + PROBE_INTERVAL;
                     delay = Duration::from_millis(25);
                     continue;
                 }
@@ -120,38 +115,13 @@ impl HolderRecovery {
                 continue;
             }
 
-            if TokioInstant::now() >= probe_at {
-                // Respect FIFO reservations and foreground/background priority.
-                // Take only an already-idle holder, without queueing in SQLx.
-                let probe = queue.lock().ok().and_then(|queue| {
-                    if queue.turn(holder_queue::current_owner(), TokioInstant::now()) != Turn::Free
-                    {
-                        return None;
-                    }
-                    priority.idle_probe(Instant::now(), || {
-                        let current = owner.lock().ok()?;
-                        current.is_none().then(|| pool.try_acquire()).flatten()
-                    })
-                });
-                if let Some(mut probe) = probe {
-                    let disposition = probe
-                        .return_to_pool_observed_until(Instant::now() + PROBE_BUDGET)
-                        .await;
-                    state.returned(generation, disposition, &pool);
-                    if let Ok(queue) = queue.lock() {
-                        queue.wake_oldest(TokioInstant::now());
-                    }
-                    if disposition != PoolConnectionReturnDisposition::ReturnedToIdle {
-                        continue;
-                    }
-                }
-                probe_at = TokioInstant::now() + PROBE_INTERVAL;
-            }
+            // An idle holder is not probed: a probe takes the holder out of the pool and
+            // refuses a no-wait pass that resumes with it. A lost holder is retired on its
+            // next use or return, which wakes this worker.
             drop(state);
             tokio::select! {
                 () = pool.close_event() => break,
                 () = wake.notified() => {},
-                () = tokio::time::sleep_until(probe_at) => {},
             }
         }
     }
@@ -202,7 +172,6 @@ pub(super) struct RecoveryWorker {
     pub(super) recovery: Weak<HolderRecovery>,
     pub(super) pool: PgPool,
     pub(super) queue: Arc<StdMutex<HolderQueue>>,
-    pub(super) priority: Arc<HolderPriority>,
     pub(super) owner: Arc<StdMutex<Option<HolderOwner>>>,
 }
 

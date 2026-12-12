@@ -41,7 +41,8 @@ const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes:
 );
 const DB_PASS_DEADLINE_MILLIS: u64 = 2_000;
 pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MILLIS);
-// The server ends a blocked COMMIT this long after the client gave up on it.
+// The client stops waiting for a COMMIT this long before the pass deadline, where
+// the transaction bound armed at BEGIN ends a blocked COMMIT on the server.
 const COMMIT_SERVER_GRACE: Duration = Duration::from_millis(250);
 pub const ROOT_RECOVERY_WINDOW: Duration = Duration::from_secs(5);
 const HOLDER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -1849,7 +1850,6 @@ impl DurabilityRoot {
                 recovery: Arc::downgrade(&self.recovery),
                 pool: self.pool.clone(),
                 queue: Arc::clone(&self.holder_queue),
-                priority: Arc::clone(&self.holder_priority),
                 owner: Arc::clone(&self.holder_owner),
             }))),
         );
@@ -2787,18 +2787,16 @@ pub async fn begin_transaction<'a>(
         };
         tokio::time::timeout_at(
             deadline,
-            // A caller's transaction_timeout no longer than the pass deadline keeps its
-            // timer from BEGIN and is marked so the COMMIT never widens it; otherwise the
-            // timer restarts (disable, then arm) at the pass deadline. The inner
-            // set_config runs first because it is the outer's argument.
+            // Bound the whole transaction, COMMIT included, here and only here: a
+            // caller's transaction_timeout no longer than the pass deadline keeps its
+            // timer from BEGIN; otherwise the timer restarts (disable, then arm) at the
+            // pass deadline. The inner set_config runs first as the outer's argument.
             sqlx::query(
                 "SELECT set_config('transaction_timeout', CASE \
                      WHEN set_config('transaction_timeout', CASE WHEN caller BETWEEN 1 AND $3 \
                          THEN caller::text || 'ms' ELSE '0' END, true) IS NULL THEN NULL \
                      WHEN caller BETWEEN 1 AND $3 THEN caller::text || 'ms' \
                      ELSE $3::text || 'ms' END, true), \
-                 set_config('oteryn.holder_caller_bound', \
-                     CASE WHEN caller BETWEEN 1 AND $3 THEN 'on' ELSE 'off' END, true), \
                  set_config('statement_timeout', $1, true), \
                  set_config('lock_timeout', $2, true) \
                  FROM (SELECT setting::bigint AS caller FROM pg_catalog.pg_settings \
@@ -3091,7 +3089,7 @@ pub async fn commit_holder_transaction(
 
 /// Observe peer closure while COMMIT is still unissued.
 pub async fn commit_holder_transaction_with_peer(
-    mut transaction: Transaction<'_, Postgres>,
+    transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
     peer_closed: impl Future<Output = ()>,
 ) -> Result<(), HolderCommitError> {
@@ -3099,48 +3097,19 @@ pub async fn commit_holder_transaction_with_peer(
     if TokioInstant::now() >= deadline {
         return Err(expired());
     }
-    // Bound the COMMIT on the server so a blocked COMMIT ends and never waits
-    // forever. The bound is the remaining deadline plus a short grace, so this
-    // client reports the outcome first and PostgreSQL rolls the COMMIT back right
-    // after. transaction_timeout is disabled and re-armed to restart its timer,
-    // unless BEGIN kept a shorter caller bound, which is never widened. The
-    // settings are transaction-local.
-    let bound = format!(
-        "{}ms",
-        (deadline.saturating_duration_since(TokioInstant::now()) + COMMIT_SERVER_GRACE)
-            .as_millis()
-    );
-    let disarm = tokio::time::timeout_at(
-        deadline,
-        sqlx::query(
-            "SELECT set_config('lock_timeout', $1, true), \
-             set_config('statement_timeout', $1, true), \
-             CASE WHEN current_setting('oteryn.holder_caller_bound', true) IS DISTINCT FROM 'on' \
-                 THEN set_config('transaction_timeout', CASE \
-                     WHEN set_config('transaction_timeout', '0', true) IS NULL THEN NULL \
-                     ELSE $1 END, true) END",
-        )
-        .bind(bound)
-        .execute(&mut *transaction),
-    );
+    // The transaction bound armed at BEGIN ends a blocked COMMIT on the server by
+    // the pass deadline and is never re-armed here. The budget is sampled now, with
+    // no query in between, and this client stops waiting one grace earlier, so it
+    // reports the outcome before the server ends the COMMIT.
     tokio::select! {
         biased;
         () = peer_closed => return Err(HolderCommitError::BeforeCommit(DurabilityError::Unavailable)),
-        result = disarm => result,
+        () = std::future::ready(()) => {}
     }
-    .map_err(|_| expired())?
-    .map_err(|error| {
-        if error
-            .as_database_error()
-            .is_some_and(|db| db.code().as_deref() == Some("25P04"))
-        {
-            // The server ended this transaction. It cannot commit.
-            HolderCommitError::BeforeCommit(DurabilityError::CommitTransactionTimeout)
-        } else {
-            HolderCommitError::BeforeCommit(DurabilityError::from(error))
-        }
-    })?;
-    issue_holder_commit(deadline, || commit_transaction(transaction)).await
+    let Some(wait_until) = deadline.checked_sub(COMMIT_SERVER_GRACE) else {
+        return Err(expired());
+    };
+    issue_holder_commit(wait_until, || commit_transaction(transaction)).await
 }
 
 async fn issue_holder_commit<Fut>(

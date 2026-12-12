@@ -862,6 +862,25 @@ fn idle_holder_survives_a_runtime_that_cannot_probe() -> TestResult {
     })
 }
 
+// HOLDER1: when a stalled runtime resumes, its overdue idle probe must not take the holder
+// from the foreground pass that resumes with it (RootNotReady under shard load).
+#[test]
+fn stalled_runtime_resumes_with_the_holder_for_its_caller() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_stalled_probe").await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Longer than the probe interval; blocks this current-thread runtime.
+        std::thread::sleep(Duration::from_secs(6));
+        // The caller resumes on a timer first, as a scenario does, before its pass.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the resumed caller lost the holder: {pinged:?}");
+        Ok(())
+    })
+}
+
 // HOLDER1: a caller under a no-holder-wait permit (a spell lane) can still bring up
 // a fresh root; maintenance establishes the root's own holder and waits for no owner.
 #[test]
@@ -989,6 +1008,65 @@ fn blocked_commit_keeps_a_shorter_caller_transaction_bound() -> TestResult {
         drop(caller);
         database.cleanup(&pool).await?;
         assert!(ended < Duration::from_millis(800), "the COMMIT ran {ended:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn blocked_commit_ends_within_the_pass_deadline() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_pass_bound").await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE holder_commit_probe (id integer PRIMARY KEY);
+             CREATE FUNCTION holder_commit_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(3); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER holder_commit_wait AFTER INSERT ON holder_commit_probe
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION holder_commit_wait();
+             SELECT pg_advisory_lock(3);",
+        )
+        .execute(&mut blocker)
+        .await?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await?;
+        let mut caller = pool.acquire().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *caller)
+            .await?;
+        let started = std::time::Instant::now();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
+        let commit = async {
+            let mut tx = super::begin_transaction(&mut caller, deadline, None).await?;
+            sqlx::query("INSERT INTO holder_commit_probe VALUES (1)")
+                .execute(&mut *tx)
+                .await?;
+            super::commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(crate::durability::DurabilityError::from)
+        };
+        let (_, ended) = tokio::join!(commit, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            loop {
+                let open = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1
+                     AND state IN ('active', 'idle in transaction'))",
+                )
+                .bind(pid)
+                .fetch_one(&mut blocker)
+                .await?;
+                if !open {
+                    return Ok::<_, sqlx::Error>(started.elapsed());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let ended = ended?;
+        blocker.close().await?;
+        drop(caller);
+        database.cleanup(&pool).await?;
+        assert!(ended < Duration::from_millis(1150), "the COMMIT ran {ended:?}");
         Ok(())
     })
 }
