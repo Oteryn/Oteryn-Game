@@ -313,14 +313,14 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     "a published incarnation cannot reveal a newly invisible player's status",
                 );
                 let follower = reader.runtime_actor.ok_or("follower")?;
-                let session = reader.game_session_id;
+                let observer_session = reader.game_session_id;
                 let can_follow = owner
-                    .item_walk_route(follower, session, AutoWalkTarget::Follow(target))
+                    .item_walk_route(follower, observer_session, AutoWalkTarget::Follow(target))
                     .await
                     .map_err(|_| "hidden target must be absent from the route lookup")?
                     .is_some();
                 let (step, duration, current) = owner
-                    .item_walk_step(follower, session, follow.expected, direction, follow.follow)
+                    .item_walk_step(follower, observer_session, follow.expected, direction, follow.follow)
                     .await;
                 let after_follow = deps.runtime.lock().await.read_actor_position(follower).map_err(debug)?;
                 let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
@@ -339,7 +339,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                         .actor_position
                 };
                 let push = owner
-                    .push_creature(follower, session, CreaturePushIntent { target, destination })
+                    .push_creature(follower, observer_session, CreaturePushIntent { target, destination })
                     .await;
                 assert_eq!(
                     (can_follow, step.disposition, duration, current, after_follow, push),
@@ -350,6 +350,33 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
                     caster_at,
                     "the hidden caster's position must not change",
+                );
+
+                let landing = MovementLocalPosition { x: at.x - 2, ..at };
+                let destination = {
+                    let runtime = deps.runtime.lock().await;
+                    owner
+                        .wire_observation(&runtime, landing)
+                        .ok_or("visible player's push destination")?
+                        .actor_position
+                };
+                let push = owner
+                    .push_creature(actor, session, CreaturePushIntent {
+                        target: oteryn_protocol_oteryn::appearance::EntityRef {
+                            identity: follower.placement_identity(),
+                            generation: follower.actor_local_generation(),
+                        },
+                        destination,
+                    })
+                    .await;
+                assert_eq!(
+                    push,
+                    CreaturePushDisposition::Moved,
+                    "an invisible pusher can see and push a visible player",
+                );
+                assert_eq!(
+                    deps.runtime.lock().await.read_actor_position(follower).map_err(debug)?.position(),
+                    landing,
                 );
             }
             if let Some(observer) = observer {
