@@ -23,7 +23,7 @@ pub struct ProductionProficiencyShaping {
 }
 
 /// The committed shaping values, imported once per process.
-pub(super) fn committed() -> Option<&'static Arc<ImportedProficiencyShaping>> {
+pub(crate) fn committed() -> Option<&'static Arc<ImportedProficiencyShaping>> {
     static SHAPING: OnceLock<Option<Arc<ImportedProficiencyShaping>>> = OnceLock::new();
     SHAPING
         .get_or_init(|| import_committed_proficiency_shaping().ok().map(Arc::new))
@@ -85,7 +85,7 @@ impl ProductionProficiencyShaping {
 }
 
 /// Resolve the retained pool pinned by a stored modification.
-pub(super) fn stored_pool(
+pub(crate) fn stored_pool(
     row: &ProficiencyModifiedPerk,
     definition_key: &str,
 ) -> Option<&'static [ImportedShapingEntry]> {
@@ -106,7 +106,7 @@ pub(super) fn stored_pool(
 }
 
 /// PROF-EFFECT-0 value of a stored modification row.
-pub(super) fn modified_value(
+pub(crate) fn modified_value(
     row: &ProficiencyModifiedPerk,
     definition_key: &str,
 ) -> Option<(&'static str, ImportedShapingUnit, ProjectV2ExactRatio)> {

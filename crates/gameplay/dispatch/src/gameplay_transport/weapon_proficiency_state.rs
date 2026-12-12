@@ -1,7 +1,7 @@
 //! Bounded current-owner projection for the negotiated proficiency shaping selector.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::character_proficiency::ProficiencyDefinitions;
-use super::weapon_proficiency_shaping::{committed, stored_pool};
+use super::weapon_proficiency::shaping::{committed, stored_pool};
 use oteryn_gameplay_content::content::{ImportedShapingEntry, ImportedShapingUnit};
 use oteryn_protocol_oteryn::weapon_proficiency_state::{self as wire, Slot, State};
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {

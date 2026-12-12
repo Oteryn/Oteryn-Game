@@ -5,7 +5,7 @@ use crate::durability::character_proficiency::{
     DurableProficiencyState, ProficiencyDefinitions, StoredProficiencyTrack,
 };
 use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
-use crate::gameplay_transport::weapon_proficiency_shaping::modified_value;
+use crate::gameplay_transport::weapon_proficiency::shaping::modified_value;
 use oteryn_gameplay_content::content::{
     import_committed_proficiency_shaping, import_retired_proficiency_shaping_r1,
 };
