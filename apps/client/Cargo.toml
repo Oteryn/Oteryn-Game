@@ -39,6 +39,7 @@ oteryn-client-simulation = { version = "=0.1.0", path = "../../crates/client-sim
 oteryn-client-ui = { version = "=0.1.0", path = "../../crates/client-ui" }
 oteryn-client-ui-bevy = { version = "=0.1.0", path = "../../crates/client-ui-bevy", optional = true }
 oteryn-diagnostics = { version = "=0.1.0", path = "../../crates/diagnostics" }
+oteryn-error-codes = { version = "=0.1.0", path = "../../crates/error-codes" }
 oteryn-foundation = { version = "=0.1.0", path = "../../crates/foundation" }
 oteryn-identity = { version = "=0.1.0", path = "../../crates/identity" }
 oteryn-input-actions = { version = "=0.1.0", path = "../../crates/input-actions" }

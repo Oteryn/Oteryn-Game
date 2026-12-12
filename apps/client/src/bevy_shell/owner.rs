@@ -484,9 +484,13 @@ impl HostOwner {
         result: Result<(PlayView, PlayLink), crate::GameplayEntryError>,
         bulletin: Option<String>,
     ) {
-        #[cfg(feature = "e2e-automation")]
-        if result.is_err() {
-            self.automation_mark(crate::automation::trace::Milestone::AdmissionFailed);
+        if let Err(error) = &result {
+            // The player sees only the localized message; the log names the class.
+            bevy::log::warn!("gameplay entry failed: class={}", error.class());
+            #[cfg(feature = "e2e-automation")]
+            if let Some(trace) = &self.automation_trace {
+                trace.fail_admission(error.class());
+            }
         }
         if matches!(
             &result,

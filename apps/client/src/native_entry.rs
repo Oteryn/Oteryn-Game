@@ -254,6 +254,39 @@ fn verify_grant(
     Ok(())
 }
 
+/// Writes why a connected admission ended without a server refusal. The player sees only the
+/// generic temporarily-unavailable class, so this line carries the session error: a server
+/// `ProtocolError` after acceptance names its code and connection trace (for example
+/// `E1051`, session join unavailable). No grant, ticket or character material is written.
+fn report_admission_failure(stage: &str, error: Option<&oteryn_session::SessionError>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let detail = error.map(ToString::to_string);
+    let trace = match error {
+        Some(oteryn_session::SessionError::ServerProtocolError {
+            connection_trace: Some(trace),
+            ..
+        }) => Some(
+            trace
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        ),
+        _ => None,
+    };
+    let mut line = Line::new(Level::Warn, "admission", "admission_failed")
+        .field("stage", FieldValue::Token(stage));
+    if let Some(oteryn_session::SessionError::ServerProtocolError { code, .. }) = error {
+        line = line.field("server_code", FieldValue::U64(u64::from(*code)));
+    }
+    if let Some(trace) = &trace {
+        line = line.trace(trace);
+    }
+    if let Some(detail) = &detail {
+        line = line.detail(detail);
+    }
+    oteryn_error_codes::emit("oteryn-client", &line);
+}
+
 struct NativeAttempt<'a> {
     terminal_refusal: Option<GameplayEntryError>,
     queue: Option<oteryn_session::AdmissionQueue>,
@@ -321,10 +354,26 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         self.terminal_refusal = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
         let counted = std::sync::Arc::clone(&traffic);
-        let mut session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
+        let optimized = self
+            .config
+            .preference_path
+            .clone()
+            .and_then(|path| crate::play::PreferenceStore::load(path).ok())
+            .is_some_and(|store| store.preferences().optimise_connection);
+        let Some(stream) = oteryn_session_tcp::connection::connect_routed(
             &self.grant.endpoint.host,
             self.grant.endpoint.port,
             &self.grant.endpoint.tls_server_name,
+            &self.root,
+            optimized,
+        )
+        .await
+        else {
+            report_admission_failure("connect", None);
+            return Err(None);
+        };
+        let mut session = oteryn_session::Session::admit(
+            crate::traffic::Counting::new(stream, counted),
             Admission {
                 appearance_items: None,
                 schema_revision: SCHEMA_REVISION,
@@ -334,15 +383,15 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 supported_capabilities: &capabilities,
                 deadline: CONNECT_DEADLINE,
             },
-            &self.root,
-            self.config
-                .preference_path
-                .clone()
-                .and_then(|path| crate::play::PreferenceStore::load(path).ok())
-                .is_some_and(|store| store.preferences().optimise_connection),
-            |stream| crate::traffic::Counting::new(stream, counted),
         )
         .await
+        .map_err(|error| {
+            let refusal = oteryn_session_tcp::connection::refusal_info(&error);
+            if refusal.is_none() {
+                report_admission_failure("admit", Some(&error));
+            }
+            refusal
+        })
         .map_err(|refusal| {
             refusal.map(|refusal| {
                 self.queue = refusal.queue;
@@ -440,3 +489,33 @@ mod training_tests;
 #[cfg(test)]
 #[path = "native_entry/training_batch_tests.rs"]
 mod training_batch_tests;
+
+#[cfg(test)]
+mod admission_failure_tests {
+    #[test]
+    fn join_refusal_after_acceptance_is_logged_with_code_and_trace() {
+        let error = oteryn_session::SessionError::ServerProtocolError {
+            code: 1051,
+            connection_trace: Some([0xab; 16]),
+        };
+        let lines =
+            oteryn_error_codes::capture(|| super::report_admission_failure("admit", Some(&error)));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert!(
+            line.contains("module=admission event=admission_failed"),
+            "{line}"
+        );
+        assert!(line.contains("server_code=1051"), "{line}");
+        assert!(line.contains(&"ab".repeat(16)), "{line}");
+        assert!(line.contains("stage=admit"), "{line}");
+    }
+
+    #[test]
+    fn connect_failure_is_logged_without_detail() {
+        let lines =
+            oteryn_error_codes::capture(|| super::report_admission_failure("connect", None));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("stage=connect"), "{}", lines[0]);
+    }
+}
