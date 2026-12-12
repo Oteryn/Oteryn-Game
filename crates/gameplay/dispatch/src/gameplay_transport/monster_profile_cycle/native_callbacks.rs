@@ -21,7 +21,7 @@ mod thresholds;
 mod time_guardian;
 mod vortex;
 use crate::content::ProjectV2DefinitionRef as Ref;
-use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::creature_auto_attack::{AttackError, ProfileAbilityProposal};
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
 use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::{
@@ -30,6 +30,19 @@ use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven
 use oteryn_gameplay_entities::{ActorMemoTable, CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, deterministic_decision_u64};
 use sha2::{Digest, Sha256};
+
+fn callback_scheduled(result: Result<bool, AttackError>) -> Result<bool, ()> {
+    match result {
+        Err(
+            AttackError::StaleTarget
+            | AttackError::StaleIssuer
+            | AttackError::OutOfRange
+            | AttackError::InvalidPlan
+            | AttackError::NumericOverflow,
+        ) => Ok(false),
+        result => result.map_err(|_| ()),
+    }
+}
 
 #[derive(Debug)]
 struct Memo {
