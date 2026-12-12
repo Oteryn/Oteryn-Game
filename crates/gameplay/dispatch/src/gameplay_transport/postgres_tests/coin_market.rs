@@ -71,6 +71,16 @@ fn coin_market_refused_sell_returns_held_fee_once() -> TestResult {
     })
 }
 
+#[test]
+fn coin_market_settlement_progresses_behind_seven_retrying_reservations() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("SettlementQueue", || {
+        scenario(Scenario::SettlementQueue)
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Market,
@@ -78,6 +88,7 @@ enum Scenario {
     CappedFee,
     RefusedTake,
     RefusedQueue,
+    SettlementQueue,
     RefusedSell,
     LateReserve,
 }
@@ -239,7 +250,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let buyer=h.root.coin_owner(authority,&h.node,world,Some(peer_fence))?;
  let worker=h.root.coin_owner(authority,&h.node,world,None)?;
  let mut worker_client=peer::client(&shared);
- if matches!(case, Scenario::RefusedTake | Scenario::RefusedQueue | Scenario::LateReserve | Scenario::RefusedSell) {
+ if matches!(case, Scenario::RefusedTake | Scenario::RefusedQueue | Scenario::LateReserve | Scenario::RefusedSell | Scenario::SettlementQueue) {
      let maker = h.root.coin_owner(authority, &h.node, world, Some(fence))?;
      let wallet = uuid(&buyer_account);
      shared.lock().map_err(|_| "coin peer")?.wallets.get_mut(&wallet).ok_or("taker")?.transferable = 0;
@@ -331,6 +342,53 @@ async fn refused_takes(
     use serde_json::json;
 
     let mut client = peer::client(shared);
+    if case == Scenario::SettlementQueue {
+        let sell = |n| Request {
+            action: 3,
+            amount: 4,
+            price: 100,
+            operation: id(n),
+            ..Default::default()
+        };
+        // Open a real SELL first, then queue seven older retryable reservations
+        // from the other (empty) wallet ahead of its buyer-funded settlement.
+        assert_eq!(maker.prepare(sell(120)).await?["pending"], true);
+        assert!(reconcile_coin_market(worker, &mut client).await);
+        assert_eq!(maker.detail(uuid(&id(120))).await?["pending"], false);
+        for n in 121..128 {
+            assert_eq!(taker.prepare(sell(n)).await?["pending"], true);
+            shared.lock().map_err(|_| "coin peer")?.unavailable.insert(uuid(&id(n)));
+        }
+        let take = Request {
+            action: 5,
+            operation: id(128),
+            offer: id(120),
+            amount: 1,
+            ..Default::default()
+        };
+        assert_eq!(taker.prepare(take.clone()).await?["pending"], true);
+        for _ in 0..8 {
+            assert!(reconcile_coin_market(worker, &mut client).await);
+            // Advance the worker clock one second relative to every scheduled job.
+            sqlx::query("UPDATE game_coin_operations SET next_attempt=next_attempt-interval '1 second' WHERE phase=0")
+                .execute(&h.pool).await?;
+        }
+        let settled = taker.detail(uuid(&id(128))).await?;
+        assert_eq!(settled["pending"], false);
+        assert_eq!(settled["receipt"]["receipt"]["kind"], "settlement");
+        assert_eq!(taker.prepare(take).await?["pending"], false);
+        let retries: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_coin_operations WHERE phase=0 AND kind='reserve' AND last_error='unavailable'",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(retries, 7);
+        assert_eq!(bank(h, id(40)).await?, 10_080);
+        assert_eq!(bank(h, crate::durability::guild_chat_fixture::sid(90, 2)).await?, 9_760);
+        let state = shared.lock().map_err(|_| "coin peer")?;
+        assert_eq!(state.wallets[wallet].transferable, 1);
+        assert_eq!(state.wallets[&uuid(&id(40))].reserved, 3);
+        assert_eq!(state.mutations, 2);
+        return Ok(());
+    }
     if case == Scenario::RefusedSell {
         let sell = Request {
             action: 3,
