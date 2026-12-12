@@ -9,5 +9,8 @@
     "crates/gameplay/housing/src/house_auction/value.rs:99:15: replace > with >= in plan_bid_value": "At equality both branches pass zero to movement, which leaves the ledger and balances untouched.",
     "crates/gameplay/housing/src/house_scope_handoff.rs:68:32: replace | with ^ in HouseId::instance_id": "The masked digest and UUID tag occupy disjoint bits, so OR and XOR produce the same byte.",
     "crates/gameplay/housing/src/house_scope_handoff.rs:69:32: replace | with ^ in HouseId::instance_id": "The masked digest and UUID tag occupy disjoint bits, so OR and XOR produce the same byte."
+  },
+  "progression": {
+    "crates/gameplay/progression/src/mana_training.rs:18:17: replace < with <= in advance": "At the level cap the compiled formula has no next-level requirement, so the extra loop iteration exits without changing the result."
   }
 }
