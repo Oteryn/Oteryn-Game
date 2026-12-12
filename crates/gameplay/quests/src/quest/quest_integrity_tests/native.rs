@@ -205,6 +205,7 @@ pub(super) fn check_stage_reachability(
 pub(super) fn check_admission_and_rewards(
     recipe: &Value,
     binding: &BoundQuest,
+    catalogue: &QuestStateCatalogue,
     findings: &mut Vec<Finding>,
 ) -> TestResult {
     use crate::quest::authored_bindings::Trigger;
@@ -254,7 +255,25 @@ pub(super) fn check_admission_and_rewards(
                 callback,
                 alternatives,
             } => {
-                for callback in std::iter::once(callback.as_ref()).chain(alternatives) {
+                let initial = BTreeMap::new();
+                let alternate_openings = alternatives.iter().filter(|alternative| {
+                    // A stage may also bundle its later check-ins. Only alternatives
+                    // open at initial progress can bypass the primary entry gate.
+                    catalogue
+                        .transition(&alternative.key)
+                        .is_some_and(|transition| {
+                            catalogue
+                                .evaluate(transition, &initial, 1_800_000_000)
+                                .is_ok()
+                        })
+                        && alternative.requires.iter().all(|requirement| {
+                            catalogue
+                                .track(&requirement.track)
+                                .is_none_or(|track| track.quest != binding.quest)
+                                || requirement.holds(catalogue, &initial)
+                        })
+                });
+                for callback in std::iter::once(callback.as_ref()).chain(alternate_openings) {
                     check(
                         callback.minimum_level.unwrap_or_default().max(
                             callback

@@ -251,7 +251,7 @@ fn compiled_findings() -> TestResult<BTreeMap<String, String>> {
             native::check_tracks(binding, catalogue, &mut findings);
             supply.check(binding, &mut findings);
             if let Some(recipe) = recipe(&definition.value) {
-                native::check_admission_and_rewards(recipe, binding, &mut findings)?;
+                native::check_admission_and_rewards(recipe, binding, catalogue, &mut findings)?;
             }
             native::check_stage_reachability(binding, catalogue, &mut findings)?;
             for stage in &binding.stages {

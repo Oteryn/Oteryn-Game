@@ -51,6 +51,14 @@ impl Supply {
             "oteryn:creature.",
             &mut supply.creatures,
         );
+        let raids = document("content/encounters/raids/catalogue.json")?;
+        for raid in array_field(&raids, "/records")? {
+            if raid["active"] == true {
+                for variant in array_field(raid, "/variants")? {
+                    key_references(&variant["waves"], "oteryn:creature.", &mut supply.creatures);
+                }
+            }
+        }
         let bosses = document("content/encounters/bosses/crystal-lever-candidates.json")?;
         for row in array_field(&bosses, "/records")? {
             if row["native_profile_sha256"].is_string()
@@ -137,6 +145,12 @@ impl Supply {
                             .chain(callback.effects.item_reward.iter())
                             .flat_map(reward_outputs)
                             .map(str::to_owned),
+                    );
+                    supply.items.extend(
+                        callback
+                            .item_on_target
+                            .iter()
+                            .filter_map(|exchange| exchange.replacement.clone()),
                     );
                 }
             }
