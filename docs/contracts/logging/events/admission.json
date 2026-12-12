@@ -19,6 +19,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "admission_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "server_code"
+      ],
+      "codes": [],
+      "note": "Native client: a connected admission ended without a server refusal; stage, server code, connection trace and session error text only, no grant, ticket or character material."
+    },
+    {
       "event": "admission_refused",
       "level": "warn",
       "span": false,
