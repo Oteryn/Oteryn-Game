@@ -21,8 +21,18 @@ fn worldchg_benevola_native_yes_debits_one_and_credits_ten_atomically() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", || scenario(false))
 }
+#[test]
+fn benevola_rejected_confirmation_cannot_commit_on_no() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("benevola-rejected-confirmation", || {
+        scenario(true)
+    })
+}
+
 async fn snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     let wolves: i64 = sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
         .bind(WOLF).fetch_one(&h.pool).await?;
@@ -48,7 +58,7 @@ fn handover_for(
         source: serde_json::from_value(proof["native_npc"]["source"].clone())?,
     })
 }
-fn scenario() -> TestResult {
+fn scenario(reject_confirmation: bool) -> TestResult {
     run(async |admin| {
         let start = std::time::Instant::now();
         reset();
@@ -63,7 +73,10 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
         let active = controller.active().ok_or("native generation")?;
         let channel_pin = ChannelContentPin::from_activation(
             world,
@@ -194,6 +207,58 @@ fn scenario() -> TestResult {
         }
         let before = snapshot(&h).await?;
         assert_eq!(before, (2, 0, 0, 0));
+        if reject_confirmation {
+            let pending = (deps.actor, session);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .push(pending);
+            let yes = owner
+                .npc_talk(
+                    deps.actor,
+                    command(3),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "yes".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                (yes.disposition, yes.unknown, yes.inventory_changed),
+                (NpcIntentDisposition::Rejected, false, false)
+            );
+            assert_eq!(snapshot(&h).await?, before);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .retain(|key| *key != pending);
+            let no = owner
+                .npc_talk(
+                    deps.actor,
+                    command(4),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "no".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                snapshot(&h).await?,
+                before,
+                "no cannot commit the earlier refused handover"
+            );
+            assert_eq!((no.unknown, no.inventory_changed), (false, false));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let reply = owner
             .npc_talk(
                 deps.actor,

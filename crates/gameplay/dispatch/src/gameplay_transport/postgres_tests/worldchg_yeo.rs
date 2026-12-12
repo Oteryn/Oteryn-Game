@@ -20,14 +20,32 @@ fn worldchg_yeo_native_repeatable_ten_shrimp_one_gloo_atomic_replay() -> TestRes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-yeo", || scenario(false))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-yeo", || scenario(Case::Repeat))
 }
 #[test]
 fn yeo_barter_checks_weight_at_exact_capacity() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("yeo-barter-weight", || scenario(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("yeo-barter-weight", || {
+        scenario(Case::Capacity)
+    })
+}
+
+#[test]
+fn yeo_rejected_confirmation_cannot_commit_on_no() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("yeo-rejected-confirmation", || {
+        scenario(Case::Reject)
+    })
+}
+
+enum Case {
+    Repeat,
+    Capacity,
+    Reject,
 }
 
 async fn snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
@@ -52,7 +70,7 @@ fn rekey(
     ];
     Ok(())
 }
-fn scenario(check_capacity: bool) -> TestResult {
+fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         let started = std::time::Instant::now();
         reset();
@@ -183,7 +201,7 @@ fn scenario(check_capacity: bool) -> TestResult {
             );
         }
         assert_eq!(snapshot(&h).await?, (25, 0, 0, 0));
-        if check_capacity {
+        if matches!(case, Case::Capacity) {
             use super::item_look_fixtures::{pinned_item_weight, set_test_capacity};
             let exact = pinned_item_weight(&owner, "oteryn:item.tibia.i2854")?
                 + 15 * pinned_item_weight(&owner, SHRIMP)?
@@ -205,6 +223,10 @@ fn scenario(check_capacity: bool) -> TestResult {
             );
             assert_eq!(snapshot(&h).await?, (25, 0, 0, 0));
             set_test_capacity(&h, exact).await?;
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("dialogue clock")?;
             for (n, text, changed) in [(4, "gloo", false), (5, "yes", true)] {
                 let result = owner
                     .npc_talk(
@@ -248,6 +270,83 @@ fn scenario(check_capacity: bool) -> TestResult {
             .npc_conversations
             .yeo_request_for_test(session)
             .ok_or("retained original source request")?;
+        if matches!(case, Case::Reject) {
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("dialogue clock")?;
+            let before = snapshot(&h).await?;
+            let question = owner
+                .npc_talk(
+                    deps.actor,
+                    command(4),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "gloo".into(),
+                    },
+                )
+                .await;
+            assert_eq!(question.disposition, NpcIntentDisposition::Ok);
+            // Model an earlier confirmation with an unknown acknowledgement and no receipt.
+            let mut retry = first.clone();
+            rekey(&mut retry, session, npc, 5)?;
+            assert!(
+                owner
+                    .states
+                    .npc_conversations
+                    .retain_yeo_request_for_test(session, retry)
+            );
+            let pending = (deps.actor, session);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .push(pending);
+            let yes = owner
+                .npc_talk(
+                    deps.actor,
+                    command(6),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "yes".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                (yes.disposition, yes.unknown, yes.inventory_changed),
+                (NpcIntentDisposition::Rejected, false, false)
+            );
+            assert_eq!(snapshot(&h).await?, before);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .retain(|key| *key != pending);
+            let no = owner
+                .npc_talk(
+                    deps.actor,
+                    command(7),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "no".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                snapshot(&h).await?,
+                before,
+                "no cannot commit the earlier refused barter"
+            );
+            assert_eq!((no.unknown, no.inventory_changed), (false, false));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let line_units:(i64,i64)=sqlx::query_as("SELECT coalesce(sum(quantity_before-quantity_after) FILTER(WHERE line_kind=3),0)::bigint,coalesce(sum(quantity_after) FILTER(WHERE line_kind=4),0)::bigint FROM game_npc_trade_lines").fetch_one(&h.pool).await?;
         assert_eq!(line_units, (10, 1));
         let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(
@@ -255,7 +354,14 @@ fn scenario(check_capacity: bool) -> TestResult {
         );
         assert!(matches!(
             h.root
-                .commit_yeo_barter(&authority, &h.node, fence, first.clone(), POSITION, &weights)
+                .commit_yeo_barter(
+                    &authority,
+                    &h.node,
+                    fence,
+                    first.clone(),
+                    POSITION,
+                    &weights
+                )
                 .await
                 .map_err(debug)?,
             NpcTradeOutcome::AlreadyCommitted(_)
@@ -287,7 +393,14 @@ fn scenario(check_capacity: bool) -> TestResult {
         };
         assert!(
             h.root
-                .commit_yeo_barter(&authority, &h.node, stale, stale_request, POSITION, &weights)
+                .commit_yeo_barter(
+                    &authority,
+                    &h.node,
+                    stale,
+                    stale_request,
+                    POSITION,
+                    &weights
+                )
                 .await
                 .is_err()
         );

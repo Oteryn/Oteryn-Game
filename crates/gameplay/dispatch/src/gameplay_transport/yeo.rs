@@ -374,6 +374,24 @@ pub(super) async fn apply(
 
 #[cfg(test)]
 impl NpcConversations {
+    pub(in crate::gameplay_transport) fn retain_yeo_request_for_test(
+        &self,
+        session: GameSessionId,
+        request: NpcTradeRequest,
+    ) -> bool {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return false;
+        };
+        let Some(pending) = sessions
+            .get_mut(&session)
+            .and_then(|state| state.yeo.as_mut())
+        else {
+            return false;
+        };
+        pending.request = Some(request);
+        true
+    }
+
     pub(in crate::gameplay_transport) fn yeo_request_for_test(
         &self,
         session: GameSessionId,
