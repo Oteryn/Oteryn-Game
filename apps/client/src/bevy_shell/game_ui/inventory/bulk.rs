@@ -525,7 +525,7 @@ fn button(
     if matches!(destination, Destination::Open(_)) {
         commands
             .entity(button)
-            .insert(Name::new("inventory.bulk.destination"));
+            .try_insert(Name::new("inventory.bulk.destination"));
     }
     let caption = commands
         .spawn(source::button_caption(caption, skins.font.clone()))

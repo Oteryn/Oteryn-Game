@@ -133,7 +133,7 @@ pub(super) fn build(
                 }),
             ));
             if !summon {
-                row.insert((
+                row.try_insert((
                     Button,
                     Control {
                         generation,
@@ -148,7 +148,7 @@ pub(super) fn build(
                 .observe(super::super::actions::key_activate)
                 .observe(activate);
                 if pending {
-                    row.insert(InteractionDisabled);
+                    row.try_insert(InteractionDisabled);
                 }
             }
             let button = row.id();
@@ -201,11 +201,11 @@ pub(super) fn build(
             {
                 commands
                     .entity(name)
-                    .insert(TextColor(Color::srgb_u8(128, 128, 128)));
+                    .try_insert(TextColor(Color::srgb_u8(128, 128, 128)));
             } else if member.is_some_and(|member| member.leader) {
                 commands
                     .entity(name)
-                    .insert(TextColor(Color::srgb_u8(248, 219, 56)));
+                    .try_insert(TextColor(Color::srgb_u8(248, 219, 56)));
             }
             commands.entity(members).add_child(button);
         }
@@ -230,7 +230,7 @@ pub(super) fn build(
                     !pending,
                 );
                 if panel.selected_invitation == Some(invitation.handle) {
-                    commands.entity(entry).insert(bevy::ui::Checked);
+                    commands.entity(entry).try_insert(bevy::ui::Checked);
                 }
             }
         }
@@ -372,7 +372,7 @@ fn list(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
 pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -398,13 +398,13 @@ pub(super) fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))
         .id();
     if matches!(control.kind, Kind::Invitation(_)) {
-        commands.entity(entity).insert(Node {
+        commands.entity(entity).try_insert(Node {
             width: px(width),
             max_width: percent(100.),
             min_height: px(20.),
@@ -414,7 +414,7 @@ pub(super) fn button(
             justify_content: JustifyContent::Center,
             ..default()
         });
-        commands.entity(caption).insert((
+        commands.entity(caption).try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
