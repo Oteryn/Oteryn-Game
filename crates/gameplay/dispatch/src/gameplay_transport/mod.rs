@@ -1968,10 +1968,11 @@ impl<'r> AdmissionRetryBudget<'r> {
                 let earliest = now + HOLDER_RETRY_FLOOR;
                 let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
-                    // A retired holder cannot emit a return notification. Service
-                    // real readiness within this same retry window, then retry on
-                    // its observed return; neither deadline nor refusal changes.
-                    let ready = tokio::time::timeout_at(latest, root.await_ready()).await;
+                    // With no live holder, a cold connection can take longer than
+                    // one backoff. Let it finish within the remaining join budget
+                    // instead of cancelling and restarting it on every retry.
+                    let until = if join_budget { self.deadline } else { latest };
+                    let ready = tokio::time::timeout_at(until, root.await_ready()).await;
                     let retry_at = if matches!(ready, Ok(Ok(()))) {
                         earliest.min(latest)
                     } else {
