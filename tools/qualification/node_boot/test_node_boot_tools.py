@@ -22,7 +22,8 @@ RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')).absolute()
 RUN_TEXT = RUN_SH.read_text()
 BOOT_DIR = Path('tools/qualification/node_boot')
 RUN_ROOT = RUN_SH.parents[3] if RUN_SH.parent.parts[-3:] == BOOT_DIR.parts else None
-FIXTURE_ROOT = RUN_ROOT or HERE.parents[2]
+# A saved script may use files beside it, but never borrow the runner's checkout.
+FIXTURE_ROOT = RUN_ROOT or RUN_SH.parent
 WORLD_ENV = {'GAME_SOURCE': str(FIXTURE_ROOT)}
 
 
@@ -58,7 +59,7 @@ KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 class ClassARowWiringTests(unittest.TestCase):
     phases = Path(os.environ.get(
         'NODE_BOOT_ROW_SOURCE',
-        HERE.parents[2] / 'apps/game-server/src/qualification/client_phases',
+        FIXTURE_ROOT / 'apps/game-server/src/qualification/client_phases',
     ))
 
     def test_p19_optional_capture_preserves_live_proof(self):
@@ -150,7 +151,7 @@ class KnobTests(unittest.TestCase):
         git.write_text(textwrap.dedent(f'''\
             #!/bin/sh
             case "$1" in
-              rev-parse) printf "%s\\n" {str(HERE.parents[2])!r} ;;
+              rev-parse) printf "%s\\n" {str(FIXTURE_ROOT)!r} ;;
               -C) [ -n "${{PREFLIGHT_PLATFORM_PIN:-}}" ] || exit 1
                   printf "%s\\n" "$PREFLIGHT_PLATFORM_PIN" ;;
               *) exit 1 ;;
@@ -175,12 +176,12 @@ class KnobTests(unittest.TestCase):
                  'NODE_BOOT_RESULT=BLOCKED reason=unprivileged_requires_disposable_stack mode=unprivileged'),
             ):
                 with self.subTest(opt_in=opt_in):
-                    result = bash(f'exec /bin/bash "{RUN_SH}"', env | opt_in, HERE.parents[2])
+                    result = bash(f'exec /bin/bash "{RUN_SH}"', env | opt_in, FIXTURE_ROOT)
                     self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                     self.assertEqual(result.stdout.strip(), expected)
 
     def test_unprivileged_runner_refuses_foreign_work_ancestor_before_spell_build(self):
-        lifecycle = HERE.parent / 'game_platform' / 'lifecycle.sh'
+        lifecycle = FIXTURE_ROOT / 'tools/qualification/game_platform/lifecycle.sh'
         pin = re.search(r'^readonly GAME_PLATFORM_SHA=([a-f0-9]{40})$', lifecycle.read_text(), re.M)
         self.assertIsNotNone(pin)
         with tempfile.TemporaryDirectory() as temporary:
@@ -200,7 +201,7 @@ class KnobTests(unittest.TestCase):
                    'NODE_BOOT_SPELLS': '1', 'NODE_BOOT_WORLD': '0',
                    'RUNNER_TEMP': str(work), 'FOREIGN_WORK_ANCESTOR': str(parent),
                    'PREFLIGHT_PLATFORM_PIN': pin[1]}
-            result = bash(f'exec /bin/bash "{RUN_SH}"', env, HERE.parents[2])
+            result = bash(f'exec /bin/bash "{RUN_SH}"', env, FIXTURE_ROOT)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(),
                              'NODE_BOOT_RESULT=BLOCKED reason=unprivileged_work_ancestor_not_owned mode=unprivileged')
@@ -339,7 +340,7 @@ MAP_REVISION=map-s3b-1
 '''
         with tempfile.TemporaryDirectory() as work:
             script = setup + 'initialize_entry_epoch() {\n' + epoch_setup + '}\ninitialize_entry_epoch\n'
-            result = bash(script, {'GAME_SOURCE': str(HERE.parents[2])}, cwd=work)
+            result = bash(script, {'GAME_SOURCE': str(FIXTURE_ROOT)}, cwd=work)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('world_epoch=0 source=control_initializer bundle=none', result.stdout)
             sql = Path(work, 'epoch.sql').read_text()
@@ -416,7 +417,9 @@ echo live
             ((33567, 31538, 10), (33621, 31427, 10)),
         }
         transitions = set()
-        for path in (FIXTURE_ROOT / 'content/world/transitions').glob('teleports-*.json'):
+        transition_dir = FIXTURE_ROOT / 'content/world/transitions'
+        self.assertTrue(transition_dir.is_dir(), f'missing W11 baseline transitions at {transition_dir}')
+        for path in transition_dir.glob('teleports-*.json'):
             for record in json.loads(path.read_text())['records']:
                 declaration = record['declaration']
                 transitions.add((cell(declaration['from']), cell(declaration['to'])))
@@ -456,8 +459,7 @@ def world_selection():
         # A loose saved script can carry region files alongside it without a checkout.
         for name in ('town-regions.txt', 'w11-regions.txt'):
             sibling = RUN_SH.with_name(name)
-            if sibling.is_file():
-                script = script.replace(f'"$GAME_SOURCE/{BOOT_DIR}/{name}"', shlex.quote(str(sibling)))
+            script = script.replace(f'"$GAME_SOURCE/{BOOT_DIR}/{name}"', shlex.quote(str(sibling)))
     return script
 
 
@@ -579,7 +581,7 @@ class ReuseTests(unittest.TestCase):
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
-        world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
+        world = (FIXTURE_ROOT / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         rows = dict((name, index) for index, name in re.findall(
             r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?verdict::indexed\("([^"]+)"', world,
         ))

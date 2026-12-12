@@ -19,6 +19,7 @@ if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
 
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_node_boot_tools import (  # noqa: F401
+    FIXTURE_ROOT,
     RUN_ROOT,
     RUN_SH,
     RUN_TEXT,
@@ -34,8 +35,6 @@ from test_node_boot_tools import (  # noqa: F401
 
 SOURCE, TEXT = RUN_SH, RUN_TEXT
 KNOWN_ROWS = SOURCE.with_name("known_fail_rows.txt")
-if RUN_ROOT is None and not KNOWN_ROWS.is_file():
-    KNOWN_ROWS = Path(__file__).with_name("known_fail_rows.txt")
 
 
 def function(name):
@@ -49,6 +48,38 @@ def function(name):
 
 
 class BaselineTests(unittest.TestCase):
+    def test_loose_script_cannot_use_runner_region_or_known_failure_lists(self):
+        with tempfile.TemporaryDirectory(prefix="saved baseline ") as work:
+            source = Path(work, "run.sh")
+            source.write_text(
+                'node_boot_row_selection() { :; }\n'
+                'WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")"\n'
+                'WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"\n'
+                '# A kept or reused stack\n'
+            )
+            with (
+                patch.dict(sys.modules),
+                patch.object(sys, "argv", [__file__, str(source)]),
+                patch.dict(os.environ),
+            ):
+                sys.modules.pop("test_node_boot_tools", None)
+                sys.modules.pop("test_diagnostics", None)
+                import test_diagnostics as diagnostics
+                import test_node_boot_tools as tools
+
+                self.assertEqual(tools.FIXTURE_ROOT, source.parent)
+                self.assertEqual(diagnostics.KNOWN_ROWS, source.with_name("known_fail_rows.txt"))
+                self.assertRaises(FileNotFoundError, diagnostics.KNOWN_ROWS.read_text)
+                (source.parent / "town-regions.txt").write_text("1,2")
+                script = "set -eu\n" + tools.ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
+                missing = tools.bash(script, tools.WORLD_ENV)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn("w11-regions.txt", missing.stderr)
+                (source.parent / "w11-regions.txt").write_text("3,4")
+                selected = tools.bash(script, tools.WORLD_ENV)
+                self.assertEqual(selected.returncode, 0, selected.stderr)
+                self.assertEqual(selected.stdout.strip(), "1,2;3,4")
+
     def test_positional_script_selects_imported_world_regions(self):
         with tempfile.TemporaryDirectory() as work:
             baseline = Path(work, "tools/qualification/node_boot")
@@ -790,7 +821,7 @@ class KnownFailRowsTests(unittest.TestCase):
                             script,
                             "w19a",
                             work,
-                            Path(__file__).resolve().parents[3],
+                            FIXTURE_ROOT,
                             batch,
                             log,
                         ],
@@ -920,7 +951,7 @@ sleep() { :; }
                             "-c",
                             script,
                             "w19a",
-                            Path(__file__).resolve().parents[3],
+                            FIXTURE_ROOT,
                             log,
                         ],
                         capture_output=True,
