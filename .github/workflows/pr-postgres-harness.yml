@@ -60,6 +60,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          # Older protected selectors return an empty package list for an empty diff.
+          if git diff --quiet "$BASE_SHA...$HEAD_SHA" --; then
+            echo '::error::Empty PostgreSQL diff'
+            exit 1
+          else
+            test "$?" = 1
+          fi
           git show "$BASE_SHA:tools/ci/select_postgres_packages.py" > "$RUNNER_TEMP/pg-scope.py"
           python3 -I "$RUNNER_TEMP/pg-scope.py" --base "$BASE_SHA" --head "$HEAD_SHA"
 
@@ -134,9 +141,20 @@ jobs:
       - name: Select PostgreSQL package scope
         id: scope
         env:
-          BASE_REF: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python3 tools/ci/select_postgres_packages.py --base "$BASE_REF"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          # Older protected selectors return an empty package list for an empty diff.
+          if git diff --quiet "$BASE_SHA...$HEAD_SHA" --; then
+            echo '::error::Empty PostgreSQL diff'
+            exit 1
+          else
+            test "$?" = 1
+          fi
+          git show "$BASE_SHA:tools/ci/select_postgres_packages.py" > "$RUNNER_TEMP/pg-scope.py"
+          python3 -I "$RUNNER_TEMP/pg-scope.py" --base "$BASE_SHA" --head "$HEAD_SHA"
 
       - name: Select PostgreSQL shard layout
         id: layout

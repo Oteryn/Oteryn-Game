@@ -693,6 +693,13 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         result, _ = self.run_reconcile(worlds=[[]], labels_exit=1)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_both_paths_use_protected_selector(self):
+        for name in ("Classify exact changes with the base selector", "Select PostgreSQL package scope"):
+            script = step_script(WORKFLOW, name)
+            self.assertIn('git show "$BASE_SHA:tools/ci/select_postgres_packages.py"', script)
+            self.assertIn('python3 -I "$RUNNER_TEMP/pg-scope.py"', script)
+            self.assertIn('git diff --quiet', script)
+
     def test_label_removal_rechecks_scope_and_rejects_stale_success(self):
         self.assertIn("labeled, unlabeled, edited]", self.text)
         self.assertIn("github.event.action != 'unlabeled'", self.job)
