@@ -4249,6 +4249,17 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // A missing reward row admits no additional progression, Task Board,
         // equipment, proficiency or loot descendant.
         if entry.row.is_none() {
+            if entry.prey_checkpoint.is_some() {
+                let _permit = admission.spell_lane_permit().await?;
+                let mut slot = admission
+                    .revision_sequencer
+                    .acquire(self.fence.character_id)
+                    .await;
+                admission
+                    .credit_prey_kill(entry, None, &mut slot, self.fence)
+                    .await
+                    .map_err(progression_failure)?;
+            }
             let report = SettleReport {
                 verdict: SettleVerdict::Final,
                 no_progression: false,
@@ -4365,22 +4376,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             let _ = entry.talisman.set(snapshot);
         }
         let mut entry = entry.clone();
-        let Some(_) = entry.row.as_ref() else {
-            if entry.prey_checkpoint.is_some() {
-                let mut slot = admission
-                    .revision_sequencer
-                    .acquire(self.fence.character_id)
-                    .await;
-                admission
-                    .credit_prey_kill(&entry, None, &mut slot, self.fence)
-                    .await
-                    .map_err(progression_failure)?;
-            }
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Final,
-                no_progression: false,
-            });
-        };
         let event_rates = self.event_rates;
         let row = prepare_experience(admission, &mut entry, event_rates)
             .await
