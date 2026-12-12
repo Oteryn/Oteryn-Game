@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 55 selected journeys, 37
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 258 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -345,19 +345,19 @@ the indexed Quest definitions.
 | `oteryn:quest.their_masters_voice` | Their Master's Voice World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.thornfire_world_change` | Thornfire World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.threatened_dreams_quest` | Threatened Dreams Quest | Slice | [`threatened_dreams_journey::threatened_dreams_poacher_book_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/threatened_dreams_journey.rs) | Poacher's book, wolf and swan. Remaining goals and final rewards lack a continuous case. |
-| `oteryn:quest.throwing_star_quest` | Throwing Star Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.throwing_star_quest` | Throwing Star Quest | Journey | [`q7_journeys::throwing_star_access_to_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q7_journeys.rs) | Native pocket walk from its far end to chest 6159, ten stars once. The content binds no gate. |
 | `oteryn:quest.tibia_tales` | Tibia Tales | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.time_ring_quest` | Time Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.time_ring_quest` | Time Ring Quest | Journey | [`q7_journeys::time_ring_access_to_three_claims_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q7_journeys.rs) | Native pocket walk to chests 6049, 6050 and 6051, each claimed once. The content binds no gate. |
 | `oteryn:quest.tinder_box_quest_chyllfroest` | Tinder Box Quest | Journey | [`questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_authored_programmes.rs) | Native summit route and once reward. |
 | `oteryn:quest.to_blind_the_enemy_quest` | To Blind the Enemy Quest | Journey | [`to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/to_blind_the_enemy_journey.rs) | Eroth, scrying ball and source chests. |
-| `oteryn:quest.to_outfox_a_fox_quest` | To Outfox a Fox Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.to_outfox_a_fox_quest` | To Outfox a Fox Quest | Journey | [`tibia_tales::tibia_tales_outfox_accept_retrieve_and_exchange`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/tibia_tales.rs) | Budrik accepts the mission, the chest pays one helmet once and Budrik exchanges it. |
 | `oteryn:quest.tomes_of_knowledge_quest` | Tomes of Knowledge Quest | Journey | [`m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m39_tomes_journey.rs) | Twelve native books and incremental hand-ins. |
 | `oteryn:quest.too_hot_to_handle_quest` | Too Hot to Handle Quest | Slice | [`quest_native_journeys::too_hot_research_native_coffin_repairs_and_white_gem`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_native_journeys.rs) | Research and coffin route through the white gem. |
 | `oteryn:quest.tower_defence_quest` | Tower Defence Quest | Journey | [`quest_native_journeys::tower_defence_native_contacts_earn_password_and_four_arrow_stacks`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/quest_native_journeys.rs) | Native contacts, password and arrow rewards. |
 | `oteryn:quest.treasure_hunt_quest` | Treasure Hunt Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.treasure_island_quest` | Treasure Island Quest | Journey | [`questpc8_remaining_routes::questpc8_remaining_treasure_island_paid_ship_tools_cave_return`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_remaining_routes.rs) | Paid ship, tools, cave and return. |
 | `oteryn:quest.triangle_tower_quest` | Triangle Tower Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.troll_cave_quest` | Troll Cave Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.troll_cave_quest` | Troll Cave Quest | Journey | [`q7_journeys::troll_cave_access_to_chosen_claim_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q7_journeys.rs) | Native pocket walk to the two boxes sharing one claim; the first box is the chosen reward. The content binds no gate. |
 | `oteryn:quest.troll_sabotage_quest` | Troll Sabotage Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.tutorial` | Tutorial | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.twenty_miles_beneath_the_sea_quest` | Twenty Miles Beneath the Sea Quest | Journey | [`qc_twenty_miles::qc_twenty_miles_live_chain`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qc_twenty_miles.rs) | Native main chain through completed durable state. |
@@ -367,7 +367,7 @@ the indexed Quest definitions.
 | `oteryn:quest.warmaster_outfits_quest` | Warmaster Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.waterfall_quest` | Waterfall Quest | Slice | [`waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/waterfall_journey.rs) | Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked. |
 | `oteryn:quest.wayfarer_outfits_quest` | Wayfarer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.wedding_ring_quest` | Wedding Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.wedding_ring_quest` | Wedding Ring Quest | Journey | [`q7_journeys::wedding_ring_access_to_both_claims_and_reload`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q7_journeys.rs) | Native room walk to chests 6043 and 6044, each claimed once. The content binds no gate. |
 | `oteryn:quest.what_a_foolish_quest` | What a Foolish Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.winterlight_solstice` | Winterlight Solstice | Slice | [`questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_winterlight.rs) | Native disguise, fires, Queen and the base outfit. |
 | `oteryn:quest.within_the_tides_quest` | Within the Tides Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

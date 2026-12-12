@@ -187,6 +187,9 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::world(native, route);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -372,7 +375,7 @@ fn target(
     })
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -594,7 +597,7 @@ async fn completed(
         .is_some_and(|state| state.completed))
 }
 
-async fn reward(
+pub(super) async fn reward(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -797,6 +800,9 @@ pub(super) async fn exercise(
             ],
         )
         .ok_or("classic quest capabilities")?;
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::exercise(owner, admitted, h, route).await;
+    }
     assert!(
         admitted
             .continuity
@@ -1342,7 +1348,7 @@ fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     ) == Ok(CollisionClass::Walkable)
 }
 
-async fn walk_to(
+pub(super) async fn walk_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
