@@ -712,7 +712,8 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def test_job_contract_and_event_classification(self):
         self.assertIsNotNone(self.job)
-        for fragment in ("    name: heavy-gate\n", "    needs: [prepare, archive_lanes, legacy_harness]\n",
+        for fragment in ("    name: heavy-gate\n",
+                         "    needs: [prepare, archive_lanes, legacy_harness, physical_scope, physical_qualification]\n",
                          "    if: always()\n", "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
                          "      checks: read\n", "      pull-requests: read\n",
                          "          PR_NUMBER: ${{ github.event.pull_request.number }}\n", "          GH_TOKEN: ${{ github.token }}\n"):
@@ -792,25 +793,26 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     self.assert_main_node_worker_eligibility(shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0])
                     self.assertIn(f"    if: always() && {guard}\n", aggregate)
                 else:
-                    self.assertNotIn("    needs:", plan)
+                    self.assertIn("    needs: physical_scope\n", plan)
                     self.assertIn("    needs: [node_boot_plan, node_boot_build, node_boot_platform_build]\n", shard)
                     self.assertIn("    needs: [node_boot_plan, node_boot_build, node_boot_platform_build, node_boot_shard]\n", aggregate)
                     self.assertIn("      artifact_mode: ${{ steps.artifact_support.outputs.mode }}\n", plan)
                     self.assertIn(f"    if: needs.node_boot_plan.result == 'success' && {shared}\n", build)
-                    # PR node boot is opt-in through its own `node-boot` label (owner 2026-11-18).
+                    # On out-of-scope PRs, node boot is still opt-in via its label.
                     node_boot_if = heavy_if.replace("'heavy-tests'", "'node-boot'")
                     self.assertEqual(heavy_if.count("'heavy-tests'"), 2)
-                    self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0], node_boot_if)
+                    self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
+                                     node_boot_if + "      && needs.physical_scope.outputs.required == 'false'\n")
                     eligibility = shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
                     self.assertTrue(eligibility.endswith("      && " + node_boot_if.lstrip()))
                     self.assert_node_worker_eligibility(eligibility)
                     self.assertEqual(aggregate.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
-                                     "      always()\n      && " + node_boot_if.lstrip())
+                                        "      always()\n      && needs.node_boot_plan.result != 'skipped'\n"
+                                     "      && " + node_boot_if.lstrip())
                 # Shard steps are the qualification workflow's, pinned to this gate's candidate.
                 expected = reference_steps.replace(
-                    "        with:\n          persist-credentials: false\n",
-                    f"        with:\n          ref: ${{{{ {ref} }}}}\n          persist-credentials: false\n", 1,
-                ).replace("${{ github.sha }}", f"${{{{ {ref} }}}}")
+                    "${{ inputs.revision || github.sha }}", f"${{{{ {ref} }}}}",
+                )
                 if not needs:
                     expected = expected.replace(
                         f"        if: {qualified}\n", f"        if: {shared} && ({qualified})\n",
