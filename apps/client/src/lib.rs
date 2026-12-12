@@ -9,7 +9,10 @@ pub mod account_services;
 #[path = "features/0025-appearance/mount_binding.rs"]
 mod appearance_mount_binding;
 mod atomic_file;
-#[cfg(all(feature = "e2e-automation", any(bevy_shell, test)))]
+#[cfg(any(
+    all(feature = "e2e-automation", any(bevy_shell, test)),
+    all(test, bevy_shell)
+))]
 mod automation;
 #[cfg(bevy_shell)]
 pub mod bevy_shell;

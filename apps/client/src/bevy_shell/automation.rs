@@ -53,6 +53,7 @@ enum Status {
     Failed,
 }
 
+#[cfg(feature = "e2e-automation")]
 type HostResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) struct Run {
@@ -63,6 +64,7 @@ pub(super) struct Run {
 }
 
 impl Run {
+    #[cfg(feature = "e2e-automation")]
     pub(super) fn from_env() -> Result<Option<Self>, Box<dyn std::error::Error>> {
         let Some(path) = std::env::var_os("OTERYN_CLIENT_SCENARIO") else {
             return Ok(None);
@@ -118,6 +120,7 @@ impl Run {
         .add_systems(Last, drive);
     }
 
+    #[cfg(feature = "e2e-automation")]
     pub(super) fn verify_exit(self, result: HostResult) -> HostResult {
         match self.status.get() {
             Status::Passed => result,
@@ -395,4 +398,49 @@ fn drive(
     } else {
         AppExit::error()
     });
+}
+
+#[test]
+fn failed_admission_event_carries_public_error_variant() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::GameplayEntryError;
+    for (error, expected) in [
+        (GameplayEntryError::ChannelFull, "ChannelFull"),
+        (
+            GameplayEntryError::DirectoryUnavailable,
+            "DirectoryUnavailable",
+        ),
+        (
+            GameplayEntryError::PremiumRequired { feature: None },
+            "PremiumRequired",
+        ),
+        (
+            GameplayEntryError::ClientUpdateRequired {
+                manual_download_url: "https://example.invalid/private-fixture".into(),
+                updater_started: false,
+            },
+            "ClientUpdateRequired",
+        ),
+    ] {
+        let log = tempfile::NamedTempFile::new()?;
+        let run = Run {
+            scenario: RefCell::new(Some(Scenario::parse("steps = []", "toml")?)),
+            log: Rc::new(RefCell::new(log.reopen()?)),
+            status: Rc::new(Cell::new(Status::Running)),
+            start: Instant::now(),
+        };
+        let mut app = App::new();
+        app.insert_non_send(HostOwner::new(None)?);
+        run.install(&mut app);
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .finish_admission(Err(error), None);
+        app.update();
+        let raw = std::fs::read_to_string(log.path())?;
+        assert!(!raw.contains("private-fixture"));
+        let event: serde_json::Value = serde_json::from_str(raw.trim())?;
+        assert_eq!(event["event"], "scenario_failed");
+        assert_eq!(event["reason"], "admission_failed");
+        assert_eq!(event["admission_error"], expected);
+    }
+    Ok(())
 }

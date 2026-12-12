@@ -2,7 +2,7 @@
 mod account_services;
 mod audio;
 mod audit;
-#[cfg(feature = "e2e-automation")]
+#[cfg(any(feature = "e2e-automation", test))]
 mod automation;
 mod controls;
 mod creature_bars;

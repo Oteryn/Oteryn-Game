@@ -59,7 +59,7 @@ pub(super) struct ActivePlay {
 /// Inserted with `insert_non_send_resource`: Reentry is intentionally not Sync.
 /// Dropping this owner first drops active play, then consumes its one runtime exactly once.
 pub(super) struct HostOwner {
-    #[cfg(feature = "e2e-automation")]
+    #[cfg(any(feature = "e2e-automation", test))]
     pub(super) automation_trace: Option<crate::automation::trace::Trace>,
     entry: Option<Reentry>,
     pub(super) controls: super::controls::Controls,
@@ -113,7 +113,7 @@ impl HostOwner {
         let client = ClientBootstrap::new()?.with_shared_frontend();
         let (selection, selector) = super::selection::SelectionBridge::new();
         Ok(Self {
-            #[cfg(feature = "e2e-automation")]
+            #[cfg(any(feature = "e2e-automation", test))]
             automation_trace: None,
             entry: Some(Reentry::new(client)),
             controls: super::controls::Controls::new()?,
@@ -479,12 +479,12 @@ impl HostOwner {
             self.finish_play(end);
         }
     }
-    fn finish_admission(
+    pub(super) fn finish_admission(
         &mut self,
         result: Result<(PlayView, PlayLink), crate::GameplayEntryError>,
         bulletin: Option<String>,
     ) {
-        #[cfg(feature = "e2e-automation")]
+        #[cfg(any(feature = "e2e-automation", test))]
         if result.is_err() {
             self.automation_mark(crate::automation::trace::Milestone::AdmissionFailed);
         }
@@ -576,7 +576,7 @@ impl HostOwner {
         }
     }
 
-    #[cfg(feature = "e2e-automation")]
+    #[cfg(any(feature = "e2e-automation", test))]
     pub(super) fn automation_mark(&self, milestone: crate::automation::trace::Milestone) {
         if let Some(trace) = &self.automation_trace {
             trace.mark(milestone);
