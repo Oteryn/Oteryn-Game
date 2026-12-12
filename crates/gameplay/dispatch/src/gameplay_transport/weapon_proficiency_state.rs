@@ -1,9 +1,8 @@
 //! Bounded current-owner projection for the negotiated proficiency shaping selector.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::character_proficiency::ProficiencyDefinitions;
-use oteryn_gameplay_content::content::{
-    ImportedShapingEntry, ImportedShapingUnit, import_committed_proficiency_shaping,
-};
+use super::weapon_proficiency_shaping::{committed, stored_pool};
+use oteryn_gameplay_content::content::{ImportedShapingEntry, ImportedShapingUnit};
 use oteryn_protocol_oteryn::weapon_proficiency_state::{self as wire, Slot, State};
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     base.iter()
@@ -100,22 +99,13 @@ pub(super) async fn execute(
             return None;
         }
     }
-    let shaping = import_committed_proficiency_shaping().ok()?;
-    let pool = shaping
-        .pools
-        .get(shaping.definition_vocations.get(&resolved.definition_key)?)?;
-    let label = |index: u8, rank: u8| shape_label(pool.get(usize::from(index))?, rank);
+    let shaping = committed()?;
+    shaping.pools.get(shaping.definition_vocations.get(&resolved.definition_key)?)?;
     let mut slots = [None, None];
     for (target, row) in slots.iter_mut().zip(observation.slots) {
         if let Some(row) = row {
-            let suffix = resolved
-                .definition_key
-                .strip_prefix("oteryn:proficiency.")?;
-            if row.shaping_key != format!("oteryn:proficiency-shaping.{suffix}")
-                || row.shaping_revision != shaping.revision
-            {
-                return None;
-            }
+            let pool = stored_pool(&row, &resolved.definition_key)?;
+            let label = |index: u8, rank: u8| shape_label(pool.get(usize::from(index))?, rank);
             let offers = match row.pending_offer {
                 Some(offer) => offer
                     .into_iter()
@@ -181,7 +171,7 @@ mod tests {
     #[test]
     fn proficiency_state_real_shaping_catalogue_fits_wire_bound()
     -> Result<(), Box<dyn std::error::Error>> {
-        let data = import_committed_proficiency_shaping().map_err(|error| format!("{error:?}"))?;
+        let data = committed().ok_or("committed shaping")?;
         let mut longest = String::new();
         for pool in data.pools.values() {
             for entry in pool {
