@@ -215,18 +215,23 @@ fn hash_guild_rules(hash: &mut Sha256, rules: &[String]) -> Result<()> {
     Ok(())
 }
 
+pub(super) async fn lock_management_command(tx: &mut Tx<'_>, command: CommandRef) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,168))")
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn lock_management_receipt(
     tx: &mut Tx<'_>,
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
 ) -> Result<([u8; 32], Option<u64>)> {
+    lock_management_command(tx, request.command).await?;
     let session = fence.game_session_id.as_bytes().as_slice();
     let command = request.command.command_id().get().to_string();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,168))")
-        .bind(session)
-        .bind(&command)
-        .execute(&mut **tx)
-        .await?;
     let hash = binding(fence, request)?;
     if let Some(row) = sqlx::query("SELECT request_binding,result_revision::text FROM game_house_management_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
         .bind(session).bind(&command).fetch_optional(&mut **tx).await? {
@@ -237,7 +242,7 @@ async fn lock_management_receipt(
     Ok((hash, None))
 }
 
-async fn apply(
+pub(super) async fn apply(
     tx: &mut Tx<'_>,
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
