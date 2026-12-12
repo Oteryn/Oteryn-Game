@@ -45,6 +45,16 @@ fn w05d_halloween_calendar_reaches_real_reset_query_and_replay() -> TestResult {
 }
 
 #[test]
+fn world_event_christmas_with_three_changes_replies_within_wire_limit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("christmas-world-changes", || {
+        scenario_run(1, Some("Christmas with three changes"), false, None)
+    })
+}
+
+#[test]
 fn w05d_christmas_real_npc_present_replay_and_permanent_claim() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
