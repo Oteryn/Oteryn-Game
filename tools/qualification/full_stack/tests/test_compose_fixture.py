@@ -53,6 +53,9 @@ def test_portal_configuration_pins_tickets_and_disables_store(topology):
     assert portal_env.stat().st_mode & 0o077 == 0
     items = {name: value for name, _, value in seed_plan(topology, WORLD, CHANNEL, "48102")}
     assert items["route"]["port"] == 48102
+    assert items["channelDirectory"] == {
+        "worldId": WORLD, "channelId": CHANNEL, "name": "Entry-1", "pvpType": "OPTIONAL_PVP", "region": "local",
+    }
     assert items["characterServiceCredit"]["accountId"] == ACCOUNTS[0]
     assert items["admission"]["directory"] == "/portal-state/admission"
 

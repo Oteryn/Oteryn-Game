@@ -136,6 +136,7 @@ def portal_config(work, origin, callback, world, channel, database, account_a, a
         "OTERYN_PLATFORM_SERVICE_TOKEN_FILE": "/fixture/gateway-password",
         "GATEWAY_LISTEN_ADDR": "0.0.0.0:18090",
         "GATEWAY_NATIVE_LOGIN_ENABLED": "true",
+        "GATEWAY_NATIVE_PROTOCOL3_ENABLED": "true",
         "GATEWAY_RELEASE_PORT": "18092",
         "PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED": "false",
         "OTERYN_MFA_KEY": secrets.token_hex(32),
@@ -213,6 +214,11 @@ def seed_plan(work, world, channel, game_port):
         ("world", "world", {"worldId": world, "name": "Entry", "region": "local"}),
         ("nativeClient", "oauth-native-client", {"clientId": CLIENT}),
         ("channel", "channel", {"worldId": world, "channelId": channel}),
+        # The client directory lists only channels with display metadata.
+        ("channelDirectory", "channel-directory", {
+            "worldId": world, "channelId": channel, "name": "Entry-1", "pvpType": "OPTIONAL_PVP",
+            "region": "local",
+        }),
         ("route", "route", route),
         ("characterServiceCredit", "coin-credit", {
             "accountId": accounts[0]["accountId"], "operationId": "019a0000-0000-7000-8000-0000000c1200",

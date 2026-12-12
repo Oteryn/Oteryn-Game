@@ -104,8 +104,8 @@ services:
       - ${FULL_STACK_WORK}/config/ca.pem:/fixture/ca.pem:ro
       - ${FULL_STACK_WORK}/config/gateway-hash:/fixture/gateway-hash:ro
       - ${FULL_STACK_WORK}/portal-state:/portal-state
-      - ${FULL_STACK_WORK}/config/admission/admission-custody.bin:/portal-state/admission/admission-custody.bin:ro
-      - ${FULL_STACK_WORK}/config/admission/admission-wrapping.key:/portal-state/admission/admission-wrapping.key:ro
+      # The portal replaces its custody file by rename, so mount the directory writable.
+      - ${FULL_STACK_WORK}/config/admission:/portal-state/admission
     command: [serve]
 
   platform-init:
