@@ -1709,10 +1709,19 @@ fn source_death_unknown_release_keeps_its_entry_and_cannot_prove_refusal() {
 
 #[test]
 fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_deaths() {
+    source_profile_change_with_bystanders(0);
+}
+
+#[test]
+fn reward_boss_kill_enqueues_settlement_after_fifty_one_bystanders() {
+    source_profile_change_with_bystanders(51);
+}
+
+fn source_profile_change_with_bystanders(bystanders: u8) {
     std::thread::Builder::new()
         .name("srx3-private-source-drop".into())
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             use crate::foundation::{
                 ChannelContentPin, CharacterLease, CommandId, CommandRef, MovementLocalPosition,
                 NodeId, OwnerDamageCommand, RuntimeScopeRefV1,
@@ -1757,7 +1766,7 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                     1,
                     1,
                     "runtime-scope-assignment:1",
-                    8,
+                    usize::from(bystanders) + 8,
                     pin,
                 )
                 .expect("current owner");
@@ -1801,6 +1810,35 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                     .install_creature_policy(boss, GREEN)
                     .expect("source callbacks");
                 let queue = KillSettlementQueue::default();
+                for tag in 100..100 + bystanders {
+                    let spectator_session =
+                        GameSessionId::decode(&id(tag)).expect("spectator session");
+                    let reservation = runtime
+                        .reserve_fresh_session(spectator_session)
+                        .expect("spectator reservation");
+                    let spectator = runtime
+                        .commit_fresh_session(reservation)
+                        .expect("spectator");
+                    runtime
+                        .initialize_first_entry_position(spectator)
+                        .expect("spectator position");
+                    runtime
+                        .bind_attacker_lease(
+                            spectator,
+                            spectator_session,
+                            CharacterLease::new(
+                                CharacterId::decode(&id(tag)).expect("spectator character"),
+                                1,
+                            )
+                            .expect("spectator lease"),
+                        )
+                        .expect("bound spectator");
+                    queue.boss_targets(
+                        &runtime,
+                        boss,
+                        std::iter::once((spectator, spectator_session)),
+                    );
+                }
                 if parked {
                     assert!(matches!(queue.seal((session, 1)), Seal::Sealed(_)));
                 }
