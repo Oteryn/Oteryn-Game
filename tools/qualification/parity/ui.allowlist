@@ -1,0 +1,7 @@
+# id lane file line subject
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 75 EntityCommands::insert
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 315 EntityCommands::insert
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 324 EntityCommands::insert
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 423 EntityCommands::insert
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 435 EntityCommands::insert
+vip-crash T9 apps/client/src/bevy_shell/game_ui/hud/vip/view.rs 489 EntityCommands::insert

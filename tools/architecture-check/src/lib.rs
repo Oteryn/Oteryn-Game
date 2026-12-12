@@ -5,6 +5,7 @@ pub mod client_layering;
 pub mod client_structure;
 mod gameplay;
 pub mod logging;
+mod qualification;
 mod sources;
 
 use gameplay::GameplayPolicy;
@@ -64,6 +65,7 @@ pub fn validate_workspace(root: &Path) -> Result<(), String> {
     validate_production_closure(&policy)?;
     gameplay::validate(root, &policy, &metadata)?;
     validate_restricted_calls(root)?;
+    qualification::validate(root)?;
     client_layering::validate(root, &metadata)?;
     if root.join("docs/contracts/logging/events").is_dir() {
         logging::validate(root, false)?;
