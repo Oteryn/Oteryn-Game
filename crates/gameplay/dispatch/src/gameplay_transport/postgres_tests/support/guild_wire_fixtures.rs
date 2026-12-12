@@ -151,7 +151,7 @@ pub(super) async fn exchange_capture_walk_exit(
         admitted,
         id,
         COMMAND_TYPE_TARGET_MOVE_INTENT,
-        |_| Ok(encode_target_move_intent(TargetMoveIntent::Walk(trigger)).map_err(debug)?),
+        |_| encode_target_move_intent(TargetMoveIntent::Walk(trigger)).map_err(debug),
         CaptureGoal::WalkExit(trigger),
         capture,
     )

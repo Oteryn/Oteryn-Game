@@ -379,7 +379,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<MovementPositionSnapshot>,
     ) {
         let (outcome, duration) = self
-            .tutorial_paced_step_from(actor, session, direction, Some(expected), follow)
+            .tutorial_paced_step_from(
+                actor,
+                session,
+                direction,
+                Some(expected),
+                follow.map(|(target, at)| MovementWitness::Follow(target, at)),
+            )
             .await;
         let mut runtime = self.runtime.lock().await;
         let current = runtime
