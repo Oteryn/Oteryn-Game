@@ -38,11 +38,11 @@ game_node_start() {
     ops=/qualification/config/ops
     secrets=/qualification/config/node/secrets
     install -m 0600 /fixture/game-control-password "$ops/pg-password"
-    install -m 0644 /fixture/ca.pem "$ops/db-ca.pem"
-    install -m 0644 /fixture/ca.pem "$ops/platform-ca.pem"
+    install -m 0600 /fixture/ca.pem "$ops/db-ca.pem"
+    install -m 0600 /fixture/ca.pem "$ops/platform-ca.pem"
     install -m 0600 /fixture/scope-assignment.key "$ops/scope-assignment.key"
     for role in runtime-status lcfa bootstrap-intents scope-assignment; do
-      install -m 0644 "/fixture/$role.pem" "$ops/$role.crt"
+      install -m 0600 "/fixture/$role.pem" "$ops/$role.crt"
     done
     install -o 1001 -g 1001 -m 0600 /fixture/game-runtime-password "$secrets/pg-password"
     for ca in db-ca server-ca; do
