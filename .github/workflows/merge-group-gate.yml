@@ -1050,6 +1050,8 @@ jobs:
           [[ "$ARCHIVE" =~ ^lib-([1-7])$ ]]
           shard="${BASH_REMATCH[1]}"
           (( shard <= PG_SHARDS ))
+          # Two rustc jobs on the dispatch harness thrash the hosted runner until it is lost.
+          export CARGO_BUILD_JOBS=1
           export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
           unset OTERYN_DISPATCH_PG_UNITS
           if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
