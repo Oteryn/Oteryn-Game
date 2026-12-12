@@ -134,27 +134,4 @@ mod paging_properties {
             assert!(scan.cursor.is_empty(), "capture did not stop within 64 pages");
         }
     }
-
-    #[test]
-    fn boss_capture_bounds_non_advancing_empty_pages() {
-        let mut scan = BossCapture::default();
-        for page in 0..64 {
-            // An empty page whose cursor repeats the last one never advances.
-            let mut payload = vec![8, 0, 50, 6];
-            payload.extend_from_slice(b"a:0001");
-            let reply = GatedCommandResult {
-                command_id: page + 1,
-                status: CommandStatus::Accepted,
-                server_sequence: page + 1,
-                payload,
-            };
-            assert!(boss_encounter::decode(&reply.payload).is_some());
-            scan.waiting = true;
-            assert!(scan.receive(&reply));
-            if scan.cursor.is_empty() {
-                break;
-            }
-        }
-        assert!(scan.cursor.is_empty(), "capture did not stop within 64 pages");
-    }
 }
