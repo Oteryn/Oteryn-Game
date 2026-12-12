@@ -103,9 +103,20 @@ fn quick_loot_postgres_wire_command_type_alias_refused_through_serve() -> TestRe
     })
 }
 
+#[test]
+fn quick_loot_accepts_bundle_corpse_under_entry_activation_frame() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-bundle-frame", || {
+        scenario_with_loot(LootScenario::BundleFrame)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
     Ordinary,
+    BundleFrame,
     Pouch,
     Single,
     Handle,
@@ -480,6 +491,67 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 assign,
             )
             .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(scenario, LootScenario::BundleFrame) {
+            use crate::durability::item_loop_move::{QuickLootCommand, QuickLootInput};
+            use crate::foundation::{CommandId, CommandRef};
+
+            let [first, second] = items.as_slice() else {
+                return Err("expected two loot stacks".into());
+            };
+            let native = generation.native_gameplay().ok_or("native content")?;
+            let bundle = super::qn1_elemental_world_pin_fixtures::world(native, false)?;
+            let bundle_frame = bundle.frame_binding_digest(world);
+            assert_ne!(bundle_frame, frame_digest);
+            let cell: [u8; 10] =
+                crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
+                    .try_into()
+                    .map_err(|_| "corpse cell")?;
+            fixture_corpse(&harness.pool, corpse_id, cell, id(41), 11_000).await?;
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx).await?;
+            let changed = sqlx::query("UPDATE game_item_ground_locations
+                SET map_revision=$2, native_room_placement_context=$3,
+                    content_revision='sha256:'||encode($4,'hex')
+                WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(corpse_id.as_slice())
+                .bind(crate::durability::map_item_mint_audit::map_revision_of(&bundle.map_revision_digest()))
+                .bind(bundle_frame.as_slice())
+                .bind(generation.identity().server_artifact_digest().as_slice())
+                .execute(&mut *tx).await?;
+            assert_eq!(changed.rows_affected(), 1);
+            tx.commit().await?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
+            let execute = async |number, request, selected_corpse| -> TestResult<QuickLootResult> {
+                let reply = harness.root.commit_quick_loot(
+                    &permit, &authority, &harness.node, fence, &NativeItemWeights(native),
+                    QuickLootCommand {
+                        command: CommandRef::new(admitted.game_session_id, CommandId::new(number).map_err(debug)?),
+                        cell,
+                        loop_map_revision: Some(bundle.map_revision().into()),
+                        premium: true,
+                        input: QuickLootInput::Legacy(request),
+                        selected_corpse,
+                    },
+                ).await?.map_err(debug)?;
+                Ok(decode_quick_loot_result(&reply).map_err(debug)?)
+            };
+            assert_eq!(execute(1, assign, None).await?, QuickLootResult { items: vec![] });
+            let click = QuickLootRequest { corpse: Some(*first), ..request(QuickLootAction::Click) };
+            let clicked = QuickLootResult { items: vec![QuickLootItemResult { item: *first, accepted: true }] };
+            assert_eq!(execute(2, click, Some(*first)).await?, clicked);
+            assert_eq!(execute(2, click, Some(*first)).await?, clicked);
+            assert_eq!(
+                execute(3, all, None).await?,
+                QuickLootResult { items: vec![QuickLootItemResult { item: *second, accepted: true }] },
+            );
+            assert_eq!(execute(4, all, None).await?, QuickLootResult { items: vec![] });
+            drop(permit);
             drop(owner);
             drop(authority);
             drop(seal);
