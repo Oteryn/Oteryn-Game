@@ -207,7 +207,9 @@ impl RevisionSlot {
         self.raw_write_cursor(root_revision(root, authority)).await
     }
 
-    /// The expected revision handed to a caller that runs its own write against it.
+    /// The expected revision handed to a caller that runs its own write against it. The slot
+    /// keeps no cursor afterwards: the caller's write can be dropped after its COMMIT (an
+    /// owner deadline), and only the next load sees the revision it committed.
     async fn raw_write_cursor<L, LFut>(
         &mut self,
         load: L,
@@ -216,7 +218,9 @@ impl RevisionSlot {
         L: FnMut(CharacterId) -> LFut,
         LFut: Future<Output = Result<CharacterRevision, CharacterAuthorityError>>,
     {
-        self.load_cursor(load).await
+        let revision = self.load_cursor(load).await?;
+        *self.cursor = None;
+        Ok(revision)
     }
 
     pub async fn checkout_cursor(
@@ -225,7 +229,8 @@ impl RevisionSlot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> super::CheckoutResult<CharacterRevision, CharacterAuthorityError> {
         use super::{CheckoutOutcome, CheckoutResult};
-        let outcome = if let Some(revision) = *self.cursor {
+        // As `raw_write_cursor`: the caller's own write may be dropped after its COMMIT.
+        let outcome = if let Some(revision) = self.cursor.take() {
             CheckoutOutcome::Acquired(revision)
         } else {
             match root
@@ -233,10 +238,7 @@ impl RevisionSlot {
                 .await
                 .checkout_outcome()
             {
-                CheckoutOutcome::Acquired(record) => {
-                    *self.cursor = Some(record.revision);
-                    CheckoutOutcome::Acquired(record.revision)
-                }
+                CheckoutOutcome::Acquired(record) => CheckoutOutcome::Acquired(record.revision),
                 CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
                 CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
             }
@@ -549,11 +551,15 @@ impl RevisionSlot {
                     .map_err(E::from_authority)?,
                 Expect::Replay(original) => original,
             };
+            // A write dropped while it is awaited may already have committed: the cursor
+            // stays unknown until its outcome is settled here.
+            let held = self.cursor.take();
             let result = write(CurrentCharacterGameplayFence {
                 expected_character_revision: expected,
                 ..fence
             })
             .await;
+            *self.cursor = held;
             self.settle(&result);
             if retry && result.as_ref().is_err_and(SequencedError::is_mismatch) {
                 retry = false;
