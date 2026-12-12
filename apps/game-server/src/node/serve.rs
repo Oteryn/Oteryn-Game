@@ -2932,12 +2932,28 @@ impl Readiness<'_> {
         // shutdown budget, or a bounded number of times at boot.
         let mut attempt = 0;
         let current = loop {
-            let loaded = match self.await_holder(budget).await {
-                Ok(()) => guards.load(std::slice::from_ref(&key)).await,
-                Err(error) => Err(error),
-            };
+            let loaded = async {
+                self.await_holder(budget).await?;
+                // Issuance rows are immutable. Before publishing true, independently
+                // confirm that this exact Channel has an issuance in the serving database.
+                if ready
+                    && let Some(channel) = self.scope.channel_id()
+                    && self
+                        .root
+                        .read_current_content_activation(self.scope.world_id(), channel)
+                        .await?
+                        .is_none()
+                {
+                    return Ok(None);
+                }
+                guards.load(std::slice::from_ref(&key)).await.map(Some)
+            }
+            .await;
             match loaded {
-                Ok(mut rows) => break rows.pop().flatten(),
+                Ok(Some(mut rows)) => break rows.pop().flatten(),
+                Ok(None) => {
+                    return Err(BootError::ContentActivation("no issuance for ready scope"));
+                }
                 Err(error) => {
                     let exhausted = match budget {
                         Some(deadline) => tokio::time::Instant::now() >= deadline,
@@ -5787,6 +5803,7 @@ source_authority = "OTERYN_GAME_JOURNAL"
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
                     let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, config: &config};
+                    readiness_postgres_tests::seed_readiness_issuance(&h, readiness.scope).await?;
                     h.pool.execute("REVOKE EXECUTE ON FUNCTION game_runtime_attest_readiness(BYTEA,UUID,NUMERIC,BYTEA) FROM oteryn_game_runtime").await?;
                     h.root.await_ready().await?;
                     let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {

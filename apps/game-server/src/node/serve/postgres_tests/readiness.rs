@@ -1,6 +1,72 @@
 //! Readiness publication against the actual durable runtime guard.
 use super::*;
 
+pub(super) async fn seed_readiness_issuance(
+    h: &crate::bestiary_postgres_harness::Harness,
+    scope: RuntimeScopeRefV1,
+) -> crate::bestiary_postgres_harness::TestResult {
+    let channel = scope.channel_id().ok_or("expected Channel scope")?;
+    sqlx::query(
+        "INSERT INTO game_content_activations
+         (world_id, channel_id, activation_sequence, server_artifact_digest,
+          client_artifact_digest, frame_binding_digest, issued_by, issued_at)
+         VALUES (encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 1, $3, $3, $3, session_user, 0)",
+    )
+    .bind(scope.world_id().as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind([1_u8; 32].as_slice())
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+#[test]
+fn readiness_publish_refuses_activation_issued_only_for_another_channel()
+-> crate::bestiary_postgres_harness::TestResult {
+    use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            fixture::runtime().map_err(debug)?.block_on(async {
+                let h = Harness::create_with_admission_seed(admin, "readiness_exact_activation", false, false).await?;
+                let result: TestResult = async {
+                    let scope = fixture::scope()?;
+                    let channel = scope.channel_id().ok_or("expected Channel scope")?;
+                    let mut other_channel = *channel.as_bytes();
+                    other_channel[15] ^= 0x80;
+                    seed_readiness_issuance(
+                        &h,
+                        RuntimeScopeRefV1::channel(
+                            scope.world_id(),
+                            ChannelId::decode(&other_channel).map_err(debug)?,
+                        ),
+                    ).await?;
+
+                    let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+                    config.readiness.source_authority = "game-runtime-publisher".into();
+                    let readiness = Readiness { root: &h.root, proof: &h.node, scope, generation: 1, config: &config };
+                    let published = readiness.publish(true, None).await;
+                    assert!(
+                        matches!(published, Err(BootError::ContentActivation("no issuance for ready scope"))),
+                        "{published:?}"
+                    );
+                    let ready: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM game_durability_admission_runtime_guards WHERE ready)",
+                    ).fetch_one(&h.pool).await?;
+                    assert!(!ready, "a foreign activation must never publish ready");
+                    Ok(())
+                }.await;
+                h.cleanup().await?;
+                result
+            }).map_err(debug)
+        })?
+        .join().map_err(|_| "readiness activation scenario panicked")?
+        .map_err(Into::into)
+}
+
 #[test]
 fn readiness_publish_boot_database_errors_are_bounded()
 -> crate::bestiary_postgres_harness::TestResult {
@@ -25,6 +91,7 @@ fn readiness_retry_scenario() -> crate::bestiary_postgres_harness::TestResult {
             root: &h.root, proof: &h.node, scope: fixture::fence(1)?.runtime_scope,
             generation: 1, config: &config,
         };
+        seed_readiness_issuance(&h, readiness.scope).await?;
         readiness.prepare(true, None).await.map_err(|error| format!("{error:?}"))?;
         sqlx::raw_sql("CREATE SEQUENCE readiness_failed_attempts; GRANT USAGE ON SEQUENCE readiness_failed_attempts TO PUBLIC; CREATE FUNCTION fail_readiness_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('readiness_failed_attempts'); RAISE EXCEPTION 'injected readiness publication outage'; END $$; CREATE TRIGGER fail_readiness_publication BEFORE INSERT ON game_durability_admission_guard_history FOR EACH ROW EXECUTE FUNCTION fail_readiness_publication()")
             .execute(&h.pool).await?;
