@@ -52,6 +52,7 @@ impl Identity {
 pub struct Pending {
     pub operation: String,
     pub request: PlatformRequest,
+    attempt_deadline: Option<String>,
 }
 impl DurabilityRoot {
     pub fn coin_owner(
@@ -108,11 +109,33 @@ impl CoinOwner {
         self.run(move |tx, id| Box::pin(async move { prepare::execute(tx, id, request).await }))
             .await
     }
-    pub async fn pending(&self) -> Result<Vec<Pending>> {
-        self.run(|tx,id|Box::pin(async move{
-  let rows=sqlx::query("SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,reservation_id::text,amount,price FROM game_coin_operations WHERE world_id=$1::uuid AND phase=0 AND next_attempt<=clock_timestamp() ORDER BY created_at,operation_id LIMIT 8").bind(&id.world).fetch_all(tx).await?;
-  rows.into_iter().map(|r|pending_of(&r)).collect()
- })).await
+    pub async fn pending(&self) -> Result<Option<Pending>> {
+        self.run(|tx, id| Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
+                        reservation_id::text,amount,price
+                   FROM game_coin_operations
+                  WHERE world_id=$1::uuid AND phase=0 AND next_attempt<=clock_timestamp()
+                  ORDER BY created_at,operation_id LIMIT 1",
+            )
+            .bind(&id.world)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(row) = row else { return Ok(None); };
+            let mut pending = pending_of(&row)?;
+            if row.try_get::<&str, _>("kind")? == "reserve_take" {
+                // Inline reconciliation and background workers share the book. Claim
+                // the attempt beyond the Platform exchange deadline before calling it.
+                pending.attempt_deadline = Some(sqlx::query_scalar(
+                    "UPDATE game_coin_operations SET next_attempt=clock_timestamp()+interval '10 seconds'
+                      WHERE operation_id=$1::uuid RETURNING next_attempt::text",
+                )
+                .bind(&pending.operation)
+                .fetch_one(tx)
+                .await?);
+            }
+            Ok(Some(pending))
+        })).await
     }
     pub async fn finish(&self, operation: String, proof: ReceiptProof) -> Result<()> {
         self.run(move |tx, id| {
@@ -120,11 +143,32 @@ impl CoinOwner {
         })
         .await
     }
-    pub async fn failure(&self, operation: String, code: String) -> Result<()> {
-        self.run(move |tx,id|Box::pin(async move{
-  if code.len()>64{return Err(invalid());}
-  sqlx::query("UPDATE game_coin_operations SET last_error=$3,next_attempt=clock_timestamp()+interval '5 seconds' WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0").bind(operation).bind(id.world).bind(code).execute(tx).await?;Ok(())
- })).await
+    pub async fn failure(&self, pending: Pending, code: String) -> Result<()> {
+        self.run(move |tx, id| {
+            Box::pin(async move {
+                if code.len() > 64 {
+                    return Err(invalid());
+                }
+                // A refused take has neither a Platform reservation nor operation-held
+                // gold. Completing the intent leaves the maker's open escrow intact.
+                sqlx::query(
+                    "UPDATE game_coin_operations
+                    SET phase=CASE WHEN kind='reserve_take' AND $3='insufficient_transferable'
+                                   THEN 1 ELSE phase END,
+                        last_error=$3, next_attempt=clock_timestamp()+interval '5 seconds'
+                  WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0
+                    AND ($4::text::timestamptz IS NULL OR next_attempt=$4::text::timestamptz)",
+                )
+                .bind(pending.operation)
+                .bind(id.world)
+                .bind(code)
+                .bind(pending.attempt_deadline)
+                .execute(tx)
+                .await?;
+                Ok(())
+            })
+        })
+        .await
     }
     pub async fn tick(&self) -> Result<()> {
         self.run(|tx, id| Box::pin(async move { jobs::tick(tx, &id.world).await }))
@@ -184,7 +228,11 @@ fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
         },
         _ => return Err(invalid()),
     };
-    Ok(Pending { operation, request })
+    Ok(Pending {
+        operation,
+        request,
+        attempt_deadline: None,
+    })
 }
 fn uuid(bytes: &[u8]) -> Result<String> {
     if bytes.len() != 16 {
