@@ -164,6 +164,12 @@ macro_rules! logging_pinned_off {
 /// The pool of the relay: every connection it opens pins logging off first, and a refused pin
 /// marks the relay `refused` for good.
 fn relay_pool(options: PgConnectOptions, refused: Arc<AtomicBool>) -> PgPool {
+    // PostgreSQL can keep a lock wait queued after the client disconnects.
+    let timeout_ms = TICK_TIMEOUT.as_millis();
+    let options = options.options([
+        ("lock_timeout", timeout_ms),
+        ("statement_timeout", timeout_ms),
+    ]);
     PgPoolOptions::new()
         .max_connections(POOL_CONNECTIONS)
         .min_connections(0)
@@ -393,7 +399,14 @@ impl ChatRelay {
             reconnect = true;
             self.not_ready();
             if self.pin_refused() {
-                self.pool.close().await;
+                let pool = self.pool.clone();
+                // The drain continues if the join handle times out.
+                let drain = oteryn_task_supervisor::spawn_lifecycle_supervised(
+                    "chat-relay-pool-drain",
+                    None,
+                    async move { pool.close().await },
+                );
+                let _ = tokio::time::timeout(TICK_TIMEOUT, drain).await;
                 operator_event("chat_relay_disabled reason=log_pin_refused");
                 break;
             }
@@ -419,8 +432,12 @@ impl ChatRelay {
             Ok(listener) => listener,
             Err(_) => return Lost,
         };
+        listener.close_on_drop();
         listener.eager_reconnect(false);
-        if listener.listen(&self.channel).await.is_err() {
+        if !matches!(
+            tokio::time::timeout(TICK_TIMEOUT, listener.listen(&self.channel)).await,
+            Ok(Ok(()))
+        ) {
             return Lost;
         }
         let mut next_tick = Instant::now();
@@ -562,3 +579,7 @@ impl ChatRelay {
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 mod tests;
+
+#[cfg(test)]
+#[path = "postgres_tests/chat_relay_holder/case.rs"]
+pub(super) mod holder_test;
