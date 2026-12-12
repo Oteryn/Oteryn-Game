@@ -17,6 +17,7 @@ on:
       - content/world/areas/regions/**
       - imports/crystalserver/bindings/items.json
       - content/items/definitions/**
+      - content/creatures/definitions/**
       - imports/tibiawiki/hunting-places/**
       - imports/tibiawiki/islands/**
       - content/npcs/definitions/**
