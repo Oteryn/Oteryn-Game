@@ -1,6 +1,6 @@
 use crate::{
     ActionId, Binding, BindingMap, ButtonState, ContextId, ContextKind, InputAtom, InputChord,
-    InputError, KeyCode, MAX_CHORD_INPUTS, Modifiers, NormalizedInputEvent, RepeatPolicy,
+    InputError, MAX_CHORD_INPUTS, Modifiers, NormalizedInputEvent, RepeatPolicy,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -249,32 +249,24 @@ impl InputRouter {
                     None
                 };
                 let matched = exact.or_else(|| {
-                    // Walking arrows may stay held while a separate key binding starts.
-                    if self.held.len() > 1
-                        && matches!(atom, InputAtom::Key(_))
-                        && self
-                            .held
-                            .iter()
-                            .copied()
-                            .filter(|&held| held != atom)
-                            .all(|held| {
-                                matches!(
-                                    held,
-                                    InputAtom::Key(
-                                        KeyCode::ARROW_UP
-                                            | KeyCode::ARROW_DOWN
-                                            | KeyCode::ARROW_LEFT
-                                            | KeyCode::ARROW_RIGHT
-                                    )
-                                )
-                            })
-                    {
-                        InputChord::new(modifiers, vec![atom])
-                            .ok()
-                            .and_then(resolve)
-                    } else {
-                        None
+                    if !matches!(atom, InputAtom::Key(_)) {
+                        return None;
                     }
+                    // Keep the key being pressed so a held hotkey cannot be rearmed by walking.
+                    let inputs: Vec<_> = self
+                        .held
+                        .iter()
+                        .copied()
+                        .filter(|&held| {
+                            held == atom
+                                || !matches!(held, InputAtom::Key(key) if key.direction().is_some())
+                        })
+                        .take(MAX_CHORD_INPUTS + 1)
+                        .collect();
+                    if inputs.len() == self.held.len() {
+                        return None;
+                    }
+                    InputChord::new(modifiers, inputs).ok().and_then(resolve)
                 });
                 let Some((chord, binding)) = matched else {
                     return Vec::new();
