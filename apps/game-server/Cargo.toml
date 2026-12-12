@@ -87,7 +87,6 @@ toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
-tempfile = "=3.27.0"
 # CLIDIR drives the native client inside the archived PostgreSQL test.
 oteryn-client = { version = "=0.1.0", path = "../client" }
 oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
