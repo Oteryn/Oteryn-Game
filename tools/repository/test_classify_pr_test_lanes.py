@@ -330,12 +330,14 @@ def test_workflow_routing(module):
         "          sparse-checkout: |\n"
         "            .github/workflows\n"
         "            tools/repository\n"
+        "    uses: ./.github/workflows/integration-shards-dispatch.yml\n"
     )
     merge_group_gate = (
         '          echo "abc  .github/workflows/node-boot-build.yml" | sha256sum -c -\n'
         "    uses: ./.github/workflows/node-boot-build.yml\n"
     )
     changed = [
+        ".github/workflows/codeql.yml",
         ".github/workflows/integration-regressions.yml",
         ".github/workflows/node-boot-build.yml",
     ]
@@ -368,6 +370,10 @@ def test_workflow_routing(module):
                 found = module.candidate_reference_consumers(metadata, sha, changed)
             finally:
                 os.chdir(old_cwd)
+            codeql = ".github/workflows/codeql.yml"
+            assert found[codeql] == auxiliary, found
+            if not extra:
+                assert not classify(module, [codeql], consumers=found)["rust"]
             assert found[".github/workflows/integration-regressions.yml"] == auxiliary, (extra, found)
             assert found[".github/workflows/node-boot-build.yml"] == {module.CONTROL_CONSUMER}, found
 

@@ -339,6 +339,7 @@ def test_main_defers_content_only_for_pull_request_events(module):
     assert outputs["reason"] == module.CONTENT_DEFERRED_REASON, outputs
     assert outputs["integration"] == "true", outputs
     assert run_main(module, "pull_request", "content/world/runtime.json", set())["integration"] == "true"
+    assert run_main(module, "pull_request", ".github/workflows/codeql.yml", set())["integration"] == "false"
     assert run_main(module, "pull_request", "docs/guide.md", set())["integration"] == "false"
     assert run_main(module, "pull_request", "crates/gameplay/dispatch/src/lib.rs", set())["integration"] == "true"
     assert outputs["world_bundle"] == "true", outputs

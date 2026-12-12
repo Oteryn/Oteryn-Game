@@ -505,6 +505,7 @@ def workflow_directory_reference_is_routing_only(
         # These complete lines name fixed workflows rather than consuming the
         # directory. Exact-file references remain consumers in the caller.
         fixed_workflow_lines = (
+            b"uses: ./.github/workflows/integration-shards-dispatch.yml",
             b"uses: ./.github/workflows/rust-fast-archive.yml",
             b"|| contains(needs.scope.outputs.file_records, "
             b"'.github/workflows/native-entry-room-qualification.yml')",
