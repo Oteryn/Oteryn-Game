@@ -47,8 +47,7 @@ pub struct BossRewardDeath {
 
 /// The existing reward-boss projection admits at most 1,000 selected Item entries.
 pub const BOSS_REWARD_ITEMS_MAX: usize = 1_000;
-/// The native combat owner retains at most sixteen Character damage shares per creature.
-pub const BOSS_REWARD_PARTICIPANTS_MAX: usize = 16;
+pub use oteryn_gameplay_encounter_rules::boss::reward_chest::BOSS_REWARD_PARTICIPANTS_MAX;
 /// Incoming hits and healing can involve every member of the native fifty-character group.
 pub const BOSS_REWARD_CONTRIBUTORS_MAX: usize = 50;
 

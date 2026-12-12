@@ -444,6 +444,7 @@ struct ReleasingMark {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceDropRefusalReason {
+    InvalidBossRewardPlan,
     QueueFull,
     PrincipalGone,
 }
@@ -511,7 +512,7 @@ impl KillQueueState {
         entry: &PendingKillSettlement,
         reason: SourceDropRefusalReason,
     ) {
-        if entry.source_death_pending
+        if (entry.source_death_pending || reason == SourceDropRefusalReason::InvalidBossRewardPlan)
             && !self
                 .source_refusals
                 .iter()
@@ -896,8 +897,8 @@ impl KillSettlementQueue {
             .any(|entry| entry.target == begin.actor() && entry.facts.death == begin.death_key())
     }
 
-    /// Missing work alone proves nothing. Only an original capacity or lifecycle refusal
-    /// may finish a copied death without invoking an uncredited physical writer.
+    /// Missing work alone proves nothing. A retained terminal refusal can finish a copied
+    /// death without invoking an uncredited physical writer.
     pub(super) fn source_drop_refusal(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -3852,7 +3853,7 @@ fn capture_boss_achievements(
 pub(super) async fn prepare_source_boss_victory(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
-) -> Result<(), DurabilityError> {
+) -> Result<bool, DurabilityError> {
     admission.settle_activity_boss_defeat(entry).await?;
     admission.prepare_boss_rewards(entry).await
 }
@@ -4273,7 +4274,20 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .map_err(progression_failure)?;
         }
-        admission.prepare_boss_rewards(entry).await?;
+        if !admission.prepare_boss_rewards(entry).await? {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .kills()
+                .state()
+                .refuse_source_drop(entry, SourceDropRefusalReason::InvalidBossRewardPlan);
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Final,
+                no_progression: false,
+            });
+        }
         let proficiency_only = admission
             .states
             .attack

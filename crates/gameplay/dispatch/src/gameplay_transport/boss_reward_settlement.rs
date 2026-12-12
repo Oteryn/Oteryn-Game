@@ -1,17 +1,16 @@
-//! The production descendant of a frozen reward-boss death. Personal loot uses the complete
-//! death-time census and the original immutable table; the ordinary corpse has no reward loot.
+//! Personal loot uses the frozen contribution census and the original immutable table.
+//! The ordinary corpse carries no reward loot.
 use super::*;
 use crate::domain::item_definition::ItemDefinitionFacts;
 use crate::durability::boss_encounter::reward_chest::scoped_death_id;
 use crate::durability::boss_encounter::reward_chest::{
-    BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BOSS_REWARD_PARTICIPANTS_MAX,
-    BossRewardChestPlan, BossRewardContributor, BossRewardDeath, BossRewardItem,
+    BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BossRewardChestPlan,
+    BossRewardContributor, BossRewardDeath, BossRewardItem,
 };
 use crate::durability::{DurabilityError, item_mint::TypedDefinitionRef};
 use oteryn_gameplay_encounter_rules::boss::pity::{
     boosted_probability_ppm, is_pity_item, pity_boss_key,
 };
-use oteryn_gameplay_encounter_rules::boss::reward_eligibility_for_boss;
 use oteryn_gameplay_encounters::bosses::reward_chest::{
     FrozenBossContribution, contribution_loot_factors, freeze_personal_rewards, reward_expiry,
     top_contributor,
@@ -248,16 +247,6 @@ fn plan_personal_death_with_slots(
             contribution: participant.contribution,
         })
         .collect::<Vec<_>>();
-    let eligible = reward_eligibility_for_boss(
-        boss_key,
-        &census
-            .iter()
-            .map(|row| row.contribution)
-            .collect::<Vec<_>>(),
-    );
-    if eligible.iter().filter(|value| **value).count() > BOSS_REWARD_PARTICIPANTS_MAX {
-        return Err(PlanError::InvalidCensus);
-    }
     let factors = contribution_loot_factors(&census);
     let top = top_contributor(&census);
     let mut contributors = Vec::with_capacity(participants.len());
@@ -352,10 +341,11 @@ fn plan_personal_death_with_slots(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A false result terminally refuses the frozen reward plan. Durability errors can retry.
     pub(in crate::gameplay_transport) async fn prepare_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> Result<(), DurabilityError> {
+    ) -> Result<bool, DurabilityError> {
         let admission = self;
         // W03 entitlement creation is independent of the top-damage principal's
         // current presence and must precede the proficiency-only early return.
@@ -468,7 +458,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn prepare_personal_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> Result<(), DurabilityError> {
+    ) -> Result<bool, DurabilityError> {
         let Some(frozen) = &entry.boss_reward else {
             if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
                 || crate::gameplay_transport::quest_kill_objectives::has_grave_boss_credit(entry)
@@ -481,7 +471,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let _ = entry.boss_reward_plan.set(plan);
             }
-            return Ok(());
+            return Ok(true);
         };
         let admission = self;
         let Some(native) = admission
@@ -513,7 +503,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::Unavailable);
         }
         if entry.boss_reward_plan.get().is_some() {
-            return Ok(());
+            return Ok(true);
         }
         // Use the authored boss identity when present, otherwise the qualified creature key.
         // reward_boss is the native classification; Bosstiary membership is not required.
@@ -572,13 +562,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(plan) => plan,
             Err(error) => {
                 operator_event(&format!(
-                    "boss_reward_settlement_deferred creature={} reason={error}",
+                    "boss_reward_settlement_refused creature={} reason={error}",
                     entry.creature
                 ));
-                return Err(DurabilityError::Unavailable);
+                return Ok(false);
             }
         };
         let _ = entry.boss_reward_plan.set(plan.into());
-        Ok(())
+        Ok(true)
     }
 }
