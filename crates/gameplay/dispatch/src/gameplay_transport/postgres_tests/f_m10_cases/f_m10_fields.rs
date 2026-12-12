@@ -20,6 +20,7 @@ use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::gameplay_transport::{AdmissionRetryBudget, tcp_tls::write_frame};
 use crate::spell::cast::CharacterCastFacts;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::creature_push::{
     CAPABILITY_CREATURE_PUSH_V1, COMMAND_TYPE_CREATURE_PUSH_INTENT, CreaturePushDisposition,
@@ -100,7 +101,8 @@ fn on_thread(field: Field, name: &str) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| scenario(admin, field, false).await).map_err(|error| error.to_string())
+            run(async |admin| scenario(admin, field, false).await)
+                .map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "M10 field PostgreSQL thread panicked")??;
@@ -135,7 +137,11 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
         ),
     };
     let push_tag = format!("{tag}_push");
-    let tag = if push_creature { push_tag.as_str() } else { tag };
+    let tag = if push_creature {
+        push_tag.as_str()
+    } else {
+        tag
+    };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -203,8 +209,16 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = item_fence_of(current);
     let push_support = [
-        4, 6, 11, CAPABILITY_PACED_MOVEMENT_V1, 15, 18, 22, 30,
-        CAPABILITY_CREATURE_PUSH_V1, 91,
+        4,
+        6,
+        11,
+        CAPABILITY_PACED_MOVEMENT_V1,
+        15,
+        18,
+        22,
+        30,
+        CAPABILITY_CREATURE_PUSH_V1,
+        91,
     ];
     let support: &[u32] = if push_creature {
         &push_support
@@ -395,13 +409,22 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
         assert_eq!(rune_quantity().await?, 2);
         assert_eq!(placed_fields().await?, 1);
         if push_creature {
-            let from = MovementLocalPosition { x: target.x, y: target.y + 1, ..start };
+            let from = MovementLocalPosition {
+                x: target.x,
+                y: target.y + 1,
+                ..start
+            };
             native
                 .install_companion_policies(&mut *owner.runtime.lock().await)
                 .map_err(debug)?;
             let creature = spawn(&owner, "oteryn:creature.troll", from).await?;
             let target_ref = reference(&owner, creature).await?;
-            let before = owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?;
+            let before = owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(creature)
+                .map_err(debug)?;
             assert_eq!(before.position(), from);
             let expected = if matches!(field, Field::MagicWall) {
                 CreaturePushDisposition::NotEnoughRoom
@@ -410,22 +433,36 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
             };
             let payload = encode_creature_push_intent(&CreaturePushIntent {
                 target: target_ref,
-                destination: ActorPosition { x: target.x, y: target.y, floor: target.floor },
+                destination: ActorPosition {
+                    x: target.x,
+                    y: target.y,
+                    floor: target.floor,
+                },
             })
             .map_err(debug)?;
-            let result = command_result(&mut client, 2, COMMAND_TYPE_CREATURE_PUSH_INTENT, &payload).await?;
+            let result =
+                command_result(&mut client, 2, COMMAND_TYPE_CREATURE_PUSH_INTENT, &payload).await?;
             assert_eq!(
                 result,
                 (CommandStatus::Accepted, vec![8, expected as u8]),
                 "PUSH onto {product}",
             );
-            let after = owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?;
+            let after = owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(creature)
+                .map_err(debug)?;
             if matches!(field, Field::MagicWall) {
                 assert_eq!(after, before);
             } else {
                 assert_eq!(
                     after.position(),
-                    MovementLocalPosition { x: target.x, y: target.y, ..start },
+                    MovementLocalPosition {
+                        x: target.x,
+                        y: target.y,
+                        ..start
+                    },
                 );
                 assert_eq!(after.revision(), before.revision() + 1);
             }
@@ -434,7 +471,12 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
                 (CommandStatus::DuplicateReplay, result.1),
             );
             assert_eq!(
-                owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?,
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(creature)
+                    .map_err(debug)?,
                 after,
             );
             client.shutdown().await?;
