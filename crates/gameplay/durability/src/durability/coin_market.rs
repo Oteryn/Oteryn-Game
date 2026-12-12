@@ -173,7 +173,17 @@ impl CoinOwner {
                     if code.len() > 64 {
                         return Err(invalid());
                     }
-                    let refused = code == "insufficient_transferable";
+                    // Decoded 409/422 results commit no mutation. Transport errors and
+                    // unavailable responses leave the attempt unresolved.
+                    let refused = matches!(
+                        code.as_str(),
+                        "insufficient_transferable"
+                            | "account_inactive"
+                            | "transfer_blocked"
+                            | "unknown_account"
+                            | "idempotency_conflict"
+                            | "invalid"
+                    );
                     // Only the responding attempt can be retired. An ambiguous result
                     // permanently requires an exact receipt, even across worker restarts.
                     let row = sqlx::query(
