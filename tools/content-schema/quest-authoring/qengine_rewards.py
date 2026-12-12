@@ -183,6 +183,14 @@ def donor_inputs():
             "broken_servant_sentry",
             "avar_tar",
             "ezebeth",
+            "the_beggar_king",
+            "jacob",
+            "elliott",
+            "marvin",
+            "jondrin",
+            "barazbaz",
+            "sholley",
+            "barnabas_dee",
             "irmana",
             "percybald",
             "raymond_striker",
@@ -1841,6 +1849,290 @@ def build():
         {"outfit": "oteryn:outfit.glooth_engineer", "addons": 3}
     ]
     callbacks[-1]["completes"] = True
+    # Dark Trails writers between the beggar report and the seance. Each guard,
+    # Item and foreign Oramond write is the donor's; Oramond keeps its tracks.
+    oramond = prefix + "u10_50/oramond_quest/"
+
+    def dark_source(npc, lines):
+        path = "data-global/npc/" + npc + ".lua"
+        return f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
+
+    def dark_offer(npc, words, topic, next_topic, guards, reply):
+        offers.append(
+            {
+                "npc": "oteryn:npc." + npc,
+                "keywords": words,
+                "topic": topic,
+                "next_topic": next_topic,
+                "storage": [
+                    storage(g["track"], g["minimum"], g["minimum"], g["maximum"], True)
+                    for g in guards
+                ],
+                "reply": reply,
+            }
+        )
+
+    def dark_reward(name, npc, words, states, reply, lines, topic=0, **extra):
+        add(
+            "dark-trails-" + name,
+            "dark_trails_quest",
+            npc,
+            words,
+            states,
+            topic=topic,
+            source=dark_source(npc, lines),
+            **extra,
+        )
+        callbacks[-1]["reply"] = reply
+
+    def oramond_write(states=(), state_ops=()):
+        return [
+            {
+                "quest": "oteryn:quest.oramond_quest",
+                "storage": list(states),
+                **({"state_ops": list(state_ops)} if state_ops else {}),
+            }
+        ]
+
+    king_gate = [
+        requirement(dark + "mission01", 2),
+        requirement(dark + "mission02", 1),
+        requirement(oramond + "to_take_roots/door", 1),
+    ]
+    dark_offer(
+        "the_beggar_king",
+        ["mission"],
+        0,
+        1,
+        king_gate,
+        ["So I guess you are the one that the magistrate is sending to look after us, eh? "],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["yes"],
+        1,
+        2,
+        king_gate,
+        [
+            "Fine. But the first thing you have to know is that we are not the city's problem. We are just trying to survive. We usually seek shelter in the sewers.",
+            "There we are comparatively warm and safe. At least we were. But recently something has changed. There is {something} in the sewers. And it is hunting us.",
+        ],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["something"],
+        2,
+        3,
+        king_gate,
+        [
+            "Yeah. No one has seen it and lived to tell the tale. People are missing and sometimes there are {traces} of blood or someone heard a scream, but that's all. We have no idea if the killer is a man or a beast, but there is something out there"
+        ],
+    )
+    dark_offer(
+        "the_beggar_king",
+        ["traces"],
+        3,
+        4,
+        king_gate,
+        [
+            "Some of the more daring of us tried to follow the tracks that were left, but they always lost the trail close to the {abandoned sewers}, in the east of the sewer system."
+        ],
+    )
+    dark_reward(
+        "beggar-king-sewers",
+        "the_beggar_king",
+        ["abandoned sewers"],
+        [storage(dark + "mission02", 1, 2)],
+        [
+            "Some parts of the sewers were abandoned when they were beyond repair due to old age and earthquakes. ...",
+            "That part was never truly well liked. There were rumours that the workers found some ancient structures there and that it was ripe with accidents during the construction. ...",
+            "The city sealed those parts off, and I have no idea how anything could get in or out without the permission of the magistrate. ... ",
+            "But since you are investigating on their behalf, you might work out some agreement with them, if you're mad enough to enter the sewers at all. ... ",
+            "However, you will have to talk to one of the Glooth Brothers who are responsible for the sewer system's maintenance. You'll find them somewhere down there.",
+        ],
+        "87-97",
+        topic=4,
+        requires=king_gate[:1] + king_gate[2:],
+    )
+    for brother in ("jacob", "elliott"):
+        dark_reward(
+            brother + "-sewers-permission",
+            brother,
+            ["abandoned sewers"],
+            [storage(dark + "mission04", -1, 1, 1)],
+            [
+                "Wow, you already did it, that's fast. I'm used to a more laid-back attitude from most people. It's a shame to risk losing you to some collapsing tunnels, but a deal is a deal. ...",
+                "I hereby grant you the permission to enter the abandoned part of the sewers. Take care, man! ...",
+                "If you find something interesting, come back to talk about the {abandoned sewers}.",
+            ],
+            "57-77",
+            # The Mission 05 report owns this keyword once the sewers are explored.
+            requires=[requirement(dark + "mission05", -1, 0)],
+        )
+        callbacks[-1]["participants"] = oramond_write(
+            [storage(oramond + "the_ancient_sewers/mission", 22, -1)]
+        )
+    votes_gate = [
+        requirement(dark + "mission07", 1),
+        requirement(votes, 1, 2147483647),
+    ]
+    dark_offer(
+        "marvin",
+        ["funding"],
+        0,
+        1,
+        votes_gate,
+        [
+            "So far you earned x votes. Each single vote can be spent on a different topic or you're also able to cast all your votes on one voting. ...",
+            "Well in the topic b you have the possibility to vote for the funding of the {archives}, import of bug {milk} or street {repairs}.",
+        ],
+    )
+    dark_offer(
+        "marvin",
+        ["archives"],
+        1,
+        2,
+        votes_gate,
+        ["How many of your x votes do you want to cast?"],
+    )
+    dark_offer(
+        "marvin",
+        ["1"],
+        2,
+        3,
+        votes_gate,
+        ["Did I get that right: You want to cast 1 of your votes on funding the {archives}?"],
+    )
+    dark_reward(
+        "marvin-archives-vote",
+        "marvin",
+        ["yes"],
+        [storage(dark + "mission08", -1, 1, 0)],
+        [
+            "Thanks, you successfully cast your vote. Feel free to continue gathering votes by helping the city! Farewell."
+        ],
+        "77-85",
+        topic=3,
+        # The vote spend below carries the voting-point guard.
+        requires=votes_gate[:1],
+    )
+    callbacks[-1]["participants"] = oramond_write(
+        state_ops=[
+            {
+                "track": votes,
+                "from": {"kind": "between", "minimum": 1, "maximum": 2147483647},
+                "effect": {"kind": "add", "value": -1},
+            }
+        ]
+    )
+    necrometer_gate = [
+        requirement(dark + "mission09", 1),
+        requirement(dark + "mission10", -1, 0),
+        requirement(dark + "oramond_task_probing", 1),
+    ]
+    dark_offer(
+        "jondrin",
+        ["necrometer"],
+        0,
+        1,
+        necrometer_gate,
+        [
+            "A necrometer? Have you any idea how rare and expensive a necrometer is? There is no way I could justify giving a necrometer to an inexperienced adventurer. Hm, although ... if you weren't inexperienced that would be a different matter. ...",
+            "Did you do any measuring task for Doubleday lately?",
+        ],
+    )
+    dark_reward(
+        "jondrin-necrometer",
+        "jondrin",
+        ["yes"],
+        [storage(dark + "mission10", -1, 1, 0)],
+        [
+            "Indeed I heard you did a good job out there. <sigh> I guess that means I can hand you one of our necrometers. Handle it with care."
+        ],
+        "66-70",
+        topic=1,
+        give=(21124, 1),
+        requires=necrometer_gate[:1] + necrometer_gate[2:],
+    )
+    dark_reward(
+        "barazbaz-notebook",
+        "barazbaz",
+        ["notebook"],
+        [storage(dark + "mission12", -1, 1, 0)],
+        [
+            "I know that handwriting you describe! It belongs to a traveller from far away. Magistrate Sholley introduced him to me and she was quite excited to learn more about our city's past. ...",
+            "I should have thought of him right in the beginning when I heard the stuff you mentioned. But I haven't seen him for a while. You should ask Sholley about her friend to learn about his whereabouts.",
+        ],
+        "78-85",
+        take=[(11450, 1)],
+        requires=[requirement(dark + "mission11", 1)],
+    )
+    dark_reward(
+        "sholley-friend",
+        "sholley",
+        ["friend"],
+        [storage(dark + "mission13", -1, 1, 0)],
+        [
+            "So you have proven yourself a true friend of our city. It's hard to believe but I think your words only give substance to suspicions my heart had harboured since quite a while. ...",
+            "So Harsin is probably not the person he appeared to be. Actually I haven't heard from him for quite a while. He was resident in the local bed and breakfast hotel. You should be able to find him there or at least to learn about his whereabouts.",
+        ],
+        "57-64",
+        requires=[
+            requirement(dark + "mission12", 1),
+            requirement(votes, 50, 2147483647),
+        ],
+    )
+    powder = oramond + "the_powder_of_the_stars/mission"
+    dark_offer(
+        "barnabas_dee",
+        ["seance"],
+        0,
+        1,
+        [requirement(powder, 1), requirement(dark + "mission16", -1, 0)],
+        ["Ah! Did you bring me the peppermoon bell pollen I asked for?"],
+    )
+    dark_reward(
+        "barnabas-pollen",
+        "barnabas_dee",
+        ["yes"],
+        [storage(dark + "mission15", 1, 2)],
+        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
+        "74-82",
+        topic=1,
+        take=[(21089, 15)],
+        next_topic=2,
+    )
+    callbacks[-1]["participants"] = oramond_write([storage(powder, 1, -1)])
+    callbacks[-1]["failure_reply"] = [
+        "No no no, I need 15 doses of freshly harvested pollen! Please, harvest those 15 doses yourself, to make absolutely sure you have first-rate quality. I am afraid nothing less will do."
+    ]
+    callbacks[-1]["failure_topic"] = 0
+    seance = [requirement(dark + "mission15", 2)]
+    for topic, reply in [
+        (2, ["Splendid. Let me make the final preparations... There. Are you ready, too?"]),
+        (
+            3,
+            [
+                "So let us begin. Please concentrate with me. Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Concentrate! ...",
+                "Do you feel something?",
+            ],
+        ),
+        (4, ["Yes, take care, the gate is opening! Can you see a bright light?"]),
+    ]:
+        dark_offer("barnabas_dee", ["yes"], topic, topic + 1, seance, reply)
+    dark_reward(
+        "barnabas-seance",
+        "barnabas_dee",
+        ["yes"],
+        [storage(dark + "mission15", 2, 3)],
+        ["Ahhhhhhhh! "],
+        "116-121",
+        topic=5,
+    )
     # Reward guards load before the native kill adapter installs this exact track.
     declarations.append(
         {

@@ -676,10 +676,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.dark_trails_quest",
-        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
-        &[hash(
-            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
-        )],
+        hash(b"e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca"),
+        &[
+            hash(b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966"),
+            // Before the Beggar King, Glooth brothers, Marvin, Jondrin, Barazbaz,
+            // Sholley and Barnabas reward writers.
+            hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        ],
     ),
     (
         "oteryn:quest.feaster_of_souls_quest",
