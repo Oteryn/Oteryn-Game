@@ -69,7 +69,7 @@ proptest! {
             codec(request, true, |value| Some(value.encode()), container_batch::Request::decode)?;
         }
         for reply in [container_batch::Reply::Preview(quantity), container_batch::Reply::Committed(quantity)] {
-            codec(reply, quantity != 0, |value| Some(value.encode().to_vec()), container_batch::Reply::decode)?;
+            codec(reply, quantity != 0, |value| value.encode().map(|bytes| bytes.to_vec()), container_batch::Reply::decode)?;
         }
     }
 

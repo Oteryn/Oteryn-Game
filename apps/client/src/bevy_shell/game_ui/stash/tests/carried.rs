@@ -79,7 +79,10 @@ fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResu
             command_id: preview.get(),
             status: CommandStatus::Accepted,
             server_sequence: 1,
-            payload: Reply::Preview(23).encode().to_vec(),
+            payload: Reply::Preview(23)
+                .encode()
+                .ok_or("valid preview reply")?
+                .to_vec(),
         },
     );
     app.update();
@@ -104,7 +107,10 @@ fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResu
             command_id: preview.get() + 1,
             status: CommandStatus::Accepted,
             server_sequence: 2,
-            payload: Reply::Committed(23).encode().to_vec(),
+            payload: Reply::Committed(23)
+                .encode()
+                .ok_or("valid committed reply")?
+                .to_vec(),
         },
     );
     app.update();
