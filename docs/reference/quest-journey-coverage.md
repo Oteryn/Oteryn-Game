@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 50 selected journeys, 40
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 260 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -35,14 +35,14 @@ the indexed Quest definitions.
 | `oteryn:quest.ancient_aucar_outfits_quest` | Ancient Aucar Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.assassin_outfit` | Assassin Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.authored.20_years_a_cook_quest` | 20 Years a Cook Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.a_pirate_s_death_to_me` | A Pirate's Death to Me | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.a_pirate_s_death_to_me` | A Pirate's Death to Me | Slice | [`qengine_m01a_production_talk::m01a_pirates_death_production_talk_dispatch_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_m01a_production_talk.rs) | Smaralda's Torch mark opens the first stage only. The Scum Bag captures, upper-deck visit, lower-deck kills and the crew report have no native binding. |
 | `oteryn:quest.authored.annual_autumn_vintage` | Annual Autumn Vintage | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.asura_palace_quest` | Asura Palace Quest | Slice | [`engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_asura_dispatch.rs) | Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission. |
-| `oteryn:quest.authored.bank_robbery_mini_world_change` | Bank Robbery Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.bank_robbery_mini_world_change` | Bank Robbery Mini World Change | Slice | [`bankrob::returns::bankrob_hand_in_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/bankrob/returns.rs) | Naji's native hand-in of the stolen-gold bag with its platinum and Honest Finder rewards. Spawn, loot and save expiry have separate cases. The authored Naji, Jesse counter and bag tracks have no dispatch case. |
 | `oteryn:quest.authored.bewitched` | Bewitched | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.braindeath_quest` | Braindeath Quest | Journey | [`questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_authored_programmes.rs) | Exploration, creature death and the chosen coffin claim. |
 | `oteryn:quest.authored.cartography_101_quest` | Cartography 101 Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.chakoya_iceberg_mini_world_change` | Chakoya Iceberg Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.chakoya_iceberg_mini_world_change` | Chakoya Iceberg Mini World Change | Slice | [`m01b_explore::iceberg_chamber::m01b_chakoya_chamber_native_visit_requires_first_survey_kills_and_premium`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m01b_explore/iceberg_chamber.rs) | Premium iceberg entry and chamber visit steps only. The three Chakoya kills and the patrol record have no native binding. |
 | `oteryn:quest.authored.child_of_destiny_quest` | Child of Destiny Quest | Slice | [`engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_ordinary_hits.rs) | Framed spear lesson. Separate rune lesson also starts at its own predecessor. |
 | `oteryn:quest.authored.citizen_of_issavi_outfits_quest` | Citizen of Issavi Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.demon_s_lullaby` | Demon's Lullaby | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
