@@ -33,45 +33,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = admitted.item_fence else {
             return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
         };
-        let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        let actor_current = admitted
-            .runtime_actor
-            .is_some_and(|actor| match fence.runtime_scope {
-                RuntimeScopeRefV1::Channel { .. } => {
-                    Some(admitted.channel_id) == binding.channel_id()
-                        && fence.runtime_scope == binding.runtime_scope()
-                        && fence.scope_ownership_generation == binding.scope_generation()
-                        && runtime.owner_fence().is_ok()
-                        && runtime
-                            .player_control_facts(actor, admitted.game_session_id)
-                            .is_ok_and(|facts| facts.control_loss.is_none())
-                }
-                RuntimeScopeRefV1::Instance { .. } => {
-                    runtime
-                        .house_actor_state(actor, admitted.game_session_id)
-                        .is_ok_and(|state| {
-                            state.scope == fence.runtime_scope
-                                && state.generation == fence.scope_ownership_generation
-                                && state.lease.character_id().as_bytes()
-                                    == fence.character_id.as_bytes()
-                                && state.lease.generation() == fence.character_lease_generation
-                        })
-                        && runtime
-                            .house_player_control_facts(actor, admitted.game_session_id)
-                            .is_ok_and(|facts| facts.control_loss.is_none())
-                }
-            });
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_HOUSE_MOVE_OUT_V1)
-            || fence.game_session_id != admitted.game_session_id
-            || fence.connection_generation.get() != admitted.continuity.connection_generation
-            || admitted.world_id != binding.world_id()
-            || !actor_current
-        {
+        let Some(actor) = admitted.runtime_actor else {
             return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
+        };
+        {
+            let (runtime, spells) = self.runtime_with_spell_states().await;
+            let binding = runtime.binding();
+            if !admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_HOUSE_MOVE_OUT_V1)
+                || fence.game_session_id != admitted.game_session_id
+                || fence.connection_generation.get() != admitted.continuity.connection_generation
+                || admitted.world_id != binding.world_id()
+                || (matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+                    && Some(admitted.channel_id) != binding.channel_id())
+                || !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence)
+            {
+                return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
+            }
         }
         let command = CommandRef::new(admitted.game_session_id, command);
         let result = match (kind, request.action) {
@@ -107,6 +84,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let reason = match result {
             Ok(result) => {
+                let (runtime, spells) = self.runtime_with_spell_states().await;
+                if !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence) {
+                    return HouseMoveOutReply::Unavailable;
+                }
                 return wire::encode_house_move_out_reply(&result)
                     .map_or(HouseMoveOutReply::Unavailable, HouseMoveOutReply::Payload);
             }
@@ -151,11 +132,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .optional_spell_lane_permit()
             .await
             .ok_or(HouseDispositionError::Rejected)?;
-        let runtime = self.runtime.lock().await;
-        runtime
-            .owner_fence()
-            .map_err(|_| HouseDispositionError::Rejected)?;
-        let binding = runtime.binding();
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| HouseDispositionError::Rejected)?;
+            runtime.binding()
+        };
         self.root
             .drain_house_dispositions(
                 &permit,
@@ -168,7 +151,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .inspect_err(|_| {
                 super::operator_event("house_disposition_deferred reason=delivery_failed items_retained");
             })?;
-        drop(runtime);
         drop(permit);
         Ok(())
     }

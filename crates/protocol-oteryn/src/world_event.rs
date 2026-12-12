@@ -101,9 +101,14 @@ mod tests {
                 announcement: String::new(),
             },
             WorldEventState {
+                reset_epoch: 1,
+                active: true,
+                announcement: "a".into(),
+            },
+            WorldEventState {
                 reset_epoch: u64::MAX,
                 active: true,
-                announcement: "a".repeat(128),
+                announcement: "a".repeat(MAX_ANNOUNCEMENT_BYTES),
             },
         ] {
             let bytes = encode_world_event_state(&state)?;
@@ -127,13 +132,13 @@ mod tests {
         ] {
             assert!(decode_world_event_state(&bytes).is_err(), "{bytes:?}");
         }
-        assert!(
+        assert_eq!(
             encode_world_event_state(&WorldEventState {
                 reset_epoch: 1,
                 active: true,
-                announcement: "a".repeat(129),
-            })
-            .is_err()
+                announcement: "a".repeat(MAX_ANNOUNCEMENT_BYTES + 1),
+            }),
+            Err(WorldEventWireError::LimitExceeded),
         );
         assert!(
             encode_world_event_state(&WorldEventState {

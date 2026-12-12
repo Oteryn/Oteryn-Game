@@ -304,7 +304,6 @@ impl CounterState {
                 add(&mut next.counts[1], u64::from(units) * 10)?
             }
             (CounterKind::Overhunting, Credit::Kill(0..=1)) => {}
-            (CounterKind::Overhunting, Credit::TrappedWolves(units)) if units > 0 => {}
             (CounterKind::Deeplings, Credit::HeartDestroyed) if next.stage == 1 => {
                 add(&mut next.counts[0], 2)?
             }
