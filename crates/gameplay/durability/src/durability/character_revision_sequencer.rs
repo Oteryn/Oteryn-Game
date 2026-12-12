@@ -204,12 +204,20 @@ impl RevisionSlot {
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<CharacterRevision, CharacterAuthorityError> {
+        self.load_cursor(root_revision(root, authority)).await
+    }
+
+    /// The expected revision for a write the caller runs itself and settles with an
+    /// `observe_*` reload. The slot keeps no cursor while that write is awaited: an owner
+    /// deadline can drop it after its COMMIT, and only the next load sees what it committed.
+    pub async fn write_cursor(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+    ) -> Result<CharacterRevision, CharacterAuthorityError> {
         self.raw_write_cursor(root_revision(root, authority)).await
     }
 
-    /// The expected revision handed to a caller that runs its own write against it. The slot
-    /// keeps no cursor afterwards: the caller's write can be dropped after its COMMIT (an
-    /// owner deadline), and only the next load sees the revision it committed.
     async fn raw_write_cursor<L, LFut>(
         &mut self,
         load: L,
@@ -229,8 +237,7 @@ impl RevisionSlot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> super::CheckoutResult<CharacterRevision, CharacterAuthorityError> {
         use super::{CheckoutOutcome, CheckoutResult};
-        // As `raw_write_cursor`: the caller's own write may be dropped after its COMMIT.
-        let outcome = if let Some(revision) = self.cursor.take() {
+        let outcome = if let Some(revision) = *self.cursor {
             CheckoutOutcome::Acquired(revision)
         } else {
             match root
@@ -238,7 +245,10 @@ impl RevisionSlot {
                 .await
                 .checkout_outcome()
             {
-                CheckoutOutcome::Acquired(record) => CheckoutOutcome::Acquired(record.revision),
+                CheckoutOutcome::Acquired(record) => {
+                    *self.cursor = Some(record.revision);
+                    CheckoutOutcome::Acquired(record.revision)
+                }
                 CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
                 CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
             }
