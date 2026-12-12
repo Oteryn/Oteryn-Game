@@ -170,6 +170,16 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .map_err(debug)?;
             }
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
+            if WITH_OBSERVER {
+                // A forced step on source ground reads the pushed player's persisted equipment.
+                sqlx::query(
+                    "INSERT INTO game_character_equipment_state(character_id,revision)
+                     VALUES(encode($1,'hex')::uuid,1)",
+                )
+                .bind(id(101).as_slice())
+                .execute(&h.pool)
+                .await?;
+            }
             sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
             let spell = (1..=u32::try_from(native.spell_book().source_len())?)
