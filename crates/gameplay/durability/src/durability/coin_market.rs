@@ -52,7 +52,7 @@ impl Identity {
 pub struct Pending {
     pub operation: String,
     pub request: PlatformRequest,
-    attempt_deadline: Option<String>,
+    reservation_attempt: Option<String>,
 }
 impl DurabilityRoot {
     pub fn coin_owner(
@@ -110,32 +110,48 @@ impl CoinOwner {
             .await
     }
     pub async fn pending(&self) -> Result<Option<Pending>> {
-        self.run(|tx, id| Box::pin(async move {
-            let row = sqlx::query(
-                "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
-                        reservation_id::text,amount,price
+        self.run(|tx, id| {
+            Box::pin(async move {
+                let row = sqlx::query(
+                    "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
+                        reservation_id::text,amount,price,phase
                    FROM game_coin_operations
-                  WHERE world_id=$1::uuid AND phase=0 AND next_attempt<=clock_timestamp()
+                  WHERE world_id=$1::uuid AND next_attempt<=clock_timestamp()
+                    AND (phase=0 OR (phase=2 AND kind='reserve' AND held_gold>0))
                   ORDER BY created_at,operation_id LIMIT 1",
-            )
-            .bind(&id.world)
-            .fetch_optional(&mut *tx)
-            .await?;
-            let Some(row) = row else { return Ok(None); };
-            let mut pending = pending_of(&row)?;
-            if row.try_get::<&str, _>("kind")? == "reserve_take" {
-                // Inline reconciliation and background workers share the book. Claim
-                // the attempt beyond the Platform exchange deadline before calling it.
-                pending.attempt_deadline = Some(sqlx::query_scalar(
-                    "UPDATE game_coin_operations SET next_attempt=clock_timestamp()+interval '10 seconds'
-                      WHERE operation_id=$1::uuid RETURNING next_attempt::text",
                 )
-                .bind(&pending.operation)
-                .fetch_one(tx)
-                .await?);
-            }
-            Ok(Some(pending))
-        })).await
+                .bind(&id.world)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let Some(row) = row else {
+                    return Ok(None);
+                };
+                let mut pending = pending_of(&row)?;
+                if row.try_get::<i16, _>("phase")? == 2 {
+                    finish::refund_fee(tx, &id.world, &pending.operation).await?;
+                    return Ok(None);
+                }
+                if matches!(pending.request, PlatformRequest::Reserve { .. }) {
+                    // A deadline permits another try, never disposal of the older attempt.
+                    // Both inline and background workers commit a token before sending.
+                    pending.reservation_attempt = Some(
+                        sqlx::query_scalar(
+                            "WITH attempt AS (SELECT game_character_uuid_v7() AS token)
+                     UPDATE game_coin_operations
+                        SET next_attempt=clock_timestamp()+interval '10 seconds',
+                            reservation_attempts=CASE WHEN reservation_attempts IS NOT NULL
+                                THEN array_append(reservation_attempts, token) END
+                       FROM attempt WHERE operation_id=$1::uuid RETURNING token::text",
+                        )
+                        .bind(&pending.operation)
+                        .fetch_one(tx)
+                        .await?,
+                    );
+                }
+                Ok(Some(pending))
+            })
+        })
+        .await
     }
     pub async fn finish(&self, operation: String, proof: ReceiptProof) -> Result<()> {
         self.run(move |tx, id| {
@@ -144,31 +160,71 @@ impl CoinOwner {
         .await
     }
     pub async fn failure(&self, pending: Pending, code: String) -> Result<()> {
-        self.run(move |tx, id| {
-            Box::pin(async move {
-                if code.len() > 64 {
-                    return Err(invalid());
-                }
-                // A refused take has neither a Platform reservation nor operation-held
-                // gold. Completing the intent leaves the maker's open escrow intact.
-                sqlx::query(
-                    "UPDATE game_coin_operations
-                    SET phase=CASE WHEN kind='reserve_take' AND $3='insufficient_transferable'
-                                   THEN 1 ELSE phase END,
-                        last_error=$3, next_attempt=clock_timestamp()+interval '5 seconds'
-                  WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0
-                    AND ($4::text::timestamptz IS NULL OR next_attempt=$4::text::timestamptz)",
-                )
-                .bind(pending.operation)
-                .bind(id.world)
-                .bind(code)
-                .bind(pending.attempt_deadline)
-                .execute(tx)
-                .await?;
-                Ok(())
+        let refund = self
+            .run(move |tx, id| {
+                Box::pin(async move {
+                    if code.len() > 64 {
+                        return Err(invalid());
+                    }
+                    let refused = code == "insufficient_transferable";
+                    // Only the responding attempt can be retired. An ambiguous result
+                    // permanently requires an exact receipt, even across worker restarts.
+                    let row = sqlx::query(
+                        "UPDATE game_coin_operations
+                        SET last_error=$3, next_attempt=clock_timestamp()+interval '5 seconds',
+                            reservation_attempts=CASE
+                              WHEN $4::uuid IS NULL THEN reservation_attempts
+                              WHEN $5 THEN array_remove(reservation_attempts,$4::uuid) END
+                      WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0
+                        AND ($4::uuid IS NULL OR reservation_attempts IS NULL
+                             OR $4::uuid=ANY(reservation_attempts))
+                      RETURNING kind, cardinality(reservation_attempts)=0 AS idle",
+                    )
+                    .bind(&pending.operation)
+                    .bind(&id.world)
+                    .bind(code)
+                    .bind(&pending.reservation_attempt)
+                    .bind(refused)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let Some(row) = row else {
+                        return Ok(None);
+                    };
+                    if pending.reservation_attempt.is_none()
+                        || row.try_get::<Option<bool>, _>("idle")? != Some(true)
+                    {
+                        return Ok(None);
+                    }
+                    let sell = row.try_get::<&str, _>("kind")? == "reserve";
+                    sqlx::query(
+                        "UPDATE game_coin_operations SET phase=$2 WHERE operation_id=$1::uuid",
+                    )
+                    .bind(&pending.operation)
+                    .bind(if sell { 2_i16 } else { 1_i16 })
+                    .execute(&mut *tx)
+                    .await?;
+                    if sell {
+                        sqlx::query(
+                            "UPDATE game_coin_market_offers SET state=3,remaining=0
+                                  WHERE offer_id=$1::uuid AND state=0",
+                        )
+                        .bind(&pending.operation)
+                        .execute(tx)
+                        .await?;
+                    }
+                    Ok(sell.then_some(pending.operation))
+                })
             })
-        })
-        .await
+            .await?;
+        // Commit the refusal before attempting the credit. A full bank or crash
+        // leaves only a local fee refund due, never another Platform reservation.
+        if let Some(operation) = refund {
+            self.run(move |tx, id| {
+                Box::pin(async move { finish::refund_fee(tx, &id.world, &operation).await })
+            })
+            .await?;
+        }
+        Ok(())
     }
     pub async fn tick(&self) -> Result<()> {
         self.run(|tx, id| Box::pin(async move { jobs::tick(tx, &id.world).await }))
@@ -231,7 +287,7 @@ fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
     Ok(Pending {
         operation,
         request,
-        attempt_deadline: None,
+        reservation_attempt: None,
     })
 }
 fn uuid(bytes: &[u8]) -> Result<String> {
