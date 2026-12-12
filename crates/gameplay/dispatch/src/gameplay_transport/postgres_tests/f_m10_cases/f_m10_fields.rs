@@ -1,4 +1,5 @@
 //! M10 wall and safe-field refusals through USE and STEP on the same connection.
+use super::creature_push_fixtures::{reference, spawn};
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::e2e_mkt_rows::record_activation;
 use super::fixture::{Harness, debug, id, run};
@@ -20,6 +21,10 @@ use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabil
 use crate::gameplay_transport::{AdmissionRetryBudget, tcp_tls::write_frame};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
+use oteryn_protocol_oteryn::creature_push::{
+    CAPABILITY_CREATURE_PUSH_V1, COMMAND_TYPE_CREATURE_PUSH_INTENT, CreaturePushDisposition,
+    CreaturePushIntent, encode_creature_push_intent,
+};
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
 };
@@ -28,11 +33,12 @@ use oteryn_protocol_oteryn::world_object::{
     encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::world_spatial::{
-    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-    encode_step_intent,
+    ActorPosition, CAPABILITY_PACED_MOVEMENT_V1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+    StepDirection, StepDisposition, decode_step_result, encode_step_intent,
 };
 use oteryn_protocol_oteryn::{
-    decode_command_result, decode_liveness_probe, decode_snapshot_chunk, encode_liveness_ack,
+    CommandStatus, decode_command_result, decode_liveness_probe, decode_snapshot_chunk,
+    encode_liveness_ack,
 };
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
@@ -69,6 +75,24 @@ fn m10_fields_entry_precedes_delayed_damage_and_repeated_tick_spends_no_charge()
     )
 }
 
+#[test]
+fn m10_creature_push_refuses_magic_wall_and_allows_nonblocking_field_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| scenario(admin, Field::MagicWall, true).await)
+                .map_err(|error| error.to_string())?;
+            run(async |admin| scenario(admin, Field::SafeFire, true).await)
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "M10 creature push field scenario panicked")??;
+    Ok(())
+}
+
 fn on_thread(field: Field, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -76,7 +100,7 @@ fn on_thread(field: Field, name: &str) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| scenario(admin, field).await).map_err(|error| error.to_string())
+            run(async |admin| scenario(admin, field, false).await).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "M10 field PostgreSQL thread panicked")??;
@@ -84,7 +108,7 @@ fn on_thread(field: Field, name: &str) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, field: Field) -> TestResult {
+async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResult {
     // Crystal 201189f8 data/scripts/runes/magic_wall.lua:15-21,40-44 and
     // src/creatures/combat/combat.cpp:1199-1211,2638-2660 define the wall and safe fire.
     let (tag, rune, product, world_type, step_disposition) = match field {
@@ -110,6 +134,8 @@ async fn scenario(admin: String, field: Field) -> TestResult {
             StepDisposition::Moved,
         ),
     };
+    let push_tag = format!("{tag}_push");
+    let tag = if push_creature { push_tag.as_str() } else { tag };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -157,7 +183,8 @@ async fn scenario(admin: String, field: Field) -> TestResult {
     );
     let mut owner = deps.owner(&harness, &authority);
     owner.active_generation = Some(active);
-    let _clock = matches!(field, Field::ChargedFire).then(|| owner.freeze_owner_clock_for_test());
+    let _clock = (push_creature || matches!(field, Field::ChargedFire))
+        .then(|| owner.freeze_owner_clock_for_test());
     owner.movement_cells = (&cells).into();
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
         &[11, 30],
@@ -175,9 +202,18 @@ async fn scenario(admin: String, field: Field) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = item_fence_of(current);
+    let push_support = [
+        4, 6, 11, CAPABILITY_PACED_MOVEMENT_V1, 15, 18, 22, 30,
+        CAPABILITY_CREATURE_PUSH_V1, 91,
+    ];
+    let support: &[u32] = if push_creature {
+        &push_support
+    } else {
+        &[4, 6, 11, 15, 18, 22, 30, 91]
+    };
     admitted.continuity.selected_capabilities = owner
         .required_capabilities
-        .authenticate_support(&[4, 6, 11, 15, 18, 22, 30, 91])
+        .authenticate_support(support)
         .map_err(debug)?
         .selected();
     {
@@ -358,6 +394,53 @@ async fn scenario(admin: String, field: Field) -> TestResult {
         );
         assert_eq!(rune_quantity().await?, 2);
         assert_eq!(placed_fields().await?, 1);
+        if push_creature {
+            let from = MovementLocalPosition { x: target.x, y: target.y + 1, ..start };
+            native
+                .install_companion_policies(&mut *owner.runtime.lock().await)
+                .map_err(debug)?;
+            let creature = spawn(&owner, "oteryn:creature.troll", from).await?;
+            let target_ref = reference(&owner, creature).await?;
+            let before = owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?;
+            assert_eq!(before.position(), from);
+            let expected = if matches!(field, Field::MagicWall) {
+                CreaturePushDisposition::NotEnoughRoom
+            } else {
+                CreaturePushDisposition::Moved
+            };
+            let payload = encode_creature_push_intent(&CreaturePushIntent {
+                target: target_ref,
+                destination: ActorPosition { x: target.x, y: target.y, floor: target.floor },
+            })
+            .map_err(debug)?;
+            let result = command_result(&mut client, 2, COMMAND_TYPE_CREATURE_PUSH_INTENT, &payload).await?;
+            assert_eq!(
+                result,
+                (CommandStatus::Accepted, vec![8, expected as u8]),
+                "PUSH onto {product}",
+            );
+            let after = owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?;
+            if matches!(field, Field::MagicWall) {
+                assert_eq!(after, before);
+            } else {
+                assert_eq!(
+                    after.position(),
+                    MovementLocalPosition { x: target.x, y: target.y, ..start },
+                );
+                assert_eq!(after.revision(), before.revision() + 1);
+            }
+            assert_eq!(
+                command_result(&mut client, 2, COMMAND_TYPE_CREATURE_PUSH_INTENT, &payload).await?,
+                (CommandStatus::DuplicateReplay, result.1),
+            );
+            assert_eq!(
+                owner.runtime.lock().await.read_actor_position(creature).map_err(debug)?,
+                after,
+            );
+            client.shutdown().await?;
+            tokio::io::copy(&mut client, &mut tokio::io::sink()).await?;
+            return Ok::<_, Box<dyn std::error::Error>>(None);
+        }
         let before = {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -486,6 +569,15 @@ async fn command(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    Ok(command_result(client, id, kind, payload).await?.1)
+}
+
+async fn command_result(
+    client: &mut DuplexStream,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     let frame = test_command(id, kind, payload);
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
@@ -496,7 +588,7 @@ async fn command(
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(result.command_id, id);
-            return Ok(result.payload.to_vec());
+            return Ok((result.status, result.payload.to_vec()));
         }
     }
 }
