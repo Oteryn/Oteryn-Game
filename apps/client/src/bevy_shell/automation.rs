@@ -448,7 +448,7 @@ fn failed_admission_event_carries_public_error_variant() -> Result<(), Box<dyn s
         for (source, event_name) in [
             (r#"{"steps":[]}"#, "scenario_failed"),
             (
-                r#"{"steps":[{"kind":"await_admitted","timeout_seconds":30}]}"#,
+                r#"{"steps":[{"kind":"login","timeout_seconds":30}]}"#,
                 "step_failed",
             ),
         ] {
