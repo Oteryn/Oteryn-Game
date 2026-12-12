@@ -364,6 +364,35 @@ mod tests {
     }
 
     #[test]
+    fn overlord_chests_select_the_top_sixteen_at_each_census_size() {
+        for count in 0..=50u8 {
+            let participants = (0..count)
+                .rev()
+                .map(|rank| FrozenBossContribution {
+                    character: [rank; 16],
+                    contribution: contribution(0, if rank == 0 { 1 } else { 2 }, 0),
+                })
+                .collect::<Vec<_>>();
+            let actual = freeze_personal_rewards::<()>(
+                "oteryn:creature.earth_overlord",
+                [9; 16],
+                500,
+                &participants,
+                |_, _| vec![],
+            )
+            .into_iter()
+            .map(|chest| chest.character)
+            .collect::<Vec<_>>();
+            let expected = if count <= 16 { 0..count } else { 1..17 };
+            assert_eq!(
+                actual,
+                expected.rev().map(|rank| [rank; 16]).collect::<Vec<_>>(),
+                "census size {count}",
+            );
+        }
+    }
+
+    #[test]
     fn expiry_removes_items_and_collect_all_is_atomic_when_inventory_is_full() {
         let mut chest = freeze_personal_rewards(
             "oteryn:boss.fixture",

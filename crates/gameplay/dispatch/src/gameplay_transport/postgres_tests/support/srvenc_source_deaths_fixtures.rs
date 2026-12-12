@@ -52,6 +52,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let (controller, activated) = if matches!(
         mode,
         "overlordcr_ended_secondary_xp" | "overlordcr_live_conflict"
+            | "boss_rewards_plan_refusal" | "boss_rewards_overlord_support_cap"
     ) {
         use sha2::{Digest, Sha256};
 
@@ -372,6 +373,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         };
         let peer_count = if rule.top_damage_only {
             1
+        } else if mode == "boss_rewards_overlord_support_cap" {
+            16
         } else if mode == "overlordcr_seventeen" {
             17u8
         } else if leader_changed_party {
@@ -574,9 +577,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let (actual_kills, batch_size) = if repeat_jaul {
         // The repeat death must capture the already-updated quest snapshot.
         (2, 1)
+    } else if mode == "boss_rewards_plan_refusal" {
+        (2, 2)
     } else {
         (if kills == 20 { 21 } else { 1 }, 2)
     };
+    let mut refused_entry = None;
+    let mut successor_death = None;
     // Two deaths share each frozen quest snapshot. A preceding counter increment
     // must not invalidate the next queued death from the same admitted mission run.
     for batch in (0..actual_kills).step_by(batch_size) {
@@ -691,11 +698,20 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     .map_err(debug)?;
                 health -= prime;
             }
-            let damaging_peers = if mode == "overlordcr_seventeen" {
-                16
-            } else {
-                1
+            let damaging_peers = match mode {
+                "overlordcr_seventeen" => 16,
+                "boss_rewards_overlord_support_cap" => 0,
+                "boss_rewards_plan_refusal" if ordinal == 0 => 0,
+                _ => 1,
             };
+            if mode == "boss_rewards_overlord_support_cap" {
+                queue.boss_damage_received(&runtime, target, actor, session, 1, 1);
+                for (index, &(peer_actor, peer_session, _)) in death_peers.iter().enumerate() {
+                    queue.boss_damage_received(
+                        &runtime, target, peer_actor, peer_session, u64::try_from(index)? + 2, 1,
+                    );
+                }
+            }
             for (peer_actor, peer_session, _) in death_peers.iter().take(damaging_peers) {
                 runtime
                     .borrow_exact_actor_commit_at(now)
@@ -788,6 +804,35 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     now,
                     Some(observed),
                 );
+            }
+            if mode == "boss_rewards_overlord_support_cap" || (mode == "boss_rewards_plan_refusal" && ordinal == 0) {
+                use crate::gameplay_transport::kill_reward::{AppendOutcome, TakeOutcome};
+                let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+                    return Err("captured Overlord queue head".into());
+                };
+                let entry = taken.entry().ok_or("captured Overlord death")?;
+                let frozen = entry.boss_reward.as_ref().ok_or("admitted private rewards")?;
+                if mode == "boss_rewards_overlord_support_cap" {
+                    let mut received = frozen.participants.iter()
+                        .map(|participant| participant.contribution.damage_received)
+                        .collect::<Vec<_>>();
+                    received.sort_unstable();
+                    assert_eq!(received, (1..=17).collect::<Vec<_>>());
+                } else {
+                    assert!(runtime.corpse_projection_pinned(target));
+                    let mut entry = entry.clone();
+                    let frozen = entry.boss_reward.as_mut().ok_or("frozen rewards")?;
+                    Arc::make_mut(&mut frozen.reward).loot_table_ref = None;
+                    refused_entry = Some(entry.clone());
+                    taken.finish();
+                    assert!(matches!(queue.append(entry), AppendOutcome::Queued));
+                }
+            }
+            if mode == "boss_rewards_plan_refusal" && ordinal == 1 {
+                let receipt = runtime.borrow_combat_death().committed_lethal_receipt(target).map_err(debug)?;
+                successor_death = Some(crate::gameplay_transport::kill_reward::personal_death_id(
+                    receipt.statistics_death_key().map_err(debug)?,
+                ));
             }
             if repeat_jaul {
                 use crate::gameplay_transport::kill_reward::TakeOutcome;
@@ -973,6 +1018,37 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             );
         }
         assert_eq!(drained, DrainOutcome::Drained);
+        if mode == "boss_rewards_overlord_support_cap" {
+            assert!(!queue.has_session(drain_session));
+            let census: (i32, i32) = sqlx::query_as(
+                "SELECT participant_count, eligible_count FROM game_boss_reward_deaths",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(census, (17, 16));
+            let recipients: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(character_id) FROM game_character_boss_reward_chests ORDER BY character_id",
+            ).fetch_all(&h.pool).await?;
+            let mut expected = std::iter::once(id(41).to_vec())
+                .chain(death_peers[1..].iter().map(|(_, _, character)| character.to_vec()))
+                .collect::<Vec<_>>();
+            expected.sort();
+            assert_eq!(recipients, expected);
+            return Ok(());
+        }
+        if let Some(entry) = refused_entry.take() {
+            use crate::gameplay_transport::kill_reward::AppendOutcome;
+            assert!(!queue.has_session(drain_session));
+            assert!(!owner.runtime.lock().await.corpse_projection_pinned(entry.target));
+            assert!(matches!(queue.append(entry), AppendOutcome::Duplicate));
+            let committed: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(death_id) FROM game_boss_reward_deaths",
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(committed, vec![successor_death.ok_or("second death")?.to_vec()]);
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_boss_death_settlements), (SELECT count(*) FROM game_character_boss_reward_chests)",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(counts, (1, 2));
+            return Ok(());
+        }
         if ended_secondary {
             assert!(!queue.has_session(drain_session), "the settled death leaves the queue");
             let (xp, chests, deaths): (i64, i64, i64) = sqlx::query_as(
