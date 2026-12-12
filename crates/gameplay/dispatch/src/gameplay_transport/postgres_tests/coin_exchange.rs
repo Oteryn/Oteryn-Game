@@ -17,16 +17,30 @@ use std::sync::Arc;
 
 #[test]
 fn coin_exchange_postgres_dispatch_rates_refusals_replay_and_custody() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "coin exchange PostgreSQL thread panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn coin_exchange_postgres_runtime_available_while_database_waits() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "coin-exchange-runtime",
+        || scenario(true),
+    )
+}
+
+fn scenario(probe_runtime: bool) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "coin_exchange", true, false).await?;
         eprintln!("POSTGRES_STARTED COIN-EXCHANGE-1");
@@ -302,16 +316,42 @@ fn scenario() -> TestResult {
                 // The real owner rate window uses wall time. Keep this test under its limit.
                 tokio::time::sleep(std::time::Duration::from_millis(260)).await;
                 last = next;
-                let outcome = owner
-                    .npc_talk(
-                        dependencies.actor,
-                        command(next),
-                        NpcTalkIntent {
-                            npc_actor: npc,
-                            text: text.into(),
-                        },
-                    )
-                    .await;
+                let exchange = owner.npc_talk(
+                    dependencies.actor,
+                    command(next),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: text.into(),
+                    },
+                );
+                let outcome = if probe_runtime && round == 0 && text == "yes" {
+                    let mut blocker = h.pool.begin().await?;
+                    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                        .fetch_one(&mut *blocker).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:coin-exchange:'||encode($1,'hex')||':'||$2,0))")
+                        .bind(session.as_bytes().as_slice()).bind(next.to_string())
+                        .execute(&mut *blocker).await?;
+                    let probe = async {
+                        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                            loop {
+                                let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))")
+                                    .bind(blocker_pid).fetch_one(&h.pool).await?;
+                                if blocked {
+                                    break Ok::<_, sqlx::Error>(());
+                                }
+                                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            }
+                        }).await??;
+                        let available = dependencies.runtime.try_lock().is_ok();
+                        blocker.rollback().await?;
+                        Ok::<_, Box<dyn std::error::Error>>(available)
+                    };
+                    let (outcome, available) = tokio::join!(exchange, probe);
+                    assert!(available?, "Channel runtime is available while coin exchange is blocked in PostgreSQL");
+                    outcome
+                } else {
+                    exchange.await
+                };
                 assert!(!outcome.unknown, "round {round} {text}: storage unknown");
                 assert_eq!(
                     outcome.disposition,
@@ -352,6 +392,16 @@ fn scenario() -> TestResult {
                     "replay must not exchange twice"
                 );
             }
+            if probe_runtime {
+                break;
+            }
+        }
+
+        if probe_runtime {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
 
         // A storage failure after acceptance leaves a recoverable original command. Use nested
