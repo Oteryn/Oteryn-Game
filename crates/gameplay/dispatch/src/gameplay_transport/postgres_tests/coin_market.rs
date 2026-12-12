@@ -81,6 +81,16 @@ fn coin_market_settlement_progresses_behind_seven_retrying_reservations() -> Tes
     })
 }
 
+#[test]
+fn coin_market_definitive_reservation_refusals_allow_maker_cancel() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("FinalRefusals", || {
+        scenario(Scenario::FinalRefusals)
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Market,
@@ -88,6 +98,7 @@ enum Scenario {
     CappedFee,
     RefusedTake,
     RefusedQueue,
+    FinalRefusals,
     SettlementQueue,
     RefusedSell,
     LateReserve,
@@ -250,7 +261,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let buyer=h.root.coin_owner(authority,&h.node,world,Some(peer_fence))?;
  let worker=h.root.coin_owner(authority,&h.node,world,None)?;
  let mut worker_client=peer::client(&shared);
- if matches!(case, Scenario::RefusedTake | Scenario::RefusedQueue | Scenario::LateReserve | Scenario::RefusedSell | Scenario::SettlementQueue) {
+ if matches!(case, Scenario::RefusedTake | Scenario::RefusedQueue | Scenario::LateReserve | Scenario::RefusedSell | Scenario::SettlementQueue | Scenario::FinalRefusals) {
      let maker = h.root.coin_owner(authority, &h.node, world, Some(fence))?;
      let wallet = uuid(&buyer_account);
      shared.lock().map_err(|_| "coin peer")?.wallets.get_mut(&wallet).ok_or("taker")?.transferable = 0;
@@ -342,6 +353,58 @@ async fn refused_takes(
     use serde_json::json;
 
     let mut client = peer::client(shared);
+    if case == Scenario::FinalRefusals {
+        shared.lock().map_err(|_| "coin peer")?.wallets.remove(wallet);
+        for (n, code) in [
+            "unknown_account",
+            "account_inactive",
+            "transfer_blocked",
+            "idempotency_conflict",
+            "invalid",
+        ].into_iter().enumerate() {
+            let n = u8::try_from(n)?;
+            let offer = id(101 + n);
+            let take = Request {
+                action: 5,
+                operation: id(111 + n),
+                offer,
+                amount: 1,
+                ..Default::default()
+            };
+            let buy = Request {
+                action: 4,
+                operation: offer,
+                amount: 1,
+                price: 100,
+                ..Default::default()
+            };
+            assert_eq!(maker.prepare(buy).await?["pending"], false);
+            assert_eq!(taker.prepare(take.clone()).await?["pending"], true);
+            if code == "unknown_account" {
+                // The producer sees no Platform wallet for this session's account.
+                assert!(reconcile_coin_market(worker, &mut client).await);
+            } else {
+                let pending = worker.pending().await?.ok_or("pending reservation")?;
+                assert_eq!(pending.operation, uuid(&take.operation));
+                worker.failure(pending, code.into()).await?;
+            }
+            let refused = taker.detail(uuid(&take.operation)).await?;
+            assert_eq!(refused["error"], code);
+            assert_eq!(refused["pending"], false, "{code}");
+            assert_eq!(refused["receipt"], Value::Null);
+            assert_eq!(taker.prepare(take).await?["pending"], false);
+            let cancel = Request {
+                action: 6,
+                operation: id(121 + n),
+                offer,
+                ..Default::default()
+            };
+            assert_eq!(maker.prepare(cancel).await?["result"], "ok");
+            assert_eq!(bank(h, id(40)).await?, 10_000 - 20 * (i64::from(n) + 1));
+        }
+        assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 0);
+        return Ok(());
+    }
     if case == Scenario::SettlementQueue {
         let sell = |n| Request {
             action: 3,
