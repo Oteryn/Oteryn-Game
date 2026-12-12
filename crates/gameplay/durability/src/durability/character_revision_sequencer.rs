@@ -204,7 +204,19 @@ impl RevisionSlot {
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<CharacterRevision, CharacterAuthorityError> {
-        self.load_cursor(root_revision(root, authority)).await
+        self.raw_write_cursor(root_revision(root, authority)).await
+    }
+
+    /// The expected revision handed to a caller that runs its own write against it.
+    async fn raw_write_cursor<L, LFut>(
+        &mut self,
+        load: L,
+    ) -> Result<CharacterRevision, CharacterAuthorityError>
+    where
+        L: FnMut(CharacterId) -> LFut,
+        LFut: Future<Output = Result<CharacterRevision, CharacterAuthorityError>>,
+    {
+        self.load_cursor(load).await
     }
 
     pub async fn checkout_cursor(

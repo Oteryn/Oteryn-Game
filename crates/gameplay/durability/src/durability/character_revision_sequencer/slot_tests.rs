@@ -375,6 +375,75 @@ mod tests {
         });
     }
 
+    /// Polls `write` until `durable` has committed it, then drops it before its receipt: the
+    /// owner's deadline cancelled the caller after COMMIT reached the database.
+    async fn drop_after_commit<F: Future>(durable: &Durable, write: F) {
+        let before = durable.0.load(Ordering::SeqCst);
+        let mut write = std::pin::pin!(write);
+        std::future::poll_fn(|context| {
+            while durable.0.load(Ordering::SeqCst) == before {
+                assert!(write.as_mut().poll(context).is_pending(), "the write needs its receipt");
+            }
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+
+    #[test]
+    fn a_sequenced_write_dropped_after_commit_leaves_the_cursor_unknown() {
+        let durable = Durable(AtomicU64::new(7));
+        let sequencer = CharacterRevisionSequencer::new();
+        let id = character(6);
+        block_on(async {
+            let mut slot = sequencer.acquire(id).await;
+            *slot.cursor = Some(revision(7));
+            drop_after_commit(
+                &durable,
+                slot.sequenced(
+                    durable.load(),
+                    fence(id),
+                    Expect::Cursor(OnMismatch::FailClosed),
+                    |fence| durable.write(fence.expected_character_revision),
+                ),
+            )
+            .await;
+            assert_eq!(durable.0.load(Ordering::SeqCst), 8);
+            let next = slot
+                .sequenced(
+                    durable.load(),
+                    fence(id),
+                    Expect::Cursor(OnMismatch::FailClosed),
+                    |fence| durable.write(fence.expected_character_revision),
+                )
+                .await;
+            assert_eq!(next, Ok(Receipt(Some(revision(9)))));
+        });
+    }
+
+    #[test]
+    fn a_raw_write_dropped_after_commit_leaves_the_cursor_unknown() {
+        // The citizenship write (`observe_home_town`) and its siblings take the cursor, run
+        // their own write and clear the cursor after it; a STEP deadline can drop them between.
+        let durable = Durable(AtomicU64::new(7));
+        let sequencer = CharacterRevisionSequencer::new();
+        let id = character(7);
+        block_on(async {
+            let mut slot = sequencer.acquire(id).await;
+            *slot.cursor = Some(revision(7));
+            let expected = slot
+                .raw_write_cursor(durable.load())
+                .await
+                .expect("cursor");
+            drop_after_commit(&durable, durable.write(expected)).await;
+            assert_eq!(durable.0.load(Ordering::SeqCst), 8);
+            let expected = slot
+                .raw_write_cursor(durable.load())
+                .await
+                .expect("cursor");
+            assert_eq!(durable.write(expected).await, Ok(Receipt(Some(revision(9)))));
+        });
+    }
+
     #[test]
     fn a_slot_refuses_another_characters_fence() {
         let sequencer = CharacterRevisionSequencer::new();
