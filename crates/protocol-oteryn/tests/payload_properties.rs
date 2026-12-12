@@ -169,3 +169,175 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn guild_war_field_five_bounds() -> Result<(), oteryn_protocol_oteryn::charm::CyclopediaWireError> {
+    use guild_war::{GuildWarIntent, GuildWarStakes, MAX_GUILD_WAR_STAKE};
+    let mut opponent = [1; 16];
+    opponent[6] = 0x71;
+    opponent[8] = 0x81;
+    let plain = GuildWarIntent::Declare {
+        opponent,
+        frag_limit: u16::MAX,
+        duration_days: u16::MAX,
+    };
+    for opposing in [None, Some(0), Some(MAX_GUILD_WAR_STAKE)] {
+        for declaring in [0, 1, MAX_GUILD_WAR_STAKE, MAX_GUILD_WAR_STAKE + 1, u32::MAX] {
+            let legal = declaring <= MAX_GUILD_WAR_STAKE && (opposing.is_some() || declaring != 0);
+            let mut wire = guild_war::encode_guild_war_intent(&plain)?;
+            push_stake(&mut wire, 5, declaring);
+            if let Some(opposing) = opposing {
+                push_stake(&mut wire, 6, opposing);
+            }
+            let decoded = guild_war::decode_guild_war_intent(&wire);
+            assert_eq!(decoded.is_ok(), legal, "{declaring}, {opposing:?}");
+            if let Ok(decoded) = decoded {
+                assert_eq!(guild_war::encode_guild_war_intent(&decoded)?, wire);
+            }
+        }
+    }
+    let maximum = GuildWarIntent::DeclareWithStakes {
+        opponent,
+        frag_limit: u16::MAX,
+        duration_days: u16::MAX,
+        stakes: GuildWarStakes {
+            declaring: MAX_GUILD_WAR_STAKE,
+            opposing: MAX_GUILD_WAR_STAKE,
+        },
+    };
+    let wire = guild_war::encode_guild_war_intent(&maximum)?;
+    assert!(wire.len() <= guild_war::MAX_GUILD_WAR_REQUEST_BYTES);
+    assert_eq!(guild_war::decode_guild_war_intent(&wire)?, maximum);
+    let result = guild_war::GuildWarResult {
+        code: 1,
+        war: opponent,
+        stakes: Some(GuildWarStakes {
+            declaring: MAX_GUILD_WAR_STAKE,
+            opposing: MAX_GUILD_WAR_STAKE,
+        }),
+    };
+    let wire = guild_war::encode_guild_war_result(&result)?;
+    assert!(wire.len() <= guild_war::MAX_GUILD_WAR_RESULT_BYTES);
+    assert_eq!(guild_war::decode_guild_war_result(&wire)?, result);
+    assert_eq!(
+        guild_war::decode_guild_war_intent(&[0; guild_war::MAX_GUILD_WAR_REQUEST_BYTES + 1]),
+        Err(oteryn_protocol_oteryn::charm::CyclopediaWireError::LimitExceeded),
+    );
+    assert_eq!(
+        guild_war::decode_guild_war_result(&[0; guild_war::MAX_GUILD_WAR_RESULT_BYTES + 1]),
+        Err(oteryn_protocol_oteryn::charm::CyclopediaWireError::LimitExceeded),
+    );
+    Ok(())
+}
+
+fn push_stake(bytes: &mut Vec<u8>, field: u8, amount: u32) {
+    bytes.push(field << 3);
+    let mut value = amount;
+    while value >= 128 {
+        bytes.push(value as u8 | 128);
+        value >>= 7;
+    }
+    bytes.push(value as u8);
+}
+
+#[test]
+fn podium_and_wrap_fit_at_maximum_field_sizes() -> Result<(), Box<dyn std::error::Error>> {
+    use house_podium::{
+        DisplayFlags, FullProjection, MAX_KEY_BYTES, OutfitSex, Projection, RenownAppearance,
+        SetRequest,
+    };
+    use house_wrap::{Action, CATALOGUE_PAGE_SIZE, Catalogue, CatalogueEntry};
+    let key = "é".repeat(MAX_KEY_BYTES / 2);
+    let flags = DisplayFlags::default();
+    let appearance = RenownAppearance {
+        outfit_sex: Some(OutfitSex::Male),
+        addons: 3,
+        illuminated: true,
+        mount_key: Some(key.clone()),
+    };
+    let request = SetRequest {
+        item: [1; 16],
+        expected_revision: u64::MAX,
+        display_kind: 1,
+        direction: 3,
+        key: key.clone(),
+    };
+    let encoded = request
+        .encode_full(flags, &appearance)
+        .ok_or("full podium request")?;
+    assert_eq!(
+        encoded.len(),
+        27 + MAX_KEY_BYTES + DisplayFlags::BYTES + 4 + MAX_KEY_BYTES
+    );
+    assert_eq!(
+        SetRequest::decode_full(&encoded),
+        Some((request.clone(), flags, appearance.clone()))
+    );
+    let mut oversized = request.encode().ok_or("podium request")?;
+    oversized[26] += 1;
+    oversized.push(b'a');
+    assert!(SetRequest::decode(&oversized).is_none());
+    let mut oversized_mount = encoded;
+    oversized_mount[27 + MAX_KEY_BYTES + DisplayFlags::BYTES + 3] += 1;
+    oversized_mount.push(b'a');
+    assert!(SetRequest::decode_full(&oversized_mount).is_none());
+    let projection = FullProjection {
+        display: Projection {
+            podium_kind: 1,
+            display_kind: 1,
+            direction: 3,
+            revision: u64::MAX,
+            key,
+        },
+        flags,
+        renown: Some(appearance),
+    };
+    let encoded =
+        FullProjection::encode(Some(projection.clone())).ok_or("full podium projection")?;
+    assert_eq!(
+        encoded.len(),
+        13 + MAX_KEY_BYTES + DisplayFlags::BYTES + 4 + MAX_KEY_BYTES
+    );
+    assert_eq!(FullProjection::decode(&encoded), Some(Some(projection)));
+
+    let catalogue = Catalogue {
+        page: 252,
+        more: true,
+        acl_revision: u64::MAX,
+        position: [i32::MIN, i32::MAX, i32::MAX],
+        entries: (1..=u8::try_from(CATALOGUE_PAGE_SIZE)?)
+            .map(|id| CatalogueEntry {
+                item: [id; 16],
+                revision: u64::MAX,
+                action: Action::Unwrap,
+                name: "é".repeat(60),
+            })
+            .collect(),
+    };
+    let wire = catalogue
+        .encode_with_handles(|item| ItemHandle::new(u64::MAX - u64::from(item[0])))
+        .ok_or("maximum catalogue")?;
+    // Command 402 shares this budget across legacy and selected layouts.
+    let registry: serde_json::Value =
+        serde_json::from_str(oteryn_protocol_oteryn::PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
+    let bound = registry["command_types"]
+        .as_array()
+        .ok_or("command registry")?
+        .iter()
+        .find(|command| command["id"] == house_wrap::COMMAND_WRAP)
+        .and_then(|command| command["max_result_payload_bytes"].as_u64())
+        .ok_or("catalogue byte budget")?;
+    assert!(wire.len() as u64 <= bound);
+    let (decoded, handles) =
+        Catalogue::decode_with_handles(&wire).ok_or("decode maximum catalogue")?;
+    assert_eq!(decoded, catalogue);
+    assert_eq!(handles.len(), CATALOGUE_PAGE_SIZE);
+    let mut over_count = wire.clone();
+    over_count[24] += 1;
+    over_count.extend_from_within(25..25 + 26 + 120 + 8);
+    assert!(Catalogue::decode_with_handles(&over_count).is_none());
+    let mut over_size = wire;
+    over_size.resize(usize::try_from(bound)? + 1, 0);
+    assert!(Catalogue::decode_with_handles(&over_size).is_none());
+    Ok(())
+}

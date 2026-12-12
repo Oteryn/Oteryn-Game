@@ -31,26 +31,21 @@ fn visit_payload_decoders(
     visit("FrameLength::from_prefix", Some(4), &mut |bytes| {
         crate::FrameLength::from_prefix(bytes).is_ok()
     });
-    for (name, decode) in [
-        (
-            "CharacterId::decode",
-            crate::CharacterId::decode as fn(&[u8]) -> _,
-        ),
-        ("WorldId::decode", |bytes| {
-            crate::WorldId::decode(bytes).map(|id| crate::CharacterId(*id.as_bytes()))
-        }),
-        ("ChannelId::decode", |bytes| {
-            crate::ChannelId::decode(bytes).map(|id| crate::CharacterId(*id.as_bytes()))
-        }),
-        ("NodeId::decode", |bytes| {
-            crate::NodeId::decode(bytes).map(|id| crate::CharacterId(*id.as_bytes()))
-        }),
-        ("GameSessionId::decode", |bytes| {
-            crate::GameSessionId::decode(bytes).map(|id| crate::CharacterId(*id.as_bytes()))
-        }),
-    ] {
-        visit(name, Some(16), &mut |bytes| decode(bytes).is_ok());
-    }
+    visit("CharacterId::decode", Some(16), &mut |bytes| {
+        crate::CharacterId::decode(bytes).is_ok()
+    });
+    visit("WorldId::decode", Some(16), &mut |bytes| {
+        crate::WorldId::decode(bytes).is_ok()
+    });
+    visit("ChannelId::decode", Some(16), &mut |bytes| {
+        crate::ChannelId::decode(bytes).is_ok()
+    });
+    visit("NodeId::decode", Some(16), &mut |bytes| {
+        crate::NodeId::decode(bytes).is_ok()
+    });
+    visit("GameSessionId::decode", Some(16), &mut |bytes| {
+        crate::GameSessionId::decode(bytes).is_ok()
+    });
     // Decode both forms at the transport boundary, including the outer framing.
     visit(
         "ObserverEnvelope::is_ingress",
@@ -87,15 +82,23 @@ pub fn exercise(direction: Direction, input: &[u8]) {
     visit_payload_decoders(selector, |_, _, decode| {
         let _ = decode(input);
     });
-    let Ok(kind) = MessageType::try_from(u32::from(input.first().copied().unwrap_or(0)) % 15 + 1)
-    else {
+    let Some((&tag, payload)) = input.split_first() else {
         return;
     };
-    if kind.direction() == direction && input.len() <= crate::MAX_WIRE_FRAME_BYTES as usize {
+    let kind = match tag % 15 {
+        14 => MessageType::ServerResumePrepared,
+        id => {
+            let Ok(kind) = MessageType::try_from(u32::from(id) + 1) else {
+                return;
+            };
+            kind
+        }
+    };
+    if kind.direction() == direction && payload.len() <= crate::MAX_WIRE_FRAME_BYTES as usize {
         let admitted = kind.phase() != Phase::Bootstrap;
         let generation = u64::from(admitted);
         let sequence = u64::from(kind.sequencing() == crate::Sequencing::ServerSequenced);
-        let envelope = crate::server_frame(kind, generation, sequence, input);
+        let envelope = crate::server_frame(kind, generation, sequence, payload);
         if let Ok(view) = decode_wire_envelope(&envelope) {
             let _ = view.validate(direction, admitted);
         }
