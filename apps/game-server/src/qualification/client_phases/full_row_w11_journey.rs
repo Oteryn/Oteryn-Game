@@ -7,6 +7,9 @@ use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
 };
 
+const FIRST_NPC: &str = "oteryn:npc.flickering_soul";
+const ROUTE_BUDGET: usize = 500_000;
+
 const SOUL: &[&str] = &[
     "oteryn:creature.goshnar_s_malice",
     "oteryn:creature.goshnar_s_greed",
@@ -46,7 +49,7 @@ pub(super) async fn complete(
         client,
         world,
         &metadata.npcs,
-        "oteryn:npc.flickering_soul",
+        FIRST_NPC,
         &["hi", "task", "yes"],
     )
     .await?;
@@ -96,6 +99,23 @@ async fn check_access(clients: &SeamClients<'_>, soul: bool) -> TestResult {
     Ok(())
 }
 
+fn published_npc<'a>(
+    npcs: &'a oteryn_world_bundle::npc::Table,
+    key: &str,
+) -> TestResult<&'a oteryn_world_bundle::npc::Npc> {
+    npcs.npcs
+        .iter()
+        .find(|npc| npc.key == key)
+        .ok_or_else(|| format!("missing published NPC {key}").into())
+}
+
+fn in_talk_range(npc: &oteryn_world_bundle::npc::Npc, at: TilePos) -> bool {
+    npc.placements.iter().any(|p| {
+        let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
+        p.floor == at.floor && (1..=3).contains(&distance)
+    })
+}
+
 async fn speak(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -103,18 +123,8 @@ async fn speak(
     key: &str,
     lines: &[&str],
 ) -> TestResult {
-    let npc = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == key)
-        .ok_or_else(|| format!("missing published NPC {key}"))?;
-    walk_to(client, world, key, |at| {
-        npc.placements.iter().any(|p| {
-            let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
-            p.floor == at.floor && (1..=3).contains(&distance)
-        })
-    })
-    .await?;
+    let npc = published_npc(npcs, key)?;
+    walk_to(client, world, key, |at| in_talk_range(npc, at)).await?;
     let actor = client
         .world_entities()
         .and_then(|entities| {
@@ -155,7 +165,7 @@ async fn walk_to(
         from,
         goal,
         |at, direction| destination(world, at, direction),
-        500_000,
+        ROUTE_BUDGET,
     )
     .map_err(|reason| format!("W11 route to {label} from {from:?}: {reason}"))?;
     walk(client, world, &path).await
@@ -524,6 +534,61 @@ pub(super) async fn verify_rewards(
 #[cfg(test)]
 mod route_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires the W11 NODE_BOOT_WORLD_BUNDLE and NODE_BOOT_WORLD_PIN"]
+    fn w11_compiled_route_from_town_to_first_npc() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| check_compiled_route().map_err(|error| error.to_string()))?
+            .join()
+            .map_err(|_| "W11 compiled route check panicked")??;
+        Ok(())
+    }
+
+    fn check_compiled_route() -> TestResult {
+        let read = |name: &str| -> TestResult<Vec<u8>> {
+            let path = required(name)?;
+            Ok(std::fs::read(&path).map_err(|error| format!("{name}={path}: {error}"))?)
+        };
+        let bytes = read("NODE_BOOT_WORLD_BUNDLE")?;
+        let pin = serde_json::from_slice(&read("NODE_BOOT_WORLD_PIN")?)?;
+        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let npc = published_npc(&metadata.npcs, FIRST_NPC)?;
+        // Boot these exact bytes even if another test populated load_world's cache.
+        let world = boot_world(
+            bytes,
+            &pin,
+            WorldId::decode(&v7(1, 2))?,
+            ChannelId::decode(&v7(1, 3))?,
+        )?
+        .bundle;
+        let path = journey_route(
+            TOWN,
+            |at| in_talk_range(npc, at),
+            |at, direction| destination(&world, at, direction),
+            ROUTE_BUDGET,
+        )
+        .map_err(|reason| {
+            format!(
+                "W11 route from {TOWN:?} to {FIRST_NPC} at {:?}: {reason}",
+                npc.placements
+            )
+        })?;
+        assert!(!path.is_empty(), "W11 must walk from town to {FIRST_NPC}");
+        let mut at = TOWN;
+        for (index, &direction) in path.iter().enumerate() {
+            at = destination(&world, at, direction).ok_or_else(|| {
+                format!("W11 step {index} from {at:?} toward {direction:?} refused")
+            })?;
+        }
+        assert!(in_talk_range(npc, at), "W11 ended out of range at {at:?}");
+        eprintln!(
+            "W11 reached {FIRST_NPC} talk range at {at:?} in {} steps",
+            path.len()
+        );
+        Ok(())
+    }
 
     #[test]
     fn w11_budget_allows_every_direction_per_expanded_cell() {
