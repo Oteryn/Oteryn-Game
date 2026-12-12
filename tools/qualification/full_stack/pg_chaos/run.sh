@@ -3,7 +3,7 @@ set +x
 set -euo pipefail
 umask 077
 
-[[ $# == 7 && "${FULL_STACK_E2E:-}" == 1 && "${FULL_STACK_STORE:-}" == 0 ]] || exit 2
+[[ $# == 8 && "${FULL_STACK_E2E:-}" == 1 && "${FULL_STACK_STORE:-}" == 0 ]] || exit 2
 case "$1" in
     S1) limit=165s ;;
     S2) limit=150s ;;

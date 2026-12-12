@@ -7,6 +7,9 @@ on:
         description: Oteryn-Platform branch, tag or commit
         type: string
         default: main
+      client_artifact_run_id:
+        description: Optional Actions run with a full-stack-native-client artifact
+        type: string
   schedule:
     - cron: '41 3 * * *'
   pull_request:
@@ -61,76 +64,57 @@ jobs:
           printf 'sha=%s\npin=%s\n' "$sha" "$pin" >> "$GITHUB_OUTPUT"
           printf 'Node-boot Platform pin: `%s`\n\nResolved Platform SHA: `%s`\n' "$pin" "$sha" >> "$GITHUB_STEP_SUMMARY"
 
-  build_game:
-    needs: resolve
-    uses: ./.github/workflows/node-boot-build.yml
-    permissions:
-      contents: read
-    with:
-      revision: ${{ github.sha }}
-      variants: '["default","world-compiler"]'
-
-  build_portal:
+  build_images:
     needs: resolve
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    outputs:
-      sha256: ${{ steps.digest.outputs.sha256 }}
+    timeout-minutes: 120
     steps:
-      - name: Check out exact public Platform producer
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: game
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
           ref: ${{ needs.resolve.outputs.platform_sha }}
-          path: _platform
+          path: platform
           persist-credentials: false
-
-      - name: Verify exact Platform revision
+      - name: Reclaim runner disk for the release images
+        run: |
+          df -h
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+      - name: Build and package both production images
+        working-directory: game
         env:
-          EXPECTED_PLATFORM: ${{ needs.resolve.outputs.platform_sha }}
-        run: test "$(git -C _platform rev-parse HEAD)" = "$EXPECTED_PLATFORM"
-
-      - name: Cache the exact Platform binary
-        id: portal_cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/full-stack-platform/oteryn-portal
-          key: full-stack-portal-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.resolve.outputs.platform_sha }}
-
-      - name: Build Platform portal
-        if: steps.portal_cache.outputs.cache-hit != 'true'
-        working-directory: _platform/portal-rs
-        env:
-          CARGO_BUILD_JOBS: '2'
-          CARGO_INCREMENTAL: '0'
-          CARGO_PROFILE_DEV_DEBUG: '0'
-          CARGO_TARGET_DIR: ${{ runner.temp }}/full-stack-platform-target
+          GAME_SOURCE_SHA: ${{ github.sha }}
+          GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
+          PLATFORM_SOURCE: ${{ github.workspace }}/platform
         run: |
           set -euo pipefail
-          cargo build --locked -p oteryn-portal
-          install -D -m 0755 "$CARGO_TARGET_DIR/debug/oteryn-portal" "$RUNNER_TEMP/full-stack-platform/oteryn-portal"
-
-      - name: Bind artifact to the Platform checkout
-        id: digest
-        env:
-          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
-        run: |
-          set -euo pipefail
-          printf '%s\n' "$PLATFORM_SHA" > "$RUNNER_TEMP/full-stack-platform/revision"
-          digest="$(sha256sum "$RUNNER_TEMP/full-stack-platform/oteryn-portal")"
-          printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
-
+          bash tools/qualification/full_stack/docker.sh build
+          docker save "oteryn-full-stack-game:$GAME_SOURCE_SHA" "oteryn-full-stack-portal:$GAME_PLATFORM_REF" |
+            zstd -T2 -3 -o "$RUNNER_TEMP/full-stack-images.tar.zst"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
-          path: ${{ runner.temp }}/full-stack-platform
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images.tar.zst
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
 
   portal:
-    needs: [resolve, build_game, build_portal]
+    name: Full-stack / ${{ matrix.suite }}
+    needs: [resolve, build_images]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.client_artifact_run_id && '["portal","client"]' || '["portal"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,42 +129,31 @@ jobs:
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.suite == 'client'
         with:
-          name: node-boot-build-default
-          path: ${{ runner.temp }}/full-stack-download/default
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: node-boot-build-world-compiler
-          path: ${{ runner.temp }}/full-stack-download/world-compiler
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
-          path: ${{ runner.temp }}/full-stack-platform
+          name: full-stack-native-client
+          run-id: ${{ inputs.client_artifact_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/full-stack-client
 
-      - name: Verify exact Game and Platform artifacts
-        env:
-          GAME_SHA: ${{ github.sha }}
-          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
-          DEFAULT_SHA256: ${{ needs.build_game.outputs.default }}
-          WORLD_SHA256: ${{ needs.build_game.outputs.world-compiler }}
-          PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+      - name: Enable the qualification client
+        if: matrix.suite == 'client'
+        run: |
+          chmod +x "$RUNNER_TEMP/full-stack-client/oteryn-client"
+          test -d "$RUNNER_TEMP/full-stack-client/assets"
+          printf 'FULL_STACK_CLIENT_BINARY=%s\nOTERYN_ASSET_DIR=%s\n' \
+            "$RUNNER_TEMP/full-stack-client/oteryn-client" "$RUNNER_TEMP/full-stack-client/assets" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images
+      - name: Load the production images
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GAME_SHA"
-          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
-          test "$(cat "$RUNNER_TEMP/full-stack-platform/revision")" = "$PLATFORM_SHA"
-          unpack() {
-            local archive="$RUNNER_TEMP/full-stack-download/$1/bundle.tar.gz"
-            [[ "$2" =~ ^[0-9a-f]{64}$ ]]
-            printf '%s  %s\n' "$2" "$archive" | sha256sum -c -
-            python3 tools/qualification/node_boot/prebuilt.py unpack "$1" "$archive" "$RUNNER_TEMP/full-stack-game"
-          }
-          unpack default "$DEFAULT_SHA256"
-          unpack world-compiler "$WORLD_SHA256"
-          [[ "$PORTAL_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          binary="$RUNNER_TEMP/full-stack-platform/oteryn-portal"
-          printf '%s  %s\n' "$PORTAL_SHA256" "$binary" | sha256sum -c -
-          chmod +x "$binary"
+          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
+          zstd -dc "$archive" | docker load
+          rm -- "$archive"
 
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
@@ -192,18 +165,17 @@ jobs:
       - name: Install Python Playwright and Chromium
         run: |
           python -m pip install -r tools/qualification/full_stack/requirements.txt
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
 
       - name: Run the portal suite
         id: portal_suite
         env:
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
-          FULL_STACK_PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
-          FULL_STACK_PORTAL_BINARY: ${{ runner.temp }}/full-stack-platform/oteryn-portal
-          FULL_STACK_GAME_PREBUILT_DIR: ${{ runner.temp }}/full-stack-game
+          COMPOSE_PROJECT_NAME: ofs-${{ github.run_id }}-${{ matrix.suite }}
+          FULL_STACK_PREBUILT: "1"
           FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
-        run: bash tools/qualification/full_stack/run.sh portal
+        run: bash tools/qualification/full_stack/docker.sh test
 
       - name: Record possible Platform drift
         if: failure() && steps.portal_suite.outcome == 'failure' && needs.resolve.outputs.platform_sha != needs.resolve.outputs.platform_pin
@@ -216,14 +188,14 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: full-stack-portal-failure-${{ needs.resolve.outputs.platform_sha }}
+          name: full-stack-${{ matrix.suite }}-failure-${{ needs.resolve.outputs.platform_sha }}
           path: ${{ runner.temp }}/full-stack-failure
           if-no-files-found: warn
           retention-days: 7
 
   pg_chaos:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: [resolve, build_game, build_portal]
+    needs: [resolve, build_images]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     continue-on-error: true
@@ -243,31 +215,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: node-boot-build-default
-          path: ${{ runner.temp }}/full-stack-download/default
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
-          path: ${{ runner.temp }}/full-stack-platform
-
-      - name: Verify exact Game and Platform artifacts
-        env:
-          GAME_SHA: ${{ github.sha }}
-          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
-          GAME_SHA256: ${{ needs.build_game.outputs.default }}
-          PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images
+      - name: Load the production images
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GAME_SHA"
-          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
-          test "$(cat "$RUNNER_TEMP/full-stack-platform/revision")" = "$PLATFORM_SHA"
-          [[ "$GAME_SHA256" =~ ^[0-9a-f]{64}$ && "$PORTAL_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          archive="$RUNNER_TEMP/full-stack-download/default/bundle.tar.gz"
-          printf '%s  %s\n' "$GAME_SHA256" "$archive" | sha256sum -c -
-          python3 tools/qualification/node_boot/prebuilt.py unpack default "$archive" "$RUNNER_TEMP/full-stack-game"
-          binary="$RUNNER_TEMP/full-stack-platform/oteryn-portal"
-          printf '%s  %s\n' "$PORTAL_SHA256" "$binary" | sha256sum -c -
-          chmod +x "$binary"
+          archive="$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst"
+          zstd -dc "$archive" | docker load
+          rm -- "$archive"
 
       - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
         with:
@@ -279,16 +234,15 @@ jobs:
       - name: Install Python Playwright and Chromium
         run: |
           python -m pip install -r tools/qualification/full_stack/requirements.txt
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
 
       - name: Run PostgreSQL fault ${{ matrix.scenario }}
         env:
           SCENARIO: ${{ matrix.scenario }}
           PLATFORM_SOURCE: ${{ github.workspace }}/_platform
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
-          FULL_STACK_PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
-          FULL_STACK_PORTAL_BINARY: ${{ runner.temp }}/full-stack-platform/oteryn-portal
-          FULL_STACK_GAME_PREBUILT_DIR: ${{ runner.temp }}/full-stack-game
+          COMPOSE_PROJECT_NAME: ofs-${{ github.run_id }}-pg-${{ matrix.scenario == 'S1' && 's1' || matrix.scenario == 'S2' && 's2' || 's3' }}
+          FULL_STACK_PREBUILT: "1"
           FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
         run: bash tools/qualification/full_stack/run.sh pg_chaos "$SCENARIO"
 

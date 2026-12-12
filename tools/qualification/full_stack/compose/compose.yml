@@ -1,0 +1,165 @@
+x-owner: &run-owner
+  com.oteryn.fullstack.run: ${FULL_STACK_RUN_NONCE:-unassigned}
+
+x-portal: &portal
+  image: ${FULL_STACK_PORTAL_IMAGE:-oteryn-full-stack-portal:unset}
+  labels: *run-owner
+  user: "${FULL_STACK_UID:-1000}:${FULL_STACK_GID:-1000}"
+  env_file:
+    - path: ${FULL_STACK_WORK}/config/portal.env
+      format: raw
+      required: false
+  volumes:
+    - ${FULL_STACK_WORK}/config/portal.env:/fixture/portal.env:ro
+    - ${FULL_STACK_WORK}/config/localhost.pem:/fixture/localhost.pem:ro
+    - ${FULL_STACK_WORK}/config/localhost.key:/fixture/localhost.key:ro
+    - ${FULL_STACK_WORK}/config/ca.pem:/fixture/ca.pem:ro
+    - ${FULL_STACK_WORK}/config/gateway-password:/fixture/gateway-password:ro
+    - ${FULL_STACK_WORK}/config/gateway-hash:/fixture/gateway-hash:ro
+    - ${FULL_STACK_WORK}/portal-state:/portal-state
+
+x-postgres: &postgres
+  labels: *run-owner
+  image: ${FULL_STACK_PG_IMAGE}
+  healthcheck:
+    test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+    interval: 1s
+    timeout: 3s
+    retries: 60
+
+x-game: &game
+  image: ${FULL_STACK_GAME_IMAGE:-oteryn-full-stack-game:unset}
+  labels: *run-owner
+  environment:
+    OTERYN_CHARACTER_COMMANDS_V2_ENABLED: "true"
+  volumes:
+    - game-config:/qualification/config:ro
+    - game-state:/qualification/state
+
+services:
+  platform-pg:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: game_platform_admin
+      POSTGRES_DB: ${FULL_STACK_PORTAL_DB}
+      POSTGRES_PASSWORD_FILE: /fixture/portal-pg-password
+    volumes:
+      - platform-data:/var/lib/postgresql
+      - ${FULL_STACK_WORK}/config/portal-pg-password:/fixture/portal-pg-password:ro
+
+  game-pg:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: game_admin
+      POSTGRES_DB: oteryn_node_boot
+      POSTGRES_PASSWORD_FILE: /fixture/game-pg-password
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        install -o postgres -m 0600 /fixture/localhost.key /tmp/full-stack-server.key
+        install -o postgres -m 0644 /fixture/localhost.pem /tmp/full-stack-server.crt
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/full-stack-server.crt -c ssl_key_file=/tmp/full-stack-server.key
+    volumes:
+      - game-data:/var/lib/postgresql
+      - ${FULL_STACK_WORK}/config/game-pg-password:/fixture/game-pg-password:ro
+      - ${FULL_STACK_WORK}/config/game-control-password:/fixture/game-control-password:ro
+      - ${FULL_STACK_WORK}/config/localhost.pem:/fixture/localhost.pem:ro
+      - ${FULL_STACK_WORK}/config/localhost.key:/fixture/localhost.key:ro
+
+  edge:
+    labels: *run-owner
+    image: node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+    user: "${FULL_STACK_UID:-1000}:${FULL_STACK_GID:-1000}"
+    environment:
+      FULL_STACK_WORK: /edge
+      FULL_STACK_COMPOSE: "1"
+      PLATFORM_SOURCE: /platform
+    volumes:
+      - ${FULL_STACK_WORK}/edge:/edge
+      - ${FULL_STACK_WORK}/config/localhost.pem:/fixture/localhost.pem:ro
+      - ${FULL_STACK_WORK}/config/localhost.key:/fixture/localhost.key:ro
+      - ${FULL_STACK_WORK}/platform-e2e:/platform/portal-rs/e2e:ro
+      - ../network.mjs:/network.mjs:ro
+    ports:
+      - "127.0.0.1:${FULL_STACK_HTTPS_PORT:-0}:8443"
+      - "127.0.0.1:${FULL_STACK_GAME_PORT:-0}:17181"
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        until [ -s /edge/portal-extra.json ]; do sleep 1; done
+        exec node /network.mjs
+
+  portal:
+    <<: *portal
+    depends_on:
+      platform-pg:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FULL_STACK_INTERNAL_PORT:-0}:18543"
+      - "127.0.0.1:${FULL_STACK_GATEWAY_PORT:-0}:18090"
+    volumes:
+      - ${FULL_STACK_WORK}/config/portal.env:/fixture/portal.env:ro
+      - ${FULL_STACK_WORK}/config/localhost.pem:/fixture/localhost.pem:ro
+      - ${FULL_STACK_WORK}/config/localhost.key:/fixture/localhost.key:ro
+      - ${FULL_STACK_WORK}/config/ca.pem:/fixture/ca.pem:ro
+      - ${FULL_STACK_WORK}/config/gateway-hash:/fixture/gateway-hash:ro
+      - ${FULL_STACK_WORK}/portal-state:/portal-state
+      # The portal replaces its custody file by rename, so mount the directory writable.
+      - ${FULL_STACK_WORK}/config/admission:/portal-state/admission
+    command: [serve]
+
+  platform-init:
+    <<: *portal
+    profiles: [setup]
+
+  worker:
+    <<: *portal
+    depends_on: [portal]
+    command: [worker]
+
+  gateway:
+    <<: *portal
+    network_mode: service:portal
+    depends_on: [portal]
+    command: [gateway]
+
+  game:
+    <<: *game
+    network_mode: service:edge
+    depends_on: [edge, game-pg]
+    command: [serve, --config, /qualification/config/node.toml, --npc-data-project, /opt/oteryn-game/npc-data/content/world, --npc-data-sha256, "${FULL_STACK_NPC_SHA:-unset}"]
+
+  game-ops:
+    <<: *game
+    profiles: [setup]
+    user: "0:0"
+    entrypoint: [/usr/local/bin/oteryn-game-ops, --config, /qualification/config/ops.toml]
+
+  game-setup:
+    <<: *game
+    profiles: [setup]
+    user: "0:0"
+    entrypoint: [/bin/sh, -ec]
+    volumes:
+      - game-config:/qualification/config
+      - game-state:/qualification/state
+      - ${FULL_STACK_WORK}/config:/fixture:ro
+
+networks:
+  default:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-default
+    labels: *run-owner
+
+volumes:
+  platform-data:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-platform-data
+    labels: *run-owner
+  game-data:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-data
+    labels: *run-owner
+  game-config:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-config
+    labels: *run-owner
+  game-state:
+    name: ${COMPOSE_PROJECT_NAME}-${FULL_STACK_RUN_NONCE:-unassigned}-game-state
+    labels: *run-owner
