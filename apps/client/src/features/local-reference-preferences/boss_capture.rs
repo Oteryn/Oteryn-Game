@@ -115,7 +115,7 @@ mod paging_properties {
 
     #[test]
     fn boss_capture_bounds_strictly_advancing_cursor_pages() {
-        for namespace in [b'a', b'z'] {
+        for namespace in *b"az" {
             let mut scan = BossCapture::default();
             for page in 0..64 {
                 let mut payload = vec![8, 0];
