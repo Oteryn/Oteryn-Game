@@ -40,9 +40,14 @@ enum Event {
         index: usize,
         step: StepKind,
         reason: &'static str,
+        /// `GameplayEntryError::class` when the reason is `admission_failed`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        class: Option<&'static str>,
     },
     ScenarioFailed {
         reason: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        class: Option<&'static str>,
     },
 }
 
@@ -86,7 +91,13 @@ impl Run {
         let scenario = match scenario {
             Ok(scenario) => scenario,
             Err(reason) => {
-                write_event(&mut log, Event::ScenarioFailed { reason })?;
+                write_event(
+                    &mut log,
+                    Event::ScenarioFailed {
+                        reason,
+                        class: None,
+                    },
+                )?;
                 return Err(reason.into());
             }
         };
@@ -128,7 +139,13 @@ impl Run {
                 } else {
                     "client_startup_failed"
                 };
-                write_event(&mut self.log.borrow_mut(), Event::ScenarioFailed { reason })?;
+                write_event(
+                    &mut self.log.borrow_mut(),
+                    Event::ScenarioFailed {
+                        reason,
+                        class: None,
+                    },
+                )?;
                 result.and(Err(reason.into()))
             }
         }
@@ -280,13 +297,17 @@ impl Runner {
                 kind,
                 reason,
             } => {
+                let class = (reason == "admission_failed")
+                    .then(|| self.trace.admission_failure())
+                    .flatten();
                 self.report(match kind {
                     Some(step) => Event::StepFailed {
                         index,
                         step,
                         reason,
+                        class,
                     },
-                    None => Event::ScenarioFailed { reason },
+                    None => Event::ScenarioFailed { reason, class },
                 })?;
                 Ok(Some(Status::Failed))
             }

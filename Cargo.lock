@@ -4904,6 +4904,7 @@ dependencies = [
  "oteryn-client-ui",
  "oteryn-client-ui-bevy",
  "oteryn-diagnostics",
+ "oteryn-error-codes",
  "oteryn-foundation",
  "oteryn-identity",
  "oteryn-input-actions",
