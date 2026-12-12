@@ -31,11 +31,33 @@ fn coin_market_sell_offer_fee_uses_2026_10_cap() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn coin_market_refused_take_releases_maker_offer_and_cancel_refunds() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("coin-refused-take", || {
+        scenario(Scenario::RefusedTake)
+    })
+}
+
+#[test]
+fn coin_market_five_refused_takes_do_not_starve_valid_operation() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("coin-refused-queue", || {
+        scenario(Scenario::RefusedQueue)
+    })
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Market,
     Gift,
     CappedFee,
+    RefusedTake,
+    RefusedQueue,
 }
 
 fn scenario(case: Scenario)->TestResult{run(async |admin|{
@@ -195,6 +217,12 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let buyer=h.root.coin_owner(authority,&h.node,world,Some(peer_fence))?;
  let worker=h.root.coin_owner(authority,&h.node,world,None)?;
  let mut worker_client=peer::client(&shared);
+ if matches!(case, Scenario::RefusedTake | Scenario::RefusedQueue) {
+     let maker = h.root.coin_owner(authority, &h.node, world, Some(fence))?;
+     let wallet = uuid(&buyer_account);
+     shared.lock().map_err(|_| "coin peer")?.wallets.get_mut(&wallet).ok_or("taker")?.transferable = 0;
+     return refused_takes(h, &maker, &buyer, &worker, &shared, &wallet, case).await;
+ }
  let b=call(owner,&mut admitted,1,Request{action:9,..Default::default()}).await?;
  assert_eq!((b["transferable"].as_str(),b["non_transferable"].as_str()),(Some("100"),Some("5")));
  let initial_supply=game_gold_supply(h).await?;
@@ -262,6 +290,146 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  if case == Scenario::Gift { gifts::exercise(h,authority,owner,&mut admitted).await?; }
  Ok(())
 }
+async fn refused_takes(
+    h: &Harness,
+    maker: &crate::durability::coin_market::CoinOwner,
+    taker: &crate::durability::coin_market::CoinOwner,
+    worker: &crate::durability::coin_market::CoinOwner,
+    shared: &peer::Shared,
+    wallet: &str,
+    case: Scenario,
+) -> TestResult {
+    use crate::gameplay_transport::coin_market::reconcile_coin_market;
+    use serde_json::json;
+
+    let mut client = peer::client(shared);
+    let count = if case == Scenario::RefusedQueue { 5 } else { 1 };
+    for n in 0..count {
+        let offer = id(101 + n);
+        let buy = maker
+            .prepare(Request {
+                action: 4,
+                operation: offer,
+                amount: 4,
+                price: 100,
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(buy["result"], "ok");
+        assert_eq!(buy["pending"], false);
+        let take = taker
+            .prepare(Request {
+                action: 5,
+                operation: id(111 + n),
+                offer,
+                amount: 1,
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(take["result"], "ok");
+        assert_eq!(take["pending"], true);
+    }
+    if case == Scenario::RefusedQueue {
+        let good_id = id(121);
+        let sell = maker
+            .prepare(Request {
+                action: 3,
+                operation: good_id,
+                amount: 4,
+                price: 100,
+                ..Default::default()
+            })
+            .await?;
+        assert_eq!(sell["pending"], true);
+        for _ in 0..=count {
+            assert!(reconcile_coin_market(worker, &mut client).await);
+            // Advance failed rows to their next scheduled attempt without wall-clock sleeps.
+            sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE phase=0 AND last_error<>''")
+                .execute(&h.pool).await?;
+        }
+        let good = maker.detail(uuid(&good_id)).await?;
+        assert_eq!(good["pending"], false, "the valid reserve reaches Platform");
+        assert_eq!(good["receipt"]["receipt"]["kind"], "reserve");
+        for n in 0..count {
+            let refused = taker.detail(uuid(&id(111 + n))).await?;
+            assert_eq!(
+                (refused["pending"].clone(), refused["error"].clone()),
+                (json!(false), json!("insufficient_transferable"))
+            );
+        }
+        assert_eq!(bank(h, id(40)).await?, 7_880);
+        assert_eq!(shared.lock().map_err(|_| "coin peer")?.mutations, 1);
+        return Ok(());
+    }
+
+    for _ in 0..2 {
+        assert!(reconcile_coin_market(worker, &mut client).await);
+    }
+    let refused = taker.detail(uuid(&id(111))).await?;
+    assert_eq!(refused["pending"], false, "insufficient coins is terminal");
+    assert_eq!(refused["error"], "insufficient_transferable");
+    assert_eq!(refused["receipt"], Value::Null);
+    let replay = taker
+        .prepare(Request {
+            action: 5,
+            operation: id(111),
+            offer: id(101),
+            amount: 1,
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(replay["pending"], false);
+    assert_eq!(taker.detail(uuid(&id(111))).await?, refused);
+    let denied = taker
+        .prepare(Request {
+            action: 6,
+            operation: id(112),
+            offer: id(101),
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(denied["result"], "rejected");
+    shared
+        .lock()
+        .map_err(|_| "coin peer")?
+        .wallets
+        .get_mut(wallet)
+        .ok_or("taker")?
+        .transferable = 1;
+    let take = taker
+        .prepare(Request {
+            action: 5,
+            operation: id(113),
+            offer: id(101),
+            amount: 1,
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(
+        take["result"], "ok",
+        "the same maker offer is tradable again"
+    );
+    for _ in 0..2 {
+        assert!(reconcile_coin_market(worker, &mut client).await);
+    }
+    assert_eq!(taker.detail(uuid(&id(113))).await?["pending"], false);
+    let cancel = Request {
+        action: 6,
+        operation: id(114),
+        offer: id(101),
+        ..Default::default()
+    };
+    assert_eq!(maker.prepare(cancel.clone()).await?["pending"], false);
+    assert_eq!(bank(h, id(40)).await?, 9_880);
+    assert_eq!(
+        bank(h, crate::durability::guild_chat_fixture::sid(90, 2)).await?,
+        10_100
+    );
+    assert_eq!(maker.prepare(cancel).await?["pending"], false);
+    assert_eq!(bank(h, id(40)).await?, 9_880);
+    Ok(())
+}
+
 async fn check_capped_fee(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,

@@ -103,6 +103,26 @@ fn quick_loot_postgres_wire_command_type_alias_refused_through_serve() -> TestRe
     })
 }
 
+#[test]
+fn bakragore_uncredited_child_with_witness_transfers_to_inventory() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("bakragore-inventory", || {
+        scenario_with_loot(LootScenario::Bakragore { nested: false })
+    })
+}
+
+#[test]
+fn bakragore_uncredited_child_with_witness_quick_loots_to_container() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("bakragore-container", || {
+        scenario_with_loot(LootScenario::Bakragore { nested: true })
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
     Ordinary,
@@ -116,6 +136,7 @@ enum LootScenario {
     LegacyReceipt,
     TypeAlias,
     LostAck,
+    Bakragore { nested: bool },
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
@@ -257,10 +278,18 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             production_key: key.into(),
             revision_ref: "definition-r1".into(),
         };
-        let corpse_key = "oteryn:item.tibia.i5973";
+        let bakragore = matches!(scenario, LootScenario::Bakragore { .. });
+        let corpse_key = if bakragore { "oteryn:item.tibia.i44012" } else { "oteryn:item.tibia.i5973" };
+        const CHILD: &str = "oteryn:item.tibia.i43895";
         let cause = |purpose: &str, ordinal: u32| {
-            let source = if decay && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
+            let source = if (decay || bakragore) && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
                 typed(corpse_key)
+            } else if bakragore {
+                TypedDefinitionRef {
+                    family: "Loot".into(),
+                    production_key: "oteryn:loot.creature.bakragore".into(),
+                    revision_ref: "definition-r1".into(),
+                }
             } else {
                 TypedDefinitionRef {
                     family: "LootTable".into(),
@@ -307,7 +336,29 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             .map_err(debug)?;
         let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let corpse_id = *corpse.item_instance_id();
-        let items: Vec<[u8; 16]> = if nested {
+        let items: Vec<[u8; 16]> = if bakragore {
+            let child = harness.root.freeze_kill_loot_entry(
+                &authority, &harness.node, CorpseLootMintRequest {
+                    cause: cause(CHILD, 0),
+                    item: typed(CHILD),
+                    quantity: 1,
+                    placement: CorpseContainerPlacement {
+                        corpse_item_instance_id: corpse_id, placement_ordinal: 1, fluid_subtype: None,
+                    },
+                    content_revision: "content-1".into(),
+                    ruleset_revision: "ruleset-1".into(),
+                    sim_revision: "sim-1".into(),
+                },
+            ).await.map_err(debug)?;
+            let child_id = *child.item_instance_id();
+            let outcomes = harness.root.commit_kill_loot_mints(
+                &permit, &authority, &harness.node, &mut corpse, &mut [child],
+                id(41), None, None, None, None,
+            ).await.map_err(debug)?;
+            assert_eq!(outcomes.len(), 2);
+            assert!(outcomes.iter().all(|outcome| matches!(outcome, ItemMintOutcome::Committed(_))));
+            vec![child_id]
+        } else if nested {
             let specs = [
                 (None, 1, "oteryn:item.tibia.i3031", 60),
                 (None, 2, "oteryn:item.tibia.i2854", 1),
@@ -445,6 +496,13 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             .is_some(),
             "pinned move content"
         );
+        if let LootScenario::Bakragore { nested } = scenario {
+            bakragore_child(&harness, &owner, &mut admitted, corpse_id, items[0], typed(CHILD), nested, assign).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if matches!(scenario, LootScenario::LegacyReceipt | LootScenario::TypeAlias) {
             quick_loot_receipt_guard(
                 &owner, &mut admitted, &harness.pool, assign,
@@ -898,6 +956,171 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Reuse the composed loot fixture and its exact minted body and child"
+)]
+async fn bakragore_child(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    corpse: [u8; 16],
+    child: [u8; 16],
+    definition: TypedDefinitionRef,
+    nested: bool,
+    assign: QuickLootRequest,
+) -> TestResult {
+    use crate::durability::item_transfer::{
+        ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+    };
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_ref_admission::generation_item_facts;
+
+    let fence = admitted.item_fence.ok_or("Bakragore pickup fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let weights = NativeItemWeights(native);
+    let item = generation_item_facts(native, &definition).map_err(debug)?;
+    let backpack = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await?
+        .ok_or("main backpack")?;
+    let backpack = generation_item_facts(native, &backpack.backpack.definition).map_err(debug)?;
+    let transfer = |command| ItemTransferRequest {
+        command,
+        source_item_instance_id: child,
+        weight_generation_digest: weights.generation_digest(),
+        destination: ItemTransferDestination::MainBackpack,
+        item: item.clone(),
+        backpack: Some(backpack.clone()),
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    };
+    let custody = async || -> TestResult<(i64, i64, i64)> {
+        Ok(sqlx::query_as("SELECT
+            (SELECT count(*) FROM game_item_corpse_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid),
+            (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($3,'hex')::uuid),
+            (SELECT count(*) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($4,'hex')::uuid)")
+            .bind(child.as_slice()).bind(corpse.as_slice()).bind(id(70).as_slice()).bind(id(71).as_slice())
+            .fetch_one(&h.pool).await?)
+    };
+    let click = QuickLootRequest {
+        corpse: Some(corpse),
+        ..request(QuickLootAction::Click)
+    };
+    if nested {
+        assert_eq!(
+            wire_requests(owner, admitted, &[(1, assign)]).await?[0].0,
+            CommandStatus::Accepted
+        );
+    }
+    for (command, witnessed) in [(2, false), (3, true)] {
+        let mut tx = h.pool.begin().await?;
+        // Isolate the source eligibility invariant. Both physical mint receipts and
+        // their same-transaction linkage came from the real MINT owner above.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE game_item_mint_receipts SET corpse_top_damage_character_id=NULL,
+                     materialized_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+                     WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(corpse.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        if witnessed {
+            sqlx::query("INSERT INTO game_source_corpse_mints(transaction_id,item_instance_id,proof,binding,created_xact_id)
+                         SELECT r.transaction_id,r.item_instance_id,p.bytes,sha256(p.bytes),r.created_xact_id
+                         FROM game_item_mint_receipts r CROSS JOIN LATERAL
+                              (SELECT convert_to(jsonb_build_object(
+                                  'schema','OTERYN_SOURCE_CORPSE_MINT/v1','creature_key','oteryn:creature.bakragore',
+                                  'has_reward_damage_credit',false,
+                                  'bakragore_loot',jsonb_build_object('essences',1,'chance_roll',1,'selection_roll',1,'source_item',43895)
+                              )::text,'UTF8') AS bytes) p
+                         WHERE r.item_instance_id=encode($1,'hex')::uuid")
+                .bind(corpse.as_slice()).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        if nested {
+            let response = wire_requests(owner, admitted, &[(command, click)]).await?;
+            assert_eq!(
+                response,
+                vec![(
+                    CommandStatus::Accepted,
+                    QuickLootResult {
+                        items: vec![QuickLootItemResult {
+                            item: child,
+                            accepted: witnessed
+                        }],
+                    }
+                )]
+            );
+        } else {
+            let command = CommandRef::new(
+                fence.game_session_id,
+                CommandId::new(command).map_err(debug)?,
+            );
+            let frozen = owner
+                .root
+                .freeze_item_transfer(
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    transfer(command),
+                    &weights,
+                )
+                .await;
+            if witnessed {
+                assert!(
+                    frozen.is_ok(),
+                    "the witnessed Bakragore child is eligible for TRANSFER"
+                );
+                let mut frozen = frozen.map_err(debug)?;
+                let permit = owner
+                    .optional_spell_lane_permit()
+                    .await
+                    .ok_or("pickup permit")?;
+                let committed = owner
+                    .root
+                    .commit_item_transfer(
+                        &permit,
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        &mut frozen,
+                        &weights,
+                    )
+                    .await;
+                assert!(
+                    matches!(committed, Ok(ItemTransferOutcome::Committed(_))),
+                    "{committed:?}"
+                );
+            } else {
+                assert!(matches!(
+                    frozen,
+                    Err(ItemTransferError::Unavailable(
+                        crate::durability::DurabilityError::InvalidStoredState
+                    ))
+                ));
+            }
+        }
+        assert_eq!(
+            custody().await?,
+            match (witnessed, nested) {
+                (false, _) => (1, 0, 0),
+                (true, false) => (0, 1, 0),
+                (true, true) => (0, 0, 1),
+            }
+        );
+    }
+    Ok(())
 }
 
 async fn quick_loot_lost_ack(

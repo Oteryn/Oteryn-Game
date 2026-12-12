@@ -1,6 +1,6 @@
 use crate::{
     ActionId, Binding, BindingMap, ButtonState, ContextId, ContextKind, InputAtom, InputChord,
-    InputError, MAX_CHORD_INPUTS, Modifiers, NormalizedInputEvent, RepeatPolicy,
+    InputError, KeyCode, MAX_CHORD_INPUTS, Modifiers, NormalizedInputEvent, RepeatPolicy,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -236,14 +236,47 @@ impl InputRouter {
                 if !self.held.insert(atom) {
                     return Vec::new();
                 }
-                if self.held.len() > MAX_CHORD_INPUTS {
-                    return Vec::new();
-                }
-                let Ok(chord) = InputChord::new(modifiers, self.held.iter().copied().collect())
-                else {
-                    return Vec::new();
+                let resolve = |chord: InputChord| {
+                    self.map
+                        .resolve(&self.active_contexts, &chord)
+                        .map(|binding| (chord, binding))
                 };
-                let Some(binding) = self.map.resolve(&self.active_contexts, &chord) else {
+                let exact = if self.held.len() <= MAX_CHORD_INPUTS {
+                    InputChord::new(modifiers, self.held.iter().copied().collect())
+                        .ok()
+                        .and_then(resolve)
+                } else {
+                    None
+                };
+                let matched = exact.or_else(|| {
+                    // Walking arrows may stay held while a separate key binding starts.
+                    if self.held.len() > 1
+                        && matches!(atom, InputAtom::Key(_))
+                        && self
+                            .held
+                            .iter()
+                            .copied()
+                            .filter(|&held| held != atom)
+                            .all(|held| {
+                                matches!(
+                                    held,
+                                    InputAtom::Key(
+                                        KeyCode::ARROW_UP
+                                            | KeyCode::ARROW_DOWN
+                                            | KeyCode::ARROW_LEFT
+                                            | KeyCode::ARROW_RIGHT
+                                    )
+                                )
+                            })
+                    {
+                        InputChord::new(modifiers, vec![atom])
+                            .ok()
+                            .and_then(resolve)
+                    } else {
+                        None
+                    }
+                });
+                let Some((chord, binding)) = matched else {
                     return Vec::new();
                 };
 

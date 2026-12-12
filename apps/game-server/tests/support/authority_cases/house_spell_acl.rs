@@ -7,7 +7,7 @@ use crate::durability::spell_item_transaction::{self as items, SpellItemError};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef};
 
-const HOUSE: &str = "oteryn:content.house.runtime_acl_test";
+pub(super) const HOUSE: &str = "oteryn:content.house.runtime_acl_test";
 
 #[test]
 fn house_spell_acl_runtime_role_edit_and_ownership_revision_fence_postgres() -> TestResult {
@@ -34,7 +34,7 @@ async fn run_case(admin: String) -> TestResult {
         .bind(id(41).as_slice())
         .execute(&h.pool)
         .await?;
-    let grants: (bool, bool, bool, bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_house_ownership','SELECT'),has_table_privilege('oteryn_game_runtime','game_house_ownership','UPDATE'),has_table_privilege('oteryn_game_runtime','game_house_acl','UPDATE'),has_table_privilege('oteryn_game_runtime','game_house_editors','UPDATE')").fetch_one(&h.pool).await?;
+    let grants: (bool, bool, bool, bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_house_ownership','SELECT'),has_table_privilege('oteryn_game_runtime','game_house_ownership','UPDATE'),(has_table_privilege('oteryn_game_runtime','game_house_acl_entries','INSERT') AND has_table_privilege('oteryn_game_runtime','game_house_acl_entries','DELETE')),has_table_privilege('oteryn_game_runtime','game_house_editors','UPDATE')").fetch_one(&h.pool).await?;
     assert_eq!(grants, (true, false, true, true));
     {
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -63,7 +63,7 @@ async fn run_case(admin: String) -> TestResult {
             "{stale_acl:?}"
         );
         let editor = edit(&h, &recovery, 5, None).await?.map_err(debug)?;
-        assert_eq!(editor.acl_revision, 1);
+        assert_eq!(editor.acl_revision, 2);
         assert_eq!(editor.members, vec![id(41)]);
         assert_eq!(editor.text, format!("{name}\n"));
         // A separate ownership transaction commits after the editor's read.
@@ -84,8 +84,8 @@ async fn run_case(admin: String) -> TestResult {
             ),
             "{result:?}"
         );
-        let state: (String, i64) = sqlx::query_as("SELECT revision::text,(SELECT count(*) FROM game_house_acl_receipts WHERE house_key=$1) FROM game_house_acl WHERE house_key=$1 AND list_id=-1").bind(HOUSE).fetch_one(&h.pool).await?;
-        assert_eq!(state, ("1".into(), 1));
+        let state: (String, i64) = sqlx::query_as("SELECT acl_revision::text,(SELECT count(*) FROM game_house_management_receipts WHERE house_key=$1 AND list_key='guest') FROM game_house_properties WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?;
+        assert_eq!(state, ("2".into(), 1));
     }
     h.cleanup().await?;
     eprintln!(
@@ -95,7 +95,7 @@ async fn run_case(admin: String) -> TestResult {
     Ok(())
 }
 
-async fn edit(
+pub(super) async fn edit(
     h: &Harness,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     command: u64,
@@ -116,7 +116,7 @@ async fn edit(
             let role: String = sqlx::query_scalar("SELECT current_user::text").fetch_one(&mut *tx).await?;
             assert_eq!(role, "oteryn_game_runtime");
             let result = async {
-                let authority = items::assert_spell_item_authority_in_transaction(&mut tx, permit, &h.root, recovery, &h.node, &fence, command, [1;32]).await?;
+                let authority = items::assert_spell_item_authority_in_transaction(&mut tx, permit, &h.root, recovery, &h.node, &fence, command, [7;32]).await?;
                 if let Some((editor, text)) = save {
                     let (_, _, revision) = acl::save_editor_in_transaction(&mut tx, &authority, editor.editor_id, text).await?;
                     assert_eq!(revision, editor.acl_revision + 1);

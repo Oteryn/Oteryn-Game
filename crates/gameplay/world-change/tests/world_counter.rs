@@ -252,3 +252,26 @@ fn world_counter_configured_population_and_deepling_weights_are_distinct() {
         1
     );
 }
+
+#[test]
+fn trapped_wolves_credit_requires_recovery_stage_and_positive_units() -> Result<(), CounterError> {
+    let kind = K::Overhunting;
+    let parameters = Parameters::default();
+    for stage in [1, 2] {
+        let mut state = CounterState::new(kind, 1, false);
+        state.stage = stage;
+        for units in [0, 1, u32::MAX] {
+            let result = state.credit(kind, Credit::TrappedWolves(units), &parameters, 0);
+            if stage == 2 && units > 0 {
+                assert_eq!(result?.counts, [0, u64::from(units) * 10, 0]);
+            } else {
+                assert_eq!(
+                    result,
+                    Err(CounterError::InvalidCredit),
+                    "stage {stage}, units {units}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

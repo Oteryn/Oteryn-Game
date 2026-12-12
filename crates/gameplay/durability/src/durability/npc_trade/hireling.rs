@@ -402,6 +402,8 @@ impl DurabilityRoot {
             commit_semantic_read(tx,deadline).await?;Ok(result)
         })).await?
     }
+    // Fenced owner, original request and the authoritative shop and weight sources.
+    #[allow(clippy::too_many_arguments)]
     pub async fn commit_hireling_trade(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -410,6 +412,7 @@ impl DurabilityRoot {
         request: NpcTradeRequest,
         selection: HirelingTradeSelection,
         sell_all: bool,
+        weights: &dyn ItemWeightLookup,
     ) -> Result<NpcTradeOutcome> {
         self.commit_trade(
             authority,
@@ -419,7 +422,7 @@ impl DurabilityRoot {
             TradeCommitOptions {
                 sell_all,
                 hireling: Some(Extra::Trade(selection)),
-                weights: None,
+                weights: Some(weights),
                 ..TradeCommitOptions::default()
             },
         )

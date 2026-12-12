@@ -56,8 +56,8 @@ pub(super) async fn assert_corpse_source(
     cell: [u8; 10],
     stack_ordinal: i64,
 ) -> LoopResult<()> {
-    let (world, channel) =
-        scope_of(fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
+    let world = fence.runtime_scope.world_id();
+    let (_, channel, instance) = ground_scope_columns(fence.runtime_scope);
     let allowed: bool = sqlx::query_scalar("SELECT EXISTS (
         SELECT 1 FROM game_item_ground_locations g
         JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id
@@ -65,16 +65,25 @@ pub(super) async fn assert_corpse_source(
         WHERE g.item_instance_id=encode($2,'hex')::uuid
           AND g.item_instance_id=(SELECT corpse FROM game_corpse_loot_origin(encode($1,'hex')::uuid,encode($3,'hex')::uuid))
           AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)
-          AND g.world_id=encode($3,'hex')::uuid AND g.channel_id=encode($4,'hex')::uuid
-          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal) OR (g.runtime_scope_ownership_generation<$5::text::numeric AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id)))) AND g.spatial_position=$6 AND g.stack_ordinal=$8
+          AND g.world_id=encode($3,'hex')::uuid
+          AND (g.channel_id=encode($4,'hex')::uuid OR g.instance_id=encode($9,'hex')::uuid)
+          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR (g.scope_kind=1 AND
+              (game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal)
+               OR (g.runtime_scope_ownership_generation<$5::text::numeric AND
+                   (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))))
+          AND g.spatial_position=$6 AND g.stack_ordinal=$8
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-          AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
-            OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
-            OR EXISTS (SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
-                WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)))")
+          AND CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+                game_bakragore_corpse_loot_proven(i.item_instance_id, encode($1,'hex')::uuid)
+              ELSE g.scope_kind=1 AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
+                OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
+                OR EXISTS (SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
+                    WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid))
+              END)")
         .bind(item.as_slice()).bind(corpse.as_slice()).bind(world.as_bytes().as_slice())
-        .bind(channel.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string())
-        .bind(cell.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(stack_ordinal).fetch_one(&mut **tx).await?;
+        .bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(fence.scope_ownership_generation.get().to_string())
+        .bind(cell.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(stack_ordinal)
+        .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_one(&mut **tx).await?;
     if allowed {
         Ok(())
     } else {
@@ -272,7 +281,16 @@ impl DurabilityRoot {
             permit.check_scope(fence.runtime_scope)?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
-            if let Err(error) = assert_current_equipment_in_transaction(
+            let (_, channel, instance) = ground_scope_columns(fence.runtime_scope);
+            if instance.is_some() {
+                super::super::db::lock_admission_relations(&mut tx).await?;
+                if !super::super::item_transfer::assert_activity_item_content(
+                    &mut tx, &node, &fence, command, content.loop_content_digest(),
+                ).await? {
+                    tx.rollback().await?;
+                    return Ok(Err(LoopMoveRefusal::Rejected));
+                }
+            } else if let Err(error) = assert_current_equipment_in_transaction(
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
             ).await {
                 tx.rollback().await?;
@@ -286,9 +304,12 @@ impl DurabilityRoot {
                 tx.rollback().await?;
                 return Ok(Err(LoopMoveRefusal::Stale));
             };
+            if instance.is_some() && !matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll) {
+                tx.rollback().await?;
+                return Ok(Err(LoopMoveRefusal::Rejected));
+            }
             let attempt: LoopResult<Vec<u8>> = async {
-                let (world, channel) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
-                let world = *world.as_bytes();
+                let world = *fence.runtime_scope.world_id().as_bytes();
                 let mut settings = settings_owner::load(&mut tx, fence.character_id.as_bytes()).await?;
                 if matches!(request.action,QuickLootAction::FilterAdd | QuickLootAction::FilterRemove | QuickLootAction::FilterClear | QuickLootAction::FilterSelect) {
                     let mode=request.filter_mode.ok_or(LoopError::Refused(LoopMoveRefusal::Rejected))?;
@@ -415,18 +436,27 @@ impl DurabilityRoot {
                 // The activation is locked by the equipment fence. A new Ground insertion
                 // gets a unique stack ordinal, so each transfer can recheck this exact placement.
                 let corpses=sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,g.stack_ordinal,
-                        (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
-                         OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
-                         OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
-                                   WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed
+                        CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+                          EXISTS(SELECT 1 FROM game_item_corpse_container_entries e
+                            WHERE e.parent_item_instance_id=i.item_instance_id
+                              AND game_bakragore_corpse_loot_proven(i.item_instance_id,e.item_instance_id))
+                        ELSE g.scope_kind=1 AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
+                          OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
+                          OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
+                                    WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid))
+                        END AS loot_allowed
                     FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id)
                     JOIN game_item_mint_receipts r USING(item_instance_id)
-                    CROSS JOIN (SELECT server_artifact_digest,frame_binding_digest FROM game_content_activations
+                    LEFT JOIN LATERAL (SELECT server_artifact_digest,frame_binding_digest FROM game_content_activations
                                 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-                                ORDER BY activation_sequence DESC LIMIT 1) pin
-                    WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
+                                ORDER BY activation_sequence DESC LIMIT 1) pin ON true
+                    WHERE g.world_id=encode($1,'hex')::uuid
+                      AND (g.channel_id=encode($2,'hex')::uuid OR g.instance_id=encode($11,'hex')::uuid)
                       AND g.stack_ordinal IS NOT NULL AND (g.spatial_position=ANY($3) OR g.spatial_position=ANY($8))
-                      AND CASE WHEN $9::text IS NULL THEN g.runtime_scope_ownership_generation=$4::text::numeric
+                      AND CASE WHEN g.scope_kind=2 THEN r.corpse_top_damage_character_id IS NULL
+                                  AND g.spatial_position=ANY($3) AND g.runtime_scope_ownership_generation=$4::text::numeric
+                               WHEN pin.server_artifact_digest IS NULL THEN false
+                               WHEN $9::text IS NULL THEN g.runtime_scope_ownership_generation=$4::text::numeric
                                   AND g.spatial_position=ANY($3) AND NOT game_ordinary_corpse_loop_ground(g.item_instance_id)
                                ELSE g.content_revision='sha256:'||encode(pin.server_artifact_digest,'hex')
                                   AND g.native_room_placement_context=pin.frame_binding_digest
@@ -442,8 +472,9 @@ impl DurabilityRoot {
                           (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
                           CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
-                    .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
-                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click).fetch_all(&mut *tx).await?;
+                    .bind(world.as_slice()).bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
+                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click)
+                    .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_all(&mut *tx).await?;
                 let mut result=QuickLootResult { items: Vec::new() };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;

@@ -23,35 +23,13 @@ pub use semantic::{
 pub use text::{MAX_TEXT_BYTES, TextCommit};
 
 #[cfg(test)]
+mod walk_hotkey_tests;
+
+#[cfg(test)]
 mod tests {
+    use super::walk_hotkey_tests::{action, context, event_key, key_chord};
     use super::*;
     use std::error::Error;
-
-    fn action(value: &str) -> Result<ActionId, InputError> {
-        ActionId::new(value.to_owned())
-    }
-
-    fn context(value: &str) -> Result<ContextId, InputError> {
-        ContextId::new(value.to_owned())
-    }
-
-    fn key_chord(code: KeyCode) -> Result<InputChord, InputError> {
-        InputChord::new(Modifiers::NONE, vec![InputAtom::Key(code)])
-    }
-
-    fn event_key(
-        code: KeyCode,
-        state: ButtonState,
-        modifiers: Modifiers,
-        repeat: bool,
-    ) -> NormalizedInputEvent {
-        NormalizedInputEvent::Key {
-            code,
-            state,
-            modifiers,
-            repeat,
-        }
-    }
 
     fn context_map() -> Result<BindingMap, InputError> {
         let global = context("global")?;

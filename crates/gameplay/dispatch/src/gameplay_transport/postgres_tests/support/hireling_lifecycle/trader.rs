@@ -246,3 +246,85 @@ pub(super) async fn maximum_sell_all(
     );
     Ok(())
 }
+
+pub(super) async fn buy_weight(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+    hireling: [u8; 16],
+) -> TestResult {
+    use super::super::item_look_fixtures::{
+        pinned_item_weight, seed_main_backpack, set_test_capacity,
+    };
+    use crate::domain::hireling::catalogue;
+
+    const ITEM: &str = "oteryn:item.tibia.i3457";
+    const GOLD: &str = "oteryn:item.tibia.i3031";
+    let position = catalogue::offers(9)
+        .position(|offer| {
+            catalogue::ROWS[offer.row].item_id == 3457 && offer.side == catalogue::Side::Buy
+        })
+        .ok_or("shovel offer")?;
+    seed_main_backpack(h, &[(GOLD, 100)]).await?;
+    super::cook::entitlement(h, id(41), 1004, true).await?;
+    let npc = prepare_npc(owner, admitted, actor, hireling).await?;
+    let (mut server, stream) = tokio::io::duplex(1 << 20);
+    let mut client = Client::new(stream, admitted);
+    let exercise = async {
+        client.talk(npc, "hi").await?;
+        client.talk(npc, "goods").await?;
+        let page = position / wire::MAX_OFFERS;
+        let window = client
+            .talk_window(npc, &format!("tools {}", page + 1))
+            .await?
+            .window
+            .ok_or("tools window")?;
+        let (_, revision) = window.open.ok_or("open tools window")?;
+        let index = position % wire::MAX_OFFERS;
+        let offer = window.offers.get(index).ok_or("shovel quote")?;
+        assert_eq!(offer.side, wire::NpcTradeSide::Buy);
+        let gold_after = 100 - i64::from(offer.unit_price);
+        let exact = pinned_item_weight(owner, "oteryn:item.tibia.i2854")?
+            + gold_after * pinned_item_weight(owner, GOLD)?
+            + pinned_item_weight(owner, ITEM)?;
+        let snapshot = async || -> TestResult<(i64, i64, i64)> {
+            Ok(sqlx::query_as("SELECT
+                (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1),
+                (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$2 AND lifecycle=1),
+                (SELECT count(*) FROM game_npc_trades)")
+                .bind(GOLD).bind(ITEM).fetch_one(&h.pool).await?)
+        };
+        let intent = wire::NpcTradeIntent {
+            npc_actor: npc,
+            catalogue_revision: revision,
+            offer_index: u32::try_from(index)?,
+            side: wire::NpcTradeSide::Buy,
+            quantity: 1,
+            expected_unit_price: offer.unit_price,
+        };
+        for capacity in [0, 1, exact - 1] {
+            set_test_capacity(h, capacity).await?;
+            let command = client.next_command;
+            assert_eq!(
+                client.trade(&intent, command).await?,
+                wire::NpcIntentDisposition::Rejected
+            );
+            assert_eq!(snapshot().await?, (100, 0, 0));
+        }
+        set_test_capacity(h, exact).await?;
+        let command = client.next_command;
+        assert_eq!(
+            client.trade(&intent, command).await?,
+            wire::NpcIntentDisposition::Ok
+        );
+        assert_eq!(
+            client.trade(&intent, command).await?,
+            wire::NpcIntentDisposition::Ok
+        );
+        assert_eq!(snapshot().await?, (gold_after, 1, 1));
+        client.close().await
+    };
+    drive(owner, admitted, &mut server, exercise).await?;
+    Ok(())
+}

@@ -600,28 +600,29 @@ pub(super) async fn trade(
         coins,
         backpack,
     };
-    let hireling_runtime = if hireling.is_some() {
-        Some(admission.runtime.lock().await)
-    } else {
-        None
-    };
-    if let Some(runtime) = hireling_runtime.as_ref()
-        && admission
-            .states
-            .npc_conversations
-            .trade_in_extended(
-                &admission.states.chat,
-                runtime,
-                actor,
-                session,
-                &intent,
-                pinned_index(runtime, admission.active_generation),
-            )
-            .is_err()
-    {
-        return Err(Box::new(NpcTradeStep::rejected()));
+    let is_hireling = hireling.is_some();
+    if is_hireling {
+        let (runtime, spells) = admission.runtime_with_spell_states().await;
+        if fence.game_session_id != session
+            || !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence)
+            || admission
+                .states
+                .npc_conversations
+                .trade_in_extended(
+                    &admission.states.chat,
+                    &runtime,
+                    actor,
+                    session,
+                    &intent,
+                    pinned_index(&runtime, admission.active_generation),
+                )
+                .is_err()
+        {
+            return Err(Box::new(NpcTradeStep::rejected()));
+        }
     }
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
+    let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     let result = if let Some(selection) = hireling {
         admission
             .root
@@ -632,10 +633,10 @@ pub(super) async fn trade(
                 request,
                 selection,
                 sell_all,
+                &weights,
             )
             .await
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
-        let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         admission
             .root
             .commit_npc_shop_buy(
@@ -671,7 +672,14 @@ pub(super) async fn trade(
             .await
     };
     if result.is_ok() {
+        // Keep the durable command outcome recoverable if the transport was replaced.
         ingress.record_write(command_ref, WriteState::Committed);
+        if is_hireling {
+            let (runtime, spells) = admission.runtime_with_spell_states().await;
+            if !super::composed_admission::current_item_actor(&runtime, &spells, actor, fence) {
+                return Err(Box::new(NpcTradeStep::Unknown));
+            }
+        }
     } else if matches!(
         result,
         Err(NpcTradeError::Unavailable(

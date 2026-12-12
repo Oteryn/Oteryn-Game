@@ -1,11 +1,12 @@
-//! One actual World-global House ACL owner used by GUI and Aleta. Allocation is
-//! separate: a spell cannot create property ownership or commercial eligibility.
-#![allow(
-    dead_code,
-    reason = "spell import candidate; awaits its production owner caller"
-)]
+//! World-global House Management ACL access and Aleta editor tokens.
+use super::house_management::{self, HouseManagementError, HouseManagementRequest};
+use super::house_scope_handoff::HouseId;
+use super::item_transfer::CurrentCharacterItemFence;
 use super::spell_house_abi::{HouseAccess, HouseList, HousePresenceProof};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
+use oteryn_gameplay_housing::house_management::{
+    HOUSE_ACL_MEMBERS_MAX, HouseManagementAction, HouseManagementList,
+};
 pub use oteryn_gameplay_housing::house_spell_acl::list_id as house_list_id;
 pub use oteryn_gameplay_housing::house_spell_acl::{
     HouseEditor, HouseListLine, list_access, list_lines, parse_list_line, permission,
@@ -93,25 +94,73 @@ async fn read_house_access(
     house: &str,
     character: [u8; 16],
 ) -> Result<(u64, HouseAccess), SpellItemError> {
-    let row=sqlx::query("SELECT uuid_send(owner_character_id) AS owner,ownership_revision::text FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
+    let row=sqlx::query("SELECT owner_character_id IS NOT NULL AS owned,ownership_revision::text FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
         .bind(world.as_bytes().as_slice()).bind(house).fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("House ownership unavailable"))?;
     let ownership = number(&row, "ownership_revision")?;
-    if row.try_get::<Vec<u8>, _>("owner")? == character {
-        return Ok((ownership, HouseAccess::Owner));
+    if !row.try_get::<bool, _>("owned")? {
+        return Ok((ownership, HouseAccess::NotInvited));
     }
-    let rows=sqlx::query("SELECT list_id,allow_everyone,encode($3,'hex')::uuid=ANY(members) AS member FROM game_house_acl WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_id IN(-1,-2) ORDER BY list_id FOR SHARE")
-        .bind(world.as_bytes().as_slice()).bind(house).bind(character.as_slice()).fetch_all(&mut **tx).await?;
-    let mut access = HouseAccess::NotInvited;
-    for row in rows {
-        // Preserve the original short-circuit membership read.
-        let allow_everyone = row.try_get::<bool, _>("allow_everyone")?;
-        let member = !allow_everyone && row.try_get::<bool, _>("member")?;
-        if allow_everyone || member {
-            access = access.max(list_access(row.try_get("list_id")?, allow_everyone, member));
-        }
-    }
+    // The personal ownership anchor excludes unowned Houses and Guildhalls.
+    // The property lock already fences the canonical access read for this House.
+    let role: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+         WHERE NOT content_fenced",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(house)
+    .bind(character.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let access = match role.as_deref() {
+        Some("OWNER") => HouseAccess::Owner,
+        Some("SUBOWNER") => HouseAccess::Subowner,
+        Some("GUEST") => HouseAccess::Guest,
+        _ => HouseAccess::NotInvited,
+    };
     Ok((ownership, access))
 }
+
+fn management_list<P: HousePresenceProof + ?Sized>(
+    list: HouseList,
+    presence: Option<&P>,
+) -> Result<HouseManagementList, SpellItemError> {
+    match list {
+        HouseList::Guest => Ok(HouseManagementList::Guest),
+        HouseList::Subowner => Ok(HouseManagementList::Subowner),
+        HouseList::Door(id) => {
+            let rejected = SpellItemError::Rejected("unqualified House door");
+            let cell = presence
+                .and_then(|proof| proof.targeted_door_cell(id))
+                .ok_or(rejected)?;
+            Ok(HouseManagementList::Door {
+                x: cell
+                    .x
+                    .try_into()
+                    .map_err(|_| SpellItemError::Rejected("House door x"))?,
+                y: cell
+                    .y
+                    .try_into()
+                    .map_err(|_| SpellItemError::Rejected("House door y"))?,
+                floor: cell
+                    .z
+                    .try_into()
+                    .map_err(|_| SpellItemError::Rejected("House door floor"))?,
+            })
+        }
+    }
+}
+
+async fn acl_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    world: crate::foundation::WorldId,
+    house: &str,
+) -> Result<u64, SpellItemError> {
+    let row = sqlx::query(
+        "SELECT acl_revision::text FROM game_house_properties WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+    ).bind(world.as_bytes().as_slice()).bind(house).fetch_one(&mut **tx).await?;
+    number(&row, "acl_revision")
+}
+
 fn check_presence(
     authority: &SpellItemAuthority,
     presence: &(impl HousePresenceProof + ?Sized),
@@ -133,12 +182,8 @@ pub async fn open_editor_in_transaction(
 ) -> Result<HouseEditor, SpellItemError> {
     check_transaction(tx, authority).await?;
     check_presence(authority, presence)?;
-    if let HouseList::Door(id) = list
-        && !presence.has_door(id)
-    {
-        return Err(SpellItemError::Rejected("unqualified House door"));
-    }
-    open_editor_for_property(tx, authority, presence.house_key(), list, None).await
+    let managed = management_list(list, Some(presence))?;
+    open_editor_for_property(tx, authority, presence.house_key(), list, managed, None).await
 }
 
 /// GUI management of an actual allocated property need not manufacture physical
@@ -155,7 +200,8 @@ pub async fn open_house_gui_in_transaction(
             "Door GUI requires qualified House placement",
         ));
     }
-    open_editor_for_property(tx, authority, house, list, None).await
+    let managed = management_list::<dyn HousePresenceProof>(list, None)?;
+    open_editor_for_property(tx, authority, house, list, managed, None).await
 }
 pub async fn restage_editor_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -169,18 +215,23 @@ pub async fn restage_editor_in_transaction(
     if editor[6] >> 4 != 7 || editor[8] & 0xc0 != 0x80 {
         return Err(SpellItemError::Rejected("editor UUID"));
     }
-    if let HouseList::Door(id) = list
-        && !presence.has_door(id)
-    {
-        return Err(SpellItemError::Rejected("unqualified House door"));
-    }
-    open_editor_for_property(tx, authority, presence.house_key(), list, Some(editor)).await
+    let managed = management_list(list, Some(presence))?;
+    open_editor_for_property(
+        tx,
+        authority,
+        presence.house_key(),
+        list,
+        managed,
+        Some(editor),
+    )
+    .await
 }
 async fn open_editor_for_property(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     house: &str,
     list: HouseList,
+    managed: HouseManagementList,
     expected_editor: Option<[u8; 16]>,
 ) -> Result<HouseEditor, SpellItemError> {
     let (ownership, access) = owner_access(tx, authority, house).await?;
@@ -189,40 +240,53 @@ async fn open_editor_for_property(
     }
     let world = authority.runtime_scope().world_id();
     let id = list_id(list)?;
-    let row=sqlx::query("SELECT revision::text,allow_everyone,ARRAY(SELECT uuid_send(member) FROM unnest(members) member) AS members FROM game_house_acl WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_id=$3 FOR SHARE")
-        .bind(world.as_bytes().as_slice()).bind(house).bind(id).fetch_optional(&mut **tx).await?;
-    let (revision, allow_everyone, members) = if let Some(row) = row {
-        (
-            number(&row, "revision")?,
-            row.try_get("allow_everyone")?,
-            decode_members(row.try_get("members")?)?,
-        )
-    } else {
-        (0, false, vec![])
-    };
-    let mut text = if allow_everyone {
-        "*\n".to_owned()
-    } else {
-        String::new()
-    };
-    for member in &members {
-        let row = sqlx::query("SELECT name,name_key FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR SHARE")
-            .bind(member.as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
-            .ok_or(SpellItemError::Rejected("stored House member identity unavailable"))?;
-        let raw: String = row.try_get("name")?;
-        let key: String = row.try_get("name_key")?;
+    let key = managed
+        .key()
+        .ok_or(SpellItemError::Rejected("House list key"))?;
+    let revision = acl_revision(tx, world, house).await?;
+    let rows = sqlx::query(
+        "SELECT uuid_send(e.character_id) AS member,r.name,r.name_key
+         FROM game_house_acl_entries e
+         LEFT JOIN game_character_roots r USING (world_id,character_id)
+         WHERE e.world_id=encode($1,'hex')::uuid AND e.house_key=$2 AND e.list_key=$3
+         ORDER BY e.character_id LIMIT $4",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(house)
+    .bind(&key)
+    .bind(HOUSE_ACL_MEMBERS_MAX as i64 + 1)
+    .fetch_all(&mut **tx)
+    .await?;
+    if rows.len() > HOUSE_ACL_MEMBERS_MAX {
+        return Err(SpellItemError::Rejected("House list bound"));
+    }
+    let mut members = Vec::with_capacity(rows.len());
+    let mut text = String::new();
+    for row in rows {
+        let raw: String =
+            row.try_get::<Option<String>, _>("name")?
+                .ok_or(SpellItemError::Rejected(
+                    "stored House member identity unavailable",
+                ))?;
         let name = crate::domain::character_name::CharacterName::parse(&raw)
             .map_err(|_| SpellItemError::Rejected("stored House member name"))?;
-        if name.comparison_key() != key {
+        if name.comparison_key() != row.try_get::<&str, _>("name_key")? {
             return Err(SpellItemError::Rejected("stored House name binding"));
         }
+        let member: [u8; 16] = row
+            .try_get::<Vec<u8>, _>("member")?
+            .try_into()
+            .map_err(|_| SpellItemError::Rejected("stored House member"))?;
+        crate::domain::CharacterId::from_bytes(member)
+            .map_err(|_| SpellItemError::Rejected("stored House member"))?;
+        members.push(member);
         text.push_str(&raw);
         text.push('\n');
     }
     let command = authority.command();
     let character = authority.character_id_bytes();
-    let editor:Vec<u8>=sqlx::query_scalar("INSERT INTO game_house_editors(editor_id,world_id,house_key,list_id,character_id,game_session_id,opening_command_id,ownership_revision,acl_revision,scope_generation,content_digest,expires_at) VALUES(CASE WHEN $11::bytea IS NULL THEN game_character_uuid_v7() ELSE encode($11,'hex')::uuid END,encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric(20,0),$7::text::numeric(20,0),$8::text::numeric(20,0),$9::text::numeric(20,0),$10,statement_timestamp()+interval '10 minutes') RETURNING uuid_send(editor_id)")
-        .bind(world.as_bytes().as_slice()).bind(house).bind(id).bind(character.as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(ownership.to_string()).bind(revision.to_string()).bind(authority.scope_generation().to_string()).bind(authority.compatible_content_digest().as_slice()).bind(expected_editor.map(|e|e.to_vec())).fetch_one(&mut **tx).await?;
+    let editor:Vec<u8>=sqlx::query_scalar("INSERT INTO game_house_editors(editor_id,world_id,house_key,list_id,character_id,game_session_id,opening_command_id,ownership_revision,acl_revision,scope_generation,content_digest,expires_at,management_list_key) VALUES(CASE WHEN $11::bytea IS NULL THEN game_character_uuid_v7() ELSE encode($11,'hex')::uuid END,encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric(20,0),$7::text::numeric(20,0),$8::text::numeric(20,0),$9::text::numeric(20,0),$10,statement_timestamp()+interval '10 minutes',$12) RETURNING uuid_send(editor_id)")
+        .bind(world.as_bytes().as_slice()).bind(house).bind(id).bind(character.as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(ownership.to_string()).bind(revision.to_string()).bind(authority.scope_generation().to_string()).bind(authority.compatible_content_digest().as_slice()).bind(expected_editor.map(|e|e.to_vec())).bind(key).fetch_one(&mut **tx).await?;
     Ok(HouseEditor {
         editor_id: editor
             .try_into()
@@ -231,43 +295,30 @@ async fn open_editor_for_property(
         list,
         ownership_revision: ownership,
         acl_revision: revision,
-        allow_everyone,
+        allow_everyone: false,
         members,
         text,
     })
 }
-fn decode_members(raw: Vec<Vec<u8>>) -> Result<Vec<[u8; 16]>, SpellItemError> {
-    raw.into_iter()
-        .map(|id| {
-            let id: [u8; 16] = id
-                .try_into()
-                .map_err(|_| SpellItemError::Rejected("stored House member"))?;
-            crate::domain::CharacterId::from_bytes(id)
-                .map_err(|_| SpellItemError::Rejected("stored House member"))?;
-            Ok(id)
-        })
-        .collect()
-}
-/// Resolve explicit native names in the owning World. Source comments and `*`
-/// are supported; guild/rank lines refuse until an actual guild owner is admitted.
+/// Resolve explicit native names in the owning World.
 async fn resolve_list(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     text: &str,
-) -> Result<(bool, Vec<[u8; 16]>), SpellItemError> {
-    let mut allow = false;
+) -> Result<Vec<[u8; 16]>, SpellItemError> {
     let mut members = BTreeSet::new();
     let lines = list_lines(text).map_err(SpellItemError::Rejected)?;
     for line in lines {
         let name = match parse_list_line(line).map_err(SpellItemError::Rejected)? {
             HouseListLine::Ignore => continue,
             HouseListLine::Everyone => {
-                allow = true;
-                continue;
+                return Err(SpellItemError::Rejected(
+                    "House wildcard grants unavailable",
+                ));
             }
             HouseListLine::Member(name) => name,
         };
-        let id:Option<Vec<u8>>=sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_character_roots WHERE world_id=encode($1,'hex')::uuid AND name_key=$2 AND lifecycle=1 FOR SHARE")
+        let id:Option<Vec<u8>>=sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_character_roots WHERE world_id=encode($1,'hex')::uuid AND name_key=$2 AND lifecycle=1")
             .bind(authority.runtime_scope().world_id().as_bytes().as_slice()).bind(name.comparison_key()).fetch_optional(&mut **tx).await?;
         if let Some(id) = id {
             let id: [u8; 16] = id
@@ -276,8 +327,12 @@ async fn resolve_list(
             members.insert(id);
         }
     }
-    Ok((allow, members.into_iter().collect()))
+    Ok(members.into_iter().collect())
 }
+#[allow(
+    dead_code,
+    reason = "the spell editor save command has no production ingress"
+)]
 pub async fn save_editor_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
@@ -291,8 +346,11 @@ pub async fn save_editor_in_transaction(
     // revalidate the token under its row lock (it may have been deleted).
     let house: String = sqlx::query_scalar("SELECT house_key FROM game_house_editors WHERE editor_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND game_session_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid AND NOT consumed AND expires_at>statement_timestamp()")
         .bind(editor.as_slice()).bind(authority.character_id_bytes().as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("House editor/session expired"))?;
+    house_management::lock_management_command(tx, authority.command())
+        .await
+        .map_err(management_error)?;
     lock_house_properties(tx, world, [house.as_str()]).await?;
-    let row=sqlx::query("SELECT house_key,list_id,ownership_revision::text,acl_revision::text,scope_generation::text,content_digest FROM game_house_editors WHERE editor_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND game_session_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid AND house_key=$5 AND NOT consumed AND expires_at>statement_timestamp() FOR UPDATE")
+    let row=sqlx::query("SELECT list_id,ownership_revision::text,acl_revision::text,scope_generation::text,content_digest,management_list_key FROM game_house_editors WHERE editor_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND game_session_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid AND house_key=$5 AND NOT consumed AND expires_at>statement_timestamp() FOR UPDATE")
         .bind(editor.as_slice()).bind(authority.character_id_bytes().as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(&house).fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("House editor/session expired"))?;
     if number(&row, "scope_generation")? != authority.scope_generation()
         || row.try_get::<Vec<u8>, _>("content_digest")? != authority.compatible_content_digest()
@@ -308,38 +366,51 @@ pub async fn save_editor_in_transaction(
         ),
         _ => return Err(SpellItemError::Rejected("stored House list")),
     };
-    let (ownership, access) = read_house_access(tx, world, &house, authority.character_id_bytes()).await?;
+    let (ownership, access) =
+        read_house_access(tx, world, &house, authority.character_id_bytes()).await?;
     if ownership != number(&row, "ownership_revision")? || !permission(access, list) {
         return Err(SpellItemError::Rejected(
             "House access changed after editor opening",
         ));
     }
-    // The property lock also serializes saves when no ACL row exists yet.
-    let current:Option<String>=sqlx::query_scalar("SELECT revision::text FROM game_house_acl WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_id=$3 FOR UPDATE")
-        .bind(world.as_bytes().as_slice()).bind(&house).bind(id).fetch_optional(&mut **tx).await?;
-    let revision = current
-        .map(|s| {
-            s.parse::<u64>()
-                .map_err(|_| SpellItemError::Rejected("stored House revision"))
-        })
-        .transpose()?
-        .unwrap_or(0);
+    let revision = acl_revision(tx, world, &house).await?;
     if revision != number(&row, "acl_revision")? {
         return Err(SpellItemError::Rejected("stale House ACL revision"));
     }
-    let next = revision
-        .checked_add(1)
-        .ok_or(SpellItemError::Rejected("House ACL revision exhausted"))?;
-    let (allow, members) = resolve_list(tx, authority, text).await?;
-    let members: Vec<String> = members
-        .iter()
-        .map(|id| id.iter().map(|b| format!("{b:02x}")).collect())
-        .collect();
-    let command = authority.command();
-    let receipt:Vec<u8>=sqlx::query_scalar("INSERT INTO game_house_acl_receipts(receipt_id,world_id,house_key,list_id,character_id,game_session_id,command_id,ownership_revision,revision_before,revision_after,allow_everyone,members) VALUES(game_character_uuid_v7(),encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric(20,0),$7::text::numeric(20,0),$8::text::numeric(20,0),$9::text::numeric(20,0),$10,ARRAY(SELECT x::uuid FROM unnest($11::text[]) x)) RETURNING uuid_send(receipt_id)")
-        .bind(world.as_bytes().as_slice()).bind(&house).bind(id).bind(authority.character_id_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(ownership.to_string()).bind(revision.to_string()).bind(next.to_string()).bind(allow).bind(&members).fetch_one(&mut **tx).await?;
-    sqlx::query("INSERT INTO game_house_acl(world_id,house_key,list_id,revision,allow_everyone,members,last_receipt) VALUES(encode($1,'hex')::uuid,$2,$3,$4::text::numeric(20,0),$5,ARRAY(SELECT x::uuid FROM unnest($6::text[]) x),encode($7,'hex')::uuid) ON CONFLICT(world_id,house_key,list_id) DO UPDATE SET revision=EXCLUDED.revision,allow_everyone=EXCLUDED.allow_everyone,members=EXCLUDED.members,last_receipt=EXCLUDED.last_receipt")
-        .bind(world.as_bytes().as_slice()).bind(&house).bind(id).bind(next.to_string()).bind(allow).bind(&members).bind(receipt).execute(&mut **tx).await?;
+    let key: Option<String> = row.try_get("management_list_key")?;
+    let managed = match (list, key.as_deref()) {
+        (HouseList::Guest, Some("guest")) => Some(HouseManagementList::Guest),
+        (HouseList::Subowner, Some("subowner")) => Some(HouseManagementList::Subowner),
+        (HouseList::Door(_), Some(key)) => decode_door_list(key),
+        _ => None,
+    }
+    .ok_or(SpellItemError::Rejected("stale House editor list binding"))?;
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(authority.character_id_bytes())
+            .map_err(|_| SpellItemError::Rejected("House editor CharacterId"))?,
+        game_session_id: authority.game_session_id(),
+        connection_generation: authority.connection_generation(),
+        character_lease_generation: authority.character_lease_generation(),
+        runtime_scope: authority.runtime_scope(),
+        scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(
+            authority.scope_generation(),
+        )
+        .map_err(|_| SpellItemError::Rejected("House editor scope generation"))?,
+    };
+    let request = HouseManagementRequest {
+        house: HouseId::new(world, &house).ok_or(SpellItemError::Rejected("House key"))?,
+        command: authority.command(),
+        action: HouseManagementAction::ReplaceAcl {
+            list: managed,
+            expected_revision: revision,
+            members: resolve_list(tx, authority, text).await?,
+            guild_selectors: None,
+        },
+        content_digest: authority.compatible_content_digest(),
+    };
+    let next = house_management::apply(tx, &fence, &request)
+        .await
+        .map_err(management_error)?;
     sqlx::query(
         "UPDATE game_house_editors SET consumed=TRUE WHERE editor_id=encode($1,'hex')::uuid",
     )
@@ -348,4 +419,22 @@ pub async fn save_editor_in_transaction(
     .await?;
     check_transaction(tx, authority).await?;
     Ok((house, list, next))
+}
+
+fn decode_door_list(key: &str) -> Option<HouseManagementList> {
+    let (x, rest) = key.strip_prefix("door:")?.split_once(':')?;
+    let (y, floor) = rest.split_once(':')?;
+    let list = HouseManagementList::Door {
+        x: x.parse().ok()?,
+        y: y.parse().ok()?,
+        floor: floor.parse().ok()?,
+    };
+    (list.key().as_deref() == Some(key)).then_some(list)
+}
+
+fn management_error(error: HouseManagementError) -> SpellItemError {
+    match error {
+        HouseManagementError::Unavailable(error) => SpellItemError::Durability(error),
+        _ => SpellItemError::Rejected("House ACL save denied"),
+    }
 }
