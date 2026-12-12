@@ -24,105 +24,79 @@ impl FreshAdmissionStore {
             let now = tokio::time::Instant::now();
             // Task-local join state does not cross `spawn_task`; capture and fold it
             // into the SQL leaf deadline before spawning.
-            let deadline = super::db::join_leaf_deadline_from(
-                super::db::holder_deadline(),
-                now,
-            );
-            let mut holder = root.try_acquire_ready()?;
-            let task_root = root.clone();
+            let deadline = super::db::join_leaf_deadline_from(super::db::holder_deadline(), now);
+            let pass = root
+                .try_issue_semantic_pass_by(deadline)?
+                .extended_to_join(Some(deadline));
             let task = root.spawn_task(async move {
-                let (outcome, retire_holder) = match tokio::time::timeout_at(
-                    deadline,
-                    store.stage_complete_reconnect(
-                        &mut holder,
-                        Some(deadline),
-                        custody,
-                        request,
-                        source,
-                        capabilities,
-                    ),
-                )
-                .await
+                match pass
+                    .run(|holder, deadline| {
+                        Box::pin(store.apply_reconnect_pass(
+                            holder,
+                            Some(deadline),
+                            custody,
+                            request,
+                            source,
+                            capabilities,
+                        ))
+                    })
+                    .await
                 {
-                    Ok(Ok(StagedCompleteReconnect::Write { transaction, outcome })) => {
-                        if super::admission_journal::commit_pass_transaction(transaction, Some(deadline))
-                            .await
-                            .is_ok()
-                        {
-                            (Ok(outcome), false)
-                        } else {
-                            (Ok(CompleteReconnectOutcomeV1::Ambiguous), true)
-                        }
+                    Err(DurabilityError::CommitOutcomeUnknown) => {
+                        Ok(CompleteReconnectOutcomeV1::Ambiguous)
                     }
-                    Ok(Ok(StagedCompleteReconnect::Done(outcome))) => (Ok(outcome), false),
-                    Ok(Ok(StagedCompleteReconnect::Rejected)) => {
-                        (Ok(CompleteReconnectOutcomeV1::Rejected), false)
-                    }
-                    Ok(Err(DurabilityError::CommitOutcomeUnknown)) => {
-                        (Ok(CompleteReconnectOutcomeV1::Ambiguous), true)
-                    }
-                    Ok(Err(error)) => (Err(error), false),
-                    Err(_) => (Err(DurabilityError::RootPassDeadlineExceeded), true),
-                };
-                if retire_holder {
-                    // Dropping the close future drops the connection and returns the
-                    // pool permit. PostgreSQL owns the row lock until it ends the
-                    // transaction, including when the client loses the COMMIT result.
-                    let _ = tokio::time::timeout_at(deadline, holder.close()).await;
-                    task_root.request_ready();
-                    return outcome;
-                }
-                let release_deadline = std::time::Instant::now()
-                    + deadline.saturating_duration_since(tokio::time::Instant::now());
-                match holder.return_to_pool_observed_until(release_deadline).await {
-                    sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle => outcome,
-                    sqlx::pool::PoolConnectionReturnDisposition::RetiredClosed => {
-                        task_root.request_ready();
-                        outcome
-                    }
-                    sqlx::pool::PoolConnectionReturnDisposition::NoEvidence => {
-                        Err(DurabilityError::InvalidStoredState)
-                    }
+                    result => result,
                 }
             });
             return await_fenced_reconnect(task, deadline).await;
         }
 
         let issued = backend.try_issue_root()?;
-        backend
+        match backend
             .run_pass(issued, |holder, deadline| {
-                Box::pin(async move {
-                    match store
-                        .stage_complete_reconnect(
-                            holder,
-                            deadline,
-                            custody,
-                            request,
-                            source,
-                            capabilities,
-                        )
-                        .await?
-                    {
-                        StagedCompleteReconnect::Done(outcome) => Ok(outcome),
-                        StagedCompleteReconnect::Rejected => {
-                            Ok(CompleteReconnectOutcomeV1::Rejected)
-                        }
-                        StagedCompleteReconnect::Write { transaction, outcome } => {
-                            let result = super::admission_journal::commit_pass_transaction(
-                                transaction,
-                                deadline,
-                            )
-                            .await;
-                            Ok(if result.is_ok() {
-                                outcome
-                            } else {
-                                CompleteReconnectOutcomeV1::Ambiguous
-                            })
-                        }
-                    }
-                })
+                Box::pin(store.apply_reconnect_pass(
+                    holder,
+                    deadline,
+                    custody,
+                    request,
+                    source,
+                    capabilities,
+                ))
             })
             .await
+        {
+            Err(DurabilityError::CommitOutcomeUnknown) => Ok(CompleteReconnectOutcomeV1::Ambiguous),
+            result => result,
+        }
+    }
+
+    async fn apply_reconnect_pass(
+        self,
+        holder: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+        deadline: Option<tokio::time::Instant>,
+        custody: Option<super::runtime_scope_assignment::NodeIncarnationProof>,
+        request: std::sync::Arc<CompleteReconnectRequestV1>,
+        source: std::sync::Arc<dyn CompleteReconnectSourceV1 + Send + Sync>,
+        capabilities: Option<CurrentCapabilityCheck>,
+    ) -> Result<CompleteReconnectOutcomeV1> {
+        match self
+            .stage_complete_reconnect(holder, deadline, custody, request, source, capabilities)
+            .await?
+        {
+            StagedCompleteReconnect::Done(outcome) => Ok(outcome),
+            StagedCompleteReconnect::Rejected => Ok(CompleteReconnectOutcomeV1::Rejected),
+            StagedCompleteReconnect::Write {
+                transaction,
+                outcome,
+            } => {
+                match super::admission_journal::commit_pass_transaction(transaction, deadline).await
+                {
+                    Ok(()) => Ok(outcome),
+                    Err(error @ DurabilityError::CommitOutcomeUnknown) => Err(error),
+                    Err(_) => Ok(CompleteReconnectOutcomeV1::Ambiguous),
+                }
+            }
+        }
     }
 
     async fn stage_complete_reconnect<'a>(

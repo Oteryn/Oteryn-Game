@@ -101,6 +101,18 @@ fn non_database_commit_error_stays_ambiguous_without_payload_retention() {
 }
 
 #[test]
+fn commit_connection_errors_and_unknown_resolution_require_reconciliation() {
+    for code in ["08006", "08007", "40003"] {
+        let error =
+            sqlx::Error::Database(Box::new(PayloadProbe(Observations::default(), Some(code))));
+        assert!(matches!(
+            DurabilityError::from_commit_error(error),
+            DurabilityError::CommitOutcomeUnknown
+        ));
+    }
+}
+
+#[test]
 fn bounded_statement_refusals_keep_commit_certainty_and_drop_payloads() {
     for code in ["55P03", "57014", "25P04", "42501", "23505", "OTN02"] {
         let seen = Observations::default();

@@ -26,13 +26,15 @@ fn redacted_release_failure_class(error: &Error) -> &'static str {
     }
 }
 
+type CheckoutReport = Box<dyn FnOnce(PoolConnectionReturnDisposition) + Send + Sync>;
+
 /// A connection managed by a [`Pool`][crate::pool::Pool].
 ///
 /// Will be returned to the pool on-drop.
 pub struct PoolConnection<DB: Database> {
     live: Option<Live<DB>>,
     close_on_drop: bool,
-    checkout_guard: Option<Box<dyn Send + Sync>>,
+    checkout_guard: Option<CheckoutReport>,
     pub(crate) pool: Arc<PoolInner<DB>>,
 }
 
@@ -108,8 +110,11 @@ impl<DB: Database> PoolConnection<DB> {
     /// Propose a generic PoolConnection attachment API upstream, then remove this
     /// hook when that API is available.
     #[doc(hidden)]
-    pub fn oteryn_track_checkout(&mut self, guard: impl Send + Sync + 'static) {
-        self.checkout_guard = Some(Box::new(guard));
+    pub fn oteryn_track_checkout(
+        &mut self,
+        report: impl FnOnce(PoolConnectionReturnDisposition) + Send + Sync + 'static,
+    ) {
+        self.checkout_guard = Some(Box::new(report));
     }
 
     /// Close this connection, allowing the pool to open a replacement.
@@ -120,9 +125,14 @@ impl<DB: Database> PoolConnection<DB> {
     /// [`.detach()`]: PoolConnection::detach
     /// [`.close()`]: Connection::close
     pub async fn close(mut self) -> Result<(), Error> {
-        let _checkout = self.checkout_guard.take();
+        let checkout = self.checkout_guard.take();
         let floating = self.take_live().float(self.pool.clone());
-        floating.inner.raw.close().await
+        let result = floating.inner.raw.close().await;
+        drop(floating.guard);
+        if let Some(report) = checkout {
+            report(PoolConnectionReturnDisposition::RetiredClosed);
+        }
+        result
     }
 
     /// Close this connection on-drop, instead of returning it to the pool.
@@ -233,16 +243,17 @@ impl<DB: Database> PoolConnection<DB> {
                     .ok_or("unbounded_return_retired"),
                 (None, _) => Err("no_evidence"),
             };
-            drop(checkout);
-            if returned.is_err() {
-                Box::pin(pool.min_connections_maintenance(None)).await;
-            }
-
             let disposition = match (&returned, had_live) {
                 (_, false) => PoolConnectionReturnDisposition::NoEvidence,
                 (Ok(()), true) => PoolConnectionReturnDisposition::ReturnedToIdle,
                 (Err(_), true) => PoolConnectionReturnDisposition::RetiredClosed,
             };
+            if let Some(report) = checkout {
+                report(disposition);
+            }
+            if returned.is_err() {
+                Box::pin(pool.min_connections_maintenance(None)).await;
+            }
             (disposition, returned.err())
         }
     }
@@ -267,7 +278,9 @@ impl<DB: Database> PoolConnection<DB> {
                     .ok();
             }
 
-            drop(checkout);
+            if let Some(report) = checkout {
+                report(PoolConnectionReturnDisposition::RetiredClosed);
+            }
             pool.min_connections_maintenance(None).await;
         }
     }

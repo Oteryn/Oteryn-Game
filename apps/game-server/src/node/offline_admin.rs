@@ -10,11 +10,14 @@ pub use sanction::{SanctionProfile, SanctionRequest};
 use super::{uuid_bytes, uuid_text};
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::platform_streams::enforcement_wire::EnforcementResult;
-use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
+use crate::durability::{
+    CheckoutOutcome, DurabilityError, DurabilityRoot, HolderCommitError, begin_holder_transaction,
+    commit_holder_transaction_with_peer,
+};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{NodeReceipt, NodeResult, WorldState, canonical, digest};
 use serde::{Deserialize, Serialize};
-use sqlx::{Connection, PgConnection, PgTransaction};
+use sqlx::{PgConnection, PgTransaction};
 use std::time::Duration;
 
 const SOURCE: &str = "oteryn-game-ops";
@@ -234,26 +237,23 @@ impl OfflineWorldExecutor {
             .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
         let deadline = tokio::time::Instant::now() + BUDGET;
         tokio::pin!(peer_closed);
-        let setup = async {
-            sqlx::query(
-                "SELECT set_config('transaction_timeout', $1::integer::text || 'ms', false)
-                 WHERE (SELECT setting::integer FROM pg_catalog.pg_settings
-                        WHERE name='transaction_timeout') NOT BETWEEN 1 AND $1::integer",
-            )
-            .bind(TRANSACTION_BUDGET_MS)
-            .execute(&mut *connection)
-            .await
-            .map_err(read_failed)?;
-            connection
-                .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED")
-                .await
-                .map_err(read_failed)
-        };
+        let setup = begin_holder_transaction(
+            connection,
+            deadline,
+            Some("BEGIN ISOLATION LEVEL READ COMMITTED"),
+        );
         let mut tx = tokio::select! {
             biased;
             () = &mut peer_closed => return Err(Failure::ReadFailed),
             result = tokio::time::timeout_at(deadline, setup) => {
-                result.map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))??
+                result.map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))?
+                    .map_err(|error| match error {
+                        DurabilityError::RootPassDeadlineExceeded => Failure::NotIssued(Refusal::PreparationTimedOut),
+                        DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement) => {
+                            Failure::NotIssued(Refusal::Busy)
+                        }
+                        _ => Failure::ReadFailed,
+                    })?
             }
         };
         let staged = prepare(&mut tx, request, world, root, context);
@@ -266,18 +266,18 @@ impl OfflineWorldExecutor {
         };
         let result = match prepared {
             Ok(Prepared::Commit(receipt)) => {
-                // Check for a closed peer once more before sending COMMIT.
-                tokio::select! {
-                    biased;
-                    () = &mut peer_closed => Err(Failure::ReadFailed),
-                    () = std::future::ready(()) => {
-                        return match tokio::time::timeout_at(deadline, tx.commit()).await {
-                            Ok(Ok(())) => Ok(receipt),
-                            Ok(Err(error)) => Err(commit_failure(error)),
-                            Err(_) => Err(Failure::IssuedUnknown),
-                        };
-                    },
-                }
+                return commit_holder_transaction_with_peer(tx, deadline, &mut peer_closed)
+                    .await
+                    .map(|()| receipt)
+                    .map_err(|error| match error {
+                        HolderCommitError::BeforeCommit(
+                            DurabilityError::RootPassDeadlineExceeded
+                            | DurabilityError::CommitTransactionTimeout,
+                        ) => Failure::NotIssued(Refusal::PreparationTimedOut),
+                        HolderCommitError::BeforeCommit(_) => Failure::ReadFailed,
+                        HolderCommitError::Commit(error) => commit_failure(error),
+                        HolderCommitError::OutcomeUnknown => Failure::IssuedUnknown,
+                    });
             }
             Ok(Prepared::Recorded(receipt)) => Ok(receipt),
             Err(error) => Err(error),

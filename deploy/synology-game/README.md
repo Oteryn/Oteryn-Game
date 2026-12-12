@@ -123,6 +123,16 @@ The node logs `event=registering` before it commits its registration and `event=
 Steps 1 to 10 happen once by hand. Whenever the manifest or any pinned gameplay input changes, the owner first stages the new bundle's `gameplay/` outside `BASE/gameplay`, for example in `ROOT_BASE/staging/gameplay` (root-owned, from the verified `game-preprod-bundle` of the build), runs `ops content activate` against exactly those files (`OTERYN_NATIVE_GAMEPLAY_MANIFEST=ROOT_BASE/staging/gameplay/content/spells.manifest.json`, the next `--sequence`, the current one as `--previous`), and records the digest of the same staged files: `(cd ROOT_BASE/staging && find gameplay -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1) > BASE/run/activated-gameplay.sha256`. Then the deploy of that same bundle installs them. The deploy fails closed, before replacing any gameplay input, when the bundle's gameplay digest differs from that file.
  Every later deploy is fully automatic, with no manual root step: it migrates, issues the superseding authorization, restarts, waits for `awaiting_assignment`, runs `assignment replace` through the wrapper with the node id from `BASE/run/current-node-id` and the revision from the `awaiting_assignment` log line, then waits up to 120 s for `readiness ready=true` and fails if it does not come. If `assignment replace` ends with an unknown outcome, the workflow runs the wrapper's `reconcile` at once and treats only a committed result as success; the run id is kept in `BASE/run/pending-assignment`, so the next deploy reconciles that request, before it touches the service, and fails if the reconcile or its Platform report fails; an unknown `authorization issue` outcome is reconciled the same way with `reconcile-launch <run id> <attempt>` (the ops writer slot refuses new work while one is unreconciled). Until the Platform preproduction stack is deployed and the manifest placeholders are filled, the setup check refuses and the final wait cannot succeed (see Topology manifest and Platform).
 
+### Durability holder fence rollout
+
+Set `database.holder_slot` to a stable integer for each logical node slot. Roots that
+must run concurrently against one database need distinct slots, including the
+offline operator root. Configurations that omit it use slot `0`.
+
+On a slot’s first fenced rollout, stop the old unfenced binary and drain its
+PostgreSQL sessions before starting the replacement. Set PostgreSQL
+`max_prepared_transactions` to `0` for this database server.
+
 ## Health check
 
 `supervisor.sh health` waits up to 120 s for the process to stay alive and the log to show `awaiting_assignment` or `readiness ready=true`. `awaiting_assignment` is a reported state, not a failure.
