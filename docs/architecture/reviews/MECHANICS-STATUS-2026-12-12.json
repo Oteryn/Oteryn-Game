@@ -549,7 +549,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope.rs:42; test: crates/gameplay/dispatch/src/gameplay_transport/item_craft/rope_tests.rs:385",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "2026-12-12 @ 0788bb68"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny test celowania USE (0015-item-use/tests/play.rs:128), brak testu klienta tej mechaniki"
   },
   {
     "id": "M08",
@@ -561,7 +561,7 @@
     "server_evidence": "Caller produkcyjny: crates/gameplay/dispatch/src/gameplay_transport/item_craft/terrain.rs:178; test: crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/terrain_tool.rs:14",
     "client_evidence": "apps/client/src/features/0011-world-interaction/protocol.rs:31; test: apps/client/src/features/0015-item-use/tests/play.rs:128; dekodowanie: crates/client-runtime/src/features/0011-world-interaction/protocol.rs:178; natywna prezentacja wyniku: apps/client/src/bevy_shell/game_ui/inventory/view.rs:111",
     "server_verified": "2026-12-12 @ 0788bb68",
-    "client_verified": "2026-12-12 @ 0788bb68"
+    "client_verified": "test-pending CTEST-13 (decyzja właściciela 2026-12-12): tylko ogólny test celowania USE (0015-item-use/tests/play.rs:128), brak testu klienta tej mechaniki"
   },
   {
     "id": "M09",
