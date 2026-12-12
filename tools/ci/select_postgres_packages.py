@@ -36,6 +36,10 @@ pub(super) mod postgres_tests;''',),
 }
 
 
+class EmptyDiffError(ValueError):
+    """No changed files to qualify."""
+
+
 def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
@@ -130,7 +134,9 @@ def select(base, head):
     candidate = command("git", "rev-parse", "--verify", f"{head}^{{commit}}")
     merge_base = command("git", "merge-base", base, candidate)
     changes = git_changes(merge_base, candidate)
-    if changes and all(DISPATCH_TEST_PATH.fullmatch(path) for path in changes):
+    if not changes:
+        raise EmptyDiffError("empty PostgreSQL diff")
+    if all(DISPATCH_TEST_PATH.fullmatch(path) for path in changes):
         if (owners.get(root / DISPATCH) != DISPATCH_PACKAGE
                 or any(change != ("100644", "100644", "M") for change in changes.values())):
             return None, "unverified Dispatch test paths or modes"
@@ -177,6 +183,8 @@ def main():
     if args.event == "pull_request":
         try:
             packages, reason = select(args.base, args.head)
+        except EmptyDiffError as error:
+            parser.error(str(error))
         except Exception as error:
             reason = f"selection failed: {error}"
     result = {"mode": "full" if packages is None else "selected",

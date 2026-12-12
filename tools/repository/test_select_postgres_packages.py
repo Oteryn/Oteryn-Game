@@ -90,6 +90,11 @@ pub(super) mod postgres_tests;
         with patch.dict(self.selector.__globals__, command=command):
             return self.selector(base, "HEAD")[0]
 
+    def test_empty_diff_is_rejected(self):
+        base = self.commit()
+        with self.assertRaisesRegex(ValueError, "empty PostgreSQL diff"):
+            self.select(base)
+
     def test_migration_requires_full_scope_and_docs_select_no_packages(self):
         base = self.commit()
         self.write("docs/guide.md", "Guide")
