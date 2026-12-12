@@ -589,6 +589,19 @@ fn quest_reward_claims_naginata_pick_six_shared_hits_and_replay() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    run_naginata_pick()
+}
+
+#[test]
+fn naginata_gate_pick_and_reward_reload() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    execute_gate(&NAGINATA_GATE)?;
+    run_naginata_pick()
+}
+
+fn run_naginata_pick() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -1788,6 +1801,14 @@ fn scenario(
             restarted.active_generation = Some(generation);
             restarted.movement_cells = (&cells).into();
             deps.initialize(&restarted).await;
+            super::classic_quest_native_fixtures::reload_reward(
+                &restarted,
+                &admitted,
+                &harness,
+                NAGINATA.claim,
+                NAGINATA.reward,
+            )
+            .await?;
             let (_, replay, _) =
                 super::item_craft_fixtures::exchange(&restarted, original, 1, &payload, None).await?;
             assert_eq!(replay, UseDisposition::Committed);
