@@ -71,8 +71,12 @@ impl Catalogue {
             out.extend(value.to_be_bytes());
         }
         out.push(u8::try_from(self.entries.len()).ok()?);
-        for entry in &self.entries {
+        let mut handles = [None; CATALOGUE_PAGE_SIZE];
+        for (index, entry) in self.entries.iter().enumerate() {
             if entry.item == [0; 16]
+                || self.entries[..index]
+                    .iter()
+                    .any(|earlier| earlier.item == entry.item)
                 || entry.revision == 0
                 || entry.name.is_empty()
                 || entry.name.len() > 120
@@ -86,11 +90,12 @@ impl Catalogue {
             out.push(u8::try_from(entry.name.len()).ok()?);
             out.extend(entry.name.as_bytes());
             if with_handles {
-                out.extend(
-                    item_handle(entry.item)
-                        .map_or(0, ItemHandle::get)
-                        .to_be_bytes(),
-                );
+                let handle = item_handle(entry.item);
+                if handle.is_some() && handles[..index].contains(&handle) {
+                    return None;
+                }
+                handles[index] = handle;
+                out.extend(handle.map_or(0, ItemHandle::get).to_be_bytes());
             }
         }
         Some(out)
@@ -195,12 +200,16 @@ mod tests {
         for end in 0..bytes.len() {
             assert!(Catalogue::decode(&bytes[..end]).is_none());
         }
-        let mut extra = bytes;
+        let mut extra = bytes.clone();
         extra.push(0);
         assert!(Catalogue::decode(&extra).is_none());
         let mut duplicate = catalogue.clone();
         duplicate.entries.push(duplicate.entries[0].clone());
-        assert!(Catalogue::decode(&duplicate.encode().ok_or("fixture")?).is_none());
+        assert!(duplicate.encode().is_none());
+        let mut duplicate_wire = bytes;
+        duplicate_wire[24] = 2;
+        duplicate_wire.extend_from_within(25..);
+        assert!(Catalogue::decode(&duplicate_wire).is_none());
         let mut too_many = catalogue;
         too_many.entries = vec![too_many.entries[0].clone(); CATALOGUE_PAGE_SIZE + 1];
         assert!(too_many.encode().is_none());
@@ -244,9 +253,12 @@ mod tests {
         let mut second = catalogue.entries[0].clone();
         second.item = [2; 16];
         catalogue.entries.push(second);
-        let duplicate = catalogue
-            .encode_with_handles(|_| handle)
-            .ok_or("duplicate")?;
+        assert!(catalogue.encode_with_handles(|_| handle).is_none());
+        let mut duplicate = catalogue
+            .encode_with_handles(|item| ItemHandle::new(u64::from(item[0])))
+            .ok_or("distinct handles")?;
+        let end = duplicate.len();
+        duplicate[end - 8..].copy_from_slice(&1_u64.to_be_bytes());
         assert!(Catalogue::decode_with_handles(&duplicate).is_none());
         let bytes = catalogue
             .encode_with_handles(|item| if item == [1; 16] { handle } else { None })
