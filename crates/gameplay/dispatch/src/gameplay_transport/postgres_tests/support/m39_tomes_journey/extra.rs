@@ -77,7 +77,7 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn xp(h: &Harness) -> TestResult<i64> {
+pub(super) async fn xp(h: &Harness) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state")
             .fetch_one(&h.pool)

@@ -139,6 +139,7 @@ pub(super) async fn exercise(
             assert_eq!(carried(h, 10217).await?, 6);
             prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
             if let Some((chrak, ongulf, _)) = reports {
+                let before = extra::xp(h).await?;
                 for (npc, key, value) in [
                     (chrak, "l2-new-horizons-chrak", 1),
                     (ongulf, "l2-new-horizons-ongulf", 2),
@@ -147,6 +148,9 @@ pub(super) async fn exercise(
                     assert_eq!(stage(h, &format!("{FRONTIER}mission10_1")).await?, Some(value));
                     assert_eq!(stage(h, &format!("{FRONTIER}questline")).await?, Some(27 + value));
                 }
+                assert_eq!(extra::xp(h).await? - before, 8_000);
+                assert_eq!(stage(h, &format!("{FRONTIER}mission09_1")).await?, Some(3));
+                assert_eq!(stage(h, &format!("{FRONTIER}mission10/magic_carpet_door")).await?, Some(1));
             }
         }
         let key = format!("l2-cael-tome-{n}");
