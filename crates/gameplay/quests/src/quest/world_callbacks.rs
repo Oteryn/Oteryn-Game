@@ -15,6 +15,8 @@ mod m39_sample_tests;
 mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
+#[cfg(test)]
+mod vengoth_tests;
 
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
@@ -971,6 +973,9 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/feaster-vengoth.json"
+    ))?);
     let (coffin_variants, quest_contacts): (Vec<_>, Vec<_>) = parse(include_str!(
         "../../../../../content/quests/world-callbacks/quest-contacts.json"
     ))?
@@ -1311,6 +1316,38 @@ pub(super) fn parse(text: &str) -> Result<Vec<Callback>, String> {
     parse_with_provenance(text, false)
 }
 
+fn validate_feaster_vengoth(callback: &Callback) -> Result<bool, String> {
+    let (x, line) = match callback.key.as_str() {
+        "oteryn:quest-callback/feaster-vengoth-west" => (32962, 2),
+        "oteryn:quest-callback/feaster-vengoth-east" => (32963, 3),
+        _ => return Ok(false),
+    };
+    // Compare the entire typed record so added predicates, effects, and state fail closed.
+    let expected = serde_json::from_value::<Callback>(serde_json::json!({
+        "key": callback.key,
+        "quest": "oteryn:quest.feaster_of_souls_quest",
+        "trigger": "step_in",
+        "actor_kind": "player",
+        "selector": {"position": Position { x, y: 31497, floor: -7 }},
+        "lever": null,
+        "reversible": false,
+        "passages": [],
+        "teleport": Position { x: 33647, y: 31438, floor: -10 },
+        "storage": [],
+        "minimum_level": 250,
+        "offerings": [],
+        "return_on_failure": true,
+        "sources": [format!(
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:{line}"
+        )]
+    }));
+    if expected.is_ok_and(|expected| expected == *callback) {
+        Ok(true)
+    } else {
+        Err(format!("invalid callback {}", callback.key))
+    }
+}
+
 fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, String> {
     let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if document.schema != 1 || document.callbacks.len() > MAX_CALLBACKS {
@@ -1318,6 +1355,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
     }
     let mut keys = BTreeSet::new();
     for callback in &document.callbacks {
+        let feaster_vengoth = validate_feaster_vengoth(callback)?;
         let selector = &callback.selector;
         let valid_pos = |p: Position| (-15..=0).contains(&p.floor);
         let unique_offerings: BTreeSet<_> = callback.offerings.iter().map(|o| o.position).collect();
@@ -1699,7 +1737,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback.storage.len() + callback.operation_count() > MAX_EFFECTS
             || callback
                 .minimum_level
-                .is_some_and(|level| level == 0 || (!callback.has_personal_state()
+                .is_some_and(|level| level == 0 || (!callback.has_personal_state() && !feaster_vengoth
                     && !(matches!(callback.key.as_str(), "oteryn:quest-callback/galthen-forest-entry" | "oteryn:quest-callback/galthen-forest-return")
                         && callback.trigger == Trigger::StepIn && callback.teleport.is_some() && callback.return_on_failure)))
             || callback.admission.as_ref().is_some_and(|a| {

@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/feaster-vengoth-east",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32963,
+          "y": 31497,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33647,
+        "y": 31438,
+        "floor": -10
+      },
+      "minimum_level": 250,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/feaster-vengoth-west",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32962,
+          "y": 31497,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33647,
+        "y": 31438,
+        "floor": -10
+      },
+      "minimum_level": 250,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:2"
+      ]
+    }
+  ]
+}
