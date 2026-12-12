@@ -52,12 +52,17 @@ noble_armor_quest	Journey	noble_armor_journey::noble_armor_from_skjaar_quiz_thro
 orc_fortress_quest	Journey	orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards	Level gate, treasury approach and all three once-only source claims.
 panpipe_quest	Slice	quest_reward_claims::quest_reward_claims_panpipe_locked_door_to_reward_and_replay	Locked door, reward and replay. A separate case acquires the source key.
 pilgrimage_of_ashes	Journey	qbind_terminal::qbind_terminal_pilgrimage_final_report_completes	Native guided route through durable completion.
+plate_armor_quest	Journey	q5_reward_journeys::plate_armor_quest_reward_journey	Premium approach to the plate armor coffin, once-only USE and refusal after reload.
+power_ring_quest	Journey	q5_reward_journeys::power_ring_quest_reward_journey	First power ring box, once-only USE and refusal after reload.
+purple_tome_quest	Journey	q5_reward_journeys::purple_tome_quest_reward_journey	Level 60 approach to the first Demona bookcase, once-only USE and refusal after reload.
+ring_quest	Journey	q5_reward_journeys::ring_quest_reward_journey	Premium approach to the first ring chest, once-only USE and refusal after reload.
 rock_steady_collection	Journey	engoutfit::engoutfit_rock_steady_collection_commits_exact_handins_and_weapon	Selected collection, hand-ins and weapon.
 rotten_blood_quest	Other lane	w11_world_journeys::w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres	Rotten Blood lane.
 rottin_wood_and_the_married_men_quest	Slice	rottin_bushwhacking::rottin_merchant_step_loot_and_mission_turn_in_postgres	Merchant scene and one mission turn-in. Separate cases cover repair and Lucky Charms.
 sam_s_old_backpack_quest	Slice	qd_world::qd_sams_old_backpack_kroox_door_and_dwarven_armor_chest	Sam and Kroox, sealed door and final chest with the backpack supplied by the fixture.
 serpentine_tower_quest	Journey	serpentine_tower_journey::serpentine_tower_full_journey	Chosen tower mechanisms and reward.
 shadows_of_yalahar_quest	Slice	qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes	Telas entry and research notes only.
+silver_amulet_quest	Journey	q5_reward_journeys::silver_amulet_quest_reward_journey	Silver amulet chest, once-only USE and refusal after reload.
 soul_war_quest	Other lane	w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres	Soul War lane.
 steal_from_thieves_quest	Journey	qd_steal_from_thieves::qd_steal_from_thieves_mission_bag_return_and_global_reward	Ahmet briefing, native oasis box and return for the chosen reward.
 thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.

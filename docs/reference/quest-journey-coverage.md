@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 50 selected journeys, 37
+Server evidence covers 55 selected journeys, 37
 slices and 2 quests assigned to other lanes.
-The remaining 263 definitions have no mapped journey.
+The remaining 258 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -254,19 +254,19 @@ the indexed Quest definitions.
 | `oteryn:quest.parchment_room_quest` | Parchment Room Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.pick_quest` | Pick Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.pilgrimage_of_ashes` | Pilgrimage of Ashes Quest | Journey | [`qbind_terminal::qbind_terminal_pilgrimage_final_report_completes`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qbind_terminal.rs) | Native guided route through durable completion. |
-| `oteryn:quest.plate_armor_quest` | Plate Armor Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.plate_armor_quest` | Plate Armor Quest | Journey | [`q5_reward_journeys::plate_armor_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | Premium approach to the plate armor coffin, once-only USE and refusal after reload. |
 | `oteryn:quest.poison_daggers_quest` | Poison Daggers Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.poltergeist_outfits_quest` | Poltergeist Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.power_bolts_quest` | Power Bolts Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.power_ring_quest` | Power Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.power_ring_quest` | Power Ring Quest | Journey | [`q5_reward_journeys::power_ring_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | First power ring box, once-only USE and refusal after reload. |
 | `oteryn:quest.present_quest` | Present Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.primal_ordeal_quest` | Primal Ordeal Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.purple_tome_quest` | Purple Tome Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.purple_tome_quest` | Purple Tome Quest | Journey | [`q5_reward_journeys::purple_tome_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | Level 60 approach to the first Demona bookcase, once-only USE and refusal after reload. |
 | `oteryn:quest.rapier_quest` | Rapier Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.rascoohan_outfits_quest` | Rascoohan Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.revenant_outfits_quest` | Revenant Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.rift_warrior_outfits_quest` | Rift Warrior Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.ring_quest` | Ring Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.ring_quest` | Ring Quest | Journey | [`q5_reward_journeys::ring_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | Premium approach to the first ring chest, once-only USE and refusal after reload. |
 | `oteryn:quest.roshamuul_quest` | Roshamuul Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.rotten_blood_quest` | Rotten Blood Quest | Other lane | [`w11_world_journeys::w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/w11_world_journeys.rs) | Rotten Blood lane. |
 | `oteryn:quest.rottin_wood_and_the_married_men_quest` | Rottin Wood and the Married Men Quest | Slice | [`rottin_bushwhacking::rottin_merchant_step_loot_and_mission_turn_in_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/rottin_bushwhacking.rs) | Merchant scene and one mission turn-in. Separate cases cover repair and Lucky Charms. |
@@ -280,7 +280,7 @@ the indexed Quest definitions.
 | `oteryn:quest.shadows_of_yalahar_quest` | Shadows of Yalahar Quest | Slice | [`qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qcx_shadows_of_yalahar.rs) | Telas entry and research notes only. |
 | `oteryn:quest.shaman_treasure_quest` | Shaman Treasure Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.short_sword_quest` | Short Sword Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.silver_amulet_quest` | Silver Amulet Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.silver_amulet_quest` | Silver Amulet Quest | Journey | [`q5_reward_journeys::silver_amulet_quest_reward_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/q5_reward_journeys.rs) | Silver amulet chest, once-only USE and refusal after reload. |
 | `oteryn:quest.silver_brooch_quest` | Silver Brooch Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.sinatuki_quest` | Sinatuki Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.six_rubies_quest` | Six Rubies Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
