@@ -65,6 +65,10 @@ fn actor_placements(content: &Path) -> TestResult<NpcPlacementTable> {
             }
             let cell = &placement["cell"];
             assert_eq!(placement["direction"], "north");
+            let landing = if key == MIRA { RADIANT } else { QUAY };
+            assert_eq!(cell["x"], landing.x);
+            assert_eq!(cell["y"], landing.y + 1);
+            assert_eq!(cell["floor"], -landing.floor);
             npcs.push(NpcPlacements {
                 key: key.to_owned(),
                 placements: vec![NpcPlacement {
@@ -274,7 +278,11 @@ async fn journey(h: &Harness) -> TestResult {
     let no_quote = talk(&owner, &deps, arden, 3, "radiant expedition").await?;
     assert!(line(&no_quote).contains("don't sail there"));
     let brief = talk(&owner, &deps, arden, 4, "briefing").await?;
-    assert!(line(&brief).contains("entered your name"));
+    let briefing = line(&brief);
+    assert!(briefing.contains("entered your name"));
+    assert!(briefing.contains("Say {radiant expedition}, then {yes}"));
+    assert!(briefing.contains("Mira Sedge stands one tile south of where you land"));
+    assert!(briefing.contains("say {return}, then {mainland quay}, then {yes}"));
     set_level(h, 299).await?;
     owner.clock_origin = owner
         .clock_origin
@@ -313,8 +321,10 @@ async fn journey(h: &Harness) -> TestResult {
     tokio::time::sleep(Duration::from_millis(3100)).await;
     let greeting = talk(&owner, &deps, mira, 10, "hi").await?;
     assert!(line(&greeting).contains("I keep the return crossing."));
+    assert!(line(&greeting).contains("{return}"));
     let directions = talk(&owner, &deps, mira, 11, "return").await?;
     assert!(line(&directions).contains("Your name is in the register"));
+    assert!(line(&directions).contains("{mainland quay}"));
     let farewell = talk(&owner, &deps, mira, 12, "bye").await?;
     assert!(line(&farewell).contains("Travel safely"));
     owner.clock_origin = owner
