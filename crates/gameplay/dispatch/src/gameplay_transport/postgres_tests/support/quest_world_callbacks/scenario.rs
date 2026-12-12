@@ -2124,6 +2124,7 @@ fn scenario_case(
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
             } else if name == "qengine-rewards-qnpcfx-m10-inquisition"
+                || name == "qengine-rewards-m39-tomes-new-horizons"
                 || (native_story && name.ends_with("-riddler"))
             {
                 7 // One player and six source contacts.
