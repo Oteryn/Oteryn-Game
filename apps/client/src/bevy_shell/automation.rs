@@ -40,10 +40,38 @@ enum Event {
         index: usize,
         step: StepKind,
         reason: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        admission_error: Option<&'static str>,
     },
     ScenarioFailed {
         reason: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        admission_error: Option<&'static str>,
     },
+}
+
+/// The public `GameplayEntryError` variant name; it never carries the variant's data.
+pub(super) fn admission_error(error: &crate::GameplayEntryError) -> &'static str {
+    use crate::GameplayEntryError as Error;
+    match error {
+        Error::NativeProtocolUnavailable => "NativeProtocolUnavailable",
+        Error::InvalidConfiguration => "InvalidConfiguration",
+        Error::PreselectedCharacterUnavailable => "PreselectedCharacterUnavailable",
+        Error::WorldUnavailable => "WorldUnavailable",
+        Error::DirectoryEmpty => "DirectoryEmpty",
+        Error::DirectoryDisabled => "DirectoryDisabled",
+        Error::DirectoryUnavailable => "DirectoryUnavailable",
+        Error::DirectoryInvalid => "DirectoryInvalid",
+        Error::DirectoryRequestFailed => "DirectoryRequestFailed",
+        Error::TopologySelectionRequired => "TopologySelectionRequired",
+        Error::TopologyUnavailable => "TopologyUnavailable",
+        Error::CharacterWorldMismatch => "CharacterWorldMismatch",
+        Error::ChannelFull => "ChannelFull",
+        Error::PremiumRequired { .. } => "PremiumRequired",
+        Error::ClientUpdateRequired { .. } => "ClientUpdateRequired",
+        Error::Maintenance { .. } => "Maintenance",
+        Error::Rejected(_) => "Rejected",
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -242,6 +270,7 @@ impl Runner {
         &mut self,
         targets: &[Option<Entity>; Input::ALL.len()],
         failure: Option<&'static str>,
+        admission_error: Option<&'static str>,
         commands: &mut Commands,
     ) -> std::io::Result<Option<Status>> {
         let flags = self.trace.flags();
@@ -283,13 +312,18 @@ impl Runner {
                 kind,
                 reason,
             } => {
+                let admission_error = admission_error.filter(|_| reason == "admission_failed");
                 self.report(match kind {
                     Some(step) => Event::StepFailed {
                         index,
                         step,
                         reason,
+                        admission_error,
                     },
-                    None => Event::ScenarioFailed { reason },
+                    None => Event::ScenarioFailed {
+                        reason,
+                        admission_error,
+                    },
                 })?;
                 Ok(Some(Status::Failed))
             }
@@ -387,7 +421,12 @@ fn drive(
             .iter()
             .filter_map(|(entity, reply)| reply.confirms_logout().then_some(entity)),
     );
-    let status = match runner.advance(&targets, failure, &mut commands) {
+    let status = match runner.advance(
+        &targets,
+        failure,
+        owner.automation_admission_error,
+        &mut commands,
+    ) {
         Ok(None) => return,
         Ok(Some(status)) => status,
         Err(_) => Status::Failed,

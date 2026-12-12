@@ -61,6 +61,9 @@ pub(super) struct ActivePlay {
 pub(super) struct HostOwner {
     #[cfg(any(feature = "e2e-automation", test))]
     pub(super) automation_trace: Option<crate::automation::trace::Trace>,
+    /// Public variant of the last failed admission, for the automation event.
+    #[cfg(any(feature = "e2e-automation", test))]
+    pub(super) automation_admission_error: Option<&'static str>,
     entry: Option<Reentry>,
     pub(super) controls: super::controls::Controls,
     pub play: Option<ActivePlay>,
@@ -115,6 +118,8 @@ impl HostOwner {
         Ok(Self {
             #[cfg(any(feature = "e2e-automation", test))]
             automation_trace: None,
+            #[cfg(any(feature = "e2e-automation", test))]
+            automation_admission_error: None,
             entry: Some(Reentry::new(client)),
             controls: super::controls::Controls::new()?,
             play: None,
@@ -485,7 +490,8 @@ impl HostOwner {
         bulletin: Option<String>,
     ) {
         #[cfg(any(feature = "e2e-automation", test))]
-        if result.is_err() {
+        if let Err(error) = &result {
+            self.automation_admission_error = Some(super::automation::admission_error(error));
             self.automation_mark(crate::automation::trace::Milestone::AdmissionFailed);
         }
         if matches!(
