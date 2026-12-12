@@ -237,7 +237,10 @@ build_images() {
   if ! clean_checkout "$PLATFORM_SOURCE" "$platform_sha"; then
     platform_context="$context/platform"
     mkdir -p "$platform_context"
-    git -C "$PLATFORM_SOURCE" archive "$platform_sha" portal-rs deploy/oracle/staging.Dockerfile | tar -x -C "$platform_context"
+    # The script's umask 077 would strip the archive's read bits, and COPY keeps
+    # them, so the image's non-root portal could not read its static files.
+    git -C "$PLATFORM_SOURCE" archive "$platform_sha" portal-rs deploy/oracle/staging.Dockerfile |
+      (umask 022 && tar -x -C "$platform_context")
   fi
   docker build "${owner[@]}" --label "org.opencontainers.image.revision=$platform_sha" \
     --target runtime --build-arg "OTERYN_BUILD_COMMIT=$platform_sha" \
