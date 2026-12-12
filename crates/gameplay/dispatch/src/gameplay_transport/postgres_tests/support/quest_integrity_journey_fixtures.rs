@@ -7,7 +7,7 @@ use super::{
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::starter_grant::StarterTemplate;
 use crate::foundation::MovementLocalPosition;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,

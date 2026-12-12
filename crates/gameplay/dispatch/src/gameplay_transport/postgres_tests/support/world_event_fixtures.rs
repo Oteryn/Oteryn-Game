@@ -68,7 +68,7 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             let (month, day) = limits.date;
             // Only the fixture's typed calendar date enters the trigger definition.
             let clock_sql = format!("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2024-{month:02}-{day:02} 06:00 Europe/Berlin'; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$");
-            sqlx::query(&clock_sql).execute(&h.pool).await?;
+            sqlx::query(sqlx::AssertSqlSafe(clock_sql)).execute(&h.pool).await?;
             sqlx::query("CREATE TRIGGER seasonal_fixture_clock BEFORE INSERT ON game_world_reset_epochs FOR EACH ROW EXECUTE FUNCTION seasonal_fixture_clock()")
                 .execute(&h.pool).await?;
         } else if clock.is_some() {

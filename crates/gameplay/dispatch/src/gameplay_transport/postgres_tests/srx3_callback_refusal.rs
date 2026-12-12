@@ -191,7 +191,7 @@ async fn exercise(
                 stamp,
                 &source,
                 proposal,
-                SemanticTimeMicros::from_micros(now)
+                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now)
             ),
             Err(AttackError::StaleOwner),
         );
