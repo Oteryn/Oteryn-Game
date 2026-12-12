@@ -58,13 +58,20 @@ fn policy(reward_boss: bool) -> CompiledCreaturePolicy {
 }
 
 fn fixture(reward_boss: bool) -> Fixture {
+    fixture_with_players(reward_boss, 2)
+}
+
+fn fixture_with_players(reward_boss: bool, player_count: u8) -> Fixture {
     let (mut runtime, first, first_session) =
-        crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(50, 8);
+        crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(
+            50,
+            usize::from(player_count) + 6,
+        );
     runtime
         .initialize_first_entry_position(first)
         .expect("first entry");
     let mut players = Vec::new();
-    for tag in [50, 51] {
+    for tag in 50..50 + player_count {
         let (actor, session) = if tag == 50 {
             (first, first_session)
         } else {
@@ -106,7 +113,9 @@ fn fixture(reward_boss: bool) -> Fixture {
         .install_creature_policy(boss, "creature:boss-contribution")
         .expect("boss policy");
     let queue = KillSettlementQueue::default();
-    queue.boss_targets(&runtime, boss, players.iter().map(|(a, s, _)| (*a, *s)));
+    for tick in players.chunks(10) {
+        queue.boss_targets(&runtime, boss, tick.iter().map(|(a, s, _)| (*a, *s)));
+    }
     Fixture {
         runtime,
         boss,
@@ -481,4 +490,101 @@ fn boss_contribution_freezes_timestamp_table_and_census_after_native_death_for_l
         .expect("dealer");
     assert_eq!(dealer.contribution.damage_received, 10);
     assert_eq!(dealer.contribution.damage_dealt, 20);
+}
+
+#[test]
+fn boss_death_freezes_two_dealers_after_fifty_one_bystanders() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let mut f = fixture_with_players(true, 53);
+            for (index, damage) in [(51, 9), (52, 11)] {
+                let (actor, session, _) = f.players[index];
+                let hit = f
+                    .runtime
+                    .borrow_exact_actor_commit_at_us(100_000 + index as u64)
+                    .commit_damage_for_bound_attacker(
+                        f.boss,
+                        actor,
+                        CommandRef::new(session, CommandId::new(1).expect("command")),
+                        0,
+                        crate::foundation::OwnerDamageCommand {
+                            target: b"creature:boss-contribution",
+                            occurrence: b"crowded-boss",
+                            binding: b"crowded-boss:player-hit",
+                            damage,
+                        },
+                    )
+                    .expect("qualified hit");
+                assert!(hit.applied);
+                assert_eq!(hit.health_before - hit.health_after, damage);
+                f.queue
+                    .boss_damage_dealt(&f.runtime, f.boss, actor, session);
+            }
+            crate::combat::project_fixed_one_creature_death(
+                &mut f.runtime.borrow_combat_death(),
+                f.boss,
+            )
+            .expect("real corpse projection");
+            let shares = f
+                .runtime
+                .borrow_combat_death()
+                .reward_damage_shares(f.boss)
+                .expect("native damage shares");
+            let reward = Arc::new(CreatureRewardRow {
+                xp_amount: oteryn_simulation_determinism::ExactI64::new(5),
+                corpse_item: None,
+                loot_table_ref: None,
+                loot_table: crate::combat::LootTableDefinition {
+                    algorithm: crate::combat::LootSelectionAlgorithm::IndependentBernoulliPpm,
+                    entries: vec![],
+                },
+                race: None,
+                boss: None,
+            });
+            let frozen = f
+                .queue
+                .freeze_boss_death(&f.runtime, f.boss, &shares, reward);
+            assert_eq!(
+                frozen.as_ref().map(|death| death
+                    .participants
+                    .iter()
+                    .map(|p| (p.character, p.contribution.damage_dealt))
+                    .collect::<Vec<_>>()),
+                Some(vec![(f.players[51].2, 9), (f.players[52].2, 11)]),
+            );
+        })
+        .expect("scenario thread")
+        .join()
+        .expect("crowded boss scenario");
+}
+
+#[test]
+fn boss_contributor_cap_keeps_the_top_scores_with_stable_ties() {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let f = fixture_with_players(true, 51);
+            for count in [0, 1, 50, 51] {
+                let queue = KillSettlementQueue::default();
+                for (index, &(actor, session, _)) in f.players[..count].iter().enumerate().rev() {
+                    let damage = if matches!(index, 0 | 50) { 1 } else { 2 };
+                    queue.boss_damage_received(&f.runtime, f.boss, actor, session, damage, 1);
+                }
+                let actual = queue.freeze_boss_participation(f.boss, &[]).map(|rows| {
+                    rows.into_iter()
+                        .map(|p| (p.character, p.contribution.damage_received))
+                        .collect::<Vec<_>>()
+                });
+                let expected = f.players[..count.min(50)]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &(_, _, character))| (character, if index == 0 { 1 } else { 2 }))
+                    .collect();
+                assert_eq!(actual, Some(expected), "contributor count {count}");
+            }
+        })
+        .expect("scenario thread")
+        .join()
+        .expect("contributor cap scenario");
 }
