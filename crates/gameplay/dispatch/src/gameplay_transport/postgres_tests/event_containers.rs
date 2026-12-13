@@ -264,9 +264,7 @@ fn scenario(
             owner.offered_capabilities(),
             if nested {
                 &[4, 6, 11, 12, 14, 15, 18]
-            } else if christmas_direct_use {
-                &[4, 6, 11, 15, 18, CAPABILITY_RUNE_USE_V1]
-            } else if with_rune_use {
+            } else if christmas_direct_use || with_rune_use {
                 &[4, 6, 11, 15, 18, CAPABILITY_RUNE_USE_V1]
             } else {
                 &[4, 6, 11, 15, 18]
