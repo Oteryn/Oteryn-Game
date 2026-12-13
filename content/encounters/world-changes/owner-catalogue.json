@@ -984,6 +984,22 @@
       "hold_kind": "NATIVE_IMPLEMENTATION_GAP; no missing donor fact identified for basic gates"
     },
     {
+      "key": "nimmersatts_lair",
+      "title": "Nimmersatt's Lair",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "status": "QUALIFIED",
+      "evidence": [
+        {
+          "path": "tools/content-schema/quest-authoring/wiki_quest_facts.json",
+          "locator": "EN 1082105/1058810"
+        }
+      ],
+      "reason": "World-owned invasion, shared wall hits and per-occurrence reward settlement.",
+      "binding": {
+        "callbacks": "content/quests/world-callbacks/nimmersatt-lair.json"
+      }
+    },
+    {
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",

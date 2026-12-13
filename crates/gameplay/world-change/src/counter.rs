@@ -13,9 +13,12 @@ pub enum CounterKind {
     FireFeathered,
     MagesTower,
     TheirMastersVoice,
+    Nimmersatt,
 }
+pub const COUNTER_COUNT: usize = 9;
+
 impl CounterKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; COUNTER_COUNT] = [
         Self::Deeplings,
         Self::DemonWars,
         Self::FireEarth,
@@ -24,6 +27,7 @@ impl CounterKind {
         Self::FireFeathered,
         Self::MagesTower,
         Self::TheirMastersVoice,
+        Self::Nimmersatt,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -35,6 +39,7 @@ impl CounterKind {
             Self::FireFeathered => "the_fire_feathered_serpent",
             Self::MagesTower => "the_mage_s_tower",
             Self::TheirMastersVoice => "their_masters_voice",
+            Self::Nimmersatt => crate::breach::NIMMERSATT_KEY,
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -69,6 +74,7 @@ pub enum Credit {
         ordinal: u8,
     },
     VoiceMage,
+    BreachHit,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CounterError {
@@ -103,6 +109,7 @@ impl CounterState {
             stage: match kind {
                 CounterKind::DemonWars => 3,
                 CounterKind::FireEarth => earth_active as u8,
+                CounterKind::Nimmersatt => crate::breach::NIMMERSATT.stage_at_reset(epoch),
                 _ => 1,
             },
             phase_version: 1,
@@ -116,6 +123,10 @@ impl CounterState {
     }
     pub fn validate(self, kind: CounterKind) -> Result<(), CounterError> {
         let valid = match kind {
+            CounterKind::Nimmersatt => {
+                crate::breach::NIMMERSATT.valid(self.stage, self.counts[0])
+                    && self.counts[1..] == [0, 0]
+            }
             CounterKind::DemonWars => (1..=5).contains(&self.stage),
             CounterKind::MagesTower => (1..=4).contains(&self.stage),
             CounterKind::TheirMastersVoice => {
@@ -171,7 +182,8 @@ impl CounterState {
                 .ok_or(CounterError::Overflow)?;
             next.entered_epoch = next.epoch;
         }
-        if (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
+        if (kind == CounterKind::Nimmersatt && next.epoch != self.epoch)
+            || (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
             || (kind == CounterKind::TheirMastersVoice
                 && (next.stage != self.stage || next.counts[1] != self.counts[1]))
         {
@@ -214,6 +226,11 @@ impl CounterState {
         }
         let mut next = self;
         match (kind, credit) {
+            (CounterKind::Nimmersatt, Credit::BreachHit) => {
+                (next.stage, next.counts[0]) = crate::breach::NIMMERSATT
+                    .hit(self.stage, self.counts[0])
+                    .ok_or(CounterError::InvalidCredit)?;
+            }
             // Crystal their_masters_voice.lua:1-6,59-83,111-163. Twenty-five uses
             // qualify a Character; they do not cap extraction. The durable observer
             // tracks that separately. Each current home-slot dies once across Channels.
@@ -389,6 +406,10 @@ impl CounterState {
         let mut next = self.tick(kind, now_ms)?;
         next.epoch = epoch;
         match kind {
+            CounterKind::Nimmersatt => {
+                next.stage = crate::breach::NIMMERSATT.stage_at_reset(epoch);
+                next.counts = [0; 3];
+            }
             CounterKind::DemonWars => {
                 let difference = i128::from(next.counts[0]) - i128::from(next.counts[1]);
                 let step = if difference >= 100 {
@@ -509,7 +530,7 @@ pub struct PersonalKillReward {
 impl Bindings {
     pub fn validate(&self) -> Result<(), CounterError> {
         if self.schema != "OTERYN_WORLD_CREDIT_COUNTERS/v1"
-            || self.definitions.len() != 8
+            || self.definitions.len() != COUNTER_COUNT
             || self.parameters.deepling_points == 0
             || self.parameters.deer_kills == 0
             || self.parameters.wolf_recovery == 0
@@ -662,7 +683,7 @@ impl Bindings {
         &'a self,
         creature: &str,
         position: (i32, i32, i16),
-        stages: [u8; 8],
+        stages: [u8; COUNTER_COUNT],
     ) -> Option<Option<&'a str>> {
         self.spawn_rules
             .iter()

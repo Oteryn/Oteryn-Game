@@ -1424,6 +1424,15 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/elvenbane/{suffix}")));
         }
         assert_eq!(expected.len() - before_elvenbane, 2);
+        // Nimmersatt's Lair publishes its authored World cohort natively.
+        for key in [
+            crate::quest::nimmersatt::CLAIM,
+            crate::quest::nimmersatt::RETURN,
+            crate::quest::nimmersatt::SNOW,
+            crate::quest::nimmersatt::WALL,
+        ] {
+            assert!(expected.insert(key.to_owned()));
+        }
         let before_qmech_native = expected.len();
         for suffix in [
             "barbarian-test-mead",

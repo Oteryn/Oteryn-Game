@@ -949,6 +949,11 @@
       "key": "their_masters_voice",
       "kind": "their_masters_voice",
       "sources": []
+    },
+    {
+      "key": "nimmersatts_lair",
+      "kind": "nimmersatt",
+      "sources": []
     }
   ],
   "spawn_rules": [
