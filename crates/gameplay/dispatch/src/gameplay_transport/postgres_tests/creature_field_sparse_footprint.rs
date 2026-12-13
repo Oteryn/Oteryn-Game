@@ -109,7 +109,7 @@ async fn exercise(harness: &Harness) -> TestResult {
     );
     let deps = Dependencies::with_content_and_capacity(channel_pin, room, original.spells, 4)?;
     let owner = deps.owner(harness, &authority);
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let mut runtime = deps.runtime.lock().await;
     native
         .install_companion_policies(&mut runtime)

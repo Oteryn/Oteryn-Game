@@ -1,7 +1,7 @@
 //! Player setup and fresh durable admission shared by the W11 settlement cases.
-use super::super::rotten_blood_progression_fixtures::{place_npc, talk};
-use super::super::soul_war_fixtures::current;
-use super::super::{ComposedFreshAdmission, Dependencies, Harness, TestResult, debug};
+use super::rotten_blood_progression_fixtures::{place_npc, talk};
+use super::soul_war_fixtures::current;
+use super::{ComposedFreshAdmission, Dependencies, Harness, TestResult, debug};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{CharacterId, CharacterLease};
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome, LogoutReply};
@@ -85,7 +85,7 @@ pub(super) async fn relog(
             .await?
             .is_none()
     );
-    let (session, _) = super::super::full_world_support::relogin_request(h).await?;
+    let (session, _) = super::full_world_support::relogin_request(h).await?;
     assert_ne!(session, old_session);
     let after = current(owner, session).await?;
     assert_eq!(after.character_id, before.character_id);

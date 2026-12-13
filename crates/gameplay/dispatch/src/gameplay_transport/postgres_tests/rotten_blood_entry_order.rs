@@ -1,6 +1,5 @@
 //! Bloodshade's paid access, ordered captured-death settlement, and durable readmission.
-#[path = "w11_journey/session.rs"]
-mod session_fixture;
+use super::w11_journey_session as session_fixture;
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::soul_war_fixtures::{current, kill};
