@@ -658,7 +658,7 @@ pub(crate) async fn apply(
         )
         .await?
         {
-            return Ok(false);
+            return Ok(Err(QuestRefusal::StageMismatch));
         }
     }
     for progress in &callback.achievement_progress {

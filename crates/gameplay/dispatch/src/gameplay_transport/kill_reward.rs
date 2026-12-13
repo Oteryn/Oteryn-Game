@@ -3928,10 +3928,10 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .is_err()
         {
-            return SettleReport {
+            return Ok(SettleReport {
                 verdict: SettleVerdict::Retry,
                 no_progression: false,
-            };
+            });
         }
         let achievement = entry.boss_achievements.as_deref();
         if achievement.is_some() {
