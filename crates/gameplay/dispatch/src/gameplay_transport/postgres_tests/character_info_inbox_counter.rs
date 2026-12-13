@@ -23,9 +23,7 @@ fn character_info_reads_inbox_counter_as_runtime_role_postgres() -> TestResult {
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
 
-            h.root
-                .try_issue_semantic_pass()
-                .map_err(debug)?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
                 .run(|holder, _| {
                     Box::pin(async move {
                         sqlx::query("SET ROLE oteryn_game_runtime")

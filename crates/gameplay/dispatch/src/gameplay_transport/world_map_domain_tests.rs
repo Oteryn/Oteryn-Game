@@ -391,7 +391,7 @@ fn served_legacy_map_keeps_authored_exercise_dummy_base_ordinal() -> TestResult 
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            run(async {
+            run(|| async {
                 let channel = BundleChannel::new();
                 *channel.fixture.borrow_mut() =
                     Fixture::new(vec![(ACTOR, vec![item(GRASS), item(EXERCISE_DUMMY)])]);

@@ -48,7 +48,7 @@ pub(super) fn scenario_with_admin(admin: String, case: u8) -> TestResult {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(Box::pin(scenario_inner(admin, case, None)))
+            .block_on(Box::pin(scenario_inner(admin, case, None, async |_, _, _| None)))
     })
 }
 

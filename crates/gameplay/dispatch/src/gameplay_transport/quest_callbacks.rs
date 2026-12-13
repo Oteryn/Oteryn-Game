@@ -2160,7 +2160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false,
                             std::sync::atomic::Ordering::Relaxed,
                         ) {
-                            return Err(crate::durability::DurabilityError::RootUnavailable);
+                            return Err(crate::durability::DurabilityError::RootNotReady);
                         }
                         self.current_quest_fence_durable(command.game_session_id).await
                     })
