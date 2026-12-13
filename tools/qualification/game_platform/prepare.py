@@ -44,6 +44,9 @@ def main():
         return
     work = Path(sys.argv[1])
     account_a, account_b, world, channel, fresh, recovery, fresh_id, recovery_id = sys.argv[2:10]
+    platform_revision = sys.argv[10]
+    if not re.fullmatch(r"[0-9a-f]{40}", platform_revision):
+        raise ValueError("invalid_platform_revision")
     binary = portal_binary(work)
     store = os.environ.get("FULL_STACK_STORE", "1")
     if store not in ("0", "1"):
@@ -62,7 +65,7 @@ def main():
         {"accountId": account_a, "email": f"gpe2e-a-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
         {"accountId": account_b, "email": f"gpe2e-b-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
     ]
-    extra_accounts = sys.argv[10:]
+    extra_accounts = sys.argv[11:]
     if len(extra_accounts) not in (0, 2):
         raise ValueError("reference_accounts_missing")
     for label, account in zip(("c", "d"), extra_accounts):
@@ -110,6 +113,7 @@ def main():
                         f"export PORTAL_OAUTH_CONFIG=\"$(cat {shlex.quote(str(work / 'oauth.json'))})\"\n"
                         f"{launcher_exports(os.environ.get('GAME_PLATFORM_PORTAL_ENV_FILE'))}"
                         'if [[ "${1:-}" == serve ]]; then\n'
+                        f"  export PLATFORM_BUILD_REVISION={shlex.quote(platform_revision)}\n"
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
                         f'  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED={"true" if store == "1" else "false"}\n'
                         '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC"]\'\n'
