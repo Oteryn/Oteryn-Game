@@ -1421,6 +1421,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b"),
         hash(b"e5f4033817cca4c9f267379f185fa7c6ed2f2ec755544abc132221dc9b49b0a2"),
     ),
+    // Q115 secret-library port: falcon anteroom, the four bosses and the Oberon finale.
+    (
+        "oteryn:quest.the_secret_library_quest",
+        hash(b"22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b"),
+        hash(b"fccf411202ebb611755a2198fd560bcf4aab2f25d70ab874d7403373e20714ac"),
+    ),
     (
         "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,

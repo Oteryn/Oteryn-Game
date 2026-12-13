@@ -697,7 +697,7 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        assert_eq!(before.tracks.len(), 2_438);
+        assert_eq!(before.tracks.len(), 2_445);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

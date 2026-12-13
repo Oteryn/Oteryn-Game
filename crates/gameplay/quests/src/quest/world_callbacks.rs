@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2048;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -732,6 +732,24 @@ struct Document {
     callbacks: Vec<Callback>,
 }
 
+const SECRET_LIBRARY_CALLBACKS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json");
+
+fn exact_library_phase(callback: &Callback) -> bool {
+    static LIBRARY: OnceLock<Vec<Callback>> = OnceLock::new();
+    callback.quest == "oteryn:quest.the_secret_library_quest"
+        && callback
+            .key
+            .starts_with("oteryn:quest-callback/secret-library/")
+        && LIBRARY
+            .get_or_init(|| {
+                serde_json::from_str::<Document>(SECRET_LIBRARY_CALLBACKS)
+                    .map(|document| document.callbacks)
+                    .unwrap_or_default()
+            })
+            .contains(callback)
+}
+
 /// Shared World prerequisites for exact native source callbacks. Ordinary quest
 /// travel and exits remain independent of these event-only predicates.
 pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)> {
@@ -833,6 +851,7 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/nomads-land.json"
     ))?);
+    callbacks.extend(parse(SECRET_LIBRARY_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
     ))?);
@@ -4816,4 +4835,54 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod secret_library_tests {
+    use super::*;
+
+    #[test]
+    fn secret_library_production_callbacks_and_room_deaths_load() -> Result<(), String> {
+        let callbacks = load()?;
+        let deaths = super::super::source_deaths::rules()?;
+        for name in ["ghulosh", "gorzindel", "lokathmor", "mazzinor", "oberon"] {
+            let key = format!("oteryn:quest-callback/secret-library/{name}");
+            let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+            let encounter = row.effects.encounter.as_ref().ok_or("Library room")?;
+            assert_eq!(encounter.phase, Some(EncounterPhase::SecretLibrary));
+            assert!(
+                deaths
+                    .iter()
+                    .any(|rule| rule.matches_creature(&encounter.monsters[0].creature))
+            );
+        }
+        let finale = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/secret-library/finale")
+            .ok_or("Library finale")?;
+        let finale = finale.effects.encounter.as_ref().ok_or("finale room")?;
+        assert_eq!(finale.players.len(), 10);
+        assert!(finale.monsters.is_empty());
+        let loaded = super::super::loader::load_embedded_quest_state("q115-test")
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(
+            loaded
+                .catalogue()
+                .transition("oteryn:quest-transition/secret-library/finale")
+                .is_some()
+        );
+        assert!(
+            loaded
+                .catalogue()
+                .transition("oteryn:quest-reward/secret-library/cerebrir-report")
+                .is_some()
+        );
+        let entry = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-callback/secret-library/scythe-entry")
+            .ok_or("Library entry")?;
+        let tool = entry.item_on_target.as_ref().ok_or("entry tool")?;
+        assert!(tool.reusable && tool.selected_instance && tool.alternatives.is_empty());
+        Ok(())
+    }
 }

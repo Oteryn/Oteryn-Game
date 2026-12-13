@@ -406,6 +406,8 @@ pub(super) fn lower_embedded_quest_state(
     // whether native bindings are imported by the caller.
     super::source_deaths::retain_overlord_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
@@ -1550,6 +1552,20 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        let before_secret_library = expected.len();
+        for suffix in [
+            "falcon-anteroom-entry",
+            "finale",
+            "ghulosh",
+            "gorzindel",
+            "lokathmor",
+            "mazzinor",
+            "oberon",
+            "scythe-entry",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/secret-library/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_secret_library, 8);
         for task in [
             "blue-djinns",
             "green-djinns",
