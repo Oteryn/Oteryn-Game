@@ -244,18 +244,38 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
   let mut state=shared.lock().map_err(|_|"coin peer")?;let wallet=state.wallets.get_mut(&uuid(&id(40))).ok_or("seller wallet")?;wallet.transferable=0;wallet.non_transferable=100;
  }
  let refused=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
- assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11312);
+ assert_eq!(refused["pending"],false);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11374,"terminal refusal returns the opening fee");
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
- assert_eq!(game_gold_supply(h).await?,initial_supply-206,"pending opening fee stays in supply");
- // A delayed reserve cannot open an already expired offer or consume its opening fee.
- sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(112))).execute(&h.pool).await?;
+ let state:i16=sqlx::query_scalar("SELECT state FROM game_coin_market_offers WHERE offer_id=$1::uuid").bind(uuid(&id(112))).fetch_one(&h.pool).await?;assert_eq!(state,3,"a refused offer never opens");
+ // Retry, replay of the same key and a repeated refusal release nothing twice.
  shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
+ let replayed=call(owner,&mut admitted,14,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
+ assert_eq!((replayed["pending"].as_bool(),replayed["error"].as_str()),(Some(false),Some("insufficient_transferable")));
+ worker.failure(uuid(&id(112)),"insufficient_transferable".into()).await?;
+ assert_eq!(bank(h,id(40)).await?,11374,"the refused fee is released exactly once");
+ assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.reserved,0);
+ // An ambiguous reply keeps the hold; a delayed reserve cannot open an already expired offer.
+ shared.lock().map_err(|_|"coin peer")?.dropped_ack=true;
+ let ambiguous=call(owner,&mut admitted,15,Request{action:3,amount:25,price:100,operation:id(113),..Default::default()}).await?;
+ assert_eq!((ambiguous["pending"].as_bool(),ambiguous["error"].as_str()),(Some(true),Some("unavailable")));
+ for code in ["unavailable","idempotency_conflict"]{worker.failure(uuid(&id(113)),code.into()).await?;}
+ assert_eq!(bank(h,id(40)).await?,11312,"an ambiguous reply keeps the fee held");
+ assert_eq!(game_gold_supply(h).await?,initial_supply-206,"pending opening fee stays in supply");
+ sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(113))).execute(&h.pool).await?;
+ sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
+ assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  assert_eq!(bank(h,id(40)).await?,11374);
- let conflict=call(owner,&mut admitted,14,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
+ // An offer that opened and then expired forfeits its fee.
+ let opened=call(owner,&mut admitted,16,Request{action:3,amount:25,price:100,operation:id(114),..Default::default()}).await?;assert_eq!(opened["pending"],false);
+ sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(114))).execute(&h.pool).await?;
+ assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
+ let state:i16=sqlx::query_scalar("SELECT state FROM game_coin_market_offers WHERE offer_id=$1::uuid").bind(uuid(&id(114))).fetch_one(&h.pool).await?;assert_eq!(state,3);
+ assert_eq!(bank(h,id(40)).await?,11312,"an expired open offer forfeits its fee");
+ let conflict=call(owner,&mut admitted,18,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
  let sum:i64=sqlx::query_scalar("SELECT coalesce(sum(bank_delta+escrow_delta+burn),0)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(sum,0);
- let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,206);
+ let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,268);
  assert_eq!(bank(h,id(40)).await?+bank(h,buyer_account).await?,20000-fee);
  assert_eq!(game_gold_supply(h).await?,initial_supply-fee);
  assert_coin_market_ledger(h, fee).await?;
@@ -332,8 +352,8 @@ async fn assert_coin_market_ledger(h: &Harness, fee: i64) -> TestResult {
                 count(*) FILTER (WHERE movement_kind='VALUE' AND direction IN ('TRANSFER_OUT','TRANSFER_IN'))
          FROM game_gold_movements WHERE source='MARKET'",
     ).fetch_one(&h.pool).await?;
-    // Three buy placements, three sell reservations, one take, four returns
-    // (cancel, expiry, price improvement, reserve refund), and three two-sided fills.
-    assert_eq!(totals, (fee, 7, 4, 6));
+    // Three buy placements, five sell reservations, one take, five returns (cancel,
+    // expiry, price improvement, refused fee, reserve refund), and three two-sided fills.
+    assert_eq!(totals, (fee, 9, 5, 6));
     Ok(())
 }
