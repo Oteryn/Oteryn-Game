@@ -664,6 +664,14 @@
       "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
     },
     {
+      "event": "quick_loot_refused",
+      "level": "warn",
+      "span": false,
+      "fields": ["reason", "command_id", "server_sequence"],
+      "codes": [],
+      "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
+    },
+    {
       "event": "release_deferred",
       "level": "warn",
       "span": false,

@@ -92,7 +92,7 @@ where
             .await
         }
         Err(JoinFailure::Unprepared(end, cause)) => {
-            if !snapshot_started {
+            if !snapshot_started && !fresh_acceptance_pending() {
                 operator_event(&format!(
                     "event=join_preparation_refused reason_code={} cause={cause}",
                     FoundationProtocolError::SessionJoinUnavailable.code(),

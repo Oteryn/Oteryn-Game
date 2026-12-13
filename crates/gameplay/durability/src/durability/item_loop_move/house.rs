@@ -297,8 +297,42 @@ impl DurabilityRoot {
         slot: Option<u32>,
         binding: Option<HouseMoveBinding<'_>>,
     ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
+        self.commit_house_item_loop_drag_at(
+            permit,
+            recovery,
+            node,
+            context,
+            command,
+            content,
+            request,
+            house_capacity_v2,
+            slot,
+            binding,
+            None,
+        )
+        .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds the named-House destination and exact equipped source"
+    )]
+    pub async fn commit_house_item_loop_drag_at<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        context: &HouseActionContext,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        house_capacity_v2: bool,
+        slot: Option<u32>,
+        binding: Option<HouseMoveBinding<'_>>,
+        equipped_slot: Option<u8>,
+    ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
         crate::durability::CheckoutResult::classify(
-            self.commit_loop_with_depot(
+            self.commit_loop_with_source(
                 Some(permit),
                 recovery,
                 node,
@@ -316,6 +350,7 @@ impl DurabilityRoot {
                 &[],
                 None,
                 None,
+                equipped_slot,
             )
             .await,
         )

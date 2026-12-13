@@ -328,6 +328,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *outcome = turn.outcome;
                         if moved {
                             owner.states.chat.close_out_of_range(&runtime, session);
+                            owner
+                                .states
+                                .server_modals
+                                .release_unreachable_beds(&runtime, fence.runtime_scope);
                         }
                         moved
                     },

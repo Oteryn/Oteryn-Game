@@ -1284,6 +1284,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::HolderBusy,
     > {
         let replay = loop_move::probe_loop_move_receipt(self, command).await?;
+        if replay
+            == crate::gameplay_transport::ReceiptOutcome::Committed(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+            )
+            && !loop_move::reconcile_drag_equipment(self, actor, command).await?
+        {
+            return Ok(
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ),
+            );
+        }
         if replay == crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
             && let Err(error) = quest_collections::finish_replayed_move(self, actor, command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
@@ -1358,6 +1370,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if matches!(replay, Ok(item_move::LoopMoveReplay::Absent)) {
             self.mark_item_mutation(reference, ItemMutationReceipt::Move);
         }
+        if matches!(replay, Ok(item_move::LoopMoveReplay::Moved))
+            && !loop_move::reconcile_drag_equipment(self, actor, command)
+                .await
+                .map_err(DurabilityError::HolderBusy)?
+        {
+            return Err(DurabilityError::Unavailable);
+        }
         replay.map(Some)
     }
 
@@ -1367,8 +1386,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false, None)
-            .await
+        loop_move::move_loop_item_with_house_capacity(
+            self, actor, command, request, false, None, None,
+        )
+        .await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1395,6 +1416,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             request,
             house_capacity_v2,
             None,
+            None,
         )
         .await
     }
@@ -1407,6 +1429,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         house_capacity_v2: bool,
         binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
     ) -> item_move::LoopMoveResult {
+        self.move_loop_item_with_source_from_wire(
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            binding,
+            None,
+        )
+        .await
+    }
+
+    async fn move_loop_item_with_source_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+        equipped_slot: Option<u8>,
+    ) -> item_move::LoopMoveResult {
         loop_move::move_loop_item_with_house_capacity(
             self,
             actor,
@@ -1414,6 +1456,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             request,
             house_capacity_v2,
             Some(binding),
+            equipped_slot,
         )
         .await
     }
@@ -2683,6 +2726,60 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         attempt: connection::ResumeAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         self.resume_session(attempt).await
+    }
+
+    async fn await_admitted_premium(&self, admitted: AdmittedSession) {
+        let (Some(actor), Some(account), Some(coordinator)) = (
+            admitted.runtime_actor,
+            self.session_account(admitted.game_session_id),
+            self.premium_coordinator,
+        ) else {
+            return;
+        };
+        if self.premium.wait_for_snapshot(account).await.is_err()
+            || self.session_account(admitted.game_session_id) != Some(account)
+        {
+            return;
+        }
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        if budget
+            .retry_durability("join_premium_activation", || {
+                coordinator.market_premium_gate(account)
+            })
+            .await
+            .is_ok()
+        {
+            let _ = self
+                .refresh_and_apply_spell_access_for_transport(
+                    actor,
+                    admitted.game_session_id,
+                    Some(&budget),
+                    Some(admitted.continuity.connection_generation),
+                )
+                .await;
+        }
+    }
+
+    async fn release_unaccepted_join(&self, admitted: AdmittedSession) -> GraceExpiryResult {
+        let Some(controller) = admitted.controller else {
+            return GraceExpiryResult::NotApplicable;
+        };
+        let scoped = match self.resolve_runtime_view(admitted).await {
+            Ok(scoped) => scoped,
+            Err(()) => return GraceExpiryResult::Unknown,
+        };
+        scoped
+            .as_ref()
+            .unwrap_or(self)
+            .release_terminal_with_store(
+                admitted,
+                TerminalRelease::UnacceptedJoin(controller.transport),
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    self.root.clone(),
+                ),
+                false,
+            )
+            .await
     }
 
     /// The abandoned-session release follows the same fence, commit and settle steps as grace

@@ -768,6 +768,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) | Err(_) => Err(Unavailable),
             }
         };
+        self.reconcile_bed_use(&lost, retry).await?;
         recover_pending().await?;
         let recovered_command = if let Some(key) = self
             .states

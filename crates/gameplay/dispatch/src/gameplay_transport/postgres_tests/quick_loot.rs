@@ -1185,7 +1185,14 @@ async fn quick_loot_live_click(
                     continue;
                 }
                 if command_id < 4 {
-                    assert_eq!((reply.status, reply.payload), (CommandStatus::Rejected, &[][..]));
+                    assert_eq!(reply.status, CommandStatus::Rejected);
+                    assert_eq!(
+                        oteryn_protocol_oteryn::quick_loot::decode_quick_loot_refusal(
+                            reply.payload
+                        )
+                        .map_err(debug)?,
+                        oteryn_protocol_oteryn::quick_loot::QuickLootRefusal::InvalidRequest,
+                    );
                 } else {
                     accepted = Some((reply.status, reply.payload.to_vec()));
                 }
@@ -1956,7 +1963,15 @@ async fn quick_loot_destination_management(
     let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let busy_reply = retry().await;
     drop(holder);
-    assert_eq!(busy_reply, Some((CommandStatus::Rejected, Vec::new())));
+    assert_eq!(
+        busy_reply,
+        Some((
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::quick_loot::encode_quick_loot_refusal(
+                oteryn_protocol_oteryn::quick_loot::QuickLootRefusal::Busy,
+            ),
+        ))
+    );
 
     Ok(())
 }
@@ -2050,10 +2065,14 @@ async fn wire_requests(
         if envelope.message_type() == oteryn_protocol_oteryn::MessageType::CommandResult {
             let reply =
                 oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
-            replies.push((
-                reply.status,
-                decode_quick_loot_result(reply.payload).map_err(debug)?,
-            ));
+            let result = if reply.status == CommandStatus::Rejected && !reply.payload.is_empty() {
+                oteryn_protocol_oteryn::quick_loot::decode_quick_loot_refusal(reply.payload)
+                    .map_err(debug)?;
+                QuickLootResult { items: Vec::new() }
+            } else {
+                decode_quick_loot_result(reply.payload).map_err(debug)?
+            };
+            replies.push((reply.status, result));
         }
     }
     Ok(replies)
