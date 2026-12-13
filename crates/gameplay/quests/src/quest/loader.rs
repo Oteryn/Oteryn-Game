@@ -1575,6 +1575,28 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
         assert_eq!(expected.len() - before_roshamuul, 17);
+        let before_lightbearer = expected.len();
+        for suffix in [
+            "lightbearer/all",
+            "lightbearer/basin-0-dwacatra",
+            "lightbearer/basin-1-hero-cave",
+            "lightbearer/basin-2-magician-quarter",
+            "lightbearer/basin-3-morguthis-tomb",
+            "lightbearer/basin-4-drefia",
+            "lightbearer/basin-5-forbidden-lands",
+            "lightbearer/basin-6-formorgar-glacier",
+            "lightbearer/basin-7-hellgate",
+            "lightbearer/basin-8-plains-of-havoc",
+            "lightbearer/basin-9-ramoa",
+            "lightbearer/deed",
+            "lightbearer/entry",
+            "lightbearer/exit",
+            "lightbearer/reward",
+            "lightbearer/torch",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_lightbearer, 16);
         for task in [
             "blue-djinns",
             "green-djinns",

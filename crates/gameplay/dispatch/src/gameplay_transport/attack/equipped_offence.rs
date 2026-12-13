@@ -14,10 +14,14 @@ pub(super) fn attacker_offence(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> EquippedOffence {
-    states
+    let mut offence = states
         .get(runtime, actor, session)
         .map(crate::spell::cast::PlayerSpellState::equipped_offence)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let (life, mana) = super::super::item_spell_augments::world_event_leech(runtime);
+    offence.life_leech = offence.life_leech.saturating_add(life);
+    offence.mana_leech = offence.mana_leech.saturating_add(mana);
+    offence
 }
 
 /// Crystal player.cpp:7448-7458 applies Avatar critical skills to weapon swings.

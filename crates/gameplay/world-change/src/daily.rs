@@ -199,6 +199,8 @@ pub struct DailyWorldChanges {
     pub counter_progress: [[u64; 3]; 9],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    pub lightbearer_active: bool,
+    pub lightbearer_reward_until_ms: i64,
 }
 
 impl DailyWorldChanges {
@@ -265,6 +267,8 @@ impl DailyWorldChanges {
             counter_quest_occurrences: [0; 9],
             counter_progress: [[0; 3]; 9],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
             reset_epoch,
             fury_gates,
             fury_exit,
@@ -422,6 +426,8 @@ mod tests {
                 counter_quest_occurrences: [0; 9],
                 counter_progress: [[0; 3]; 9],
                 shared_used_sources_mask: 0,
+                lightbearer_active: false,
+                lightbearer_reward_until_ms: 0,
             }
         );
         let none = roll([u64::MAX; 9], 5, 12);
