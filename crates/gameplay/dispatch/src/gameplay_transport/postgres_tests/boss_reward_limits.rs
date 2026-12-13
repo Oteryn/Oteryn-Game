@@ -189,7 +189,10 @@ async fn insert_census(
                 (character_id, world_id, death_id, source_game_session_id, source_lease_generation,
                  damage_dealt, damage_received, healing_others, eligible, item_count)
              VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid,
-                     encode($4,'hex')::uuid, 1, $5, $6, $7, $8, 0)",
+                     encode($4,'hex')::uuid,
+                     COALESCE((SELECT character_lease_generation FROM game_durability_reconnect_sessions
+                               WHERE game_session_id=encode($4,'hex')::uuid), 1),
+                     $5, $6, $7, $8, 0)",
         )
         .bind(row.character.as_slice())
         .bind(id(42).as_slice())
