@@ -1,6 +1,8 @@
 // Keyboard-to-movement intent mapping.
 use oteryn_client_domain::movement::StepDir;
-use oteryn_input_actions::{ButtonState, KeyCode, NormalizedInputEvent};
+#[cfg(test)]
+use oteryn_input_actions::KeyCode;
+use oteryn_input_actions::{ButtonState, KeyDirection, NormalizedInputEvent};
 /// Registration marker for each arrow-key default.
 pub fn default_arrow_binding() {}
 #[must_use]
@@ -10,22 +12,16 @@ pub fn arrow_step(events: &[NormalizedInputEvent], diagonal_selected: bool) -> O
             code,
             state: ButtonState::Pressed,
             ..
-        } => match *code {
-            KeyCode::ARROW_UP => Some(StepDir::North),
-            KeyCode::ARROW_RIGHT => Some(StepDir::East),
-            KeyCode::ARROW_DOWN => Some(StepDir::South),
-            KeyCode::ARROW_LEFT => Some(StepDir::West),
-            code => match code.get() {
-                96 => Some(StepDir::North),
-                94 => Some(StepDir::East),
-                90 => Some(StepDir::South),
-                92 => Some(StepDir::West),
-                95 if diagonal_selected => Some(StepDir::NorthWest),
-                97 if diagonal_selected => Some(StepDir::NorthEast),
-                89 if diagonal_selected => Some(StepDir::SouthWest),
-                91 if diagonal_selected => Some(StepDir::SouthEast),
-                _ => None,
-            },
+        } => match code.direction()? {
+            KeyDirection::Up => Some(StepDir::North),
+            KeyDirection::Right => Some(StepDir::East),
+            KeyDirection::Down => Some(StepDir::South),
+            KeyDirection::Left => Some(StepDir::West),
+            KeyDirection::UpLeft if diagonal_selected => Some(StepDir::NorthWest),
+            KeyDirection::UpRight if diagonal_selected => Some(StepDir::NorthEast),
+            KeyDirection::DownLeft if diagonal_selected => Some(StepDir::SouthWest),
+            KeyDirection::DownRight if diagonal_selected => Some(StepDir::SouthEast),
+            _ => None,
         },
         _ => None,
     })

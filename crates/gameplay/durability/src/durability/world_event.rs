@@ -110,7 +110,7 @@ fn announcement(base: String, seasonal: &[String]) -> String {
             "autumn_vintage" => "Annual Autumn Vintage",
             _ => continue,
         };
-        parts.push(format!("{name} is active."));
+        parts.push(format!("{name}."));
     }
     parts.join(" ")
 }

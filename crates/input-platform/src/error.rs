@@ -5,8 +5,8 @@ use std::fmt::{self, Display, Formatter};
 /// Privacy-safe adapter failures.
 ///
 /// Raw native key codes, device identifiers, window handles and text contents are intentionally
-/// absent from every variant and formatted message. Unsupported keys and buttons are not errors:
-/// they normalize to a merged `DeviceLost` reset so they cannot strand held input.
+/// absent from every variant and formatted message. Unmapped keys are ignored. Invalid mapped
+/// key codes and unsupported mouse buttons emit `DeviceLost` to clear held input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputPlatformError {
     /// A floating-point platform value was not finite.

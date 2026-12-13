@@ -401,6 +401,7 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen { task: "TK-W19" },
         calls: &[
             ("gameplay_transport/cosmetic_item_use.rs", 1),
+            ("gameplay_transport/creature_push.rs", 1),
             // Ground dispensers and map-base cask minting both require the ground owner proof.
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),

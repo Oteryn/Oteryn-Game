@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared by node boot and the full-stack qualification runner.
 set +x
-readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly GAME_PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_ref() {
