@@ -117,6 +117,69 @@ pub(crate) async fn grant_content_outfit_targets(
     Ok(granted)
 }
 
+impl crate::durability::DurabilityRoot {
+    /// Publish the base outfit to the fenced physical damage roster in one commit.
+    /// Existing entitlements retain their original receipt on death replay.
+    pub async fn grant_native_death_outfit(
+        &self,
+        authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+        outfit: &str,
+        recipients: &[crate::durability::account_achievement::BossDeathAchievementRecipient],
+        native: &NativeGameplayState,
+    ) -> Result<(), DurabilityError> {
+        use crate::durability::{
+            account_achievement::{boss_earning_account, qualify_boss_recipient},
+            character_authority::assert_recovery_fence,
+            character_progression::assert_runtime_scope_fence,
+            db::{begin_semantic_transaction, commit_semantic_transaction,
+                lock_admission_relations},
+        };
+
+        let reward = oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward {
+            outfit: outfit.into(),
+            addons: 0,
+            sex: None,
+        };
+        if !outfit_compatible(native, &reward) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        let mut recipients = recipients.to_vec();
+        recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
+        let mut context = (native, reward);
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+            Box::pin(async move {
+                let (native, reward) = context;
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                let scope = death.runtime_scope();
+                let generation = death.scope_ownership_generation();
+                if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                    return Err(DurabilityError::CommitRejected);
+                }
+                // Fence Character roots first, then acquire account locks in account order.
+                let mut accounts = std::collections::BTreeMap::new();
+                for recipient in recipients {
+                    if qualify_boss_recipient(&mut tx, &node, scope, generation, recipient).await? {
+                        let account = boss_earning_account(&mut tx, recipient).await?
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        accounts.entry(account).or_insert(recipient.character_id);
+                    }
+                }
+                let occurrence = death.native_bytes();
+                for character in accounts.into_values() {
+                    grant_content_outfit(&mut tx, character, &occurrence, reward, native).await?;
+                }
+                commit_semantic_transaction(tx, deadline).await
+            })
+        }).await
+    }
+}
+
 /// The canonical mapping was checked against the current native generation before
 /// entering this transaction. All selected bits and the base share the quest receipt.
 
