@@ -594,17 +594,13 @@ enum JournalCue {
         secondary: u16,
     },
     ItemEffect(u16),
-    SpellDamage {
-        target: ExactActorRef,
-        value: std::num::NonZeroU64,
-        element: DamageElement,
-    },
     Cast {
         cue: Cue,
         target: ExactActorRef,
         emission: u32,
     },
 }
+
 impl SoundPublisher {
     /// Channel outbox ownership does not change when its caster enters a House
     /// before the publisher drains the committed events.
@@ -616,21 +612,6 @@ impl SoundPublisher {
         cue: u16,
         secondary: u16,
     ) {
-        self.append(
-            runtime,
-            actor,
-            position,
-            JournalCue::Sound { cue, secondary },
-        );
-    }
-
-    fn append(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        position: MovementLocalPosition,
-        kind: JournalCue,
-    ) {
         let Ok(binding) = context(runtime) else {
             return;
         };
@@ -639,17 +620,14 @@ impl SoundPublisher {
             self.ambient.clear();
             self.binding = Some(binding);
         }
-        let kind = match kind {
-            JournalCue::Sound {
-                cue: 0,
-                secondary: 0,
-            } => return,
-            JournalCue::Sound { cue: 0, secondary } => JournalCue::Sound {
-                cue: secondary,
-                secondary: 0,
-            },
-            kind => kind,
+        let (cue, secondary) = if cue == 0 {
+            (secondary, 0)
+        } else {
+            (cue, secondary)
         };
+        if cue == 0 {
+            return;
+        }
         let Some(revision) = self.revision.checked_add(1) else {
             return;
         };
@@ -658,7 +636,7 @@ impl SoundPublisher {
             revision,
             actor,
             position,
-            kind,
+            kind: JournalCue::Sound { cue, secondary },
             creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
             private: false,
             house_scope: None,
@@ -676,33 +654,12 @@ impl SoundPublisher {
             return;
         }
         let before = self.revision;
-        self.append(runtime, actor, position, JournalCue::ItemEffect(cue));
+        self.record(runtime, actor, position, cue, 0);
         if self.revision != before
             && let Some(entry) = self.sounds.back_mut()
         {
+            entry.kind = JournalCue::ItemEffect(cue);
             entry.private = private;
-        }
-    }
-
-    pub(super) fn record_spell_damage(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        attacker: ExactActorRef,
-        target: ExactActorRef,
-        value: std::num::NonZeroU64,
-        element: DamageElement,
-    ) {
-        if let Ok(position) = runtime.read_actor_position(target) {
-            self.append(
-                runtime,
-                attacker,
-                position.position(),
-                JournalCue::SpellDamage {
-                    target,
-                    value,
-                    element,
-                },
-            );
         }
     }
     /// Crystal 201189f `data-global/scripts/actions/other/fish_tank.lua:3-5` emits at
@@ -948,38 +905,6 @@ impl SoundPublisher {
                     };
                     (emission, kind)
                 }
-                JournalCue::SpellDamage {
-                    target,
-                    value,
-                    element: DamageElement::Energy,
-                } if sound.actor == actor || target == actor => {
-                    let reference = |actor: ExactActorRef| {
-                        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-                            identity: actor.placement_identity(),
-                            generation: actor.actor_local_generation(),
-                        }
-                    };
-                    let attacker = (sound.actor == actor).then(|| reference(sound.actor));
-                    (
-                        1,
-                        PresentationEventKind::ValueText {
-                            kind: if sound.actor == actor {
-                                PresentationValueKind::DamageDealt
-                            } else {
-                                PresentationValueKind::DamageReceived
-                            },
-                            position,
-                            target: reference(target),
-                            attacker,
-                            primary: PresentationValue {
-                                value: value.get(),
-                                color: PresentationColor::Purple,
-                            },
-                            secondary: None,
-                        },
-                    )
-                }
-                JournalCue::SpellDamage { .. } => continue,
             };
             if last_revision != Some(sound.revision) {
                 decision += 1;

@@ -37,8 +37,8 @@ use oteryn_protocol_oteryn::{
 
 use std::time::Duration;
 
-pub(super) const RUNTIME_STAFF_ACCESS: u8 = 17;
-pub(super) const NAMED_SUMMON: u8 = 254;
+pub(super) const RUNTIME_STAFF_ACCESS: u8 = 21;
+pub(super) const NAMED_SUMMON: u8 = 250;
 
 pub(super) const UNSAVED_PARTY_CASE: u8 = 18;
 
