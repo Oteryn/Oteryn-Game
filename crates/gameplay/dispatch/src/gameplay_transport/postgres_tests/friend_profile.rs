@@ -10,7 +10,8 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::cyclopedia_character::{
-    Badge, CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, profile,
+    Badge, CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, CharacterTab,
+    profile,
 };
 
 #[test]
@@ -103,12 +104,28 @@ fn cyclopedia_profile_recognizes_accepted_friends_without_vip_postgres() -> Test
                 .execute(&h.pool)
                 .await?;
             let command = admitted.continuity.next_command_id;
-            let (status, reply) = exchange(&owner, &mut admitted, command, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &request).await?;
+            let (status, accepted) = exchange(&owner, &mut admitted, command, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &request).await?;
             assert_eq!(status, CommandStatus::Accepted, "accepted friendship");
-            let reply = profile::Profile::decode(&reply).map_err(debug)?;
+            let reply = profile::Profile::decode(&accepted).map_err(debug)?;
             assert_eq!(reply.character, peer);
             assert_eq!(reply.name, peer_name);
             assert_eq!(reply.badges, [badge]);
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &request).await?,
+                (CommandStatus::DuplicateReplay, accepted),
+                "a retried friend profile replays the retained profile",
+            );
+
+            let mut stats = vec![CharacterTab::GeneralStats as u8, 0, 0, 1];
+            stats.extend_from_slice(&peer);
+            let command = admitted.continuity.next_command_id;
+            let (status, _) = exchange(&owner, &mut admitted, command, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &stats).await?;
+            assert_eq!(status, CommandStatus::Rejected, "friendship does not open other tabs");
+            assert_eq!(
+                exchange(&owner, &mut admitted, command, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &stats).await?,
+                (CommandStatus::DuplicateReplay, Vec::new()),
+                "a retried non-profile tab for a friend without VIP consent stays refused",
+            );
 
             sqlx::query(
                 "INSERT INTO game_account_badge_visibility(account_id,badge,is_public)

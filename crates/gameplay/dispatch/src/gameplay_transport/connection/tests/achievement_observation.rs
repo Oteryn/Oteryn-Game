@@ -87,6 +87,7 @@ impl FreshAdmissionAuthority for FactsAuthority {
         &self,
         _: AdmittedSession,
         _: Option<[u8; 16]>,
+        _: bool,
         _: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, crate::durability::DurabilityError> {
         // A committed USE does not depend on the live read authority.

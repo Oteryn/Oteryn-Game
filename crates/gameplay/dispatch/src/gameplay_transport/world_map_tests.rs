@@ -190,6 +190,11 @@ fn bundle_bytes(
         id,
         terrain: None,
     };
+    // Only a World that places the exercise dummy catalogues it: every other fixture keeps the
+    // bundle bytes (and so the booted catalogue and seeded wire recordings) it had before.
+    let exercise_dummy = tiles
+        .iter()
+        .any(|(_, items)| items.iter().any(|item| item.palette == EXERCISE_DUMMY - 1));
     // Sectors ascend by (floor, sy, sx).
     let mut sectors: BTreeMap<(i8, u16, u16), Vec<Tile>> = BTreeMap::new();
     for (pos, items) in tiles {
@@ -242,7 +247,7 @@ fn bundle_bytes(
             max_y: 127,
             floors,
         },
-        palette: vec![
+        palette: [
             terrain("terrain:grass", GRASS, TerrainKind::Ground),
             terrain("terrain:wall", WALL, TerrainKind::Wall),
             terrain("terrain:roof", ROOF, TerrainKind::Roof),
@@ -252,8 +257,10 @@ fn bundle_bytes(
             plain("item:table", TABLE),
             plain("item:bag", BAG),
             plain("item:pillar", PILLAR),
-            plain("oteryn:item.tibia.i28558", EXERCISE_DUMMY),
-        ],
+        ]
+        .into_iter()
+        .chain(exercise_dummy.then(|| plain("oteryn:item.tibia.i28558", EXERCISE_DUMMY)))
+        .collect(),
         draft_areas: Vec::new(),
         skipped_provisional_keys: Vec::new(),
         dropped_teleports: Vec::new(),
