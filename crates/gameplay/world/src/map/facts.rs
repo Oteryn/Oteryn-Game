@@ -444,6 +444,9 @@ impl BundleFacts {
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
         // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
+        let light_period_items =
+            oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()
+                .map_err(|error| LoadError::Bundle(oteryn_world_bundle::Error::Format(error)))?;
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
             167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
@@ -455,6 +458,7 @@ impl BundleFacts {
         ]
         .into_iter()
         .chain(6594..=6608)
+        .chain(light_period_items.iter().map(|item| item.appearance))
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
             movement_solidities.insert(id, definition.solid.unwrap_or(true));

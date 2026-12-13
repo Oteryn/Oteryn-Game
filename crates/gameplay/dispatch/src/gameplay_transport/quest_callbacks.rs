@@ -521,9 +521,10 @@ fn shared_added_source(
         || callback.selector.appearance != Some(appearance)
         || callback.selector.unique.is_some()
         || callback.selector.action.is_some()
-        || !(oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
-            .iter()
-            .any(|expected| expected == callback)
+        || !(world_callbacks::light_period::owns(callback)
+            || oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
+                .iter()
+                .any(|expected| expected == callback)
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
@@ -595,6 +596,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
         return shared_added_source(map, callback, key).is_some();
+    }
+    if world_callbacks::light_period::owns(callback) {
+        return false;
     }
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
