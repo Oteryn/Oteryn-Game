@@ -10,6 +10,18 @@ import pytest
 import scenarios
 
 
+GAME_PG = "a" * 64
+TOOLBOX = "b" * 64
+
+
+@pytest.mark.parametrize("identity", ["ofs-test/platform-pg", "ofs-other/game-pg"])
+def test_compose_fault_target_rejects_platform_pg_and_other_projects(monkeypatch, identity):
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "ofs-test")
+    monkeypatch.setattr(scenarios, "run", lambda *_args: identity)
+    with pytest.raises(scenarios.Failure, match="is not this Compose project's game-pg"):
+        scenarios.compose_service(GAME_PG, "game-pg")
+
+
 def test_socket_probe_sends_operation_and_reads_node_refusal(tmp_path):
     path = str(tmp_path / "control.sock")
     with (
@@ -32,12 +44,12 @@ def test_socket_probe_sends_operation_and_reads_node_refusal(tmp_path):
 def test_probe_requires_node_deadline_marker_for_eof(monkeypatch, tmp_path):
     stack = scenarios.Stack.__new__(scenarios.Stack)
     stack.log = tmp_path / "node.log"
-    stack.socket = str(tmp_path / "control.sock")
+    stack.toolbox = TOOLBOX
     stack.log.write_text(scenarios.DEADLINE_MARKER + "\n")
 
     monkeypatch.setattr(scenarios, "run", lambda *_args: "eof")
     with pytest.raises(scenarios.Failure, match="without the command deadline marker"):
-        stack.probe(scenarios.ANCHOR, monotonic() + 5)
+        stack.probe(scenarios.ANCHOR, monotonic() + 0.05)
 
     def deadline_reply(*_args):
         with stack.log.open("a") as log:
@@ -50,7 +62,8 @@ def test_probe_requires_node_deadline_marker_for_eof(monkeypatch, tmp_path):
 
 def test_half_open_removes_drop_rule_after_failed_outage_assertion(monkeypatch):
     stack = scenarios.Stack.__new__(scenarios.Stack)
-    stack.container = "full-stack-e2e-one-game-postgres"
+    stack.container = GAME_PG
+    stack.toolbox = TOOLBOX
     stack.drop_rule = ["OUTPUT", "-j", "DROP"]
     calls = []
 
@@ -61,7 +74,7 @@ def test_half_open_removes_drop_rule_after_failed_outage_assertion(monkeypatch):
     )
     monkeypatch.setattr(scenarios, "run", lambda command, *_args: calls.append(command))
     monkeypatch.setattr(
-        scenarios, "remove_drop_rules", lambda container: calls.append(container)
+        scenarios, "remove_drop_rules", lambda container, toolbox: calls.append((container, toolbox))
     )
 
     with pytest.raises(
@@ -69,8 +82,8 @@ def test_half_open_removes_drop_rule_after_failed_outage_assertion(monkeypatch):
     ):
         stack.half_open(browser=None)
     assert calls == [
-        [*scenarios.FIREWALL, "-I", *stack.drop_rule],
-        stack.container,
+        [*scenarios.firewall_command(TOOLBOX), "-I", *stack.drop_rule],
+        (stack.container, TOOLBOX),
     ]
 
 
@@ -119,7 +132,7 @@ def test_recovery_rejects_an_unreceipted_character_root(monkeypatch):
 
 
 def test_drop_cleanup_retries_and_removes_all_rules_for_only_this_run(monkeypatch):
-    container = "full-stack-e2e-one-game-postgres"
+    container = GAME_PG
     tag = scenarios.drop_tag(container)
     owned = ["OUTPUT", "-m", "comment", "--comment", tag, "-j", "DROP"]
     unrelated = [*owned[:4], tag + "-other", *owned[5:]]
@@ -127,7 +140,7 @@ def test_drop_cleanup_retries_and_removes_all_rules_for_only_this_run(monkeypatc
     commands = []
 
     def firewall(command, **_kwargs):
-        action, *rule = command[len(scenarios.FIREWALL) :]
+        action, *rule = command[len(scenarios.firewall_command(TOOLBOX)) :]
         commands.append(action)
         if action == "-S":
             listing = "\n".join(shlex.join(["-A", *entry]) for entry in rules)
@@ -142,7 +155,7 @@ def test_drop_cleanup_retries_and_removes_all_rules_for_only_this_run(monkeypatc
 
     monkeypatch.setattr(scenarios.subprocess, "run", firewall)
     monkeypatch.setattr(scenarios, "sleep", lambda _seconds: None)
-    scenarios.remove_drop_rules(container)
+    scenarios.remove_drop_rules(container, TOOLBOX)
     assert rules == [unrelated]
     assert commands.count("-D") == 3
     assert commands.count("-C") == 2
@@ -152,7 +165,7 @@ def test_drop_cleanup_retries_and_removes_all_rules_for_only_this_run(monkeypatc
 def test_drop_cleanup_fails_within_bound_if_removal_cannot_be_verified(
     monkeypatch, listing_available
 ):
-    container = "full-stack-e2e-one-game-postgres"
+    container = GAME_PG
     tag = scenarios.drop_tag(container)
     now = 0
     commands = []
@@ -162,7 +175,7 @@ def test_drop_cleanup_fails_within_bound_if_removal_cannot_be_verified(
         now += seconds
 
     def firewall(command, **kwargs):
-        action = command[len(scenarios.FIREWALL)]
+        action = command[len(scenarios.firewall_command(TOOLBOX))]
         commands.append(action)
         assert 0 < kwargs["timeout"] <= 1
         if action == "-S" and listing_available:
@@ -175,7 +188,7 @@ def test_drop_cleanup_fails_within_bound_if_removal_cannot_be_verified(
     monkeypatch.setattr(scenarios, "sleep", sleep)
     monkeypatch.setattr(scenarios.subprocess, "run", firewall)
     with pytest.raises(scenarios.Failure, match="could not verify removal"):
-        scenarios.remove_drop_rules(container)
+        scenarios.remove_drop_rules(container, TOOLBOX)
     assert now == scenarios.DROP_CLEANUP_SECONDS
     assert commands.count("-S") > 1
     assert ("-C" in commands) == listing_available

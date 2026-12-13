@@ -682,6 +682,11 @@ async fn settle_loot(
                 boss.clone(),
             )
             .await
+    } else if let Some(receipt) = corpse_candidate
+        .confirmed_receipt(Some(top_damage_character_id))
+        .map_err(CombatDeathRewardLootError::Corpse)?
+    {
+        Ok(ItemMintOutcome::AlreadyCommitted(receipt.clone()))
     } else {
         session
             .root
@@ -729,11 +734,24 @@ async fn settle_loot(
             .freeze_corpse_loot_mint(session.authority, session.node, request)
             .await
             .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?;
-        let outcome = session
-            .root
-            .commit_corpse_loot_mint(permit, session.authority, session.node, &mut candidate)
-            .await
-            .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?;
+        let outcome = match candidate
+            .confirmed_receipt(None)
+            .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?
+        {
+            Some(receipt) => Ok(ItemMintOutcome::AlreadyCommitted(receipt.clone())),
+            None => {
+                session
+                    .root
+                    .commit_corpse_loot_mint(
+                        permit,
+                        session.authority,
+                        session.node,
+                        &mut candidate,
+                    )
+                    .await
+            }
+        }
+        .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?;
         let mint = committed(outcome);
         committed_loot.push((mint.clone(), entry.item.clone(), entry.quantity));
         entries.push(mint);

@@ -80,39 +80,58 @@ pub async fn admit_detailed_optimized_wrapped<S: oteryn_session::SessionStream>(
     optimized: bool,
     wrap: impl FnOnce(TcpTlsStream) -> S,
 ) -> Result<Session<S>, Option<AdmissionRefusalInfo>> {
-    let addresses = resolve(host, port).await;
-    let stream = connect_any_optimized(&addresses, server_name, root, optimized)
+    let stream = connect_routed(host, port, server_name, root, optimized)
         .await
         .ok_or(None)?;
     Session::admit(wrap(stream), admission)
         .await
-        .map_err(|error| match error {
-            SessionError::ChannelFull { code } => Some(AdmissionRefusalInfo {
-                code,
-                queue: None,
-                channel_full: true,
-                premium_trigger: None,
-            }),
-            SessionError::PremiumRequired(trigger) => Some(AdmissionRefusalInfo {
-                code: oteryn_session::FoundationProtocolError::AdmissionPremiumRequired.code(),
-                queue: None,
-                channel_full: false,
-                premium_trigger: Some(trigger),
-            }),
-            SessionError::AdmissionRefused { code } => Some(AdmissionRefusalInfo {
-                code,
-                queue: None,
-                channel_full: false,
-                premium_trigger: None,
-            }),
-            SessionError::AdmissionQueued { code, queue } => Some(AdmissionRefusalInfo {
-                code,
-                queue: Some(queue),
-                channel_full: false,
-                premium_trigger: None,
-            }),
-            _ => None,
-        })
+        .map_err(|error| refusal_info(&error))
+}
+
+/// The routed endpoint's first address that completes TCP connect and the TLS handshake;
+/// `None` when the lookup, every connect or every handshake fails.
+pub async fn connect_routed(
+    host: &str,
+    port: u16,
+    server_name: &str,
+    root: &CertificateDer<'static>,
+    optimized: bool,
+) -> Option<TcpTlsStream> {
+    let addresses = resolve(host, port).await;
+    connect_any_optimized(&addresses, server_name, root, optimized).await
+}
+
+/// The validated server refusal an admission failure carries; `None` for every other failure
+/// (I/O, close, timeout, a server `ProtocolError` after acceptance, a malformed join).
+#[must_use]
+pub fn refusal_info(error: &SessionError) -> Option<AdmissionRefusalInfo> {
+    match error {
+        SessionError::ChannelFull { code } => Some(AdmissionRefusalInfo {
+            code: *code,
+            queue: None,
+            channel_full: true,
+            premium_trigger: None,
+        }),
+        SessionError::PremiumRequired(trigger) => Some(AdmissionRefusalInfo {
+            code: oteryn_session::FoundationProtocolError::AdmissionPremiumRequired.code(),
+            queue: None,
+            channel_full: false,
+            premium_trigger: Some(*trigger),
+        }),
+        SessionError::AdmissionRefused { code } => Some(AdmissionRefusalInfo {
+            code: *code,
+            queue: None,
+            channel_full: false,
+            premium_trigger: None,
+        }),
+        SessionError::AdmissionQueued { code, queue } => Some(AdmissionRefusalInfo {
+            code: *code,
+            queue: Some(*queue),
+            channel_full: false,
+            premium_trigger: None,
+        }),
+        _ => None,
+    }
 }
 
 /// Every address of the routed endpoint, in resolver order; empty when the lookup fails.

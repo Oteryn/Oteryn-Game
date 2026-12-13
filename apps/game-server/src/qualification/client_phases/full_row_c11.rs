@@ -18,6 +18,7 @@
 use super::full_row_c01::admission_error;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use std::collections::BTreeSet;
 
 const ACTIONS: &[&str] = &[
@@ -439,9 +440,17 @@ async fn admitted_vocation(client: &mut DevClientSession) -> TestResult<(u8, u32
     if reply.status != CommandStatus::Accepted || reply.payload.first() != Some(&1) {
         return Err(format!("step=player-monk-choice observed={reply:?} need=admitted-vocation-and-level").into());
     }
-    let vocation = general_stats::validate(&reply.payload, general_stats::selected(client))?
-        .ok_or("step=player-monk-choice observed=vocation-extension-missing")?;
-    Ok((vocation, u32::from_le_bytes(reply.payload[9..13].try_into()?)))
+    decode_admitted_vocation(&reply, client.selected_capabilities())
+}
+
+fn decode_admitted_vocation(
+    reply: &GatedCommandResult,
+    selected_capabilities: &[u32],
+) -> TestResult<(u8, u32)> {
+    let (stats, vocation) = general_stats::decode_live(reply, selected_capabilities)
+        .ok_or("step=player-monk-choice observed=invalid-negotiated-GeneralStats")?;
+    let vocation = vocation.ok_or("step=player-monk-choice observed=vocation-extension-missing")?;
+    Ok((vocation, stats.level))
 }
 
 fn monk_path(vocation: u8, level: u32) -> Option<bool> {
@@ -474,6 +483,38 @@ fn spender_precondition(actual: u32, expected: u32) -> bool { actual == expected
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c11_reads_admitted_vocation_with_negotiated_movement_speed() -> TestResult {
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+            CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1, GeneralStats, MovementSpeed, TabExtension,
+            TabView, vocation_id,
+        };
+        let vocation = vocation_id("monk").ok_or("Monk vocation")?;
+        let mut payload = TabView::GeneralStats(GeneralStats { level: 8, ..Default::default() })
+            .encode_extended(&TabExtension {
+                vocation_id: Some(vocation),
+                ..Default::default()
+            })
+            .map_err(|_| "GeneralStats encoding")?;
+        MovementSpeed::encode_suffix(Some(MovementSpeed { current: 220, base: 220 }), &mut payload);
+        let mut reply = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        };
+        let capabilities = [
+            CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+            CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+        ];
+        assert_eq!(decode_admitted_vocation(&reply, &capabilities)?, (vocation, 8));
+        assert!(decode_admitted_vocation(&reply, &capabilities[..1]).is_err());
+        reply.payload.pop();
+        assert!(decode_admitted_vocation(&reply, &capabilities).is_err());
+        Ok(())
+    }
 
     #[test]
     fn second_review_c11_rejects_false_evidence() {

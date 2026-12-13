@@ -57,15 +57,27 @@ impl SessionAppearance {
         candidate.select_hirelings(channel);
         let visible = staged_view.appearance_actors(self.forge);
         let mut player_refs = candidate.players(&visible);
-        let observation = authority
-            .appearance_observation_projected_result(
-                actor,
-                admitted.game_session_id,
-                candidate.empty_outfit,
-                player_refs.clone(),
-                periodic,
-            )
-            .await;
+        let observation = authority.appearance_observation_projected_result(
+            actor,
+            admitted.game_session_id,
+            candidate.empty_outfit,
+            player_refs.clone(),
+            periodic,
+        );
+        let observation = if moved {
+            // Leave half the remaining movement window for publishing the committed step.
+            // A read still in flight can use the same cached bindings as a busy checkout.
+            let now = tokio::time::Instant::now();
+            let deadline = crate::gameplay_transport::operation_deadline(
+                crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            );
+            let deadline = now + deadline.saturating_duration_since(now) / 2;
+            tokio::time::timeout_at(deadline, observation)
+                .await
+                .unwrap_or(Err(HolderBusy))
+        } else {
+            observation.await
+        };
         let observation = match observation {
             Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
                 // The movement already committed. Publish the new position using the

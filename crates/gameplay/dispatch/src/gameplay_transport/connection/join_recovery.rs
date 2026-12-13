@@ -60,6 +60,7 @@ pub(in crate::gameplay_transport) struct JoinRecovery {
         std::sync::Mutex<Option<super::fast_reconnect_exchange::AcceptanceReplay>>,
     fresh_selection: std::sync::Mutex<Option<SelectedCapabilities>>,
     pending: std::sync::Mutex<Option<Box<UnpublishedJoin>>>,
+    holder_preference: std::sync::Mutex<Option<crate::durability::ForegroundDemand>>,
     published: std::sync::atomic::AtomicBool,
     failed: std::sync::atomic::AtomicBool,
     name: std::sync::Mutex<
@@ -87,6 +88,20 @@ impl JoinRecovery {
     pub(in crate::gameplay_transport) fn published(&self) -> bool {
         self.published.load(std::sync::atomic::Ordering::Relaxed)
     }
+}
+
+/// Keep the connection's foreground preference until its initial snapshot is published.
+pub(in crate::gameplay_transport) fn retain_holder_preference(
+    preference: crate::durability::ForegroundDemand,
+) {
+    let _ = JOIN_RECOVERY.try_with(|join| {
+        if !join.published()
+            && let Ok(mut held) = join.holder_preference.lock()
+            && held.is_none()
+        {
+            *held = Some(preference);
+        }
+    });
 }
 
 pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {
@@ -221,6 +236,9 @@ pub(super) fn join_published() {
             .store(true, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut pending) = join.pending.lock() {
             *pending = None;
+        }
+        if let Ok(mut preference) = join.holder_preference.lock() {
+            *preference = None;
         }
     });
 }
