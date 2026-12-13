@@ -193,6 +193,24 @@ async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
     };
     let keys = vec![(*first).to_owned(), (*second).to_owned()];
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    open_fixture_auctions(
+        &mut database,
+        &clients.world,
+        &clients.channel,
+        &keys,
+        &[*first_rent, *second_rent],
+    )
+    .await?;
+    Ok(keys)
+}
+
+async fn open_fixture_auctions(
+    database: &mut sqlx::PgConnection,
+    world: &[u8; 16],
+    channel: &[u8; 16],
+    keys: &[String],
+    rents: &[i64],
+) -> TestResult {
     let mut tx = database.begin().await?;
     // One hour is the existing PG fixture's observation window. The fixture is
     // initialized after activation so the query sees the exact live digest.
@@ -205,24 +223,29 @@ async fn prepare_open_auctions(clients: &SeamClients<'_>) -> TestResult<Vec<Stri
              INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
              SELECT a.world_id,h.key,'private_house',2,h.rent,a.server_artifact_digest
              FROM activation a CROSS JOIN unnest($3::text[],$4::bigint[]) AS h(key,rent)
-             ON CONFLICT(world_id,house_key) DO NOTHING
+             ON CONFLICT(world_id,house_key) DO UPDATE
+               SET state=2, revision=game_house_properties.revision+1
+               WHERE game_house_properties.state=1
+                 AND game_house_properties.kind=EXCLUDED.kind
+                 AND game_house_properties.content_digest=EXCLUDED.content_digest
              RETURNING world_id,house_key,rent_gold,ownership_generation
          ), anchors AS (
              INSERT INTO game_house_ownership(world_id,house_key,ownership_revision,acquisition_receipt_ref)
              SELECT world_id,house_key,ownership_generation,game_character_uuid_v7() FROM properties
+             ON CONFLICT(world_id,house_key) DO NOTHING
          )
          INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at)
          SELECT game_character_uuid_v7(),world_id,house_key,rent_gold,statement_timestamp()+interval '1 hour'
            FROM properties",
     )
-    .bind(clients.world.as_slice())
-    .bind(clients.channel.as_slice())
-    .bind(&keys)
-    .bind([*first_rent, *second_rent].as_slice())
+    .bind(world.as_slice())
+    .bind(channel.as_slice())
+    .bind(keys)
+    .bind(rents)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(keys)
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -377,6 +400,84 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn w18_fixture_opens_auction_for_boot_admitted_vacant_property() -> TestResult {
+        use crate::bestiary_postgres_harness::{self as fixture, Harness};
+
+        let Some(admin) = fixture::configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || -> Result<(), String> {
+                fixture::runtime().map_err(fixture::debug)?.block_on(async {
+                    let h = Harness::create(admin, "w18_open_auctions", false).await?;
+                    let result: TestResult = async {
+                        let world = fixture::id(fixture::WORLD);
+                        let channel = fixture::id(fixture::CHANNEL);
+                        let digest = [1_u8; 32];
+                        sqlx::query(
+                            "INSERT INTO game_control_scope_grants VALUES
+                             (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+                        )
+                        .bind(world.as_slice())
+                        .bind(channel.as_slice())
+                        .execute(&h.pool)
+                        .await?;
+                        sqlx::query(
+                            "SELECT game_content_record_activation(
+                                encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $3, $3)",
+                        )
+                        .bind(world.as_slice())
+                        .bind(channel.as_slice())
+                        .bind(digest.as_slice())
+                        .execute(&h.pool)
+                        .await?;
+                        let keys = ["oteryn:content.house.alai_flats_flat_01".into(),
+                                    "oteryn:content.house.alai_flats_flat_02".into()];
+                        let rents = [100_i64, 200];
+                        sqlx::query(
+                            "WITH admitted AS (
+                                 INSERT INTO game_house_properties
+                                    (world_id,house_key,kind,rent_gold,content_digest)
+                                 VALUES (encode($1,'hex')::uuid,$2,'private_house',$3,$4)
+                                 RETURNING world_id,house_key,ownership_generation
+                             )
+                             INSERT INTO game_house_ownership
+                                (world_id,house_key,ownership_revision,acquisition_receipt_ref)
+                             SELECT world_id,house_key,ownership_generation,game_character_uuid_v7()
+                             FROM admitted",
+                        )
+                        .bind(world.as_slice())
+                        .bind(&keys[0])
+                        .bind(rents[0])
+                        .bind(digest.as_slice())
+                        .execute(&h.pool)
+                        .await?;
+                        let mut connection = h.pool.acquire().await?;
+                        open_fixture_auctions(&mut connection, &world, &channel, &keys, &rents).await?;
+                        let open_keys: Vec<String> = sqlx::query_scalar(
+                            "SELECT p.house_key FROM game_house_properties p
+                             JOIN game_house_auctions a USING (world_id, house_key)
+                             WHERE world_id=encode($1,'hex')::uuid AND p.state=2
+                               AND NOT a.settled AND a.ends_at > statement_timestamp()
+                             ORDER BY p.house_key",
+                        )
+                        .bind(world.as_slice())
+                        .fetch_all(&mut *connection)
+                        .await?;
+                        assert_eq!(open_keys, keys);
+                        Ok(())
+                    }.await;
+                    h.cleanup().await?;
+                    result
+                }).map_err(fixture::debug)
+            })?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            .map_err(Into::into)
+    }
 
     #[test]
     fn journey_regression_rejects_ended_housing_auctions() {
