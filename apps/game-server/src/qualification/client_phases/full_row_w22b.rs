@@ -17,6 +17,7 @@
 //! 7. Logout, make a fresh admission, and re-query Prey, charms, stamina, and modifier status;
 //!    require the committed selections/timers and prior loot custody to survive the new session.
 
+use super::full_row_w22a::HUNTER;
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
@@ -126,7 +127,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let spawns = &metadata.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_character(clients, 0xd2, 1).await?;
+    let mut client = connect_character(clients, 0xd2, HUNTER).await?;
 
     let mut selected = None;
     let step1 = async {
@@ -150,7 +151,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let mut looted = false;
     let step2 = async {
-        let count = hunt_rat(&mut client, world, spawns).await?;
+        let count = hunt_rat(&mut client, clients, world, spawns).await?;
         let after = prey_request(&mut client, &prey::Request::Query).await?;
         let (id, epoch, seconds) = selected.ok_or("step 1 produced no selected prey state")?;
         let slot = after.slots.iter().find(|slot| {
@@ -181,7 +182,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }).ok_or_else(|| format!("daily boost selects {key}; pinned creature display name absent"))?;
         super::full_row_w22a::travel_to_named_spawn(&mut client, world, spawns, &key, name).await
             .map_err(|error| format!("daily boost selects {key}; authored spawn route failed: {error}"))?;
-        let entries = super::full_row_w22a::kill_and_open(&mut client, name).await?;
+        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, &key, name).await?;
         super::full_row_w22a::move_loot(&mut client, &entries).await?;
         let count = entries.len();
         looted |= count > 0;
@@ -220,7 +221,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 unlock.outcome, assign.outcome
             ).into());
         }
-        let count = hunt_rat(&mut client, world, spawns).await?;
+        let count = hunt_rat(&mut client, clients, world, spawns).await?;
         looted |= count > 0;
         evidence(&format!("W22B_LOOT gut corpse_entries={count}"));
         Err(modifier_gap("Gut", count).into())
@@ -240,7 +241,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
             let timer = wealth_timer(&mut client).await?
                 .ok_or("Wealth Duplex USE did not expose an active online timer")?;
-            let count = hunt_rat(&mut client, world, spawns).await?;
+            let count = hunt_rat(&mut client, clients, world, spawns).await?;
             looted |= count > 0;
         evidence(&format!("W22B_LOOT wealth_duplex active_ms={} corpse_entries={count}", timer));
             Err(modifier_gap("Wealth Duplex", count).into())
@@ -250,7 +251,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.blocked(5, "starter carries no Wealth Duplex (oteryn:item.tibia.i36727); need a player acquisition route");
     }
 
-    let step6 = async { let stamina = stamina(&mut client).await?; let count = hunt_rat(&mut client, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
+    let step6 = async { let stamina = stamina(&mut client).await?; let count = hunt_rat(&mut client, clients, world, spawns).await?; if stamina > 840 { return Err(format!("low-stamina kill executed at served stamina={stamina}, corpse_entries={count}; need <=840 obtained through ordinary hunting").into()); } else if count != 0 { return Err(format!("low-stamina corpse was not empty: stamina={stamina} entries={count}").into()); } Ok(()) }.await;
     row.observed(6, step6);
 
     let step7 = async {
@@ -261,7 +262,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let wealth_before = wealth_timer(&mut client).await?;
         let loot_before = quantities(&client)?;
         release(&mut client).await?;
-        client = connect_character(clients, 0xd3, 1).await?;
+        client = connect_character(clients, 0xd3, HUNTER).await?;
         let prey_after = prey_request(&mut client, &prey::Request::Query).await?;
         let charm_after = charm_request(&mut client, charm::CharmProgressionAction::Query).await?;
         let stamina_after = stamina(&mut client).await?;
@@ -326,11 +327,12 @@ fn decode_stamina(reply: &GatedCommandResult, selected_capabilities: &[u32]) -> 
 
 async fn hunt_rat(
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<usize> {
     super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
-    let entries = super::full_row_w22a::kill_and_open(client, "Rat").await?;
+    let entries = super::full_row_w22a::kill_and_open(client, clients, "oteryn:creature.rat", "Rat").await?;
     super::full_row_w22a::move_loot(client, &entries).await?;
     Ok(entries.len())
 }
