@@ -33,6 +33,7 @@ pub struct PgListener {
     channels: Vec<String>,
     ignore_close_event: bool,
     eager_reconnect: bool,
+    close_on_drop: bool,
 }
 
 /// An asynchronous notification from Postgres.
@@ -73,6 +74,7 @@ impl PgListener {
             channels: Vec::new(),
             ignore_close_event: false,
             eager_reconnect: true,
+            close_on_drop: false,
         })
     }
 
@@ -110,6 +112,12 @@ impl PgListener {
     /// have been.
     pub fn eager_reconnect(&mut self, val: bool) {
         self.eager_reconnect = val;
+    }
+
+    /// Close the connection on drop. This avoids waiting for an outstanding query
+    /// before sending `UNLISTEN`, which can hang after a timed-out notification session.
+    pub fn close_on_drop(&mut self) {
+        self.close_on_drop = true;
     }
 
     /// Starts listening for notifications on a channel.
@@ -361,6 +369,11 @@ impl PgListener {
 impl Drop for PgListener {
     fn drop(&mut self) {
         if let Some(mut conn) = self.connection.take() {
+            if self.close_on_drop {
+                conn.close_on_drop();
+                return;
+            }
+
             let fut = async move {
                 let _ = conn.execute("UNLISTEN *").await;
 
