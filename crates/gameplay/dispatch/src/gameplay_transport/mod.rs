@@ -1970,8 +1970,15 @@ impl<'r> AdmissionRetryBudget<'r> {
                 if !root.wait_holder_turn(earliest, latest).await {
                     // With no live holder, a cold connection can take longer than
                     // one backoff. Let it finish within the remaining join budget
-                    // instead of cancelling and restarting it on every retry.
-                    let until = if join_budget { self.deadline } else { latest };
+                    // instead of cancelling and restarting it on every retry. It ends one
+                    // backoff before the deadline, so the retry it serves still starts.
+                    let until = if join_budget {
+                        self.deadline
+                            .checked_sub(self.backoff)
+                            .map_or(latest, |end| end.max(latest))
+                    } else {
+                        latest
+                    };
                     let ready = tokio::time::timeout_at(until, root.await_ready()).await;
                     let retry_at = if matches!(ready, Ok(Ok(()))) {
                         earliest.min(latest)
