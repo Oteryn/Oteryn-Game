@@ -176,7 +176,9 @@ const ROOKIE_GUARD_RAT_DEATH: &str =
     "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/between-the-lines.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/dream-courts.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),

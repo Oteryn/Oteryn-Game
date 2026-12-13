@@ -207,6 +207,7 @@ pub fn load_embedded_quest_state(
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
