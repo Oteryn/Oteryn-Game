@@ -431,7 +431,7 @@ pub(crate) async fn apply(
     if let Some(requirements) = &callback.progress_requirements
         && !progress_requirements::hold(tx, fence, requirements, admission.native).await?
     {
-        return Ok(false);
+        return Ok(Err(QuestRefusal::StageMismatch));
     }
     if !super::quest_participants::apply(
         tx,
