@@ -933,10 +933,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
         "oteryn:quest.too_hot_to_handle_quest",
-        hash(b"f61af94ff30ae403c700fe861ecc1282bd6eaeb5dd7e0bf9af0e596a0edd295d"),
-        &[hash(
-            b"c37288dbe48d92cf0b1ba0bb0a108d5690393d564beed3775be9b55583e0f2ae",
-        )],
+        hash(b"c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0"),
+        &[
+            hash(b"c37288dbe48d92cf0b1ba0bb0a108d5690393d564beed3775be9b55583e0f2ae"),
+            hash(b"f61af94ff30ae403c700fe861ecc1282bd6eaeb5dd7e0bf9af0e596a0edd295d"),
+        ],
     ),
     (
         "oteryn:quest.tower_defence_quest",

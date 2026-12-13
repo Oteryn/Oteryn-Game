@@ -487,6 +487,7 @@ def _requested_inputs(root, extra_keys=()):
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
         "npc-callbacks/quest-contacts.json",
+        "npc-callbacks/too-hot-finale.json",
         "world-callbacks/quest-contacts.json",
         "world-callbacks/children-grease.json",
         "world-callbacks/crystal-wand.json",
