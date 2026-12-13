@@ -85,6 +85,40 @@ impl Display for GameplayEntryError {
 
 impl std::error::Error for GameplayEntryError {}
 
+impl GameplayEntryError {
+    /// The variant and public class as one stable snake_case name, without any payload (no
+    /// URL, time or feature), so diagnostics and automation can name the failure.
+    #[must_use]
+    pub const fn class(&self) -> &'static str {
+        match self {
+            Self::NativeProtocolUnavailable => "native_protocol_unavailable",
+            Self::InvalidConfiguration => "invalid_configuration",
+            Self::PreselectedCharacterUnavailable => "preselected_character_unavailable",
+            Self::WorldUnavailable => "world_unavailable",
+            Self::DirectoryEmpty => "directory_empty",
+            Self::DirectoryDisabled => "directory_disabled",
+            Self::DirectoryUnavailable => "directory_unavailable",
+            Self::DirectoryInvalid => "directory_invalid",
+            Self::DirectoryRequestFailed => "directory_request_failed",
+            Self::TopologySelectionRequired => "topology_selection_required",
+            Self::TopologyUnavailable => "topology_unavailable",
+            Self::CharacterWorldMismatch => "character_world_mismatch",
+            Self::ChannelFull => "channel_full",
+            Self::PremiumRequired { .. } => "premium_required",
+            Self::ClientUpdateRequired { .. } => "client_update_required",
+            Self::Maintenance { .. } => "maintenance",
+            Self::Rejected(class) => match class {
+                PublicClass::RetryLogin => "rejected_retry_login",
+                PublicClass::AuthenticationRequired => "rejected_authentication_required",
+                PublicClass::TemporarilyUnavailable => "rejected_temporarily_unavailable",
+                PublicClass::SessionUnavailable => "rejected_session_unavailable",
+                PublicClass::ClientUpdateRequired => "rejected_client_update_required",
+                PublicClass::CharacterAlreadyActive => "rejected_character_already_active",
+            },
+        }
+    }
+}
+
 /// Checks the selected World before the composition root requests any credential.
 pub async fn check_world(
     platform: &PlatformClientConfig,
@@ -121,4 +155,29 @@ pub fn login_client(
                 ..RetryPacing::CONTRACT
             })
         })
+}
+
+#[cfg(test)]
+mod class_tests {
+    use super::*;
+
+    #[test]
+    fn class_names_the_variant_and_public_class_without_payload() {
+        assert_eq!(
+            GameplayEntryError::Rejected(PublicClass::TemporarilyUnavailable).class(),
+            "rejected_temporarily_unavailable"
+        );
+        assert_eq!(
+            GameplayEntryError::ClientUpdateRequired {
+                manual_download_url: "https://example.invalid/secret-path".to_owned(),
+                updater_started: false,
+            }
+            .class(),
+            "client_update_required"
+        );
+        assert_eq!(
+            GameplayEntryError::TopologyUnavailable.class(),
+            "topology_unavailable"
+        );
+    }
 }

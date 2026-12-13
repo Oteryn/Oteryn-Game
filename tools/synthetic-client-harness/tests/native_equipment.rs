@@ -5,9 +5,10 @@ use oteryn_client::{
 };
 use oteryn_client_ui::equipment::{EquipmentSlot, EquippedItem};
 use oteryn_client_ui::inventory::movement::DragItem;
+use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 use oteryn_session::{
-    AppliedDelta, CharacterInventory, ItemEntry, ItemMoveDestination, ItemMoveOutcome,
-    LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
+    AppliedDelta, CharacterInventory, ExchangeProgress, ItemEntry, ItemMoveDestination,
+    ItemMoveOutcome, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
     item_movement::{MoveRequest, MoveResponse, WorldTilePosition},
 };
 use std::time::{Duration, Instant};
@@ -43,11 +44,16 @@ impl Stepper for Items {
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(Some(LogoutResult::Accepted))
     }
-    async fn move_item(
+    async fn move_item_exchange(
         &mut self,
         request: MoveRequest,
-    ) -> Result<Option<MoveResponse>, SessionError> {
-        self.moves += 1;
+        progress: &ExchangeProgress,
+    ) -> Result<(u64, MoveResponse), SessionError> {
+        let command_id = self.moves + 1;
+        if !progress.fixture_first_write(COMMAND_TYPE_ITEM_MOVE_INTENT, command_id) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
+        self.moves = command_id;
         assert_eq!(request.source, self.item.handle);
         assert_eq!(request.count, (self.moves == 7).then_some(50));
         match self.moves {
@@ -83,10 +89,13 @@ impl Stepper for Items {
                     ));
                 }
                 // The current server explicitly refuses equipped sources in loop_move.
-                return Ok(Some(MoveResponse {
-                    outcome: ItemMoveOutcome::NotSupported,
-                    detail: None,
-                }));
+                return Ok((
+                    command_id,
+                    MoveResponse {
+                        outcome: ItemMoveOutcome::NotSupported,
+                        detail: None,
+                    },
+                ));
             }
             7 => {
                 assert!(matches!(
@@ -104,10 +113,13 @@ impl Stepper for Items {
             new_revision: self.moves + 1,
             value: self.inventory.clone(),
         }));
-        Ok(Some(MoveResponse {
-            outcome: ItemMoveOutcome::Moved,
-            detail: None,
-        }))
+        Ok((
+            command_id,
+            MoveResponse {
+                outcome: ItemMoveOutcome::Moved,
+                detail: None,
+            },
+        ))
     }
 }
 fn wait_for(mut condition: impl FnMut() -> bool) -> Result<(), String> {

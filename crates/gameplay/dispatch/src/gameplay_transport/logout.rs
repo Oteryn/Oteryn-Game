@@ -636,7 +636,7 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
-async fn pause_durability_retry(stage: &str) {
+pub(super) async fn pause_durability_retry(stage: &str) {
     if let Ok(Some(barrier)) = DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
         if *target == stage {
             barrier.take()

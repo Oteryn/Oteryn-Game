@@ -48,6 +48,23 @@ fn check_crystal_equipment() -> TestResult {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../imports/crystalserver/facts/equipment-gap-quarter-3.json"
     )))?;
+    #[derive(serde::Deserialize)]
+    struct CyclopediaItem {
+        id: u32,
+        basic: BTreeMap<String, String>,
+    }
+
+    let mut cyclopedia = BTreeMap::new();
+    for line in include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl"
+    ))
+    .lines()
+    {
+        let item: CyclopediaItem = serde_json::from_str(line)?;
+        cyclopedia.insert(item.id, item.basic);
+    }
+
     let mut input = NativeGameplayInput::from_manifest(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json"),
     )?;
@@ -457,9 +474,20 @@ fn check_crystal_equipment() -> TestResult {
             let ReferenceItemField::Known(weapon) = &record.semantics.weapon else {
                 return Err(format!("{key} missing combat facts").into());
             };
+            // a16dc6528 promoted Global base defence for these shields and spellbooks.
+            let defense = if matches!(weapon_type.as_str(), "shield" | "spellbook") {
+                cyclopedia
+                    .get(&source.id)
+                    .and_then(|basic| basic.get("Defence"))
+                    .and_then(|defense| defense.split_whitespace().next())
+                    .ok_or_else(|| format!("{key} missing Cyclopedia defence"))?
+                    .parse()?
+            } else {
+                value("defense")?
+            };
             assert_eq!(
                 weapon.defense,
-                ReferenceItemField::Known(ReferenceSignedPoints(value("defense")?)),
+                ReferenceItemField::Known(ReferenceSignedPoints(defense)),
                 "{key}"
             );
             assert_eq!(

@@ -525,13 +525,26 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
 
 #[test]
 fn nbeof_logout_wire_postgres() -> TestResult {
-    run(async |admin| {
+    logout_wire(false)
+}
+
+#[test]
+fn logout_wire_accepts_when_offline_ack_holder_is_busy_postgres() -> TestResult {
+    logout_wire(true)
+}
+
+fn logout_wire(hold_offline_ack: bool) -> TestResult {
+    run(async move |admin| {
         use crate::foundation::{MessageType, decode_wire_envelope};
         use crate::gameplay_transport::capabilities::{SelectedCapabilities, test_command};
         use crate::gameplay_transport::connection::{
             ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
             serve_admitted,
         };
+        use crate::gameplay_transport::listener::{
+            RECONNECT_PAUSES, ReconnectCheckpoint, ReconnectPause,
+        };
+        use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
         use oteryn_protocol_oteryn::logout::{
             CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, decode_logout_result,
             encode_logout_intent,
@@ -558,8 +571,24 @@ fn nbeof_logout_wire_postgres() -> TestResult {
                 .ok_or("logout capability")?;
         {
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
+            let retired = RetryBarrier::default();
+            let served = std::rc::Rc::new(ReconnectPause::default());
             let serving = async {
-                let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                let end = DURABILITY_RETRY_BARRIER
+                    .scope(
+                        (
+                            "retired_before_offline_ack",
+                            std::cell::Cell::new(hold_offline_ack.then(|| retired.clone())),
+                        ),
+                        RECONNECT_PAUSES.scope(
+                            hold_offline_ack
+                                .then(|| (ReconnectCheckpoint::ServeEnded, served.clone()))
+                                .into_iter()
+                                .collect(),
+                            serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+                        ),
+                    )
+                    .await;
                 assert!(
                     matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
                     "{end:?}"
@@ -591,8 +620,27 @@ fn nbeof_logout_wire_postgres() -> TestResult {
                 }
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
-            let ((), result) = tokio::join!(serving, requesting);
+            let hold = async {
+                if hold_offline_ack {
+                    retired.0.notified().await;
+                    let held = crate::gameplay_transport::fixture_checkout(
+                        harness.root.checkout_semantic_pass(),
+                    );
+                    retired.1.notify_one();
+                    served.reached.notified().await;
+                    // Return the pass before the test-only readiness check.
+                    let returned = match held {
+                        Ok(held) => held.run(|_, _| Box::pin(async { Ok(()) })).await,
+                        Err(error) => Err(error),
+                    };
+                    served.proceed.notify_one();
+                    returned?;
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let ((), result, held) = tokio::join!(serving, requesting, hold);
             result?;
+            held?;
         }
         assert_eq!(
             session_state(&harness, &dependencies).await?,

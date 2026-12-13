@@ -403,11 +403,21 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
             decided_at + 10
         })
     });
-    maintain_ready(&owner).await?;
+    let initialization = AdmissionRetryBudget::for_root(&session, &harness.root);
     assert!(
-        AdmissionRetryBudget::for_root(&session, &harness.root)
-            .retry_until(async || owner.ensure_source_map_initialized().await)
-            .await
+        crate::durability::with_holder_deadline(
+            initialization.deadline,
+            initialization.retry_until(async || {
+                if owner.root.await_ready().await.is_err() {
+                    return false;
+                }
+                // The frozen combat clock cannot advance the source-map retry gate.
+                owner.states.spell_states.lock().await.next_map_initialization_pass_us = 0;
+                owner.ensure_source_map_initialized().await
+            }),
+        )
+        .await,
+        "source map initialized within the holder recovery budget"
     );
     if case == Scenario::ClientPlayer {
         c16b::exercise(
