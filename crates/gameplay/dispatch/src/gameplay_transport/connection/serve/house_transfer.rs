@@ -1176,6 +1176,25 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Ok(Err(ServeEnd::Disconnected)) if super::stash_recovery::covers(command.command_type) => {
                             super::stash_recovery::finish(authority, None, &admitted, &commands, command).await?
                         }
+                        Ok(Err(ServeEnd::Closed(FoundationProtocolError::StateRevisionMismatch)))
+                            if write.is_not_issued() =>
+                        {
+                            let (status, rejected) = house_hireling::result(
+                                selected,
+                                &Dispatch::Use(UseOutcome::rejected()),
+                            )?;
+                            commands.cancel_undispatched(
+                                command.command_id, generation, admitted.continuity.server_sequence,
+                                status == CommandStatus::Rejected, &rejected,
+                            ).ok_or(ServeEnd::Disconnected)?;
+                            admitted.continuity.next_command_id = commands.next_command_id();
+                            drop(permit.take());
+                            let error = FoundationProtocolError::StateRevisionMismatch;
+                            let frame = encode_command_protocol_error(error, generation, command.command_id, 0)
+                                .map_err(|_| ServeEnd::Disconnected)?;
+                            let _ = write_frame(stream, &frame).await;
+                            return Err(ServeEnd::Closed(error));
+                        }
                         Ok(dispatch) => dispatch?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
