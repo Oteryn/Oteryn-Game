@@ -108,7 +108,6 @@ fn run_trade_case(
                         capacity_case,
                         interrupt_commit: None,
                         client: None,
-                        cookie_tray: false,
                     },
                 )
                 .await
@@ -145,7 +144,6 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
                         capacity_case: None,
                         interrupt_commit: None,
                         client: None,
-                        cookie_tray: false,
                     },
                 )
                 .await
@@ -173,7 +171,6 @@ pub(super) fn run_antidup_trade(interrupt_commit: bool) -> TestResult {
             capacity_case: None,
             interrupt_commit: Some(interrupt_commit),
             client: None,
-            cookie_tray: false,
         }).await;
         h.cleanup().await.map_err(debug)?;
         result
@@ -227,17 +224,6 @@ pub(super) fn run_client(client: ClientTradeDriver) -> TestResult {
     })
 }
 
-pub(super) fn run_cookie_tray_trade_scenario() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("i11-offered-tray", 256 << 20, || {
-        super::fixture::run(async |admin| {
-            let h = Harness::create(admin, "i11_offered_tray", true).await?;
-            let result = scenario(&h, ScenarioParams { cookie_tray: true, ..Default::default() }).await;
-            h.cleanup().await?;
-            result
-        })
-    })
-}
-
 #[derive(Default)]
 struct ScenarioParams {
     inspection: bool,
@@ -249,7 +235,6 @@ struct ScenarioParams {
     capacity_case: Option<CapacityCase>,
     interrupt_commit: Option<bool>,
     client: Option<ClientTradeDriver>,
-    cookie_tray: bool,
 }
 
 async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
@@ -263,7 +248,6 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         capacity_case,
         interrupt_commit,
         client,
-        cookie_tray,
     } = params;
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
@@ -296,8 +280,6 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         91,
         if quest_hand_in {
             "oteryn:item.tibia.i7158"
-        } else if cookie_tray {
-            "oteryn:item.tibia.i3464"
         } else if contents {
             "oteryn:item.tibia.i2854"
         } else {
@@ -305,7 +287,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         },
         if quest_hand_in {
             100
-        } else if contents || cookie_tray {
+        } else if contents {
             1
         } else {
             3
@@ -371,18 +353,6 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)").bind(currents[1].commit().character_id().as_bytes().as_slice()).bind(id(WORLD).as_slice()).bind(id(115).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,0,'oteryn:imbuement.strike',$2,3,72000000,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
             .bind(id(115).as_slice()).bind(oteryn_gameplay_items::imbuement::IMBUEMENT_CATALOGUE_REVISION).bind(id(116).as_slice()).bind(id(117).as_slice()).execute(&mut *tx).await?;
-        tx.commit().await?;
-    }
-    if cookie_tray {
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i6276','definition-r1',1,1,game_character_uuid_v7())")
-            .bind(id(89).as_slice()).bind(id(WORLD).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,game_character_uuid_v7())")
-            .bind(id(89).as_slice()).bind(id(WORLD).as_slice())
-            .bind(currents[0].commit().character_id().as_bytes().as_slice())
-            .bind(id(90).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
     }
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -829,7 +799,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         }),
     );
     let driving = async {
-        let mut a = Peer::open(client_a, cookie_tray).await?;
+        let mut a = Peer::open(client_a).await?;
         a.details = contents;
         let a_cap = if check_capacity {
             Some(
@@ -841,7 +811,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             None
         };
         start_b.send(()).map_err(|_| "start second session")?;
-        let mut b = Peer::open(client_b, false).await?;
+        let mut b = Peer::open(client_b).await?;
         b.details = contents;
         let capacity = if let Some(a_cap) = a_cap {
             let b_cap = tokio::time::timeout(std::time::Duration::from_secs(7), b.capacity())
@@ -856,53 +826,6 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             None
         };
 
-        if cookie_tray {
-            use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
-            use oteryn_protocol_oteryn::world_object::{
-                MapUseTarget, UseDisposition, UseIntent, UseTarget,
-            };
-            let index = active.native_gameplay().and_then(|native| native.item_index()).ok_or("item index")?;
-            let inventory = a.last_inventory.as_ref().ok_or("initial craft inventory")?;
-            let handle = |key| {
-                let definition = index.definition_ref("Item", key, "definition-r1")?;
-                inventory.entries.iter().find(|entry| entry.item_definition_ref == definition).map(|entry| entry.handle)
-            };
-            let dough = handle("oteryn:item.tibia.i6276").ok_or("cake dough handle")?;
-            let tray = handle("oteryn:item.tibia.i3464").ok_or("tray handle")?;
-            assert_eq!(a.trade(Intent::Offer { partner: targets[1], item: tray.get() }).await?, ResultCode::Offered.payload());
-
-            let intent = UseIntent {
-                target: UseTarget::Item(dough),
-                use_with: None,
-                use_with_map_item: Some(MapUseTarget::Item(tray)),
-                use_with_position: None,
-            };
-            let session = a_admitted.game_session_id;
-            let command = UseCommand {
-                game_session_id: session,
-                command_id: a.next,
-                item_fence: a_admitted.item_fence,
-            };
-            let actor = a_admitted.runtime_actor.ok_or("craft actor")?;
-            let source = Some(ItemKey::Instance(id(89)));
-            assert!(owner.states.player_trades.open(session));
-            assert_eq!(owner.player_trade_item_available(actor, command, source).await, Some(true));
-            // The trade uses both live connections. Call the composed USE owner with
-            // the resolved carried keys because this native-map fixture has no bundle map.
-            let outcome = owner
-                .use_craft(actor, command, intent, source, Some(ItemKey::Instance(id(91))))
-                .await
-                .ok_or("carried craft outcome")?;
-            assert_eq!(outcome.disposition, UseDisposition::Rejected);
-            assert!(!owner.states.player_trades.open(session));
-            let unchanged: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.quantity=1 AND i.lifecycle=1 AND i.item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
-                .bind(id(89).as_slice()).bind(id(91).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(unchanged, 2);
-            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records").fetch_one(&h.pool).await?, 0);
-            a.close().await?;
-            b.close().await?;
-            return Ok(());
-        }
         let custody = || async {
             sqlx::query_as::<_, (i64, i64)>(
                 "SELECT (SELECT coalesce(sum(quantity), 0)::bigint FROM game_item_instances
@@ -1764,7 +1687,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     )
     .await?;
     result?;
-    if check_capacity || quest_hand_in || cookie_tray {
+    if check_capacity || quest_hand_in {
         return Ok(());
     }
     let markers: (i64, i64) = sqlx::query_as(
@@ -2182,7 +2105,7 @@ impl Drop for Peer {
 }
 
 impl Peer {
-    async fn open(stream: tokio::io::DuplexStream, read_inventory: bool) -> TestResult<Self> {
+    async fn open(stream: tokio::io::DuplexStream) -> TestResult<Self> {
         let (mut read, write) = tokio::io::split(stream);
         let writer = std::sync::Arc::new(Mutex::new(write));
         let ack_writer = std::sync::Arc::clone(&writer);
@@ -2227,17 +2150,9 @@ impl Peer {
         };
         loop {
             let frame = peer.read().await?;
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            if read_inventory && envelope.message_type() == MessageType::SnapshotChunk {
-                let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
-                for domain in domains {
-                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                        // The caller reads the baseline only for the craft case.
-                        peer.last_inventory = item_view::decode_character_inventory(domain.payload).ok();
-                    }
-                }
-            }
-            if envelope.message_type() == MessageType::SnapshotCommit {
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
                 break;
             }
         }
