@@ -22,6 +22,8 @@ type Result<T> = std::result::Result<T, GuildError>;
 mod payout;
 mod query;
 mod storage;
+mod transfer;
+pub use transfer::{GuildBankTransfer, GuildBankTransferResult};
 pub(super) use payout::{PayoutProgress, ensure_disband_payout};
 use storage::*;
 
@@ -69,6 +71,12 @@ impl DurabilityRoot {
                             read_receipt(&mut tx, request.operation_id, binding).await?
                         {
                             return Ok(reply);
+                        }
+                        if matches!(
+                            request.intent.action,
+                            GuildBankAction::Deposit(_) | GuildBankAction::Withdraw(_)
+                        ) {
+                            lock_receipt_inbox(&mut tx, &fence).await?;
                         }
                         execute(&mut tx, &fence, &request, account, binding).await
                     }
@@ -185,6 +193,19 @@ async fn lock_actor(
     let account:String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     Ok(uuid_text(&account)?)
+}
+// The Inbox counter precedes Guild and Account balance locks for receipt writers.
+async fn lock_receipt_inbox(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+) -> Result<()> {
+    sqlx::query("SELECT game_guild_bank_lock_receipt_inbox(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric)")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.connection_generation.get().to_string())
+        .execute(&mut **tx).await?;
+    Ok(())
 }
 fn invalid() -> GuildError {
     GuildError::Unavailable(DurabilityError::InvalidStoredState)
