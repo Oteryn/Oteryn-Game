@@ -75,6 +75,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::calassa_comb_door_fixtures as calassa_comb_door;
+    let calassa = name.starts_with(calassa_comb_door::PREFIX);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -147,7 +149,7 @@ fn scenario_case(
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
-    use super::super::q115_druid_griffinclaw;
+    use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
     let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
@@ -302,7 +304,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if spike_pad {
+    let start = if calassa {
+        Position { y: trigger.y - 1, ..trigger }
+    } else if spike_pad {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -622,7 +626,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if classic_native.is_some() {
+    let mut callback = if calassa {
+        callback("calassa-comb-door")?
+    } else if classic_native.is_some() {
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
@@ -1355,7 +1361,9 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if calassa {
+            calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -3778,6 +3786,8 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if calassa {
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
