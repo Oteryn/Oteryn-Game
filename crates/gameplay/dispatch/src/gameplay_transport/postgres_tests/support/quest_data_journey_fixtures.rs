@@ -690,6 +690,8 @@ async fn play(
         reloaded.quest_catalogue = Some(Arc::clone(catalogue));
         reloaded.movement_cells = (&cells).into();
         install_rooms(&mut reloaded, &room, true);
+        // The fresh ingress ledger starts at command 1, like a reconnect that lost its cache.
+        admitted.continuity.next_command_id = 1;
         reloaded.admit_progression_session(&mut admitted).await;
         reloaded.admit_quest_session(&admitted).await;
         deps.initialize(&reloaded).await;

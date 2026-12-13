@@ -119,7 +119,7 @@ fn route(name: &str) -> TestResult<Route> {
             bytes: region!("region-z10-x129-y123.b3"),
             region: (10, 129, 123),
             bounds: (33136, 31715, 33146, 31728),
-            start: p(33136, 31727, 10),
+            start: p(33136, 31722, 10),
         },
         "wedding-ring" => Route {
             bytes: region!("region-z15-x129-y123.b3"),
