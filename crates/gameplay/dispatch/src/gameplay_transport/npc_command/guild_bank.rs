@@ -88,7 +88,9 @@ pub(super) fn prepare(
         expires_at_ms: now + u64::from(TRAVEL_CONFIRMATION_TIMEOUT_SECONDS) * 1_000,
         step,
     });
-    Some(TalkStep::Reply(NpcConversations::bank_reply(at.intent, line)))
+    Some(TalkStep::Reply(NpcConversations::bank_reply(
+        at.intent, line,
+    )))
 }
 
 fn transfer_arguments(text: &str) -> Option<&str> {
@@ -146,8 +148,8 @@ pub(super) async fn commit(
     let Some(occurred_at) = occurred_at else {
         return held_bank_outcome();
     };
-    use crate::durability::{DurabilityError, guild::GuildError};
     use super::super::session_ingress::{UseReceipt, WriteState};
+    use crate::durability::{DurabilityError, guild::GuildError};
 
     let transfer = GuildBankTransfer {
         recipient,
@@ -169,21 +171,30 @@ pub(super) async fn commit(
                 at.command,
                 Some(transfer.clone()),
             ),
-        ).await;
+        )
+        .await;
         match result {
             Ok(Some(GuildBankTransferResult::Completed { code, .. })) => {
                 return self::result(at.intent.npc_actor, code);
             }
             Ok(Some(GuildBankTransferResult::Suspended)) => {
-                return NpcConversations::bank_reply(at.intent, bank_robbery::clue(at.npc_key).into());
+                return NpcConversations::bank_reply(
+                    at.intent,
+                    bank_robbery::clue(at.npc_key).into(),
+                );
             }
             Err(GuildError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
                 ingress.record_write(at.command, WriteState::IssuedUnknown);
                 return held_bank_outcome();
             }
-            Err(GuildError::Unavailable(error)) if error.is_holder_unavailable()
-                || matches!(error, DurabilityError::RootPassDeadlineExceeded) => {
-                if !retry.retries_unavailable(super::super::AdmissionRefusal::Unavailable).await {
+            Err(GuildError::Unavailable(error))
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
+                if !retry
+                    .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                    .await
+                {
                     return held_bank_outcome();
                 }
             }

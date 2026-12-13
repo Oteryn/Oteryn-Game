@@ -96,6 +96,7 @@ fn exercise_journal() -> TestResult {
             completes: transition.completes,
             changes,
             experience: None,
+            hoard_reward: None,
         }));
         let payload = dispatch
             .query(&mut continuity, &query, observation(&copy, version))
