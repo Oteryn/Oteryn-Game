@@ -31,7 +31,7 @@ mod mead;
 pub(super) mod monsters;
 mod paid_projection;
 mod party_transfer;
-mod personal_encounter;
+pub(super) mod personal_encounter;
 mod personal_trial;
 mod phase;
 mod rafzane_elevator;

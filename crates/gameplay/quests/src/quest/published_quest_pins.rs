@@ -1438,6 +1438,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
     (
+        "oteryn:quest.the_inquisition_quest",
+        hash(b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8"),
+        hash(b"4a94af602928fe9581150b4d1ace34719a0f5ba5f2ec7518d98c4dcdaad7513a"),
+    ),
+    (
         "oteryn:quest.spike_task",
         hash(b"7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76"),
         SPIKE_MERGED_PIN,

@@ -87,6 +87,9 @@ pub struct CallbackEffects {
     /// Survey tools credit the current player tile inside this inclusive rectangle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct_use_area: Option<[Position; 2]>,
+    /// Channel-local access earned by defeating every member of a native encounter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat_gate: Option<CombatGate>,
     /// Distinct carried definitions consumed atomically by the Quest receipt owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_inputs: Vec<super::super::reward_callbacks::ItemAmount>,
