@@ -107,7 +107,7 @@ fn route(name: &str) -> TestResult<Route> {
             bytes: region!("region-z15-x127-y125.b3"),
             region: (15, 127, 125),
             bounds: (32514, 32106, 32532, 32122),
-            start: p(32529, 32114, 15),
+            start: p(32520, 32120, 15),
         },
         "time-ring" => Route {
             bytes: region!("region-z09-x129-y125.b3"),
