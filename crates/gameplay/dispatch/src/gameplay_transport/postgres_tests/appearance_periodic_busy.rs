@@ -31,6 +31,7 @@ enum Case {
     Busy,
     JoinBusy,
     JoinBusyThenFree,
+    JoinAfterHolderDeadline,
     JoinRefused,
     PartialSnapshot,
     Storage,
@@ -52,6 +53,11 @@ fn busy_holder_enrichment_degrades_postgres() -> TestResult {
 #[test]
 fn join_appearance_waits_for_busy_holder_and_completes_without_1051_postgres() -> TestResult {
     run_case(Case::JoinBusyThenFree)
+}
+
+#[test]
+fn join_appearance_idle_read_survives_the_holder_wait_deadline_postgres() -> TestResult {
+    run_case(Case::JoinAfterHolderDeadline)
 }
 
 #[test]
@@ -210,6 +216,7 @@ fn scenario(case: Case) -> TestResult {
             Case::Busy => "appearance_periodic_busy",
             Case::JoinBusy => "appearance_join_busy",
             Case::JoinBusyThenFree => "appearance_join_busy_then_free",
+            Case::JoinAfterHolderDeadline => "appearance_join_after_holder_deadline",
             Case::JoinRefused => "appearance_join_refused",
             Case::PartialSnapshot => "appearance_partial_snapshot",
             Case::Storage => "appearance_periodic_storage",
@@ -328,7 +335,7 @@ fn scenario(case: Case) -> TestResult {
             return h.cleanup().await;
         }
 
-        if matches!(case, Case::JoinBusyThenFree) {
+        if matches!(case, Case::JoinBusyThenFree | Case::JoinAfterHolderDeadline) {
             let initial = projection.appearance_observation_projected_result(
                 actor, session, false,
                 vec![appearance::EntityRef {
@@ -338,10 +345,15 @@ fn scenario(case: Case) -> TestResult {
                 false,
             ).await.map_err(debug)?;
             assert!(!initial.catalogue.outfits.is_empty());
-            let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+            let (held, deadline) = if matches!(case, Case::JoinAfterHolderDeadline) {
+                projection.arm.set(true);
+                (None, tokio::time::Instant::now() + std::time::Duration::from_secs(1))
+            } else {
+                let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+                (Some(held), tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
+            };
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let serving = async {
-                let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
                 let end = crate::gameplay_transport::connection::serve_admitted_by(
                     &mut server, admitted, &projection, IDLE_LIVENESS, Some(deadline),
                 ).await;
@@ -356,12 +368,18 @@ fn scenario(case: Case) -> TestResult {
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             let release = async {
-                while !owner.root.has_holder_waiter() {
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                if let Some(mut held) = held {
+                    while !owner.root.has_holder_waiter() {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
+                    held.return_to_pool_observed_until(
+                        std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+                    ).await;
+                } else {
+                    projection.entered.notified().await;
+                    tokio::time::sleep_until(deadline).await;
+                    projection.resume.notify_one();
                 }
-                held.return_to_pool_observed_until(
-                    std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
-                ).await;
             };
             let (end, result, ()) = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, async {
                 tokio::join!(serving, reading, release)
@@ -444,7 +462,7 @@ fn scenario(case: Case) -> TestResult {
             assert!(owner.runtime.try_lock().is_ok());
             assert!(owner.states.spell_states.try_lock().is_ok());
             match case {
-                Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live cadence".into()),
+                Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinAfterHolderDeadline | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live cadence".into()),
                 Case::Busy => {
                     let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
                     let held_at = tokio::time::Instant::now();
@@ -589,7 +607,7 @@ fn scenario(case: Case) -> TestResult {
             return Err(format!("responsive appearance peer lost control: {end:?}").into());
         };
         match case {
-            Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
+            Case::JoinBusy | Case::JoinBusyThenFree | Case::JoinAfterHolderDeadline | Case::JoinRefused | Case::PartialSnapshot => return Err("join case reached live result".into()),
             Case::Busy => {
                 assert_eq!(ended.continuity.server_sequence, 3);
                 assert_eq!(ended.continuity.spatial_revision, 2);
