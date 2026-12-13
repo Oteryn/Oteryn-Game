@@ -224,6 +224,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let mut states = self.states.spell_states.lock().await;
             self.expire_regional_visits(&mut runtime, &mut states, map);
+            self.drain_encounter_recovery(&mut runtime, &mut states, map);
         }
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;

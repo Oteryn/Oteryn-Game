@@ -585,12 +585,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"08c3c13a5037239a0a9d19a9b41f8b4ac6846d4569fe74897edbd10bc36a50d2",
         )],
     ),
+    // Captured from the production loader after the q115 Rookie Guard missions.
     (
         "oteryn:quest.the_rookie_guard_quest",
-        hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
-        &[hash(
-            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
-        )],
+        hash(b"0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b"),
+        &[
+            hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
+            hash(b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033"),
+        ],
     ),
     (
         "oteryn:quest.troll_sabotage_quest",

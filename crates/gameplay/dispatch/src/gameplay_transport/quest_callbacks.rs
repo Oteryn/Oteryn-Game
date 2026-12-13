@@ -267,12 +267,13 @@ impl PendingCallbacks {
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
         let timed = self.timed.lock().ok().and_then(|timed| timed.next_due_us());
-        let returns = self
+        let (returns, recovery) = self
             .encounters
             .lock()
             .ok()
-            .and_then(|visits| visits.next_due_us());
-        timed.into_iter().chain(returns).min()
+            .map(|visits| (visits.next_due_us(), visits.next_recovery_due_us()))
+            .unwrap_or_default();
+        timed.into_iter().chain(returns).chain(recovery).min()
     }
 }
 
