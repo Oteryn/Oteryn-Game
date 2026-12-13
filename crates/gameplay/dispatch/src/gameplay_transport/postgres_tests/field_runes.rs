@@ -216,6 +216,9 @@ fn field_runes_postgres_safe_wall_rollback_keeps_step_and_barrier_atomic() -> Te
 
 #[test]
 fn field_runes_postgres_safe_wall_requires_live_lane() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             field_scenario(admin, 3180, 1, 10181, true, false, false, Scenario::SafeWallLane).await
@@ -849,7 +852,10 @@ async fn safe_wall_without_lane(
          CREATE TRIGGER count_wall_write BEFORE INSERT ON game_field_removals
          FOR EACH ROW EXECUTE FUNCTION count_wall_write();",
     ).execute(&harness.pool).await?;
-    let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+    let pass = owner
+        .acquire_field_step_pass()
+        .await
+        .map_err(|error| format!("detached safe-wall STEP checkout: {error:?}"))?;
     let mut turn = Some(FieldStepTurn {
         permit: owner.optional_spell_lane_permit().await.ok_or("STEP permit")?,
         runtime: owner.runtime.lock().await,
@@ -1736,7 +1742,12 @@ async fn field_scenario_inner(
                 .read_actor_position(actor)
                 .map_err(debug)?;
             if scenario == Scenario::SafeWallLane {
-                safe_wall_without_lane(&owner, harness, actor, session).await?;
+                // The independent STEP probe and the wire server are polled in one task.
+                // A server spell-lane permit must not suppress the probe's holder retry.
+                crate::durability::DurabilityRoot::with_holder_owner(safe_wall_without_lane(
+                    &owner, harness, actor, session,
+                ))
+                .await?;
             }
             let mut self_interrupted = if scenario == Scenario::SelfHardcore {
                 Some(crate::gameplay_transport::field_removal::faults::arm(
