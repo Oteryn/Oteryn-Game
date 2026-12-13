@@ -1230,6 +1230,12 @@ const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // Santiago's scripted health lesson (quest train Q01).
+    (
+        "oteryn:quest.the_beginning_quest",
+        hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
+        hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
