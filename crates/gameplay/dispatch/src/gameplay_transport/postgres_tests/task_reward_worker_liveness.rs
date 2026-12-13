@@ -15,8 +15,9 @@ fn task_reward_worker_discards_stale_lease_and_settles_current_death() -> TestRe
         return Ok(());
     }
     scenario_thread::run_async_with_stack(256 << 20, async |admin| {
+        // Uninitialized progression: admission binds it under the production policy.
         let h =
-            Harness::create_with_admission_seed(admin, "task_reward_liveness", true, false).await?;
+            Harness::create_with_admission_seed(admin, "task_reward_liveness", false, false).await?;
         scenario_thread::with_fixture(h, exercise).await
     })
 }
