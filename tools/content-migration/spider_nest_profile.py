@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from pathlib import Path
 
 CREATURES = 'content/creatures/definitions/spell-native-profiles.json'
 PRESENTATIONS = 'content/presentations/definitions/spell-native-profiles.json'
@@ -18,6 +19,12 @@ BEHAVIOR = 'oteryn:behavior.creature.mamma_longlegs'
 PRESENTATION = 'oteryn:presentation.creature.mamma_longlegs'
 SOURCE = 'imports/tibiawiki/facts/creatures/creatures-00500-00999.json'
 SOURCE_SHA256 = '29a7b8a32c96f48b65ab43d1906a8af48cc278f10649df9d24b434bca48bb7b0'
+# The canonical authored creature (with its own loot and attacks) supersedes the recipe.
+AUTHORED = 'content/creatures/authoring/ctgap-crev-b/mamma_longlegs.json'
+
+
+def authored(root):
+    return (root / AUTHORED).is_file() or (Path(__file__).resolve().parents[2] / AUTHORED).is_file()
 
 
 def canonical(value):
@@ -71,6 +78,8 @@ def profile(root, original):
 
 
 def admit(root, generated):
+    if authored(root):
+        return
     creatures = json.loads(generated[CREATURES])
     original = next(row for row in creatures['records']
                     if row['profile']['target']['key'] == 'oteryn:creature.giant_spider')

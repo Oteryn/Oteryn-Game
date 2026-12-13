@@ -65,7 +65,12 @@ def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
     donor = [layer for layer in layers if layer['key'] in WORLD_LAYER_BLOBS]
-    authored = [layer for layer in layers if layer['key'] not in WORLD_LAYER_BLOBS]
+    # River Runs Deep is extracted from the pinned base map, whose items are already counted.
+    river = [layer for layer in layers if layer['key'].startswith('river_runs_deep/')]
+    if any(layer['source'] != 'data-global/world/world.otbm' for layer in river):
+        raise ValueError('EVENT_WORLD_RIVER_LAYER_SOURCE')
+    authored = [layer for layer in layers
+                if layer['key'] not in WORLD_LAYER_BLOBS and layer not in river]
     encounter = recipe(root)
     if document.get('encounters') != [encounter] or authored != project_layers(encounter):
         raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
@@ -82,6 +87,13 @@ def world_layers(root):
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
     return donor
+
+
+def world_donor_bytes(root):
+    # The spider nest and the River Runs Deep base-map layers follow the donor layers.
+    raw = donor_bytes((root / WORLD_LAYERS).read_bytes(), recipe(root)).decode()
+    original, separator, _ = raw.partition(',\n    {"key": "river_runs_deep/')
+    return (original + '\n  ]\n}\n').encode() if separator else raw.encode()
 
 
 def world_layer_item_ids(root):
@@ -323,7 +335,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256(donor_bytes((root / WORLD_LAYERS).read_bytes(), recipe(root))).hexdigest()
+            or overlay['world_layers_sha256'] != hashlib.sha256(world_donor_bytes(root)).hexdigest()
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []
