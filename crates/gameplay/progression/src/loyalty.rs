@@ -41,6 +41,7 @@ pub fn projected_level(
     level: u16,
     progress: u64,
     loyalty_points: u32,
+    legacy_mana: bool,
 ) -> u16 {
     let percent = bonus_percent(loyalty_points);
     if percent == 0 || family > 7 {
@@ -48,7 +49,7 @@ pub fn projected_level(
     }
     let floor = if family == 0 { 0 } else { MIN_SKILL_LEVEL };
     let total = cumulative_progress(level, progress, floor, |next| {
-        formula.required(vocation, family, next)
+        formula.stored_required(legacy_mana, vocation, family, next)
     });
     let bonus = u128::from(total) * u128::from(percent) / 100;
     let projected = u128::from(total)
@@ -118,8 +119,8 @@ mod tests {
         assert_eq!(bonus_percent(3_600), 50);
         assert_eq!(bonus_percent(u32::MAX), 50);
         let formula = formula();
-        let base = projected_level(&formula, "paladin", 6, 15, 0, 0);
-        let loyal = projected_level(&formula, "paladin", 6, 15, 0, 2_160);
+        let base = projected_level(&formula, "paladin", 6, 15, 0, 0, false);
+        let loyal = projected_level(&formula, "paladin", 6, 15, 0, 2_160, false);
         assert_eq!(base, 15);
         assert!(loyal > base);
     }
@@ -127,14 +128,17 @@ mod tests {
     #[test]
     fn magic_and_skill_use_total_points_not_level_percentage() {
         let formula = formula();
-        assert!(projected_level(&formula, "druid", 0, 89, 0, 360) >= 89);
-        assert!(projected_level(&formula, "knight", 3, 100, 0, 1_800) < 125);
+        assert!(projected_level(&formula, "druid", 0, 89, 0, 360, false) >= 89);
+        assert!(projected_level(&formula, "knight", 3, 100, 0, 1_800, false) < 125);
     }
 
     #[test]
     fn displayed_loyalty_levels_follow_the_native_training_formula() {
         let formula = formula();
-        assert_eq!(projected_level(&formula, "paladin", 0, 30, 0, 3_600), 31);
+        assert_eq!(
+            projected_level(&formula, "paladin", 0, 30, 0, 3_600, false),
+            31
+        );
         for (family, expected) in [
             (1, 102),
             (2, 102),
@@ -145,11 +149,17 @@ mod tests {
             (7, 104),
         ] {
             assert_eq!(
-                projected_level(&formula, "paladin", family, 100, 0, 3_600),
+                projected_level(&formula, "paladin", family, 100, 0, 3_600, false),
                 expected
             );
         }
-        assert_eq!(projected_level(&formula, "paladin", 8, 100, 0, 3_600), 100);
-        assert_eq!(projected_level(&formula, "paladin", 3, 100, 0, 0), 100);
+        assert_eq!(
+            projected_level(&formula, "paladin", 8, 100, 0, 3_600, false),
+            100
+        );
+        assert_eq!(
+            projected_level(&formula, "paladin", 3, 100, 0, 0, false),
+            100
+        );
     }
 }

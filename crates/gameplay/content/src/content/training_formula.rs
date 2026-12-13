@@ -152,6 +152,21 @@ impl BuildFormula for CompiledTrainingFormula {
             )
         }
     }
+    fn legacy_mana_required(&self, vocation: &str, level: u16) -> Option<u64> {
+        if !(1..=MAX_BUILD_LEVEL).contains(&level) {
+            return None;
+        }
+        let v = self
+            .profile
+            .vocations
+            .iter()
+            .find(|row| row.key == vocation)?;
+        // Match the original binary32 promotion and truncation exactly.
+        let multiplier = f64::from(v.mana_multiplier.parse::<f32>().ok()?);
+        let value = f64::from(self.profile.magic_base) * multiplier.powf(f64::from(level - 1));
+        (value.is_finite() && value < 9_223_372_036_854_775_808.0).then_some(value.floor() as u64)
+    }
+
     fn digest(&self) -> [u8; 32] {
         self.digest
     }

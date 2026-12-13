@@ -516,7 +516,7 @@ mod tests {
             .into_iter()
             .filter(|key| !shaping.definition_vocations.contains_key(*key))
             .collect();
-        // Ink Sword (p371) joined the Knight sword pool in shaping-r2 (migration 3813).
+        // Ink Sword (p371) joined the Knight sword pool in shaping-r2 (migration 3868).
         assert_eq!(
             unshaped,
             [
