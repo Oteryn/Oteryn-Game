@@ -206,8 +206,6 @@ pub struct DailyWorldChanges {
     /// Absent on days committed before the variant was introduced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub down_the_drain: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; 9],
@@ -300,7 +298,6 @@ impl DailyWorldChanges {
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
-            swamp_fever: None,
             lumberjack: false,
             counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0],
             counter_generations: [1; 9],
@@ -487,7 +484,6 @@ mod tests {
                 river_flowing: Some(false),
                 down_the_drain: Some(false),
                 world_counters: true,
-                swamp_fever: None,
                 lumberjack: false,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0],
                 counter_generations: [1; 9],

@@ -20,8 +20,6 @@ pub struct NativeDecision {
     river_flowing: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     down_the_drain: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    swamp_fever: Option<crate::owner::ContributionPhase>,
 }
 
 impl NativeDecision {
@@ -43,7 +41,6 @@ impl NativeDecision {
             flower_month: day.flower_month,
             river_flowing: day.river_flowing,
             down_the_drain: day.down_the_drain,
-            swamp_fever: day.swamp_fever,
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
@@ -87,7 +84,6 @@ impl NativeDecision {
             flower_month: self.flower_month,
             river_flowing: self.river_flowing,
             down_the_drain: self.down_the_drain,
-            swamp_fever: self.swamp_fever,
             stampede: false,
             noodles_anchor: None,
             dog_lady: false,

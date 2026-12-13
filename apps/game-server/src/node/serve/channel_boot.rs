@@ -395,13 +395,6 @@ pub(super) async fn prepare_channel(
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
-    if let Some(rule) = oteryn_gameplay_world_change::owner::contribution_rule("swamp_fever")
-        && rule.suppresses_loot(daily.swamp_fever)
-    {
-        channel_runtime
-            .install_world_loot_exclusion(&rule.drop_creature, &rule.item)
-            .map_err(|_| BootError::Readiness("world change loot projection"))?;
-    }
     // W05d: only the reset owner's immutable annual decision activates actors.
     // A later process restart cannot move the holiday or substitute a new clock.
     let seasonal = root
@@ -565,7 +558,6 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fire_from_the_earth: false,
         river_flowing: None,
         world_counters: false,
-        swamp_fever: None,
         lumberjack: false,
         counter_stages: [0; 9],
         counter_generations: [0; 9],
