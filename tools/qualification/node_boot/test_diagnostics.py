@@ -21,6 +21,7 @@ from test_node_boot_tools import (  # noqa: F401
     SeamPassThroughTests,
     StageDumpTests,
     TimelineTests,
+    WorldFixtureTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
