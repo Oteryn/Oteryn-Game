@@ -55,7 +55,7 @@ pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
 pub struct ItemAmount {
     pub item: String,
     pub count: u16,
-    /// A freshly minted variable-fluid vessel; never an intake matching shortcut.
+    /// A variable-fluid vessel subtype for a grant or an exact NPC hand-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fluid_subtype: Option<u8>,
 }
@@ -807,12 +807,46 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
+    UNNATURAL_SELECTION_JOURNEY,
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
 ];
 
 const OUTFIT_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/outfit-completions.json");
+
+const UNNATURAL_SELECTION_JOURNEY: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json");
+
+/// Retain saves from before the Firewater Burn NPC transitions; the earlier
+/// pre-journey definition stays pinned in `published_quest_pins`.
+pub(super) fn retain_unnatural_selection_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const FIREWATER: &str = "oteryn:quest-reward/unnatural-selection/firewater-";
+    let quest = "oteryn:quest.unnatural_selection_quest";
+    let mut previous = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| transition.quest == quest)
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect::<BTreeMap<_, _>>();
+    for callback in parse(UNNATURAL_SELECTION_JOURNEY)? {
+        if callback.key.starts_with(FIREWATER) {
+            previous.remove(&callback.key);
+            previous.remove(&reward_rule_key(&callback)?);
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
@@ -1901,7 +1935,13 @@ fn validate_document_with_capacity(
             || inputs.len() != c.take.len()
             || c.take.iter().any(|s| {
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
-                    || (s.count == 0 || s.fluid_subtype.is_some())
+                    || s.count == 0
+                    || s.fluid_subtype.is_some_and(|subtype| {
+                        subtype == 0
+                            || s.count != 1
+                            || c.world_claim.is_some()
+                            || c.carried_item.is_some()
+                    })
             })
             || c.give
                 .as_ref()
@@ -6295,5 +6335,32 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
         Some(("oteryn:item.tibia.i32769", 1))
     );
     assert!(!report.completes);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn firewater_typed_hand_in_is_admitted() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let callback = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
+        .ok_or("Firewater Burn hand-in")?;
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(callback.take[0].fluid_subtype, Some(3));
+    assert!(callback.completes);
+    let mut invalid = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let rows = invalid["callbacks"].as_array_mut().ok_or("callback rows")?;
+    let row = rows
+        .iter_mut()
+        .find(|row| row["key"] == callback.key)
+        .ok_or("Firewater row")?;
+    row["take"][0]["count"] = 2.into();
+    assert!(parse(&invalid.to_string()).is_err());
     Ok(())
 }

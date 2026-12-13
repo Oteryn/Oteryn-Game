@@ -487,11 +487,13 @@ def _requested_inputs(root, extra_keys=()):
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
         "npc-callbacks/quest-contacts.json",
+        "npc-callbacks/unnatural-selection-journey.json",
         "world-callbacks/quest-contacts.json",
         "world-callbacks/children-grease.json",
         "world-callbacks/crystal-wand.json",
         "world-callbacks/m07-realm-trial.json",
         "world-callbacks/qm48-mammoth.json",
+        "world-callbacks/unnatural-selection-journey.json",
     ):
         path = root / "content/quests" / relative
         if not path.is_file():
@@ -499,6 +501,10 @@ def _requested_inputs(root, extra_keys=()):
         for callback in json.loads(path.read_bytes())["callbacks"]:
             authored_callbacks.append(callback)
             items = set(callback_items(callback))
+            # Typed intake uses the existing native fluid Item owner.
+            items.difference_update(
+                part["item"] for part in callback.get("take", []) if "fluid_subtype" in part
+            )
             # Their Master's Voice shares the existing World Change provider.
             if (
                 callback.get("key")

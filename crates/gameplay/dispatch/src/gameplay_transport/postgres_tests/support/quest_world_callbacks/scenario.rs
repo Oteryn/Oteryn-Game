@@ -528,6 +528,7 @@ fn scenario_case(
             ..trigger
         }
     };
+    let firewater = name == super::super::q115_firewater_fixtures::SCENARIO;
     let reward_fluids = name == "l6-reward-fluids";
     let ancient_instruments = name == "l6-ancient-instruments";
     let floor_profiles = name.starts_with("l6-treasure-reward-")
@@ -734,7 +735,7 @@ fn scenario_case(
             "triangle-tower-lever"
         } else if ancient_instruments {
             "ancient-tombs-diprath-sign-1"
-        } else if classic_npc || small_ruby || reward_fluids || sewer {
+        } else if classic_npc || small_ruby || firewater || reward_fluids || sewer {
             "behemoth"
         } else if failure_landing {
             "liquid-black-shortcut"
@@ -2948,6 +2949,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if firewater {
+            Box::pin(super::super::q115_firewater_fixtures::exercise(
+                &owner, &admitted, &h, &authority,
+            )).await?;
         } else if reward_fluids {
             pin_scenario_future!(super::super::l6_reward_fluids_fixtures::exercise(
                 &owner, admitted, &h, &authority,

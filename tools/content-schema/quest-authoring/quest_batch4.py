@@ -911,6 +911,19 @@ def unnatural_selection_journey():
     talk('ulala', 'crystal-report', 'mission', 0, 0,
          [storage('questline', 11, 12), storage('mission05', 2, 3)],
          'Thank you for visiting the crystal.', '95-99')
+    talk('ulala', 'firewater-handoff', 'mission', 0, 0,
+         [storage('questline', 12, 13), storage('mission06', 0, 1)],
+         'Tell Lazaran that the gods are pleased.', '100-107')
+    talk('lazaran', 'firewater-start', 'mission', 0, 0,
+         [storage('questline', 13, 14), storage('mission06', 1, 2)],
+         'Bring a pot of beer for the celebration.', '91-99')
+    talk('lazaran', 'firewater-offer', 'mission', 0, 6, [storage('questline', 14, 14)],
+         'Did you bring the pot of beer?', '100-102')
+    talk('lazaran', 'firewater-return', 'yes', 6, 0,
+         [storage('questline', 14, 15), storage('mission06', 2, 3)],
+         'Thank you for the beer. Take this Tribal Crest.', '152-162',
+         take=[{**item(3465), 'fluid_subtype': 3}], give=reward(10198), completes=True,
+         failure_reply=['Bring a pot filled with beer.'], failure_topic=0)
     return {
         Path('content/quests/world-callbacks/unnatural-selection-journey.json'):
             encoded({'schema': 1, 'callbacks': sorted(world, key=lambda row: row['key'])}),
