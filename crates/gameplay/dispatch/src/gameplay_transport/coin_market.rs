@@ -16,6 +16,8 @@ pub async fn reconcile_coin_market(owner:&CoinOwner,coins:&mut CoinClient)->bool
  if coins.market_enabled() && owner.tick().await.is_err(){return false;}
  let Ok(pending)=owner.pending().await else{return false;};
  for p in pending.into_iter().take(1) {
+  // Commit the attempt before the send: a refusal of a retry then keeps the hold.
+  match owner.attempt(p.operation.clone()).await {Ok(true)=>{},Ok(false)=>continue,Err(_)=>return false}
   match coins.receipt(&p.request).await {
    Ok(Ok(proof))=>{if owner.finish(p.operation,proof).await.is_err(){return false;}},
    Ok(Err(code))=>{if owner.failure(p.operation,code).await.is_err(){return false;}},

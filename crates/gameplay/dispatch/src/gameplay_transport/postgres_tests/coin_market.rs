@@ -247,6 +247,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  assert_eq!(refused["pending"],false);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11374,"terminal refusal returns the opening fee");
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
  let state:i16=sqlx::query_scalar("SELECT state FROM game_coin_market_offers WHERE offer_id=$1::uuid").bind(uuid(&id(112))).fetch_one(&h.pool).await?;assert_eq!(state,3,"a refused offer never opens");
+ assert_eq!(attempts(h,id(112)).await?,(1,1),"the refusal answered the first send");
  // Retry, replay of the same key and a repeated refusal release nothing twice.
  shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
@@ -274,6 +275,27 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let state:i16=sqlx::query_scalar("SELECT state FROM game_coin_market_offers WHERE offer_id=$1::uuid").bind(uuid(&id(114))).fetch_one(&h.pool).await?;assert_eq!(state,3);
  assert_eq!(bank(h,id(40)).await?,11312,"an expired open offer forfeits its fee");
  let conflict=call(owner,&mut admitted,18,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
+ // Lost ack, then the retry is refused: Platform may hold the first send, so the fee stays held.
+ {
+  let mut state=shared.lock().map_err(|_|"coin peer")?;state.wallets.get_mut(&uuid(&id(40))).ok_or("seller wallet")?.transferable=100;state.dropped_ack=true;
+ }
+ let lost=call(owner,&mut admitted,19,Request{action:3,amount:25,price:100,operation:id(115),..Default::default()}).await?;
+ assert_eq!((lost["pending"].as_bool(),lost["error"].as_str()),(Some(true),Some("unavailable")));
+ shared.lock().map_err(|_|"coin peer")?.refuse_next=Some("insufficient_transferable");
+ retry_now(h,id(115)).await?;assert!(reconcile_coin_market(&worker,&mut restarted).await);
+ assert_eq!(attempts(h,id(115)).await?,(0,2));assert_eq!(bank(h,id(40)).await?,11250,"a refused retry after a lost ack keeps the fee held");
+ assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.reserved,25,"the first send reserved the coins");
+ settle_expired(h,&worker,&mut restarted,id(115)).await?;assert_eq!(bank(h,id(40)).await?,11312);
+ // A crash after the attempt commit and before any reply: the restarted retry is refused and keeps the hold.
+ let seller=h.root.coin_owner(authority,&h.node,world,Some(fence))?;
+ assert_eq!(seller.prepare(Request{action:3,amount:25,price:100,operation:id(116),..Default::default()}).await?["pending"],true);
+ assert!(worker.attempt(uuid(&id(116))).await?);drop(seller);
+ let mut after_crash=peer::client(&shared);let after_crash_owner=h.root.coin_owner(authority,&h.node,world,None)?;
+ shared.lock().map_err(|_|"coin peer")?.refuse_next=Some("insufficient_transferable");
+ assert!(reconcile_coin_market(&after_crash_owner,&mut after_crash).await);
+ assert_eq!(attempts(h,id(116)).await?,(0,2));assert_eq!(bank(h,id(40)).await?,11250,"a refusal after an unanswered attempt keeps the fee held");
+ settle_expired(h,&after_crash_owner,&mut after_crash,id(116)).await?;assert_eq!(bank(h,id(40)).await?,11312);
+ assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.reserved,0);
  let sum:i64=sqlx::query_scalar("SELECT coalesce(sum(bank_delta+escrow_delta+burn),0)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(sum,0);
  let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,268);
  assert_eq!(bank(h,id(40)).await?+bank(h,buyer_account).await?,20000-fee);
@@ -315,6 +337,18 @@ async fn check_capped_fee(
     Ok(())
 }
 
+/// The phase and committed Platform sends of one coin operation.
+async fn attempts(h:&Harness,operation:[u8;16])->TestResult<(i16,i32)>{Ok(sqlx::query_as("SELECT phase,attempts FROM game_coin_operations WHERE operation_id=$1::uuid").bind(uuid(&operation)).fetch_one(&h.pool).await?)}
+async fn retry_now(h:&Harness,operation:[u8;16])->TestResult{sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid").bind(uuid(&operation)).execute(&h.pool).await?;Ok(())}
+/// Expires a held reserve's offer and lets its retry commit: the fee returns before the offer opens.
+async fn settle_expired(h:&Harness,worker:&crate::durability::coin_market::CoinOwner,client:&mut crate::native_admission_source::coins::CoinClient,offer:[u8;16])->TestResult{
+ sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&offer)).execute(&h.pool).await?;
+ retry_now(h,offer).await?;
+ let reconcile=crate::gameplay_transport::coin_market::reconcile_coin_market;
+ assert!(reconcile(worker,client).await);assert!(reconcile(worker,client).await);
+ assert_eq!(attempts(h,offer).await?,(1,3),"the delayed reserve commits after its offer expired, then releases");
+ Ok(())
+}
 async fn bank(h:&Harness,account:[u8;16])->TestResult<i64>{Ok(sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=$1::uuid AND world_id=$2::uuid").bind(uuid(&account)).bind(uuid(&id(42))).fetch_one(&h.pool).await?)}
 async fn seed_gold(h:&Harness,accounts:impl IntoIterator<Item=([u8;16],[u8;16],u8,i64)>)->TestResult{
  let mut seed=h.pool.begin().await?;sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
@@ -352,8 +386,8 @@ async fn assert_coin_market_ledger(h: &Harness, fee: i64) -> TestResult {
                 count(*) FILTER (WHERE movement_kind='VALUE' AND direction IN ('TRANSFER_OUT','TRANSFER_IN'))
          FROM game_gold_movements WHERE source='MARKET'",
     ).fetch_one(&h.pool).await?;
-    // Three buy placements, five sell reservations, one take, five returns (cancel,
-    // expiry, price improvement, refused fee, reserve refund), and three two-sided fills.
-    assert_eq!(totals, (fee, 9, 5, 6));
+    // Three buy placements, seven sell reservations, one take, seven returns (cancel,
+    // expiry, price improvement, refused fee, three reserve refunds), and three two-sided fills.
+    assert_eq!(totals, (fee, 11, 7, 6));
     Ok(())
 }

@@ -74,8 +74,10 @@ fn terminal_refusal(code: &str) -> bool {
             | "invalid"
     )
 }
-/// A terminal refusal of an opening reserve: the offer was never created, so its held fee
-/// returns to the seller once and the offer closes. Returns false for every other case.
+/// A terminal refusal of the first send of an opening reserve: the offer was never created,
+/// so its held fee returns to the seller once and the offer closes. A refusal of a retry
+/// proves nothing about an earlier send whose reply was lost, so the hold stays for
+/// reconcile or expiry. Returns false for every case that releases nothing.
 pub(super) async fn refused(
     tx: &mut PgConnection,
     world: &str,
@@ -89,6 +91,17 @@ pub(super) async fn refused(
         return Ok(false);
     };
     if p.phase != 0 || p.kind != "reserve" {
+        return Ok(false);
+    }
+    // `load` holds the row lock; the worker committed this count before its send.
+    let attempts: i32 = sqlx::query_scalar(
+        "SELECT attempts FROM game_coin_operations WHERE operation_id=$1::uuid AND world_id=$2::uuid",
+    )
+    .bind(operation)
+    .bind(world)
+    .fetch_one(&mut *tx)
+    .await?;
+    if attempts != 1 {
         return Ok(false);
     }
     lock_accounts(tx, world, std::slice::from_ref(&p.account)).await?;
