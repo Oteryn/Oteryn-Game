@@ -522,7 +522,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // A stale non-cake target can be refused from current map truth.
                 // Neither a cake replay nor a new USE can commit for that target.
                 if !candidate {
-                    let generation = self.runtime.lock().await.content_pin().client_artifact_digest();
+                    let generation = self
+                        .runtime
+                        .lock()
+                        .await
+                        .content_pin()
+                        .client_artifact_digest();
                     let facts = map.facts.pinned();
                     let source = MapViewSource {
                         overlay: &map.overlay,

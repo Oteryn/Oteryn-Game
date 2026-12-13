@@ -431,7 +431,7 @@ impl DurabilityRoot {
                         // The definer owns the book lock. A busy book leaves the
                         // offer open for another pass without undoing earlier expiries.
                         bound_periodic_lock_wait(&mut tx).await?;
-                        match expire_offer(&mut tx, world, offer).await {
+                        match expire_offer(&mut tx, world, MarketOfferId(offer)).await {
                             Ok(()) if reprove() => {
                                 commit_semantic_transaction(tx, deadline).await?;
                                 Ok(true)

@@ -124,7 +124,7 @@ pub(super) async fn purchase(
     let enabled = selected(Some(peer), &world, owner.store_purchases)
         && owner.character.record_for(owner.root).ok()?.predecessor_generation == 0;
     let current_quote = SELECTED_REVISION.as_ref()? == &request.catalog_revision && request.price == offer.unit_price;
-    let journal = owner.root.reserve_prey_store_purchase(
+    let journal = owner.root.reserve_prey_store_v2_purchase(
         owner.character,
         binding.purchase_request_id.clone(),
         bytes.clone(),

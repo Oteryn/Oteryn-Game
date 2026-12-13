@@ -1164,9 +1164,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         });
         return;
     }
-    let lines = reply
-        .into_lines()
-        .map(|raw| render_dialogue(&raw, &name));
+    let lines = reply.into_lines().map(|raw| render_dialogue(&raw, &name));
     deliver_npc_lines(
         sessions,
         npc_speaker,

@@ -420,7 +420,11 @@ pub(super) async fn take_corpse_entry(
     // A runtime-projected corpse keeps the ordinary path; only a player corpse
     // placed by the loop Ground overlay takes this branch.
     let player_corpse = match corpse {
-        ItemKey::Instance(item) if player_corpse_position(admission, actor, item).await.is_some() => {
+        ItemKey::Instance(item)
+            if player_corpse_position(admission, actor, item)
+                .await
+                .is_some() =>
+        {
             Some(item)
         }
         _ => None,

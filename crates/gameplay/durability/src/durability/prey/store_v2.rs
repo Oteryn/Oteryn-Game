@@ -292,7 +292,7 @@ impl DurabilityRoot {
     /// A confirmed Buy reserves its exact bytes before a network attempt.
     /// None means a disabled fresh purchase. A retained answer (including a
     /// refusal) is returned byte for byte.
-    pub async fn reserve_prey_store_purchase(
+    pub async fn reserve_prey_store_v2_purchase(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         id: String,
