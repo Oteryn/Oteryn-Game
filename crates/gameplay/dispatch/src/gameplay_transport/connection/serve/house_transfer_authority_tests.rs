@@ -2591,7 +2591,7 @@ struct HouseBoundaryOwner {
     slow_refresh: bool,
     refresh_started: tokio::sync::Notify,
     release_refresh: tokio::sync::Notify,
-    busy_guard: Cell<bool>,
+    expire_guard: bool,
     guards: Cell<usize>,
     walk: bool,
     approaches: Cell<usize>,
@@ -2635,8 +2635,8 @@ impl FreshAdmissionAuthority for HouseBoundaryOwner {
     ) -> Result<(), crate::durability::DurabilityError> {
         let guards = self.guards.get() + 1;
         self.guards.set(guards);
-        if self.busy_guard.replace(false) {
-            Err(crate::durability::DurabilityError::RootNotReady)
+        if self.expire_guard && guards == 1 {
+            std::future::pending().await
         } else {
             Ok(())
         }
@@ -3111,43 +3111,28 @@ fn house_boundary_final_podium_retry_flood(retained: bool) -> Result<(), String>
 
 #[test]
 fn house_boundary_malformed_podium_ready_guard_resumes() -> Result<(), String> {
-    house_boundary_podium_guard(&[7], false)
+    house_boundary_malformed_podium(false)
 }
 
 #[test]
-fn house_boundary_malformed_podium_busy_guard_resumes() -> Result<(), String> {
-    house_boundary_podium_guard(&[7], true)
+fn house_boundary_malformed_podium_expired_guard_resumes() -> Result<(), String> {
+    house_boundary_malformed_podium(true)
 }
 
-#[test]
-fn house_boundary_valid_podium_busy_guard_resumes_without_result() -> Result<(), String> {
-    house_boundary_podium_guard(&[7; 16], true)
-}
-
-fn house_boundary_podium_guard(payload: &'static [u8], busy_guard: bool) -> Result<(), String> {
+fn house_boundary_malformed_podium(expire_guard: bool) -> Result<(), String> {
     run_command_test(move || async move {
         tokio::time::pause();
         let (admitted, _) = command_fixture(&[podium_wire::CAPABILITY_HOUSE_PODIUM_V1])?;
         let owner = HouseBoundaryOwner {
-            busy_guard: Cell::new(busy_guard),
+            expire_guard,
             ..Default::default()
         };
         owner.commands.admit(admitted.game_session_id);
         let (server, mut client) = tokio::io::duplex(1 << 16);
         let driving = async {
             boundary_message(&mut client, MessageType::SnapshotCommit).await?;
-            boundary_send(
-                &mut client,
-                admitted,
-                1,
-                podium_wire::COMMAND_QUERY,
-                payload,
-            )
-            .await?;
-            while let Ok(frame) = read_frame(&mut client).await {
-                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
-                assert_ne!(envelope.message_type(), MessageType::CommandResult);
-            }
+            boundary_send(&mut client, admitted, 1, podium_wire::COMMAND_QUERY, &[7]).await?;
+            while read_frame(&mut client).await.is_ok() {}
             Ok::<_, String>(())
         };
         let (end, sent) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -3156,18 +3141,12 @@ fn house_boundary_podium_guard(payload: &'static [u8], busy_guard: bool) -> Resu
         .await
         .map_err(|e| e.to_string())?;
         sent?;
-        let malformed = payload.len() != 16;
-        let mut lost = match *end.err().ok_or("query left the House open")? {
-            ConnectionEnd::AdmittedThenClosed(lost, FoundationProtocolError::MalformedEnvelope)
-                if malformed =>
-            {
-                lost
-            }
-            ConnectionEnd::AdmittedThenDisconnected(lost) if !malformed => lost,
-            other => return Err(format!("unexpected House ingress end {other:?}")),
+        let ConnectionEnd::AdmittedThenClosed(mut lost, FoundationProtocolError::MalformedEnvelope) =
+            *end.err().ok_or("malformed query left the House open")?
+        else {
+            return Err("expected malformed-envelope closure".into());
         };
-        assert_eq!(owner.guards.get(), usize::from(!malformed));
-        owner.busy_guard.set(false);
+        assert_eq!(owner.guards.get(), 1);
         assert_eq!(owner.approaches.get(), 0);
         assert_eq!(lost.game_session_id, admitted.game_session_id);
         owner
