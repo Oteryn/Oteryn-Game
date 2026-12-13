@@ -104,6 +104,8 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        // The Mummy's Curse ordered jars run with the shared World counters.
+        "the_mummy_s_curse" => day.world_counters,
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),
         key if crate::daily::FURY_LAYERS.contains(&key) => {

@@ -471,8 +471,12 @@ pub(super) async fn prepare_channel(
         .await?;
     }
     boot_report::loaded(Step::Monsters, spawned_monsters);
-    crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
-        .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    crate::node::raid_scheduler::world_changes::project(
+        &mut channel_runtime,
+        &daily,
+        Default::default(),
+    )
+    .map_err(|_| BootError::Readiness("world change spawn projection"))?;
     boot_report::loaded(
         Step::WorldChanges,
         [
