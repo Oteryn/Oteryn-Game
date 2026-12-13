@@ -36,7 +36,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I need a look at the floor below the Warrens. Check the quarry floor and come back when you have an observation. Say {quarry report} when you return."
+        "Take the southwest portal to the Warrens. Descend the south stairs. Step west, then north. From the quarry landing go 2 north, 9 east, 1 north for fresh spoil. Exit 2 south of the landing. Say {quarry report}."
       ],
       "failure_reply": [
         "I already entered your name in the quarry ledger."
@@ -70,7 +70,7 @@
         "I have marked the fresh spoil in the ledger. Thanks for making the trip."
       ],
       "failure_reply": [
-        "I need an observation from the quarry floor before I can file a report."
+        "I file one report per {quarry survey}. Below the Warrens' south stairs, step west, then north. From the quarry landing go 2 north, 9 east, 1 north to check the floor. The exit portal is 2 south of the landing."
       ],
       "sources": [
         "oteryn:content/quests/authored-recipes/quarry-survey.json"

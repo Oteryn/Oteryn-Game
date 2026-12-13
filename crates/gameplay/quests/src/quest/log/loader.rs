@@ -345,7 +345,8 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     let track = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
-    // Keep the journal open and show the hold for any saved opening stage.
+    // The briefing gives directions, not a guarantee that the landing is clear.
+    let briefing = "In Venore, look for the storehouse passage one step northwest of Wayland.";
     let end_value = track.max.checked_add(1)?;
     Some(QuestLogQuest {
         key: track.quest.clone(),
@@ -365,11 +366,8 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                         1,
                         "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
                     ),
-                    (
-                        2,
-                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
-                    ),
-                    (3, "Passage to Thalassara is currently unavailable."),
+                    (2, briefing),
+                    (3, briefing),
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))
