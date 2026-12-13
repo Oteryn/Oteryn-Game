@@ -1,5 +1,5 @@
--- Restore the Global Transfer predicates from 3323 after the chest proof
--- replaced the trigger body. The branch may already have the 3323 body.
+-- Restore the Global Transfer predicates from 3890 after the chest proof
+-- replaced the trigger body. The branch may already have the 3890 body.
 -- CREATE OR REPLACE retains ownership and grants.
 DO $migration$
 DECLARE

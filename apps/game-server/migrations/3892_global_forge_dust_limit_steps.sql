@@ -70,7 +70,7 @@ BEGIN
        OR strpos(proof, '''global-forge-v2''') = 0
        OR strpos(proof, 'OR v_reserved.simulation_profile_revision<>1') = 0
        OR strpos(source, '(NEW.dust_limit_before-100)') = 0 THEN
-        RAISE EXCEPTION '3331 requires the installed 3323 Forge Dust Limit proofs';
+        RAISE EXCEPTION '3892 requires the installed 3890 Forge Dust Limit proofs';
     END IF;
     proof := replace(proof, '''global-forge-v2''', '''global-forge-dust-v3''');
     proof := replace(proof, '100+v_reserved.expected_upgrade_count',

@@ -1,4 +1,4 @@
-//! Insert the original paid ledger and receipt before 3331 with the real guards enabled.
+//! Insert the original paid ledger and receipt before 3892 with the real guards enabled.
 use super::TestResult;
 use crate::domain::CharacterId;
 use crate::durability::character_forge_dust::read_forge_dust_limit_history;
@@ -13,7 +13,7 @@ use sqlx::Connection;
 use super::super::fixture::{debug, run};
 
 #[test]
-fn dust_limit_3331_preserves_a_committed_3323_receipt_postgres() -> TestResult {
+fn dust_limit_3892_preserves_a_committed_3890_receipt_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -56,7 +56,7 @@ async fn check_migration(db: &mut sqlx::PgConnection) -> TestResult {
     let before = sqlx::migrate::Migrator::with_migrations(
         GAME_MIGRATOR
             .iter()
-            .filter(|migration| migration.version < 3331)
+            .filter(|migration| migration.version < 3892)
             .cloned()
             .collect(),
     );
@@ -96,11 +96,11 @@ async fn check_migration(db: &mut sqlx::PgConnection) -> TestResult {
             .await?;
     GAME_MIGRATOR.run(&mut *db).await?;
     let applied: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version=3331 AND success)",
+        "SELECT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version=3892 AND success)",
     )
     .fetch_one(&mut *db)
     .await?;
-    assert!(applied, "the fixture must cross migration 3331");
+    assert!(applied, "the fixture must cross migration 3892");
     // Revalidate the actual CHECKs over the historical row and its ledger.
     sqlx::raw_sql("ALTER TABLE game_forge_dust_limit_receipts VALIDATE CONSTRAINT game_forge_dust_limit_receipt_closed;
                    ALTER TABLE game_character_forge_dust_entries VALIDATE CONSTRAINT game_character_forge_dust_entry_arithmetic")
