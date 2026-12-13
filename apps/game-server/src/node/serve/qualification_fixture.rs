@@ -11,116 +11,12 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
-<<<<<<< ours
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
 } else {
     rotten_blood::REQUIRED_LEVEL
 };
-||||||| base
-#[cfg(feature = "qualification-spawn")]
-pub(super) const UNASSIGNED_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000014";
-#[cfg(feature = "qualification-spawn")]
-const KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000015";
-#[cfg(feature = "qualification-spawn")]
-const MONK_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000016";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000005";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_SORCERER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000006";
-
-#[cfg(feature = "qualification-spawn")]
-const LIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000d";
-
-#[cfg(feature = "qualification-spawn")]
-const HASTE_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000f";
-
-#[cfg(feature = "qualification-spawn")]
-const CHALLENGE_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000013";
-
-#[cfg(feature = "qualification-spawn")]
-const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
-
-#[cfg(feature = "qualification-spawn")]
-const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
-
-#[cfg(feature = "qualification-spawn")]
-fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
-    match profile {
-        "s08-knight" => Some(("knight", 8)),
-        "s08-sorcerer" => Some(("sorcerer", 8)),
-        "s13-party" => Some(("sorcerer", 32)),
-        "w20b-light" => Some(("sorcerer", 26)),
-        "c05-exiva" => Some(("sorcerer", 8)),
-        "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
-        "c11-knight" => Some(("knight", 625)),
-        "c12-monk" => Some(("monk", 20)),
-        "c06-sorcerer" => Some(("sorcerer", 15)),
-        "f5-c17a" => Some(("sorcerer", 20)),
-        "f5-c17c" => Some(("sorcerer", 23)),
-        "f5-c13" => Some(("sorcerer", 200)),
-        "f5-c18a" => Some(("sorcerer", 1)),
-        "f5-c17d" => Some(("knight", 20)),
-        _ => None,
-    }
-}
-=======
-#[cfg(feature = "qualification-spawn")]
-pub(super) const UNASSIGNED_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000014";
-#[cfg(feature = "qualification-spawn")]
-const KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000015";
-#[cfg(feature = "qualification-spawn")]
-const MONK_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000016";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000005";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_SORCERER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000006";
-
-#[cfg(feature = "qualification-spawn")]
-const LIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000d";
-
-#[cfg(feature = "qualification-spawn")]
-const HASTE_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000f";
-
-#[cfg(feature = "qualification-spawn")]
-const CHALLENGE_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000013";
-
-#[cfg(feature = "qualification-spawn")]
-const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
-
-#[cfg(feature = "qualification-spawn")]
-const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
-
-#[cfg(feature = "qualification-spawn")]
-const G35_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000020";
-
-#[cfg(feature = "qualification-spawn")]
-fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
-    match profile {
-        "s08-knight" => Some(("knight", 8)),
-        "s08-sorcerer" => Some(("sorcerer", 8)),
-        "s13-party" => Some(("sorcerer", 32)),
-        "w20b-light" => Some(("sorcerer", 26)),
-        "c05-exiva" => Some(("sorcerer", 8)),
-        "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
-        "c11-knight" => Some(("knight", 625)),
-        "c12-monk" => Some(("monk", 20)),
-        "c06-sorcerer" => Some(("sorcerer", 15)),
-        "f5-c17a" => Some(("sorcerer", 20)),
-        "f5-c17c" => Some(("sorcerer", 23)),
-        "f5-c13" => Some(("sorcerer", 200)),
-        "f5-c18a" => Some(("sorcerer", 1)),
-        "f5-c17d" => Some(("knight", 20)),
-        "g35-knight" => Some(("knight", 500)),
-        _ => None,
-    }
-}
->>>>>>> incoming
 
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
@@ -973,51 +869,8 @@ async fn prepare_build(
         )
         .await;
     }
-<<<<<<< ours
     if profile == "premium" {
         #[cfg(feature = "qualification-spawn")]
-||||||| base
-    let character = crate::domain::CharacterId::from_bytes(
-        *current.current_character_lease().character_id().as_bytes(),
-    )
-    .map_err(|error| format!("qualification character: {error:?}"))?;
-    #[cfg(feature = "qualification-spawn")]
-    if matches!(
-        profile,
-        "premium"
-            | "c11-unassigned"
-            | "c11-knight"
-            | "c12-monk"
-            | "c06-sorcerer"
-            | "s13-party"
-            | "w20b-light"
-            | "s08-knight"
-            | "s08-sorcerer"
-    ) {
-        if current.session_state() != crate::foundation::GameSessionState::Active
-            || current.current_transport().is_none()
-=======
-    let character = crate::domain::CharacterId::from_bytes(
-        *current.current_character_lease().character_id().as_bytes(),
-    )
-    .map_err(|error| format!("qualification character: {error:?}"))?;
-    #[cfg(feature = "qualification-spawn")]
-    if matches!(
-        profile,
-        "premium"
-            | "c11-unassigned"
-            | "c11-knight"
-            | "c12-monk"
-            | "c06-sorcerer"
-            | "g35-knight"
-            | "s13-party"
-            | "w20b-light"
-            | "s08-knight"
-            | "s08-sorcerer"
-    ) {
-        if current.session_state() != crate::foundation::GameSessionState::Active
-            || current.current_transport().is_none()
->>>>>>> incoming
         {
             if current.session_state() != crate::foundation::GameSessionState::Active {
                 return Err("qualification Premium requires an active session".into());
@@ -1043,30 +896,7 @@ async fn prepare_build(
             ) {
                 return Err("qualification Premium requires the I07 or G23 fixture account".into());
             }
-<<<<<<< ours
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
-||||||| base
-            ("c11-unassigned", UNASSIGNED_ACCOUNT)
-            | ("c11-knight", KNIGHT_ACCOUNT)
-            | ("c12-monk", MONK_ACCOUNT)
-            | ("c06-sorcerer", C06_CASTER_ACCOUNT)
-            | ("s13-party", PARTY_CASTER_ACCOUNT)
-            | ("w20b-light", LIGHT_ACCOUNT)
-            | ("s08-knight", PVP_KNIGHT_ACCOUNT)
-            | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
-            _ => return Err("preparation profile does not match dedicated account".into()),
-=======
-            ("c11-unassigned", UNASSIGNED_ACCOUNT)
-            | ("c11-knight", KNIGHT_ACCOUNT)
-            | ("c12-monk", MONK_ACCOUNT)
-            | ("c06-sorcerer", C06_CASTER_ACCOUNT)
-            | ("g35-knight", G35_ACCOUNT)
-            | ("s13-party", PARTY_CASTER_ACCOUNT)
-            | ("w20b-light", LIGHT_ACCOUNT)
-            | ("s08-knight", PVP_KNIGHT_ACCOUNT)
-            | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
-            _ => return Err("preparation profile does not match dedicated account".into()),
->>>>>>> incoming
         }
         #[cfg(not(feature = "qualification-spawn"))]
         return Err("qualification Premium support absent".into());
@@ -2475,51 +2305,6 @@ mod tests {
         for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
-<<<<<<< ours
-||||||| base
-        for profile in [
-            "c05-exiva",
-            "f5-c17a",
-            "f5-c17c",
-            "f5-c13",
-            "f5-c18a",
-            "f5-c17d",
-            "c11-unassigned",
-            "c11-knight",
-            "c12-monk",
-            "c06-sorcerer",
-            "premium",
-            "item-43895-1",
-            "item-6506-2",
-        ] {
-            assert_eq!(
-                request(format!("qualify {id} {profile}\n").as_bytes()).is_some(),
-                cfg!(feature = "qualification-spawn")
-            );
-        }
-=======
-        for profile in [
-            "c05-exiva",
-            "f5-c17a",
-            "f5-c17c",
-            "f5-c13",
-            "f5-c18a",
-            "f5-c17d",
-            "c11-unassigned",
-            "c11-knight",
-            "c12-monk",
-            "c06-sorcerer",
-            "g35-knight",
-            "premium",
-            "item-43895-1",
-            "item-6506-2",
-        ] {
-            assert_eq!(
-                request(format!("qualify {id} {profile}\n").as_bytes()).is_some(),
-                cfg!(feature = "qualification-spawn")
-            );
-        }
->>>>>>> incoming
         for text in [
             format!("qualify {id} master_sorcerer"),
             format!("qualify {id} levitate 13"),
