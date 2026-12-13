@@ -1078,7 +1078,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !committed.matches_request(&prepared.fence, &prepared.request) {
             return FamiliarLogoutSave::Unknown;
         }
-        let Ok(fresh) = self.familiar_logout_fence(session, end).await.into_save() else {
+        #[cfg(test)]
+        crate::gameplay_transport::logout::pause_durability_retry("familiar_logout_committed")
+            .await;
+        // The write is committed. A busy checkout during verification can wait
+        // within the existing release budget without replaying the clean end.
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok(FamiliarFenceRead::Proven(fresh)) = budget
+            .retry_durability("familiar_logout_verify", || {
+                self.read_familiar_logout_fence(session, end)
+            })
+            .await
+        else {
             return FamiliarLogoutSave::Unknown;
         };
         let runtime = self.runtime.lock().await;
@@ -1211,36 +1222,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         end: FamiliarActorEnd,
     ) -> FamiliarFenceRead<CurrentCharacterGameplayFence> {
-        let read = FreshAdmissionStore::from_root(self.root.clone())
+        self.read_familiar_logout_fence(session, end)
+            .await
+            .unwrap_or(FamiliarFenceRead::Unavailable)
+    }
+
+    async fn read_familiar_logout_fence(
+        &self,
+        session: GameSessionId,
+        end: FamiliarActorEnd,
+    ) -> Result<FamiliarFenceRead<CurrentCharacterGameplayFence>, DurabilityError> {
+        use crate::durability::character_authority::CharacterAuthorityError;
+
+        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
-            .await;
-        let row = read.as_ref().ok().map(|(current, _)| {
-            (
-                current.session_state(),
-                current.current_control_loss_epoch().map(|v| v.get()),
-                current.current_transport(),
-            )
-        });
-        match familiar_end_read(end, row) {
-            FamiliarFenceRead::Proven(()) => {}
-            FamiliarFenceRead::Mismatch => return FamiliarFenceRead::Mismatch,
-            FamiliarFenceRead::Unavailable => return FamiliarFenceRead::Unavailable,
+            .await?;
+        let row = (
+            current.session_state(),
+            current
+                .current_control_loss_epoch()
+                .map(|epoch| epoch.get()),
+            current.current_transport(),
+        );
+        if familiar_end_read(end, Some(row)) != FamiliarFenceRead::Proven(()) {
+            return Ok(FamiliarFenceRead::Mismatch);
         }
-        let Ok((current, _)) = read else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        let Ok(character) = CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-        else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        let Ok(root) = self
+        let character = CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let root = self
             .root
             .read_current_character(self.character, character)
             .await
-        else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        FamiliarFenceRead::Proven(CurrentCharacterGameplayFence {
+            .map_err(|error| match error {
+                CharacterAuthorityError::Unavailable(error) => error,
+                _ => DurabilityError::Unavailable,
+            })?;
+        Ok(FamiliarFenceRead::Proven(CurrentCharacterGameplayFence {
             character_id: character,
             game_session_id: session,
             connection_generation: current.current_connection_generation(),
@@ -1248,7 +1265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: current.current_runtime_scope(),
             scope_ownership_generation: current.current_scope_generation(),
             expected_character_revision: root.revision,
-        })
+        }))
     }
     async fn read_familiar_equipment_speed(
         &self,
