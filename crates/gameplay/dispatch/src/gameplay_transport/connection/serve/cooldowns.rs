@@ -32,7 +32,7 @@ pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
         .ok_or_else(|| command::disconnected("cooldowns.snapshot.domain", "none"))?;
     row.revision = admitted.continuity.cooldown_revision;
     row.payload =
-        owner::payload(&deadlines, authority.cooldown_clock_us(), true).map_err(|error| {
+        owner::payload(&deadlines, authority.cooldown_clock_us(), true, None).map_err(|error| {
             command::disconnected(
                 "cooldowns.snapshot.encode_payload",
                 format_args!("{error:?}"),
@@ -74,11 +74,17 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             .server_sequence
             .checked_add(1)
             .ok_or_else(|| command::disconnected("cooldowns.frames.sequence", "none"))?;
-        let payload = owner::payload(&deadlines, authority.cooldown_clock_us(), !sparse).map_err(
-            |error| {
+        let now_us = authority.cooldown_clock_us();
+        #[cfg(test)]
+        let now_us = owner::TEST_PUBLICATION_DELAY_US
+            .try_with(|delay| {
+                now_us.saturating_add(delay.load(std::sync::atomic::Ordering::Relaxed))
+            })
+            .unwrap_or(now_us);
+        let payload = owner::payload(&deadlines, now_us, !sparse, Some(&committed.started))
+            .map_err(|error| {
                 command::disconnected("cooldowns.frames.encode_payload", format_args!("{error:?}"))
-            },
-        )?;
+            })?;
         frames.push(
             encode_state_delta(
                 generation,

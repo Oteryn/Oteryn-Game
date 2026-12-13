@@ -848,12 +848,9 @@ where
             session.item_view.as_mut(),
             Some(&session.commands),
         )?;
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
+        session.sequence = result::next_sequence(session)?;
+        session.admitted.continuity.server_sequence = session.sequence;
         session
             .commands
             .terminalize_with(command.command_id, &result, || {
@@ -1539,11 +1536,6 @@ where
         cast_revision,
     )?;
     session.sequence = session.admitted.continuity.server_sequence;
-    let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(disconnected("command.execute.result_sequence", "none"));
-    };
-    session.sequence = result_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     // A holder_busy input guard answers the typed busy refusal before any effect.
@@ -1836,13 +1828,12 @@ fn retain_walk_failure(
         return Ok(());
     }
     check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
-    let sequence = session
+    session.sequence = session
         .sequence
-        .max(session.admitted.continuity.server_sequence)
-        .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
-    session.sequence = sequence;
+        .max(session.admitted.continuity.server_sequence);
     let result = result::encode(session, command, &mut dispatch)?;
+    let sequence = result::next_sequence(session)?;
+    session.sequence = sequence;
     session
         .commands
         .terminalize(command.command_id, &result)
@@ -1884,11 +1875,6 @@ pub(super) async fn finish_unavailable(
     command: ClientCommandView<'_>,
     mut dispatch: Dispatch,
 ) -> Result<(), ServeEnd> {
-    session.sequence = session
-        .sequence
-        .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
-    session.admitted.continuity.server_sequence = session.sequence;
     let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,
