@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/nrwicked-fernlor-investigation",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "npc": "oteryn:npc.fernlor",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/nrwicked-lai-initial-essences",
+      "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+      "npc": "oteryn:npc.lai",
+      "keywords": [
+        "essences"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i49909",
+          "count": 100
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I can use these essences to help protect you from the mist in the catacombs."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    }
+  ]
+}

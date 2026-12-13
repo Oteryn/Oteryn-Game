@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/machinery-war-plans-commission",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "npc": "oteryn:npc.baxter",
+      "keywords": [
+        "war plans"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Study the blackboard in the Orc Fortress, then report what you find."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+      ],
+      "minimum_level": 50,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/sites_repaired",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/ballistae_burned",
+          "minimum": 8,
+          "maximum": 8
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/catapults_burned",
+          "minimum": 8,
+          "maximum": 8
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/tower_wheels_burned",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/machinery-war-plans-report",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "npc": "oteryn:npc.baxter",
+      "keywords": [
+        "war plans"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I will take these plans to the king."
+      ],
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+      ],
+      "minimum_level": 50,
+      "experience": 1000
+    }
+  ]
+}

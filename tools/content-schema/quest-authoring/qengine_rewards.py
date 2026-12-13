@@ -4143,6 +4143,92 @@ def build():
             callback["sources"].append(
                 "https://tibia.fandom.com/index.php?curid=94999&oldid=875550"
             )
+
+    machinery_callbacks_start = len(callbacks)
+    machinery = "machinery_of_war_quest"
+    machinery_prefix = "oteryn:quest-progress/m07/machinery_of_war/"
+    machinery_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+    )
+    war_plans = machinery_prefix + "war_plans"
+    add(
+        "machinery-war-plans-commission", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 0, 1)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50,
+        requires=[
+            requirement(machinery_prefix + track, count)
+            for track, count in [
+                ("sites_repaired", 6), ("ballistae_burned", 8),
+                ("catapults_burned", 8), ("tower_wheels_burned", 6),
+            ]
+        ],
+        reply=["Study the blackboard in the Orc Fortress, then report what you find."],
+    )
+    add(
+        "machinery-war-plans-report", machinery, "baxter", ["war plans"],
+        [storage(war_plans, 2, 3)], source=machinery_source,
+    )
+    callbacks[-1].update(
+        minimum_level=50, experience=1000,
+        reply=["I will take these plans to the king."],
+    )
+    machinery_document = {
+        "schema": 1,
+        "tracks": [{
+            "key": war_plans,
+            "quest": "oteryn:quest." + machinery,
+            "initial": 0, "min": 0, "max": 3, "writable": True,
+            "sources": [machinery_source],
+        }],
+        "callbacks": callbacks[machinery_callbacks_start:],
+    }
+    del callbacks[machinery_callbacks_start:]
+    validate_callbacks(machinery_document)
+
+    wicked_callbacks_start = len(callbacks)
+    wicked = "no_rest_for_the_wicked_quest"
+    wicked_prefix = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/"
+    wicked_source = (
+        "https://web.archive.org/web/20251001000000id_/"
+        "https://tibia.fandom.com/wiki/No_Rest_for_the_Wicked_Quest/Spoiler"
+    )
+    essences = wicked_prefix + "lai/initial_essences"
+    wicked_tracks = [
+        {
+            "key": essences,
+            "quest": "oteryn:quest." + wicked,
+            "initial": 0,
+            "min": 0,
+            "max": 1,
+            "writable": True,
+            "sources": [wicked_source],
+        }
+    ]
+    add(
+        "nrwicked-fernlor-investigation", wicked, "fernlor", ["mission"],
+        [storage(wicked_prefix + "questlog", 0, 1)], source=wicked_source,
+    )
+    callbacks[-1]["reply"] = [
+        "Investigate the disturbance on Azzilon. Take my teleporter and speak to Lai in the castle."
+    ]
+    add(
+        "nrwicked-lai-initial-essences", wicked, "lai", ["essences"],
+        [storage(essences, 0, 1)], take=[(49909, 100)], source=wicked_source,
+    )
+    callbacks[-1]["requires"] = [requirement(wicked_prefix + "questlog", 1)]
+    callbacks[-1]["reply"] = [
+        "I can use these essences to help protect you from the mist in the catacombs."
+    ]
+    wicked_document = {
+        "schema": 1,
+        "tracks": wicked_tracks,
+        "callbacks": callbacks[wicked_callbacks_start:],
+    }
+    del callbacks[wicked_callbacks_start:]
+    validate_callbacks(wicked_document)
     # L12: owner-selected fixed hunting trials; native deaths are the only counter writer.
     for label, family, quest, npc, level, counts, materials in [
         (
@@ -4929,9 +5015,9 @@ def build():
         "content/spells.manifest.json": (
             json.dumps(gameplay, indent=2, sort_keys=True) + "\n"
         ).encode(),
-        "content/quests/npc-callbacks/outfit-completions.json": encoded(
-            outfit_document
-        ),
+        "content/quests/npc-callbacks/machinery-of-war.json": encoded(machinery_document),
+        "content/quests/npc-callbacks/no-rest-for-the-wicked.json": encoded(wicked_document),
+        "content/quests/npc-callbacks/outfit-completions.json": encoded(outfit_document),
         "content/quests/shared-reward-callbacks.json": encoded(
             {
                 "schema": 1,
@@ -5271,9 +5357,35 @@ def build():
         "oteryn:quest-callback/authored-smith-cache",
         "oteryn:quest-callback/authored-smith-cache-reward",
     }
-    authored["callbacks"] = [
-        c for c in authored["callbacks"] if c["key"] not in smith_keys
-    ]
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in smith_keys]
+    plans_key = "oteryn:quest-callback/authored-machinery-war-plans"
+    plans_position = {"x": 32824, "y": 31689, "floor": -9}
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] != plans_key]
+    before_mastermind = next(
+        i for i, row in enumerate(authored["callbacks"])
+        if row["key"] == "oteryn:quest-callback/authored-mastermind"
+    )
+    authored["callbacks"].insert(before_mastermind, {
+        "key": plans_key,
+        "quest": "oteryn:quest." + machinery,
+        "trigger": "use",
+        "actor_kind": "player",
+        "selector": {
+            "position": None, "unique": None, "action": None, "appearance": None,
+            "native": {"position": plans_position, "appearance": 2602, "ordinal": 2},
+        },
+        "reversible": False,
+        "passages": [],
+        "storage": [storage(war_plans, 1, 2)],
+        "requires_world_admission": True,
+        "offerings": [],
+        "return_on_failure": False,
+        "success_message": "Report the orcs' plans to Baxter.",
+        "sources": [
+            "oteryn-authored:machinery-of-war:blackboard:region-z09-x128-y123.b3",
+            machinery_source,
+        ],
+    })
     generated[authored_path] = encoded(authored)
     return generated
 
