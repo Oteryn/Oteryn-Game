@@ -72,6 +72,60 @@ def serpentine():
     }
 
 
+def outlaw_camp():
+    crystal = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/"
+    ring = position(32613, 32220, -10)
+
+    def callback(name, source, at, ordinal, uid, edits):
+        return {
+            "key": f"oteryn:quest-callback/outlaw-camp-{name}",
+            "quest": "oteryn:quest.the_outlaw_camp_quest",
+            "trigger": "use",
+            "selector": {
+                "position": at, "unique": uid, "appearance": 2772, "action": None,
+                "native": {"position": at, "ordinal": ordinal, "appearance": 2772},
+            },
+            "lever": [2772, 2773], "reversible": False, "passages": [],
+            "teleport": None, "storage": [], "offerings": [],
+            "return_on_failure": False, "failure_message": None,
+            "effects": {"scene": {"open": edits, "close": []}},
+            "sources": [
+                crystal + f"scripts/quests/the_outlaw_camp/{source}.lua:1-18",
+                crystal + "startup/tables/lever.lua:1011-1020",
+            ],
+        }
+
+    def patch(at, remove, create, passable):
+        return {"position": at, "remove": remove, "create": create, "passable": passable}
+
+    transfer = callback("power-switch", "actions_power_switch", position(32594, 32212, -9),
+                        1, 30032, [patch(position(32604, 32216, -9), 1271, None, None)])
+    transfer["effects"]["scene"]["ground_move"] = {
+        "from": position(32594, 32214, -9), "to": ring, "appearance": 3050,
+    }
+    burn = callback("power-burn", "actions_power_burn", position(32616, 32222, -10),
+                    2, 30033, [
+        patch(position(32614, 32205, -10), 1270, None, None),
+        patch(position(32614, 32206, -10), 1791, 1270, False),
+        patch(ring, None, 2118, True),
+        patch(position(32615, 32221, -10), None, 2118, True),
+    ])
+    burn["effects"]["scene"]["ground_conversion"] = True
+    burn["offerings"] = [{"position": ring, "item": "oteryn:item.tibia.i3050", "count": 1}]
+    burn["world_requirements"] = [{
+        "position": position(32614, 32209, -10),
+        "ground_stack": [{"item": "oteryn:item.tibia.i2523", "count": 1}],
+    }]
+    burn["requires_world_admission"] = True
+    # The mechanism's receipt leaves existing Outlaw Treasure journal pins intact.
+    burn["quest"] = "oteryn:quest.authored.outlaw_camp_power"
+    burn["storage"] = [{
+        "track": "oteryn:quest-progress/authored/outlaw-camp/power-burn",
+        "minimum": 0, "maximum": 1, "set": 1,
+    }]
+    return [burn, transfer]
+
+
 def generate():
     edits = [{"position": position(32592, y), "remove": None, "create": 1270, "passable": False}
              for y in (32105, 32106)]
@@ -90,7 +144,7 @@ def generate():
         "sources": [SOURCE,
             "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/mintwallin_quest/actions_devil_helmet_lever.lua",
             "Committed native region-z14-x127-y125.b3: lever32600,32105,14 appearance2772 ordinal1; action30008 is not retained, so no legacy tag is invented."]
-    }, serpentine()]}
+    }, *outlaw_camp(), serpentine()]}
 
 
 if __name__ == "__main__":

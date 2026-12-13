@@ -1324,6 +1324,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         house,
         false,
         &[],
+        None,
     )
     .await
 }
@@ -1348,6 +1349,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     house: Option<&house::HouseLoopContext>,
     source_scene: bool,
     hops: &[Vec<u8>],
+    exact_ground: Option<&TypedDefinitionRef>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
     let scope = fence.runtime_scope;
@@ -1541,6 +1543,12 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         {
             return refuse(LoopMoveRefusal::NotSupported);
         }
+        if let Some(expected) = exact_ground
+            && (*expected != definition
+                || row.try_get::<String, _>("ground_generation")? != fence.scope_ownership_generation.get().to_string())
+        {
+            return refuse(LoopMoveRefusal::Stale);
+        }
         let source_plain_corpse: bool = row.try_get("source_plain_corpse")?;
         // Current authority is already fenced above. A plain corpse keeps its
         // original Ground generation as part of the lethal MINT proof.
@@ -1590,6 +1598,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             // The scene requalifies their exact definition against current Content,
             // and this move writes the destination under the current pins.
             let retained_drop = source_scene
+                && exact_ground.is_none()
                 && !native_corpse
                 && !source_plain_corpse
                 && !source_corpse_drag
@@ -2496,6 +2505,7 @@ impl DurabilityRoot {
                             None,
                             false,
                             hops,
+                            None,
                         )
                         .await
                     }
@@ -2692,7 +2702,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, None,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {

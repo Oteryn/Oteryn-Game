@@ -2282,7 +2282,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
+            if scene_items.is_some()
+                || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)
+                || VampireCoffinKind::for_callback(&callback.key).is_some()
+            {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;

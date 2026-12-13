@@ -847,17 +847,18 @@ impl Drop for PreparedTimedScene<'_> {
 }
 
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
-pub struct PreparedSceneClose<'a> {
+pub struct PreparedScene<'a> {
     callbacks: &'a Mutex<Arc<CallbackStates>>,
     keys: BTreeSet<u64>,
     positions: BTreeSet<TilePos>,
     capacity: usize,
     staged: Arc<CallbackStates>,
+    owner: u64,
     creations: Vec<(TilePos, usize, bool)>,
     published: bool,
 }
 
-impl PreparedSceneClose<'_> {
+impl PreparedScene<'_> {
     fn release(&self, states: &mut CallbackStates) {
         for key in &self.keys {
             states.reserved.remove(key);
@@ -900,6 +901,12 @@ impl PreparedSceneClose<'_> {
                     .or_default()
                     .extend(entries.iter().skip(original).copied());
             }
+            states.scene_items.extend(
+                self.staged
+                    .scene_items
+                    .range((position, self.owner, 0)..=(position, self.owner, u16::MAX))
+                    .map(|(&key, &value)| (key, value)),
+            );
             if blocks {
                 states.solid_items.insert(position);
             }
@@ -908,7 +915,7 @@ impl PreparedSceneClose<'_> {
     }
 }
 
-impl Drop for PreparedSceneClose<'_> {
+impl Drop for PreparedScene<'_> {
     fn drop(&mut self) {
         if !self.published {
             let mut states = self
@@ -2293,7 +2300,11 @@ impl BundleFacts {
     /// Stage the exact scene projection before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
-    pub fn stage_scene_close(
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "stage the same inputs as the immediate projection"
+    )]
+    pub fn stage_scene(
         &self,
         key: u64,
         expected: u64,
@@ -2301,7 +2312,8 @@ impl BundleFacts {
         passages: &[u64],
         replacements: &[(u64, EntryFacts, bool)],
         projection: Option<&QuestCallbackProjection>,
-    ) -> Option<PreparedSceneClose<'_>> {
+        close: bool,
+    ) -> Option<PreparedScene<'_>> {
         let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
             return None;
         };
@@ -2339,7 +2351,7 @@ impl BundleFacts {
             after,
             passages,
             replacements,
-            true,
+            close,
             projection,
         ) {
             return None;
@@ -2366,12 +2378,13 @@ impl BundleFacts {
         current.reserved.extend(&keys);
         current.reserved_positions.extend(&positions);
         current.scene_reserved_capacity += capacity;
-        Some(PreparedSceneClose {
+        Some(PreparedScene {
             callbacks: &self.callbacks,
             keys,
             positions,
             capacity,
             staged,
+            owner: key,
             creations,
             published: false,
         })
@@ -3154,11 +3167,11 @@ mod primal_pod_removal_tests {
             source_reset: None,
         };
         let abandoned = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("prepare abandoned scene")?;
         drop(abandoned);
         let scene = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("stage scene")?;
         assert!(!map.apply_quest_callback(1, 0, entry, &[], &[], false, None));
         assert!(map.apply_quest_callback(2, 0, entry, &[], &[], false, None));
