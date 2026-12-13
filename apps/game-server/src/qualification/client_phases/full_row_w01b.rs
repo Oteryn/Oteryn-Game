@@ -3,8 +3,8 @@
 //!
 //! 1. Admit the provisioned node-boot character, load the exact served bundle, walk with native
 //!    STEP commands to the authored `oteryn:creature.rat` point, and require its live entity.
-//! 2. Send ATTACK_TARGET for that rat; require an accepted/Ok reply, health update(s), removal of
-//!    that actor, and the corpse entity at its last position.
+//! 2. Send ATTACK_TARGET for that rat; require an accepted/Ok reply, damage, removal of that
+//!    actor, and its corpse entity at the exact committed death position.
 //! 3. Remain in player interest through the authored respawn interval. This is the refusal path:
 //!    require the dead actor to stay absent and no new creature to enter at its authored point.
 //! 4. Walk outside interest with native STEP commands, wait the next authored interval, return,
@@ -14,8 +14,10 @@
 //!    actor generation has not returned. Finish with another accepted LOGOUT.
 use super::*;
 use oteryn_dev_client::{
-    DevClientSession, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity,
+    DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent, WorldSpatialEntity,
 };
+use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
+use std::collections::BTreeSet;
 
 const ROW: &str = "W01b";
 
@@ -120,10 +122,20 @@ fn is_rat(entity: &WorldSpatialEntity) -> bool {
             .is_some_and(|name| name.as_str() == Ok("Rat"))
 }
 
-fn visible_rat_at(client: &DevClientSession, at: TilePos) -> Option<EntityRef> {
-    client
-        .world_entities()
-        .and_then(|entities| rat_at(entities.iter().copied(), at))
+fn visible_new_rat_at(
+    client: &DevClientSession,
+    at: TilePos,
+    previous: &BTreeSet<EntityRef>,
+) -> Option<EntityRef> {
+    client.world_entities().and_then(|entities| {
+        rat_at(
+            entities
+                .iter()
+                .filter(|entity| !previous.contains(&entity.entity))
+                .copied(),
+            at,
+        )
+    })
 }
 
 async fn pump(client: &mut DevClientSession) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
@@ -165,117 +177,8 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     )?;
     progress.begin("admission");
     let mut client = connect_world(clients, 0xb1).await?;
-    progress.begin("initial-spawn");
-    travel_to_spawn(
-        &mut client,
-        world,
-        &metadata.spawns,
-        "oteryn:creature.rat",
-    )
-    .await?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .filter(|entity| is_rat(entity))
-                .min_by_key(|entity| {
-                    tile(entity.position)
-                        .map_or(u16::MAX, |position| distance(position, here))
-                })
-        })
-        .ok_or("step=initial-spawn no live creature reached by rat route")?;
-    let target_at = tile(target.position)?;
-    let target = target.entity;
-    let (spawn, respawn_ms) = rat_points(&metadata.spawns)
-        .filter(|(point, _)| distance(*point, target_at) <= 8)
-        .min_by_key(|(point, _)| distance(*point, here))
-        .ok_or("step=initial-spawn live routed creature has no nearby authored rat point")?;
-    progress.pass("initial-spawn", (spawn, respawn_ms, target));
-
-    progress.begin("kill-command");
-    let attack = client.session_mut().attack_target(Some(&target)).await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(format!("ATTACK_TARGET reply={attack:?}").into());
-    }
-    progress.pass("kill-command", attack);
-    progress.begin("kill-deltas");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut damaged = false;
-    let mut last = spawn;
-    let corpse = loop {
-        for event in pump(&mut client).await? {
-            if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event
-                && let Some(entity) = delta.value.update.iter().find(|entry| entry.entity == target)
-            {
-                last = tile(entity.position)?;
-                damaged |= matches!(entity.detail, EntityDetail::Actor { health_percent, .. } if health_percent < 100);
-            }
-        }
-        let corpse = client.world_entities().and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Corpse
-                    && tile(entity.position).is_ok_and(|position| position == last)
-            })
-        });
-        if let Some(corpse) = corpse {
-            break corpse.entity;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("ATTACK_TARGET accepted but corpse/removal delta timed out".into());
-        }
-    };
-    if !damaged
-        || client
-            .world_entities()
-            .is_some_and(|entities| entities.get(&target).is_some())
-    {
-        return Err("kill lacked damage delta or killed actor remained live".into());
-    }
-    progress.pass("kill-deltas", (target, corpse, last));
-
-    progress.begin("nearby-refusal");
-    let blocked_until = tokio::time::Instant::now()
-        + Duration::from_millis(u64::from(respawn_ms) + 1_000);
-    verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
-    while tokio::time::Instant::now() < blocked_until {
-        pump(&mut client).await?;
-        if visible_rat_at(&client, spawn).is_some() {
-            return Err("nearby refusal observed an unexpected respawn entity enter delta".into());
-        }
-    }
-    progress.pass("nearby-refusal", (spawn, respawn_ms));
-
-    progress.begin("leave-interest");
-    let from = tile(client.world_spatial().actor_position)?;
-    let away = rat_followup_route(world, from, |at| distance(at, spawn) >= 20)
-        .ok_or("no legitimate walking route outside spawn interest")?;
-    walk_town_actions(&mut client, world, &away).await?;
-    progress.pass("leave-interest", tile(client.world_spatial().actor_position)?);
-    // Keep answering liveness while the interval runs out; a bare sleep lets
-    // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
-    verdict::Harness::global().bounded_wait(until, "bounded-observation");
-    while tokio::time::Instant::now() < until {
-        client.service_liveness(Duration::from_millis(500)).await?;
-    }
-    progress.begin("return-to-spawn");
-    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) == 1
-    })
-    .ok_or("no legitimate return route to rat spawn")?;
-    walk_town_actions(&mut client, world, &back).await?;
-    progress.begin("replacement-delta");
-    wait_until(
-        &mut client,
-        tokio::time::Instant::now() + Duration::from_secs(10),
-        |client| visible_rat_at(client, spawn).is_some_and(|entity| entity != target),
-    )
-    .await?;
-    let replacement = visible_rat_at(&client, spawn).ok_or("replacement disappeared")?;
-    progress.pass("replacement-delta", replacement);
+    let (spawn, target, replacement) =
+        spawn_journey(clients, progress, &mut client, world, &metadata.spawns).await?;
 
     progress.begin("logout");
     logout(&mut client).await?;
@@ -311,6 +214,228 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     logout(&mut fresh).await?;
     progress.pass("final-logout", "Accepted");
     Ok(())
+}
+
+async fn spawn_journey(
+    clients: &SeamClients<'_>,
+    progress: &mut Progress,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<(TilePos, EntityRef, EntityRef)> {
+    progress.begin("initial-spawn");
+    travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let target = client
+        .world_entities()
+        .and_then(|entities| {
+            entities
+                .iter()
+                .filter(|entity| is_rat(entity))
+                .min_by_key(|entity| {
+                    tile(entity.position).map_or(u16::MAX, |position| distance(position, here))
+                })
+        })
+        .ok_or("step=initial-spawn no live creature reached by rat route")?;
+    let target_at = tile(target.position)?;
+    let target = target.entity;
+    let (spawn, respawn_ms) = rat_points(spawns)
+        .filter(|(point, _)| distance(*point, target_at) <= 8)
+        .min_by_key(|(point, _)| distance(*point, here))
+        .ok_or("step=initial-spawn live routed creature has no nearby authored rat point")?;
+    progress.pass("initial-spawn", (spawn, respawn_ms, target));
+    let mut previous_rats: BTreeSet<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| {
+            entities
+                .iter()
+                .filter(|entity| is_rat(entity))
+                .map(|entity| entity.entity)
+        })
+        .collect();
+
+    progress.begin("kill-command");
+    client.take_events();
+    let attack = client.session_mut().attack_target(Some(&target)).await?;
+    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        return Err(format!("ATTACK_TARGET reply={attack:?}").into());
+    }
+    progress.pass("kill-command", attack);
+    progress.begin("kill-deltas");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut damaged = false;
+    let mut removed = false;
+    while !removed || !damaged {
+        for event in pump(client).await? {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    removed |= delta.value.leave.contains(&target);
+                    damaged |= delta.value.update.iter().any(|entry| entry.entity == target
+                        && matches!(entry.detail, EntityDetail::Actor { health_percent, .. }
+                            | EntityDetail::ActorWithIcons { health_percent, .. } if health_percent < 100));
+                    previous_rats.extend(
+                        delta
+                            .value
+                            .enter
+                            .iter()
+                            .filter(|entry| is_rat(entry))
+                            .map(|entry| entry.entity),
+                    );
+                }
+                // A lethal hit can publish the removal and corpse together. The analyser
+                // still publishes the committed damage from our selected attack.
+                SessionEvent::AnalyserFacts(delta) => {
+                    damaged |= delta.value.iter().any(outgoing_damage)
+                }
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    damaged |= delta.value.iter().any(|entry| outgoing_damage(&entry.fact))
+                }
+                _ => {}
+            }
+        }
+        if (!removed || !damaged) && tokio::time::Instant::now() >= deadline {
+            return Err(format!("ATTACK_TARGET accepted but kill delta timed out: damage={damaged} removal={removed}").into());
+        }
+    }
+    // The exact death receipt binds the corpse to this target and attacker even
+    // when the visibility owner coalesces the Rat's final movement with removal.
+    let death = committed_hunt_death(
+        client,
+        clients,
+        Some(clients.characters[1]),
+        "oteryn:creature.rat",
+        target,
+        deadline,
+    )
+    .await?;
+    if !death.awards.contains_key(&clients.characters[1]) {
+        return Err("the selected Rat's death awarded no experience to its attacker".into());
+    }
+    let corpse_ref = EntityRef {
+        identity: death.actor.corpse_identity(),
+        generation: 0,
+    };
+    wait_until(client, deadline, |client| {
+        client.world_entities().is_some_and(|entities| {
+            entities.get(&target).is_none()
+                && entities
+                    .get(&corpse_ref)
+                    .is_some_and(|corpse| corpse.kind == EntityKind::Corpse)
+        })
+    })
+    .await?;
+    let observed = client
+        .world_entities()
+        .and_then(|entities| entities.get(&corpse_ref))
+        .ok_or("the selected Rat's corpse disappeared before its position was read")?
+        .position;
+    let committed =
+        tokio::time::timeout_at(deadline, corpse_position(clients, death.actor)).await??;
+    if observed != committed {
+        return Err(format!(
+            "corpse position {observed:?} does not match the committed death position {committed:?}"
+        )
+        .into());
+    }
+    progress.pass("kill-deltas", (target, corpse_ref, observed));
+
+    progress.begin("nearby-refusal");
+    let blocked_until =
+        tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
+    while tokio::time::Instant::now() < blocked_until {
+        pump(client).await?;
+        if visible_new_rat_at(client, spawn, &previous_rats).is_some()
+            || client
+                .world_entities()
+                .is_some_and(|entities| entities.get(&target).is_some())
+        {
+            return Err("nearby refusal observed an unexpected respawn entity enter delta".into());
+        }
+        // A live neighbour can walk across the vacated tile. Remember every
+        // generation seen while waiting so it cannot be mistaken for the replacement.
+        if let Some(entities) = client.world_entities() {
+            previous_rats.extend(
+                entities
+                    .iter()
+                    .filter(|entity| is_rat(entity))
+                    .map(|entity| entity.entity),
+            );
+        }
+    }
+    progress.pass("nearby-refusal", (spawn, respawn_ms));
+
+    progress.begin("leave-interest");
+    let from = tile(client.world_spatial().actor_position)?;
+    let away = rat_followup_route(world, from, |at| distance(at, spawn) >= 20)
+        .ok_or("no legitimate walking route outside spawn interest")?;
+    walk_town_actions(client, world, &away).await?;
+    progress.pass(
+        "leave-interest",
+        tile(client.world_spatial().actor_position)?,
+    );
+    // Keep answering liveness while the interval runs out; a bare sleep lets
+    // the server drop the session as unresponsive.
+    let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    verdict::Harness::global().bounded_wait(until, "bounded-observation");
+    while tokio::time::Instant::now() < until {
+        client.service_liveness(Duration::from_millis(500)).await?;
+    }
+    progress.begin("return-to-spawn");
+    let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
+        distance(at, spawn) == 1
+    })
+    .ok_or("no legitimate return route to rat spawn")?;
+    walk_town_actions(client, world, &back).await?;
+    progress.begin("replacement-delta");
+    wait_until(
+        client,
+        tokio::time::Instant::now() + Duration::from_secs(10),
+        |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
+    )
+    .await?;
+    let replacement =
+        visible_new_rat_at(client, spawn, &previous_rats).ok_or("replacement disappeared")?;
+    progress.pass("replacement-delta", replacement);
+    Ok((spawn, target, replacement))
+}
+
+fn outgoing_damage(fact: &AnalyserFact) -> bool {
+    matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }))
+}
+
+async fn corpse_position(
+    clients: &SeamClients<'_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult<ActorPosition> {
+    use sqlx::Connection as _;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let position: Vec<u8> = sqlx::query_scalar(
+        "SELECT g.spatial_position FROM game_item_mint_receipts m
+         JOIN game_item_ground_locations g USING (item_instance_id)
+         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
+         AND m.death_scope_ownership_generation=$3::text::numeric
+         AND m.death_actor_local_id=$4 AND m.death_actor_local_generation=$5::text::numeric
+         AND m.corpse_top_damage_character_id=encode($6,'hex')::uuid
+         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(actor.scope_generation().get().to_string())
+    .bind(i64::from(actor.actor_local_id()))
+    .bind(actor.actor_local_generation().to_string())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
+    Ok(ActorPosition {
+        x: i32::from_be_bytes(bytes[..4].try_into()?),
+        y: i32::from_be_bytes(bytes[4..8].try_into()?),
+        floor: i16::from_be_bytes(bytes[8..].try_into()?),
+    })
 }
 
 #[cfg(test)]
