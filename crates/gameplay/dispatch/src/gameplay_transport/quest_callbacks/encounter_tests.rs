@@ -159,6 +159,8 @@ impl RoomFixture {
                 creatures,
                 native_claim: None,
                 recovery: None,
+                follow_up: None,
+                defeated: Vec::new(),
             },
         }
     }

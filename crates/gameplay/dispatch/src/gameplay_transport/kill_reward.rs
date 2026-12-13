@@ -3606,6 +3606,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = taken.entry() else {
                 return Ok(self.kill_reward_deferred("missing_taken_entry", Some(core_head.0)));
             };
+            if !self
+                .settle_quest_encounter_death(entry.target, &entry.creature, entry.facts.corpse)
+                .await
+            {
+                taken.requeue();
+                return Ok(self.kill_reward_deferred("quest_encounter_death", Some(core_head.0)));
+            }
             let report = DurableKillSettle {
                 admission: self,
                 fence,
