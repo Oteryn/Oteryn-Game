@@ -20,7 +20,10 @@ use oteryn_protocol_oteryn::world_spatial::{
     decode_step_result_profile, encode_step_intent,
 };
 
-const fn p(x: u16, y: u16, z: i8) -> Position {
+#[path = "classic_quest_native_fixtures/q6.rs"]
+mod q6;
+
+pub(super) const fn p(x: u16, y: u16, z: i8) -> Position {
     Position { x, y, floor: -z }
 }
 
@@ -51,7 +54,14 @@ const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return Ok(route.start);
+    }
     Ok(match route {
+        "mad-mage" => p(32397, 32138, 13),
+        "mintwallin" => p(32575, 32216, 15),
+        "minotaur-leather" => p(32303, 32413, 7),
+        "nightmare-teddy" => p(33445, 32607, 11),
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
@@ -70,7 +80,7 @@ fn start(route: &str) -> TestResult<Position> {
         }
         "bags" | "bags-reverse" => p(32804, 31584, 2),
         "tower" | "tower-reverse" => p(33073, 32170, 2),
-        _ => return Err("classic quest route".into()),
+        other => return q6::start(other).ok_or_else(|| "classic quest route".into()),
     })
 }
 
@@ -160,6 +170,8 @@ fn crop(z: u8, bounds: (u16, u16, u16, u16), start: Position) -> TestResult<Nati
         (5, 128, 123) => region!("05", "128", "123"),
         (6, 127, 123) => region!("06", "127", "123"),
         (6, 128, 123) => region!("06", "128", "123"),
+        (7, 126, 126) => region!("07", "126", "126"),
+        (11, 130, 127) => region!("11", "130", "127"),
         (7, 125, 125) => region!("07", "125", "125"),
         (7, 128, 123) => region!("07", "128", "123"),
         (8, 125, 125) => region!("08", "125", "125"),
@@ -167,6 +179,7 @@ fn crop(z: u8, bounds: (u16, u16, u16, u16), start: Position) -> TestResult<Nati
         (9, 128, 123) => region!("09", "128", "123"),
         (10, 127, 123) => region!("10", "127", "123"),
         (12, 127, 123) => region!("12", "127", "123"),
+        (13, 126, 125) => region!("13", "126", "125"),
         (14, 126, 125) => region!("14", "126", "125"),
         (14, 127, 125) => region!("14", "127", "125"),
         (15, 126, 125) => region!("15", "126", "125"),
@@ -187,6 +200,15 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(sites) = q6::sites(route) {
+        return super::qc_pinned_world::world_near(native, sites);
+    }
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::qc_pinned_world::world_near(native, &[(route.chest.x, route.chest.y)]);
+    }
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::world(native, route);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -221,6 +243,20 @@ pub(super) fn world(
     let mut teleports = Vec::new();
     let mut extras: &[u16] = &[];
     let specs = match route {
+        "mad-mage" => vec![
+            crop(13, (32396, 32138, 32398, 32139))?,
+            crop(15, (32576, 32194, 32581, 32200))?,
+            crop(14, (32567, 32195, 32580, 32200))?,
+        ],
+        "mintwallin" => {
+            extras = &[2773, 1270];
+            vec![
+                crop(15, (32574, 32215, 32578, 32218))?,
+                crop(14, (32590, 32097, 32602, 32108))?,
+            ]
+        }
+        "minotaur-leather" => vec![crop(7, (32301, 32413, 32305, 32417))?],
+        "nightmare-teddy" => vec![crop(11, (33444, 32605, 33447, 32609))?],
         "portals" => {
             for ((x, y, z), (dx, dy, dz)) in [
                 ((32669, 31653, 10), (32679, 31673, 10)),
@@ -372,7 +408,7 @@ fn target(
     })
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -594,7 +630,7 @@ async fn completed(
         .is_some_and(|state| state.completed))
 }
 
-async fn reward(
+pub(super) async fn reward(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -797,13 +833,22 @@ pub(super) async fn exercise(
             ],
         )
         .ok_or("classic quest capabilities")?;
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::exercise(owner, admitted, h, route).await;
+    }
     assert!(
         admitted
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::q3_reward_fixtures::exercise(owner, admitted, h, route).await;
+    }
     match route {
+        "mad-mage" | "mintwallin" | "minotaur-leather" | "nightmare-teddy" => {
+            q4_access(owner, admitted, h, route).await?;
+        }
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
@@ -863,7 +908,7 @@ pub(super) async fn exercise(
             )
             .await?;
         }
-        _ => return Err("classic quest dispatch route".into()),
+        other => q6::exercise(owner, admitted, h, other).await?,
     }
     Ok(())
 }
@@ -1342,7 +1387,7 @@ fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     ) == Ok(CollisionClass::Walkable)
 }
 
-async fn walk_to(
+pub(super) async fn walk_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
@@ -1853,5 +1898,120 @@ async fn key_door_recovery(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key = 'oteryn:quest-door-use/m01c-draconia-32676-31671'")
         .fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(!roll_back));
+    Ok(())
+}
+
+// The classic startup table binds 3666 and 3667 to different Mintwallin doors.
+// Keep the character and inventory across the disjoint native crops.
+async fn q4_access(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    route: &str,
+) -> TestResult {
+    let (chest, ordinal, claim, item) = match route {
+        "mad-mage" => {
+            super::questpc6_fibula_route_fixtures::level(owner, admitted, 40).await?;
+            step(owner, admitted, StepDirection::West).await?;
+            assert_eq!(
+                super::m01b_explore_fixtures::prison_entry::counts(h).await?,
+                (1, 1, 0)
+            );
+            relocate(owner, admitted, p(32578, 32198, 15)).await?;
+            // Prisoner dialogue and payment have their own source scenario.
+            super::outlaw_camp_treasure_fixtures::seed_carried_key(
+                h,
+                "oteryn:item.tibia.i2969",
+                3666,
+            )
+            .await?;
+            let door = p(32578, 32197, 15);
+            assert_eq!(
+                use_object(owner, admitted, door, 1).await?,
+                UseDisposition::Locked
+            );
+            use_carried_key(owner, admitted, h, door, 3666).await?;
+            walk_to(owner, admitted, p(32578, 32196, 15), 0).await?;
+            relocate(owner, admitted, p(32568, 32197, 14)).await?;
+            (p(32578, 32195, 14), 1, "kv.madmageroom1", 3014)
+        }
+        "mintwallin" => {
+            reward(owner, admitted, p(32576, 32216, 15), 1).await?;
+            relocate(owner, admitted, p(32599, 32105, 14)).await?;
+            let lever = p(32600, 32105, 14);
+            let wall = p(32599, 32104, 14);
+            assert!(has(owner, wall, 1271)?);
+            assert_eq!(
+                use_object(owner, admitted, lever, 1).await?,
+                UseDisposition::Committed
+            );
+            assert!(!has(owner, wall, 1271)?);
+            walk_to(owner, admitted, p(32599, 32103, 14), 0).await?;
+            let door = p(32592, 32102, 14);
+            walk_to(owner, admitted, door, 1).await?;
+            assert_eq!(
+                use_object(owner, admitted, door, 1).await?,
+                UseDisposition::Locked
+            );
+            use_carried_key(owner, admitted, h, door, 3667).await?;
+            walk_to(owner, admitted, door, 0).await?;
+            (p(32591, 32097, 14), 1, "kv.mintwallincyclops", 3028)
+        }
+        "minotaur-leather" => (p(32302, 32415, 7), 1, "kv.minotaurleatherquest", 5878),
+        "nightmare-teddy" => {
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            // The teddy is above the border on this tile, at source ordinal two.
+            (p(33444, 32605, 11), 2, "kv.nightmare_teddy_quest", 21982)
+        }
+        _ => return Err("unknown Q4 route".into()),
+    };
+    walk_to(owner, admitted, chest, 1).await?;
+    reward(owner, admitted, chest, ordinal).await?;
+    reload_reward(
+        owner,
+        admitted,
+        h,
+        &format!("oteryn:reward-claim.{claim}"),
+        &format!("oteryn:item.tibia.i{item}"),
+    )
+    .await
+}
+
+pub(super) async fn reload_reward(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    claim: &str,
+    item: &str,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("reward fence")?;
+    let bag = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("reloaded backpack")?;
+    let rewards: Vec<_> = bag
+        .entries
+        .iter()
+        .map(|entry| &entry.item)
+        .filter(|entry| entry.definition.production_key == item)
+        .collect();
+    assert_eq!(rewards.len(), 1, "{claim}");
+    assert_eq!(rewards[0].quantity, 1);
+    let receipts: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_reward_claim_mint_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2 LIMIT 2",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(claim)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(receipts, vec![rewards[0].item_instance_id.to_vec()]);
     Ok(())
 }
