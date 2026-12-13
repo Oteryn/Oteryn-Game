@@ -29,6 +29,8 @@ pub struct EquippedOffence {
     pub armor_tier: u8,
     pub legs_tier: u8,
     pub boots_tier: u8,
+    /// Transient schedule and attacker-position decision for the current swing.
+    pub exaltation_overload: bool,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
     pub reflect_flat: u32,
@@ -109,12 +111,20 @@ impl EquippedOffence {
     /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=9999.
     #[must_use]
     pub fn fatal(&self, damage: u32, roll: u64) -> u32 {
-        if self.weapon_tier == 0 {
-            return damage;
-        }
         let weapon = u64::from(self.weapon_tier.min(10));
-        let base = 5 * weapon * weapon + 40 * weapon + 5;
-        if roll.saturating_mul(10_000) >= base * (10_000 + self.tier_amplification_bps()) {
+        let mut base = if weapon == 0 {
+            0
+        } else {
+            5 * weapon * weapon + 40 * weapon + 5
+        };
+        let mut amplification = self.tier_amplification_bps();
+        if self.exaltation_overload {
+            base += 105;
+            if self.boots_tier > 0 {
+                amplification += 525;
+            }
+        }
+        if roll.saturating_mul(10_000) >= base * (10_000 + amplification) {
             return damage;
         }
         // The signed source uses round; magnitude is positive here.
@@ -248,6 +258,32 @@ pub fn cleave_tiles(from: (i32, i32), target: (i32, i32)) -> Option<[(i32, i32);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exaltation_overload_applies_both_additions_before_multiplying_onslaught() {
+        let mut offence = EquippedOffence {
+            weapon_tier: 5,
+            boots_tier: 5,
+            exaltation_overload: true,
+            ..EquippedOffence::default()
+        };
+        // Global: 4.35% * 1.2415 = 5.400525%.
+        assert_eq!(offence.fatal(100, 540), 160);
+        assert_eq!(offence.fatal(100, 541), 100);
+        offence.exaltation_overload = false;
+        assert_eq!(offence.fatal(100, 540), 100);
+    }
+
+    #[test]
+    fn exaltation_overload_uses_documented_tier_zero_chance() {
+        let offence = EquippedOffence {
+            exaltation_overload: true,
+            ..EquippedOffence::default()
+        };
+        // With neither gear bonus, Global lists a tier-zero chance of 1.05%.
+        assert_eq!(offence.fatal(100, 104), 160);
+        assert_eq!(offence.fatal(100, 105), 100);
+    }
 
     #[test]
     fn ruse_roll_uses_amplified_armor_chance() {
