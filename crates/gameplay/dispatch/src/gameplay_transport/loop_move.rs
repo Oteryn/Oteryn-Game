@@ -17,8 +17,8 @@
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
-mod ground_teleport;
 mod ground_add;
+mod ground_teleport;
 mod house_container;
 #[cfg(test)]
 pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
