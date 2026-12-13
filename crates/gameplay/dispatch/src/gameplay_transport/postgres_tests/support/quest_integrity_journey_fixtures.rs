@@ -86,7 +86,7 @@ fn straightforward_reward(callback: &RewardCallback) -> bool {
             .is_none_or(|reward| reward.contents.is_empty())
 }
 
-pub(super) fn run(filter: Option<&str>, all: bool) -> TestResult {
+pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let catalogue = Arc::new(lowered.catalogue().clone());
     let mut quests: Vec<_> = catalogue
@@ -106,8 +106,8 @@ pub(super) fn run(filter: Option<&str>, all: bool) -> TestResult {
         !quests.is_empty(),
         "no compiled native journey matches the selection"
     );
-    if !all && filter.is_none() {
-        quests.truncate(3);
+    if let (None, Some(sample)) = (filter, sample) {
+        quests.truncate(sample);
     }
     fixture::run(async |admin| {
         let template = fixture::MigratedDatabaseTemplate::create(admin.clone()).await?;

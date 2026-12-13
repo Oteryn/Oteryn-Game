@@ -49,7 +49,17 @@ pub(super) fn sample_key(quest: &str) -> [u8; 32] {
         .into()
 }
 
-pub(super) fn run(filter: Option<&str>, all: bool) -> TestResult {
+/// Every journey runs by default. `OTERYN_QUEST_JOURNEY_SAMPLE=N` opts in to a local
+/// sample of N seeded journeys.
+pub(super) fn sample_size() -> TestResult<Option<usize>> {
+    match std::env::var("OTERYN_QUEST_JOURNEY_SAMPLE") {
+        Ok(value) => Ok(Some(value.parse()?)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
     let chest_cases = chests::cases()?;
     let mut plans = Vec::new();
@@ -81,10 +91,9 @@ pub(super) fn run(filter: Option<&str>, all: bool) -> TestResult {
         }
     }
     plans.sort_by_key(|(quest, _, _)| sample_key(quest));
-    let limit = if all || filter.is_some() {
-        usize::MAX
-    } else {
-        6
+    let limit = match (filter, sample) {
+        (None, Some(sample)) => sample,
+        _ => usize::MAX,
     };
     let (mut completed, available) = if plans.is_empty() {
         (0, 0)
@@ -115,11 +124,15 @@ pub(super) fn run(filter: Option<&str>, all: bool) -> TestResult {
             19,
             "qualified PostgreSQL quest journeys"
         );
-        assert_eq!(
-            completed,
-            available.min(limit) + adapter_count,
-            "completed selected PostgreSQL quest journeys"
-        );
+        if sample.is_none() {
+            assert_eq!(completed, 19, "completed PostgreSQL quest journeys");
+        } else {
+            assert_eq!(
+                completed,
+                available.min(limit) + adapter_count,
+                "completed sampled PostgreSQL quest journeys"
+            );
+        }
     }
     Ok(())
 }

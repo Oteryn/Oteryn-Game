@@ -7,12 +7,12 @@ fn quest_data_journeys() -> TestResult {
     }
 
     let filter = std::env::var("OTERYN_QUEST_JOURNEY_FILTER").ok();
-    let all = std::env::var("OTERYN_QUEST_JOURNEY_ALL").as_deref() == Ok("1");
+    let sample = quest_data_journey_fixtures::sample_size()?;
     std::thread::Builder::new()
         .name("quest-data-journeys".into())
         .stack_size(64 << 20)
         .spawn(move || {
-            quest_data_journey_fixtures::run(filter.as_deref(), all)
+            quest_data_journey_fixtures::run(filter.as_deref(), sample)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -26,11 +26,11 @@ fn compiled_native_quest_journeys_postgres() -> TestResult {
         return Ok(());
     }
     let filter = std::env::var("OTERYN_NATIVE_QUEST_JOURNEY_FILTER").ok();
-    let all = std::env::var("OTERYN_QUEST_JOURNEY_ALL").as_deref() == Ok("1");
+    let sample = quest_data_journey_fixtures::sample_size()?;
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "compiled-native-quest-journeys",
         super::kill_reward_e2e_fixtures::scenario_thread::LARGE_STACK_BYTES,
-        move || super::quest_integrity_journey_fixtures::run(filter.as_deref(), all),
+        move || super::quest_integrity_journey_fixtures::run(filter.as_deref(), sample),
     )
 }
 
