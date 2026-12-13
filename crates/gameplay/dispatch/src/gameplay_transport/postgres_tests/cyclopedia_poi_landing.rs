@@ -264,7 +264,7 @@ async fn credit_after_holder_return(
         future::{Future, poll_fn},
         task::Poll,
     };
-    let pass = owner.root.try_issue_semantic_pass()?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let mut credit = std::pin::pin!(owner.cyclopedia_step(actor, session, entered));
     let first = poll_fn(|cx| Poll::Ready(credit.as_mut().poll(cx))).await;
     let runtime_free = owner.runtime.try_lock().is_ok();

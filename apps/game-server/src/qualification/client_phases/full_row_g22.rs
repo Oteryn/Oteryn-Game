@@ -157,6 +157,7 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
         catalog_revision: product.revision.clone(),
         price,
         currency: product.offer.currency.clone(),
+        requested_name: None,
     };
     let payload = store::encode_purchase_request(&request)
         .map_err(|error| format!("step=purchase observed=encode-{error:?}"))?;
