@@ -611,7 +611,10 @@ mod tests {
                 command_id,
                 server_sequence: command_id,
                 status,
-                payload: reply.encode().to_vec(),
+                payload: reply
+                    .encode()
+                    .ok_or(SessionError::SessionUnusable)?
+                    .to_vec(),
             })
         }
 
