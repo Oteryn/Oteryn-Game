@@ -7,8 +7,8 @@
 //!    actor, and its corpse entity at the exact committed death position.
 //! 3. Remain in player interest through the authored respawn interval. This is the refusal path:
 //!    require the dead actor to stay absent and no new creature to enter at its authored point.
-//! 4. Walk outside interest with native STEP commands, wait the next authored interval, return,
-//!    and require a new live creature generation at the authored point (the successful respawn).
+//! 4. Use the cave ladder to leave interest, wait the next authored interval, return, and require
+//!    a new live creature generation at the authored point (the successful respawn).
 //! 5. Send LOGOUT and require Accepted, make a fresh admission, walk back to the point, and
 //!    re-check the session-independent World state: the replacement remains live and the killed
 //!    actor generation has not returned. Finish with another accepted LOGOUT.
@@ -18,7 +18,7 @@ use oteryn_dev_client::{
     DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent, WorldSpatialEntity,
 };
 use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
-use std::collections::BTreeSet;
+use std::{cell::Cell, collections::BTreeSet};
 
 const ROW: &str = "W01b";
 
@@ -64,15 +64,13 @@ impl Progress {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut progress = Progress::new();
     progress.begin("world-bundle");
-    let result = match verdict::indexed_timeout(
-        Duration::from_secs(420),
-        journey(clients, &mut progress),
-    )
-    .await
-    {
-        Ok(result) => result,
-        Err(_) => Err(format!("timeout while executing step={}", progress.step).into()),
-    };
+    let result =
+        match verdict::indexed_timeout(Duration::from_secs(420), journey(clients, &mut progress))
+            .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(format!("timeout while executing step={}", progress.step).into()),
+        };
     progress.finish(&result);
 }
 
@@ -180,25 +178,6 @@ fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
         .is_some_and(|(observer, spawn)| VisibilitySettings::REFERENCE.can_see(observer, spawn))
 }
 
-fn visibility_exit_step(
-    world: &BundleWorld,
-    mut at: TilePos,
-    spawn: TilePos,
-    path: &[TownAction],
-) -> Option<usize> {
-    for (index, action) in path.iter().enumerate() {
-        at = match *action {
-            TownAction::Step(direction) => destination(world, at, direction)?,
-            TownAction::OpenDoor { key, .. } => crate::map::view::placement_of(key)?.0,
-            TownAction::ChangeFloor { landing, .. } => landing,
-        };
-        if !spawn_visible(at, spawn) {
-            return Some(index);
-        }
-    }
-    None
-}
-
 async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let path = rest_route(client, world)?;
     walk_town_actions(client, world, &path).await?;
@@ -229,7 +208,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     if let Err(error) = &released {
         evidence(&format!("W01B_RELEASE_GAP {error}"));
     }
-    let (spawn, target, replacement) = encounter?;
+    let (stand, target, replacement) = encounter?;
     released?;
     progress.pass("logout", "Accepted");
     drop(client);
@@ -239,7 +218,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     let checked = async {
         progress.begin("fresh-admission-route");
         let path = rat_followup_route(world, tile(fresh.world_spatial().actor_position)?, |at| {
-            distance(at, spawn) == 1
+            at == stand
         })
         .ok_or("fresh admission cannot route to rat spawn")?;
         walk_town_actions(&mut fresh, world, &path).await?;
@@ -277,6 +256,86 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     Ok(())
 }
 
+fn adjacent_tiles(at: TilePos) -> impl Iterator<Item = TilePos> {
+    (-1..=1).flat_map(move |dy| (-1..=1).filter_map(move |dx| town_actions::offset(at, dx, dy)))
+}
+
+#[derive(Clone, Copy)]
+struct Encounter {
+    stand: TilePos,
+    spawn: TilePos,
+    respawn_ms: u32,
+    exit: TownAction,
+}
+
+fn rat_stands(
+    world: &BundleWorld,
+    from: TilePos,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> BTreeMap<TilePos, Encounter> {
+    use super::town_actions::ladder_ascent;
+    use crate::map::floor::Ground;
+
+    let rats: BTreeMap<_, _> = rat_points(spawns)
+        .filter(|(at, _)| map_journey::in_town(*at, from))
+        .collect();
+    let mut stands = BTreeMap::new();
+    for (&spawn, &respawn_ms) in &rats {
+        for stand in adjacent_tiles(spawn).filter(|at| {
+            !rats.contains_key(at)
+                && world.qualification_step_ground(*at) == Ground::Walkable
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        }) {
+            // Both respawn observations use this stand. A floor use can leave
+            // interest even when the surviving Rats occupy nearby walking tiles.
+            let exit = adjacent_tiles(stand)
+                .filter_map(|at| ladder_ascent(world, at))
+                .find(|(landing, _)| {
+                    landing.floor == TOWN.floor && !spawn_visible(*landing, spawn)
+                });
+            if let Some((_, exit)) = exit {
+                stands.entry(stand).or_insert(Encounter {
+                    stand,
+                    spawn,
+                    respawn_ms,
+                    exit,
+                });
+            }
+        }
+    }
+    stands
+}
+
+fn plan_encounter(
+    world: &BundleWorld,
+    from: TilePos,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    blocked: &BTreeSet<TilePos>,
+) -> TestResult<(Encounter, Vec<TownAction>)> {
+    let stands = rat_stands(world, from, spawns);
+    let selected = Cell::new(None);
+    let path = town_action_route_avoiding(
+        world,
+        from,
+        |at| {
+            selected.set(stands.get(&at).copied());
+            selected.get().is_some()
+        },
+        true,
+        |at| !blocked.contains(&at),
+    )
+    .ok_or("no route to an authored Rat beside a cave exit")?;
+    Ok((
+        selected
+            .get()
+            .ok_or("Rat encounter selected no standing tile")?,
+        path,
+    ))
+}
+
 async fn spawn_journey(
     clients: &SeamClients<'_>,
     progress: &mut Progress,
@@ -285,25 +344,41 @@ async fn spawn_journey(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<(TilePos, EntityRef, EntityRef)> {
     progress.begin("initial-spawn");
-    travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .filter(|entity| is_rat(entity))
-                .min_by_key(|entity| {
-                    tile(entity.position).map_or(u16::MAX, |position| distance(position, here))
-                })
+    let from = tile(client.world_spatial().actor_position)?;
+    let (
+        Encounter {
+            stand,
+            spawn,
+            respawn_ms,
+            exit,
+        },
+        path,
+    ) = plan_encounter(world, from, spawns, &visible_blocking_tiles(client))?;
+    let observe_spawn = |client: &DevClientSession| {
+        client
+            .world_entities()
+            .and_then(|entities| rat_at(entities.iter().copied(), spawn))
+    };
+    let mut target = observe_spawn(client);
+    town_actions::walk_town_actions_observed(client, world, &path, |event| {
+        if target.is_none()
+            && let SessionEvent::WorldSpatialEntities(delta) = event
+        {
+            target = rat_at(
+                delta.value.enter.iter().chain(&delta.value.update).copied(),
+                spawn,
+            );
+        }
+    })
+    .await?;
+    let target = target
+        .or_else(|| observe_spawn(client))
+        .filter(|target| {
+            client
+                .world_entities()
+                .is_some_and(|entities| entities.get(target).is_some())
         })
-        .ok_or("step=initial-spawn no live creature reached by rat route")?;
-    let target_at = tile(target.position)?;
-    let target = target.entity;
-    let (spawn, respawn_ms) = rat_points(spawns)
-        .filter(|(point, _)| distance(*point, target_at) <= 8)
-        .min_by_key(|(point, _)| distance(*point, here))
-        .ok_or("step=initial-spawn live routed creature has no nearby authored rat point")?;
+        .ok_or("the authored Rat beside the cave exit was not visible")?;
     progress.pass("initial-spawn", (spawn, respawn_ms, target));
     let mut previous_rats: BTreeSet<_> = client
         .world_entities()
@@ -403,17 +478,6 @@ async fn spawn_journey(
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
     progress.begin("nearby-refusal");
-    // Move toward the exit while the escape lanes are clear, stopping before
-    // the first step that would release the spawn from player interest.
-    let away = rest_route(client, world)?;
-    let exit_step = visibility_exit_step(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        spawn,
-        &away,
-    )
-    .ok_or("route to a protection zone never leaves spawn interest")?;
-    walk_town_actions(client, world, &away[..exit_step]).await?;
     if !spawn_visible(tile(client.world_spatial().actor_position)?, spawn) {
         return Err("waiting position is outside the authored spawn's interest".into());
     }
@@ -443,8 +507,7 @@ async fn spawn_journey(
     progress.pass("nearby-refusal", (spawn, respawn_ms));
 
     progress.begin("leave-interest");
-    let away = rest_route(client, world)?;
-    walk_town_actions(client, world, &away).await?;
+    walk_town_actions(client, world, &[exit]).await?;
     let outside = tile(client.world_spatial().actor_position)?;
     if spawn_visible(outside, spawn) {
         return Err("retreat left the authored spawn in player interest".into());
@@ -459,7 +522,7 @@ async fn spawn_journey(
     }
     progress.begin("return-to-spawn");
     let back = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) == 1
+        at == stand
     })
     .ok_or("no legitimate return route to rat spawn")?;
     walk_town_actions(client, world, &back).await?;
@@ -473,7 +536,7 @@ async fn spawn_journey(
     let replacement =
         visible_new_rat_at(client, spawn, &previous_rats).ok_or("replacement disappeared")?;
     progress.pass("replacement-delta", replacement);
-    Ok((spawn, target, replacement))
+    Ok((stand, target, replacement))
 }
 
 fn outgoing_damage(fact: &AnalyserFact) -> bool {
@@ -515,6 +578,47 @@ async fn corpse_position(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_rat_encounter_exits_interest_without_walking_in_the_cave() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                check_authored_encounter().map_err(|e| e.to_string())
+            })?
+            .join()
+            .map_err(|_| "Rat encounter geometry check panicked")??;
+        Ok(())
+    }
+
+    fn check_authored_encounter() -> TestResult {
+        let (world, manifest, _) = compiled_town_bundle()?;
+        let (encounter, _) = plan_encounter(&world, TOWN, &manifest.spawns, &BTreeSet::new())?;
+        let TownAction::ChangeFloor { key, landing } = encounter.exit else {
+            return Err("Rat encounter exit is not a floor use".into());
+        };
+        let (ladder, _) = crate::map::view::placement_of(key).ok_or("ladder placement missing")?;
+        assert_eq!(distance(encounter.stand, encounter.spawn), 1);
+        assert!(distance(encounter.stand, ladder) <= 1);
+        assert!(spawn_visible(encounter.stand, encounter.spawn));
+        assert!(!spawn_visible(landing, encounter.spawn));
+        assert!(rat_followup_route(&world, landing, |at| at == encounter.stand).is_some());
+        assert!(
+            rat_followup_route(&world, landing, |at| is_logout_rest_tile(&world, at)).is_some()
+        );
+
+        let from = TilePos {
+            x: 32366,
+            y: 32214,
+            floor: -7,
+        };
+        let blocked = TilePos { x: 32367, ..from };
+        let (_, path) = plan_encounter(&world, from, &manifest.spawns, &BTreeSet::from([blocked]))?;
+        assert!(!path.is_empty());
+        assert!(!matches!(path.first(), Some(TownAction::Step(direction))
+            if destination(&world, from, *direction) == Some(blocked)));
+        Ok(())
+    }
 
     #[test]
     fn spawn_check_requires_a_rat() -> TestResult {
@@ -561,8 +665,32 @@ mod tests {
 
     #[test]
     fn distance_is_floor_scoped() {
-        let at = TilePos { x: 10, y: 10, floor: -7 };
-        assert_eq!(distance(at, TilePos { x: 13, y: 8, floor: -7 }), 3);
-        assert_eq!(distance(at, TilePos { x: 10, y: 10, floor: -6 }), u16::MAX);
+        let at = TilePos {
+            x: 10,
+            y: 10,
+            floor: -7,
+        };
+        assert_eq!(
+            distance(
+                at,
+                TilePos {
+                    x: 13,
+                    y: 8,
+                    floor: -7
+                }
+            ),
+            3
+        );
+        assert_eq!(
+            distance(
+                at,
+                TilePos {
+                    x: 10,
+                    y: 10,
+                    floor: -6
+                }
+            ),
+            u16::MAX
+        );
     }
 }
