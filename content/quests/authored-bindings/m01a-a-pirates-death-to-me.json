@@ -10,6 +10,24 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/last_checkpoint",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/supplied",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -47,6 +65,312 @@
                 "https://tibia.fandom.com/index.php?curid=50861&oldid=1184996",
                 "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342"
               ]
+            }
+          }
+        },
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/native-talk/a-pirates-death-to-me/supplies",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/supplied",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i2853",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Keep this bag empty to capture the Spectral Scum. Once you have five, meet your crew on the path southwest of the lighthouse. Once the crew is together, check the west path, then the north path. Return to me with your crew report."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable."
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-capture",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/native-talk/a-pirates-death-to-me/capture",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "capture spectral scum"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/supplied",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i2853",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i2853",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "A spirit is caught in the bag."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable.",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/event_creatures/spectral_scum.lua"
+              ],
+              "carried_item": "oteryn:item.tibia.i2853",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "counter": {
+                "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                "maximum": 5
+              }
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/pirate-lighthouse/rendezvous",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32233,
+                  "y": 32292,
+                  "floor": -7
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "ordinal": 0
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/last_checkpoint",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable.",
+                "canonical:content/quests/definitions/quests-00200-00299.json#/records/85/definition/recipe:sha256:ebcd35f30ea2da42d6ba20d1aa40503d2bdbf87af74ca872bccfb3fd6c544fe8"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s4-west",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/pirate-lighthouse/west-watch",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32231,
+                  "y": 32292,
+                  "floor": -7
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "ordinal": 0
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/last_checkpoint",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable.",
+                "canonical:content/quests/definitions/quests-00200-00299.json#/records/85/definition/recipe:sha256:ebcd35f30ea2da42d6ba20d1aa40503d2bdbf87af74ca872bccfb3fd6c544fe8"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s4-north",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/pirate-lighthouse/north-watch",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32235,
+                  "y": 32287,
+                  "floor": -7
+                },
+                "appearance": null,
+                "unique": null,
+                "action": null,
+                "ordinal": 0
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/last_checkpoint",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 3
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable.",
+                "canonical:content/quests/definitions/quests-00200-00299.json#/records/85/definition/recipe:sha256:ebcd35f30ea2da42d6ba20d1aa40503d2bdbf87af74ca872bccfb3fd6c544fe8"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/native-talk/a-pirates-death-to-me/report",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "crew report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 0
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i5927",
+                "count": 1,
+                "contents": [
+                  {
+                    "item": "oteryn:item.tibia.i3035",
+                    "count": 20
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The lighthouse approaches are clear. Take this share for your watch."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+                "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable."
+              ],
+              "per_occurrence_mint": true
             }
           }
         }
