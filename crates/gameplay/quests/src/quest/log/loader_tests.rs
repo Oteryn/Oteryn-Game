@@ -77,6 +77,9 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Serenity",
                 "Shrine of Eternity",
             ]
+        } else if key == super::super::super::sea_serpent::QUEST {
+            // The source files both missions under Tibia Tales; the native journal owns them.
+            vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);
@@ -105,6 +108,14 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                     !loaded.exclusions.iter().any(|entry| {
                         entry.quest == key && entry.mission.as_deref() == mission["key"].as_str()
                     })
+                })
+                // The native Sea Serpent journal takes these two Tibia Tales missions.
+                .filter(|mission| {
+                    key != "oteryn:quest.tibia_tales"
+                        || !mission["progress"].as_str().is_some_and(|progress| {
+                            progress.ends_with("/the_hunt_for_the_sea_serpent/fish_for_aserpent")
+                                || progress.ends_with("/the_hunt_for_the_sea_serpent/quest_line")
+                        })
                 })
                 .map(|mission| mission["name"].as_str().expect("name"))
                 .collect()

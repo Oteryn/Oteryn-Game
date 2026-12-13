@@ -601,6 +601,7 @@ impl NpcRuleCatalog {
                                 | super::isle_of_evil::QUEST
                                 | "oteryn:quest.the_order_of_the_stag_quest"
                                 | "oteryn:quest.spike_task"
+                                | "oteryn:quest.the_hunt_for_the_sea_serpent"
                                 | "oteryn:quest.the_postman_missions_quest"
                                 | "oteryn:quest.tower_defence_quest"
                                 | "oteryn:quest.troll_sabotage_quest"
@@ -844,7 +845,9 @@ pub(super) fn extend(
         if program.document.schema == 1
             && !matches!(
                 quest.as_str(),
-                "oteryn:quest.draconia_quest" | "oteryn:quest.the_order_of_the_stag_quest"
+                "oteryn:quest.draconia_quest"
+                    | "oteryn:quest.the_order_of_the_stag_quest"
+                    | super::sea_serpent::QUEST
             )
             && (program
                 .document
