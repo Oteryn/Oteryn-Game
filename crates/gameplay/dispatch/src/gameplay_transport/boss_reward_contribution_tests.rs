@@ -509,7 +509,7 @@ fn boss_death_freezes_two_dealers_after_fifty_one_bystanders() {
                         CommandRef::new(session, CommandId::new(1).expect("command")),
                         0,
                         crate::foundation::OwnerDamageCommand {
-                            target: b"creature:boss-contribution",
+                            target: b"test:creature",
                             occurrence: b"crowded-boss",
                             binding: b"crowded-boss:player-hit",
                             damage,
