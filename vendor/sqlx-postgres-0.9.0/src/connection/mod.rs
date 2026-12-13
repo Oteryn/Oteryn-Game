@@ -252,6 +252,13 @@ impl PgConnection {
         Ok(())
     }
 
+    /// Whether PostgreSQL acknowledged that the session is outside a transaction.
+    #[doc(hidden)]
+    pub fn oteryn_is_idle(&self) -> bool {
+        self.inner.pending_ready_for_query_count == 0
+            && matches!(self.inner.transaction_status, TransactionStatus::Idle)
+    }
+
     pub(crate) fn in_transaction(&self) -> bool {
         match self.inner.transaction_status {
             TransactionStatus::Transaction => true,

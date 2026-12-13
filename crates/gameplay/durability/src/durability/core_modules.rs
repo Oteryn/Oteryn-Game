@@ -183,6 +183,10 @@ pub use db::{
     holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
     with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
 };
+pub use db::{
+    HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
+    commit_holder_transaction, commit_holder_transaction_with_peer,
+};
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
@@ -457,6 +461,21 @@ impl DurabilityError {
             .is_some_and(|database| database.code().as_deref() == Some("25P04"))
         {
             return Self::CommitTransactionTimeout;
+        }
+        if let Some(database) = error.as_database_error()
+            && (database
+                .code()
+                .is_some_and(|code| code.starts_with("08") || code == "40003")
+                || database
+                    .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+                    .is_some_and(|pg| {
+                        matches!(
+                            pg.severity(),
+                            sqlx::postgres::PgSeverity::Fatal | sqlx::postgres::PgSeverity::Panic
+                        )
+                    }))
+        {
+            return Self::CommitOutcomeUnknown;
         }
         let class = SqlxFailureClass::classify(&error);
         drop(error);

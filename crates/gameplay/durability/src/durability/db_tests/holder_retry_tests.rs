@@ -21,6 +21,244 @@ async fn ready_root(database_url: &str) -> Result<super::DurabilityRoot, Box<dyn
 }
 
 #[test]
+fn dropped_raw_checkout_replenishes_the_single_holder() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("dropped_raw_holder").await?;
+        let root = ready_root(&url).await?;
+        let mut holder = root.try_acquire_ready()?;
+        holder.close_on_drop();
+        drop(holder);
+        eprintln!("HOLDER_PG dropped_raw_checkout");
+        let recovered = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                let returned = root.holder_return_notification();
+                if root.is_ready() {
+                    break;
+                }
+                returned.await;
+            }
+        })
+        .await;
+        database.cleanup(&root.pool).await?;
+        assert!(
+            recovered.is_ok(),
+            "bounded cleanup left the raw holder pool empty"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn idle_predecessor_does_not_delay_holder_replacement() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("idle_other_session").await?;
+        let mut unrelated = PgConnection::connect(&url).await?;
+        let root = ready_root(&url).await?;
+        assert_eq!(
+            sqlx::query_scalar::<_, i32>("SELECT 1")
+                .fetch_one(&mut unrelated)
+                .await?,
+            1
+        );
+        eprintln!("HOLDER_PG unrelated_idle_session");
+        unrelated.close().await?;
+        database.cleanup(&root.pool).await
+    })
+}
+
+#[test]
+fn idle_same_slot_predecessor_fences_while_distinct_slot_stays_ready() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("idle_fenced_session").await?;
+        let predecessor = super::DurabilityRoot::connect_test_runtime_with_slot(&url, 101)?;
+        predecessor.await_ready().await?;
+        let replacement = super::DurabilityRoot::connect_test_runtime_with_slot(&url, 101)?;
+        let other = super::DurabilityRoot::connect_test_runtime_with_slot(&url, 102)?;
+        assert_unavailable_by(&replacement, Duration::from_millis(150)).await?;
+        other.await_ready().await?;
+        assert_unavailable_by(&replacement, Duration::from_millis(150)).await?;
+        assert!(predecessor.is_ready() && other.is_ready());
+        predecessor.close_test_pools().await;
+        observe_recovery(&replacement).await?;
+        eprintln!("HOLDER_PG idle_same_slot_and_distinct_slot");
+        other.close_test_pools().await;
+        database.cleanup(&replacement.pool).await
+    })
+}
+
+#[test]
+fn retired_raw_checkout_does_not_expose_its_locks_to_the_next_pass() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("retired_raw_holder_locks").await?;
+        let root = ready_root(&url).await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::query("SELECT pg_advisory_lock(2)")
+            .execute(&mut blocker)
+            .await?;
+        let mut holder = root.try_acquire_ready()?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *holder)
+            .await?;
+        let mut tx = sqlx::Connection::begin(&mut *holder).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(1)")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET ROLE pg_read_all_data")
+            .execute(&mut *tx)
+            .await?;
+        let mut blocked =
+            Box::pin(sqlx::query("SELECT pg_advisory_xact_lock(2)").execute(&mut *tx));
+        tokio::select! {
+            result = &mut blocked => return Err(format!("raw query finished early: {result:?}").into()),
+            seen = wait_for_blocker(&mut blocker, pid) => seen?,
+        }
+        assert!(!root.is_ready());
+        drop(blocked);
+        drop(tx);
+        let returned = holder
+            .return_to_pool_observed_until(std::time::Instant::now())
+            .await;
+        assert_eq!(
+            returned,
+            sqlx::pool::PoolConnectionReturnDisposition::RetiredClosed
+        );
+        observe_recovery(&root).await?;
+        let mut successor = root.try_acquire_ready()?;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(1)")
+                .fetch_one(&mut *successor)
+                .await?
+        );
+        eprintln!("HOLDER_PG retired_raw_precommit_timeout_after_set_role");
+        drop(successor);
+        blocker.close().await?;
+        database.cleanup(&root.pool).await
+    })
+}
+
+// HOLDER1: a COMMIT blocked behind a lock ends by its pass deadline; it never
+// waits forever. PostgreSQL rolls it back, and the holder recovers.
+#[test]
+fn blocked_commit_ends_by_its_deadline_without_landing_its_write() -> TestResult {
+    run_holder_postgres_test(async {
+        use crate::durability::DurabilityError;
+        let (database, url) = migrated_database("holder_blocked_commit").await?;
+        let root = ready_root(&url).await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE holder_commit_probe (id integer PRIMARY KEY);
+             CREATE FUNCTION holder_commit_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(3); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER holder_commit_wait AFTER INSERT ON holder_commit_probe
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION holder_commit_wait();
+             SELECT pg_advisory_lock(3);",
+        )
+        .execute(&mut blocker)
+        .await?;
+        let (backend, pid) = tokio::sync::oneshot::channel();
+        let pass = root.try_issue_semantic_pass()?;
+        let write = tokio::spawn(pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                let pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                let _ = backend.send(pid);
+                sqlx::query("INSERT INTO holder_commit_probe VALUES (1)")
+                    .execute(&mut *tx)
+                    .await?;
+                super::commit_semantic_transaction(tx, deadline).await
+            })
+        }));
+        let pid: i32 = pid.await?;
+        wait_for_blocker(&mut blocker, pid).await?;
+        assert!(matches!(
+            write.await?,
+            Err(DurabilityError::CommitOutcomeUnknown)
+        ));
+        // The blocker still holds its lock: the COMMIT ends on its own server-side bound.
+        tokio::time::timeout(super::COMMIT_SERVER_GRACE * 2, async {
+            while sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1 AND state = 'active')",
+            )
+            .bind(pid)
+            .fetch_one(&mut blocker)
+            .await?
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<(), sqlx::Error>(())
+        })
+        .await??;
+        blocker.close().await?;
+        observe_recovery(&root).await?;
+        let mut successor = root.try_acquire_ready()?;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM holder_commit_probe")
+                .fetch_one(&mut *successor)
+                .await?,
+            0
+        );
+        drop(successor);
+        database.cleanup(&root.pool).await
+    })
+}
+
+fn run_holder_postgres_test(
+    future: impl Future<Output = TestResult> + Send + 'static,
+) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || run_postgres_test(future).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "holder test thread panicked")?
+        .map_err(Into::into)
+}
+
+async fn assert_unavailable_by(root: &super::DurabilityRoot, budget: Duration) -> TestResult {
+    let deadline = tokio::time::Instant::now() + budget;
+    assert!(matches!(
+        root.await_ready_by(deadline).await,
+        Err(crate::durability::DurabilityError::RootNotReady)
+    ));
+    assert!(tokio::time::Instant::now() >= deadline);
+    assert!(!root.is_ready());
+    assert!(root.try_acquire_ready().is_err());
+    Ok(())
+}
+
+async fn observe_recovery(root: &super::DurabilityRoot) -> TestResult {
+    tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+        loop {
+            let returned = root.holder_return_notification();
+            if root.is_ready() {
+                break;
+            }
+            returned.await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+async fn wait_for_blocker(connection: &mut PgConnection, pid: i32) -> TestResult {
+    tokio::time::timeout(super::DB_PASS_DEADLINE, async {
+        loop {
+            if sqlx::query_scalar::<_, bool>("SELECT cardinality(pg_blocking_pids($1)) > 0")
+                .bind(pid)
+                .fetch_one(&mut *connection)
+                .await?
+            {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await??;
+    Ok(())
+}
+
+#[test]
 fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_transaction_timeout").await?;
@@ -204,6 +442,10 @@ fn foreground_admission_waits_for_the_busy_holder() -> TestResult {
         let (database, url) = migrated_database("holder_foreground_busy").await?;
         let root = ready_root(&url).await?;
         let holder = root.try_acquire_ready()?;
+        assert!(
+            !root.has_ready_demand(),
+            "a healthy checkout is not maintenance demand"
+        );
         let started = std::time::Instant::now();
         let release = tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -569,6 +811,262 @@ fn highscores_catalogue_reads_during_admission_write() -> TestResult {
         writer.close().await?;
         database.cleanup(&root.pool).await?;
         assert!(result?.is_empty());
+        Ok(())
+    })
+}
+
+pub(super) fn expired_join_deadline_case() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_expired_join_deadline").await?;
+        let root = ready_root(&url).await?;
+        let join_deadline = tokio::time::Instant::now();
+        super::with_holder_deadline(join_deadline, async {
+            let issued = root.try_issue_semantic_pass_by(join_deadline + Duration::from_secs(1))?;
+            assert!(issued.deadline > join_deadline);
+            Ok::<(), crate::durability::DurabilityError>(())
+        })
+        .await?;
+        eprintln!("HOLDER_PG expired_join_deadline");
+        database.cleanup(&root.pool).await
+    })
+}
+
+/// Run one semantic pass that proves the holder session still answers.
+async fn ping_holder(root: &super::DurabilityRoot) -> Result<(), crate::durability::DurabilityError> {
+    root.try_issue_semantic_pass()?
+        .run(move |holder, _deadline| {
+            Box::pin(async move {
+                sqlx::query_scalar::<_, i32>("SELECT 1")
+                    .fetch_one(&mut **holder)
+                    .await?;
+                Ok(())
+            })
+        })
+        .await
+}
+
+// HOLDER1: an idle holder stays usable while its runtime cannot run the idle probe.
+// A server-side idle-session limit closed it under CPU-bound PostgreSQL scenarios.
+#[test]
+fn idle_holder_survives_a_runtime_that_cannot_probe() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("idle_holder_starved").await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Longer than the former 30 s idle-session limit; blocks this current-thread runtime.
+        std::thread::sleep(Duration::from_secs(35));
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the idle holder was closed: {pinged:?}");
+        Ok(())
+    })
+}
+
+// HOLDER1: when a stalled runtime resumes, its overdue idle probe must not take the holder
+// from the foreground pass that resumes with it (RootNotReady under shard load).
+#[test]
+fn stalled_runtime_resumes_with_the_holder_for_its_caller() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_stalled_probe").await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Longer than the probe interval; blocks this current-thread runtime.
+        std::thread::sleep(Duration::from_secs(6));
+        // The caller resumes on a timer first, as a scenario does, before its pass.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the resumed caller lost the holder: {pinged:?}");
+        Ok(())
+    })
+}
+
+// HOLDER1: a caller under a no-holder-wait permit (a spell lane) can still bring up
+// a fresh root; maintenance establishes the root's own holder and waits for no owner.
+#[test]
+fn maintenance_establishes_a_fresh_root_under_a_no_holder_wait_permit() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_no_wait_maintenance").await?;
+        let root = super::DurabilityRoot::connect_test_runtime(&url)?;
+        let no_wait = crate::durability::db::NoHolderWait::enter();
+        let ready = root.maintain_ready_once().await;
+        drop(no_wait);
+        database.cleanup(&root.pool).await?;
+        assert!(matches!(ready, Ok(true)), "{ready:?}");
+        Ok(())
+    })
+}
+
+async fn holder_setting(
+    root: &super::DurabilityRoot,
+    name: &'static str,
+) -> Result<String, Box<dyn Error>> {
+    let mut holder = root.try_acquire_ready()?;
+    Ok(sqlx::query_scalar("SELECT pg_catalog.current_setting($1)")
+        .bind(name)
+        .fetch_one(&mut *holder)
+        .await?)
+}
+
+// HOLDER1: TCP keepalive does not bound a lost client while sent data is unacknowledged;
+// tcp_user_timeout bounds how long a lost holder keeps its slot fence.
+#[test]
+fn holder_session_bounds_unacknowledged_data() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_user_timeout").await?;
+        let root = ready_root(&url).await?;
+        let bound = holder_setting(&root, "tcp_user_timeout")
+            .await
+            .map_err(|error| error.to_string());
+        database.cleanup(&root.pool).await?;
+        assert_eq!(bound?, "30000");
+        Ok(())
+    })
+}
+
+// HOLDER1: a database or role default idle_session_timeout cannot close an idle holder.
+#[test]
+fn inherited_idle_session_timeout_cannot_close_an_idle_holder() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_inherited_idle").await?;
+        let mut admin = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET idle_session_timeout = ''1s''',
+             current_database()); END $$",
+        )
+        .execute(&mut admin)
+        .await?;
+        admin.close().await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Blocks this current-thread runtime, so the idle probe cannot run either.
+        std::thread::sleep(Duration::from_millis(1500));
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the idle holder was closed: {pinged:?}");
+        Ok(())
+    })
+}
+
+// HOLDER1: the COMMIT bound never outlasts a shorter transaction_timeout the caller set
+// (the offline executor's own connection reaches this).
+#[test]
+fn blocked_commit_keeps_a_shorter_caller_transaction_bound() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_caller_bound").await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE holder_commit_probe (id integer PRIMARY KEY);
+             CREATE FUNCTION holder_commit_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(3); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER holder_commit_wait AFTER INSERT ON holder_commit_probe
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION holder_commit_wait();
+             SELECT pg_advisory_lock(3);",
+        )
+        .execute(&mut blocker)
+        .await?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await?;
+        let mut caller = pool.acquire().await?;
+        sqlx::query("SET transaction_timeout = '500ms'")
+            .execute(&mut *caller)
+            .await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *caller)
+            .await?;
+        let started = std::time::Instant::now();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1500);
+        let commit = async {
+            let mut tx = super::begin_transaction(&mut caller, deadline, None).await?;
+            sqlx::query("INSERT INTO holder_commit_probe VALUES (1)")
+                .execute(&mut *tx)
+                .await?;
+            super::commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(crate::durability::DurabilityError::from)
+        };
+        let (_, ended) = tokio::join!(commit, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            loop {
+                let open = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1
+                     AND state IN ('active', 'idle in transaction'))",
+                )
+                .bind(pid)
+                .fetch_one(&mut blocker)
+                .await?;
+                if !open {
+                    return Ok::<_, sqlx::Error>(started.elapsed());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let ended = ended?;
+        blocker.close().await?;
+        drop(caller);
+        database.cleanup(&pool).await?;
+        assert!(ended < Duration::from_millis(800), "the COMMIT ran {ended:?}");
+        Ok(())
+    })
+}
+
+#[test]
+fn blocked_commit_ends_within_the_pass_deadline() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_pass_bound").await?;
+        let mut blocker = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE holder_commit_probe (id integer PRIMARY KEY);
+             CREATE FUNCTION holder_commit_wait() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(3); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER holder_commit_wait AFTER INSERT ON holder_commit_probe
+             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION holder_commit_wait();
+             SELECT pg_advisory_lock(3);",
+        )
+        .execute(&mut blocker)
+        .await?;
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await?;
+        let mut caller = pool.acquire().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *caller)
+            .await?;
+        let started = std::time::Instant::now();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
+        let commit = async {
+            let mut tx = super::begin_transaction(&mut caller, deadline, None).await?;
+            sqlx::query("INSERT INTO holder_commit_probe VALUES (1)")
+                .execute(&mut *tx)
+                .await?;
+            super::commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(crate::durability::DurabilityError::from)
+        };
+        let (_, ended) = tokio::join!(commit, async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            loop {
+                let open = sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1
+                     AND state IN ('active', 'idle in transaction'))",
+                )
+                .bind(pid)
+                .fetch_one(&mut blocker)
+                .await?;
+                if !open {
+                    return Ok::<_, sqlx::Error>(started.elapsed());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let ended = ended?;
+        blocker.close().await?;
+        drop(caller);
+        database.cleanup(&pool).await?;
+        assert!(ended < Duration::from_millis(1150), "the COMMIT ran {ended:?}");
         Ok(())
     })
 }

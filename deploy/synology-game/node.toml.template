@@ -21,6 +21,10 @@ channel_id = "<CHANNEL_ID>"
 assignment_wait_ms = 120000
 preproduction_actor_capacity = 131072
 [database]
+# Use one stable slot number per logical holder sharing this database.
+# Drain the old unfenced binary before the first fenced rollout on this slot.
+# Keep PostgreSQL max_prepared_transactions at 0.
+holder_slot = 0
 transport_ip = "<DB_IP>"
 port = <DB_PORT>
 tls_server_name = "<DB_TLS_SERVER_NAME>"
