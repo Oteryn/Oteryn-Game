@@ -8,6 +8,84 @@ use crate::gameplay_transport::connection::{
 };
 
 #[test]
+fn unpublished_join_loss_survives_a_busy_recovery_window() -> TestResult {
+    use crate::gameplay_transport::connection::join_recovery::{JoinAction, UnpublishedJoin};
+    use crate::gameplay_transport::connection::{AdmittedSession, AdmissionRefusal, FreshAdmissionAttempt};
+    use crate::gameplay_transport::listener::{LostControl, control_loss_lifecycle};
+    use oteryn_foundation::CancellationToken;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    struct Authority {
+        first_attempt: AtomicBool,
+        loss_recorded: AtomicBool,
+    }
+
+    impl FreshAdmissionAuthority for Authority {
+        async fn admit(&self, _: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Unavailable)
+        }
+
+        async fn settle_unpublished_join(
+            &self,
+            _: &mut UnpublishedJoin,
+            ended: AdmittedSession,
+        ) -> Result<AdmittedSession, ()> {
+            if self.first_attempt.swap(false, Ordering::Relaxed) {
+                let deadline = crate::durability::holder_deadline().ok_or(())?;
+                tokio::time::sleep_until(deadline).await;
+                return Err(());
+            }
+            Ok(ended)
+        }
+
+        async fn lose_control(
+            &self,
+            _: AdmittedSession,
+            _: Duration,
+            _: Option<&crate::durability::world_reset::RetiringWorldReset>,
+        ) -> ControlLossResult {
+            self.loss_recorded.store(true, Ordering::Relaxed);
+            ControlLossResult::Recorded
+        }
+
+        async fn expire_control_loss(&self, _: AdmittedSession) -> GraceExpiryResult {
+            GraceExpiryResult::Released
+        }
+    }
+
+    let session = Dependencies::new()?.admitted;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            let authority = Authority {
+                first_attempt: AtomicBool::new(true),
+                loss_recorded: AtomicBool::new(false),
+            };
+            let lost = LostControl {
+                pending_join: Some(Box::new(UnpublishedJoin {
+                    source: session,
+                    action: JoinAction::NativeActivity,
+                    house: None,
+                    committed: true,
+                })),
+                session,
+                wait: Duration::ZERO,
+                reset: None,
+            };
+            tokio::time::timeout(
+                crate::durability::ROOT_RECOVERY_WINDOW * 2,
+                control_loss_lifecycle(&authority, lost, &CancellationToken::new()),
+            ).await?;
+            assert!(authority.loss_recorded.load(Ordering::Relaxed),
+                "a briefly unavailable reconciliation must not strand the active session");
+            Ok(())
+        })
+}
+
+#[test]
 fn staff_release_poll_waits_for_busy_holder_on_lost_session_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

@@ -4354,6 +4354,27 @@ pub async fn apply_physical_item_line(
     Ok(())
 }
 
+/// Prove complete Ground absence under this transaction's scope Item lock.
+pub async fn creature_ground_scope_empty_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+) -> Result<bool> {
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    Ok(sqlx::query_scalar("SELECT NOT EXISTS (
+        SELECT 1 FROM game_item_ground_locations
+        WHERE world_id=encode($1,'hex')::uuid
+          AND (($2=1 AND scope_kind=1 AND channel_id=encode($3,'hex')::uuid AND instance_id IS NULL)
+            OR ($2=2 AND scope_kind=2 AND instance_id=encode($4,'hex')::uuid AND channel_id IS NULL)))")
+        .bind(authority.world.as_slice())
+        .bind(scope_kind)
+        .bind(channel.as_ref().map(|id| id.as_slice()))
+        .bind(instance.as_ref().map(|id| id.as_slice()))
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 /// Empty-cell projection for a read-only creature pass holding the scope Item lock.
 /// Occupied cells still require the complete current Item qualification below.
 /// The SQL projection retains at most 257 occupied addresses for 256 requested cells.

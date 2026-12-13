@@ -45,6 +45,19 @@ pub(super) enum ReadFailure {
     RespawnPending,
 }
 
+tokio::task_local! {
+    static JOIN_APPEARANCE: ();
+}
+
+pub(in crate::gameplay_transport) async fn with_join_deadline<F: std::future::Future>(
+    deadline: tokio::time::Instant,
+    read: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    JOIN_APPEARANCE
+        .scope((), super::super::within_operation(deadline, read))
+        .await
+}
+
 pub(in crate::gameplay_transport) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
@@ -84,27 +97,16 @@ async fn observe_with_policy(
     entities: Vec<wire::EntityRef>,
     periodic: bool,
 ) -> Result<Observation, ObservationError> {
-    let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
     let unfinished = std::sync::Mutex::new(None);
-    super::super::within_operation(
-        deadline,
-        observe_until(
-            admission,
-            observer,
-            session,
-            empty_outfit,
-            entities,
-            periodic,
-            &unfinished,
-        ),
-    )
-    .await
-    .unwrap_or_else(|_| {
-        Err(unfinished
-            .lock()
-            .ok()
-            .and_then(|reason| *reason)
-            .unwrap_or(ObservationError::Unavailable))
+    let read = observe_until(admission, observer, session, empty_outfit, entities, periodic, &unfinished);
+    // The initial snapshot already has a bounded appearance read. Its shared
+    // holder deadline governs retries, so it must not cancel an issued read.
+    if JOIN_APPEARANCE.try_with(|()| ()).is_ok() {
+        return read.await;
+    }
+    let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
+    super::super::within_operation(deadline, read).await.unwrap_or_else(|_| {
+        Err(unfinished.lock().ok().and_then(|reason| *reason).unwrap_or(ObservationError::Unavailable))
     })
 }
 

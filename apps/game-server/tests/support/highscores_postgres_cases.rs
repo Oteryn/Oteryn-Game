@@ -991,7 +991,7 @@ fn account_representatives_include_vocation_none_and_choose_level_before_identit
         sqlx::query("INSERT INTO game_character_progression_state SELECT (jsonb_populate_record(NULL::game_character_progression_state,to_jsonb(p)||jsonb_build_object('character_id',x.id,'character_revision',1,'level',x.level))).* FROM jsonb_to_recordset($1::jsonb) AS x(id TEXT,level BIGINT) CROSS JOIN game_character_progression_state p WHERE p.character_id=encode($2,'hex')::uuid")
             .bind(&rows).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
         // Migration 0009 keeps a bootstrap-only Character (revision one, no progression row)
-        // valid. One shares the account of the initialized Characters and sorts first by
+        // valid even with a creation-time vocation. One shares the initialized account and sorts first by
         // identity; another is its account's only Character. Neither has a level to rank.
         let bootstrap = serde_json::to_string(&serde_json::json!([
             {"id":hex(&generated(198)),"account":hex(&id(40)),"name":"Bootstrap Hero"},
@@ -1001,7 +1001,7 @@ fn account_representatives_include_vocation_none_and_choose_level_before_identit
             .bind(generated(401).as_slice())
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name) SELECT x.id::uuid,x.account::uuid,r.world_id,1,1,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,x.name FROM jsonb_to_recordset($1::jsonb) AS x(id TEXT,account TEXT,name TEXT) CROSS JOIN game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid")
+        sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,creation_vocation) SELECT x.id::uuid,x.account::uuid,r.world_id,1,1,r.profile_revision,r.ruleset_revision,r.content_revision,r.starter_template_revision,x.name,'knight' FROM jsonb_to_recordset($1::jsonb) AS x(id TEXT,account TEXT,name TEXT) CROSS JOIN game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid")
             .bind(&bootstrap).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
         let published = h

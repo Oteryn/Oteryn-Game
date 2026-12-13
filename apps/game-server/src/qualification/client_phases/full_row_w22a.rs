@@ -18,10 +18,15 @@
 
 use super::*;
 use oteryn_dev_client::{
-    DevClientSession, EntityDetail, EntityKind, ItemMoveDestination, SessionEvent,
+    DevClientSession, EntityDetail, EntityKind, EntityRef, ItemMoveDestination, SessionEvent,
 };
-use oteryn_protocol_oteryn::item_view::{ItemEntry, ItemMoveOutcome};
+use oteryn_protocol_oteryn::{
+    analyser::{AnalyserFact, AnalyserImpact},
+    item_view::{ItemEntry, ItemMoveOutcome},
+};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const HUNTER: usize = 1;
 
 const ACTIONS: &[&str] = &[
     "walk-to-rat",
@@ -131,8 +136,27 @@ fn shows_damage(detail: EntityDetail) -> bool {
     )
 }
 
+fn observes_attack_damage(event: &SessionEvent, target: EntityRef) -> bool {
+    let outgoing =
+        |fact: &AnalyserFact| matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }));
+    match event {
+        SessionEvent::WorldSpatialEntities(delta) => delta
+            .value
+            .update
+            .iter()
+            .any(|entry| entry.entity == target && shows_damage(entry.detail)),
+        SessionEvent::AnalyserFacts(delta) => delta.value.iter().any(outgoing),
+        SessionEvent::AnalyserAttributedFacts(delta) => {
+            delta.value.iter().any(|entry| outgoing(&entry.fact))
+        }
+        _ => false,
+    }
+}
+
 pub(super) async fn kill_and_open(
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    key: &str,
     name: &str,
 ) -> TestResult<Vec<ItemEntry>> {
     let position = client.world_spatial().actor_position;
@@ -148,11 +172,7 @@ pub(super) async fn kill_and_open(
         })
         .copied()
         .ok_or_else(|| format!("step-2-no-adjacent-creature-after-walk need={name}"))?;
-    let old_corpses: BTreeSet<_> = client.world_entities().into_iter()
-        .flat_map(|entities| entities.iter())
-        .filter(|entry| entry.kind == EntityKind::Corpse)
-        .map(|entry| entry.entity)
-        .collect();
+    client.take_events();
     let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step-2-attack-refused-observed={reply:?}").into());
@@ -160,34 +180,51 @@ pub(super) async fn kill_and_open(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut damaged = false;
-    let mut last_position = target.position;
-    let corpse = loop {
+    let mut removed = false;
+    while !damaged || !removed {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
+            // A lethal hit can skip the intermediate health update.
+            damaged |= observes_attack_damage(&event, target.entity);
             if let SessionEvent::WorldSpatialEntities(delta) = event {
-                if let Some(update) = delta.value.update.iter().find(|entry| entry.entity == target.entity) {
-                    last_position = update.position;
-                }
-                damaged |= delta.value.update.iter().any(|entry| {
-                    entry.entity == target.entity
-                        && shows_damage(entry.detail)
-                });
+                removed |= delta.value.leave.contains(&target.entity);
             }
         }
+        if (!damaged || !removed) && tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("step-2-kill-deltas-timed-out damage={damaged} removal={removed}").into(),
+            );
+        }
+    }
+    // Analyser impact has no target field. Correlate the credited death and its
+    // corpse with the removed wire incarnation.
+    let death = committed_hunt_death(
+        client,
+        clients,
+        Some(clients.characters[HUNTER]),
+        key,
+        target.entity,
+        deadline,
+    )
+    .await?;
+    let corpse_ref = EntityRef {
+        identity: death.actor.corpse_identity(),
+        generation: 0,
+    };
+    let corpse = loop {
         if let Some(corpse) = client.world_entities().and_then(|entities| {
             entities
-                .iter()
-                .find(|entry| entry.kind == EntityKind::Corpse && entry.position == last_position && !old_corpses.contains(&entry.entity))
+                .get(&corpse_ref)
+                .filter(|entry| entry.kind == EntityKind::Corpse)
         }) {
             break *corpse;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("step-2-death-timeout-observed=no-corpse-frame".into());
+            return Err("step-2-death-timeout-observed=no-matching-corpse-frame".into());
         }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
     };
-    if !damaged || client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_some()) {
-        return Err("step-2-observed-missing-damage-or-target-removal-delta".into());
-    }
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step-2-observed-corpse-without-item-handle".into());
     };
@@ -200,6 +237,10 @@ pub(super) async fn kill_and_open(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         if let Some(view) = client.open_container().filter(|view| view.container_handle == Some(handle)) {
+            evidence(&format!(
+                "W22_HUNT creature={key} damage=observed removal=observed corpse=opened entries={}",
+                view.entries.len()
+            ));
             return Ok(view.entries.clone());
         }
         if tokio::time::Instant::now() >= deadline {
@@ -218,28 +259,9 @@ pub(super) async fn travel_to_named_spawn(
     name: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let points: Vec<_> = spawns
-        .sources
-        .iter()
-        .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-        .filter(|(_, point)| {
-            spawns
-                .creatures
-                .get(point.creature as usize)
-                .is_some_and(|entry| entry.key == creature)
-        })
-        .collect();
-    let path = route(world, from, |at| {
-        !world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            && points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
-            })
-    })
-    .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
-    walk(client, world, &path).await?;
+    let path = authored_spawn_path(world, from, spawns, creature)
+        .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
+    walk_town_actions(client, world, &path).await?;
     for _ in 0..32 {
         let here = client.world_spatial().actor_position;
         let target = client
@@ -308,11 +330,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xb2).await?;
+    let mut client = connect_character(clients, 0xb2, HUNTER).await?;
     travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
     row.pass("walk-to-rat", "STEP replies moved to authored rat spawn");
     let mut attempts = 1_u8;
-    let mut entries = kill_and_open(&mut client, "Rat").await?;
+    let mut entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
     row.pass(
         "attack-and-death",
         "ATTACK accepted and damage/removal/corpse frames received",
@@ -342,7 +364,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
         }
         attempts += 1;
-        entries = kill_and_open(&mut client, "Rat").await?;
+        entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
     }
     if entries.is_empty() {
         return Err(format!("step-3-empty-chance-roll-observed-after-attempts={attempts}").into());
@@ -400,7 +422,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let saved_quantity = quantity(&client, definition)?;
     logout(&mut client).await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xb3).await?;
+    let mut fresh = connect_character(clients, 0xb3, HUNTER).await?;
     if fresh.join_snapshot().game_session_id == old_session
         || fresh.world_spatial().actor_position != saved_position
         || quantity(&fresh, definition)? != saved_quantity
@@ -425,6 +447,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn named_rat_approach_uses_the_authored_sewer_entrance() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, manifest, _) = compiled_town_bundle().map_err(|e| e.to_string())?;
+                let path = authored_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
+                    .ok_or("no ordinary route to a Rat")?;
+                assert!(
+                    path.iter().any(|action| matches!(
+                        action,
+                        TownAction::ChangeFloor { landing, .. } if landing.floor < TOWN.floor
+                    )),
+                    "the ordinary Rat route never used the sewer entrance: {} actions",
+                    path.len()
+                );
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "named Rat route check panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn journey_regression_recognizes_damage_in_actor_icons_projection() {
         assert!(shows_damage(EntityDetail::ActorWithIcons {
             direction: StepDirection::North,
@@ -432,6 +477,50 @@ mod tests {
             health_percent: 50,
             icons: Default::default(),
         }));
+    }
+
+    #[test]
+    fn lethal_attack_damage_is_observed_without_a_health_update() {
+        use oteryn_dev_client::AppliedDelta;
+        use oteryn_protocol_oteryn::{
+            analyser::{AnalyserDamageSource, AttributedFact},
+            damage_element::DamageElement,
+        };
+        use std::num::NonZeroU32;
+
+        let target = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let damage = AnalyserFact::Impact(AnalyserImpact::Damage {
+            value: NonZeroU32::MIN,
+            element: DamageElement::Physical,
+        });
+        let ordinary = SessionEvent::AnalyserFacts(AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: vec![damage.clone()],
+        });
+        let attributed = |fact| {
+            SessionEvent::AnalyserAttributedFacts(AppliedDelta {
+                server_sequence: 2,
+                base_revision: 0,
+                new_revision: 1,
+                value: vec![AttributedFact {
+                    fact,
+                    attacker: None,
+                }],
+            })
+        };
+        assert!(observes_attack_damage(&ordinary, target));
+        assert!(observes_attack_damage(&attributed(damage), target));
+        let incoming = AnalyserFact::DamageInput {
+            value: NonZeroU32::MIN,
+            element: DamageElement::Physical,
+            source: AnalyserDamageSource::Creature(None),
+        };
+        assert!(!observes_attack_damage(&attributed(incoming), target));
     }
 
     #[test]
