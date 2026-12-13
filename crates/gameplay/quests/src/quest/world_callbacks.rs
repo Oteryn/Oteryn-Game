@@ -105,7 +105,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StepInTransition, TargetTransform,
+    RewardDoor, StartupTransform, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1229,7 +1229,17 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
+    let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
+        if callback.effects.startup_transform.is_some()
+            && !callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|target| startup_targets.insert((target.position, target.ordinal)))
+        {
+            return Err("duplicate startup transform target".into());
+        }
         if let Some(fallback) = callback.vampire_coffin_fallback()
             && !callbacks.iter().any(|ordinary| {
                 ordinary.key == fallback
@@ -1340,6 +1350,13 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         let unique_storage: BTreeSet<_> = callback.storage.iter().map(|s| &s.track).collect();
         let operation_tracks: BTreeSet<_> = callback.operations().map(|s| &s.track).collect();
         let alias_positions: BTreeSet<_> = selector.position_aliases.iter().copied().collect();
+        if callback
+            .effects
+            .startup_transform
+            .is_some_and(|rule| !rule.valid(callback))
+        {
+            return Err("invalid startup transform".into());
+        }
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {

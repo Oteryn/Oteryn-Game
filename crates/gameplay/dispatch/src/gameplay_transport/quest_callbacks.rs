@@ -52,6 +52,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod startup_transforms;
 mod timed_encounter;
 mod timed_passages;
 
@@ -599,6 +600,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
     };
+    if callback.effects.startup_transform.is_some() {
+        return startup_transforms::matches_active(map, callback, key);
+    }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
     if callback.effects.place_item == Some(12187)
         && (ordinal != 0
