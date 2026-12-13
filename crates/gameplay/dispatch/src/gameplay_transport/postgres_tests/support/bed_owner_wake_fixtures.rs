@@ -375,7 +375,8 @@ async fn contended(
         async {
             tokio::time::timeout_at(budget.deadline, queued.notified()).await?;
             Ok::<_, tokio::time::error::Elapsed>(
-                held.return_to_pool_observed_until(budget.deadline.into_std()).await,
+                held.return_to_pool_observed_until(budget.deadline.into_std())
+                    .await,
             )
         },
     )

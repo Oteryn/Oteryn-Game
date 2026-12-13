@@ -3,6 +3,7 @@ use super::full_world_support::*;
 use super::premium_test_producer::producer::{
     ProducerRequest, Reply, TestPki, TestProducer, snapshot,
 };
+use super::qualification_provision::provision;
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::connection::{AdmittedSession, ControllerBinding};
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -17,15 +18,6 @@ use oteryn_protocol_oteryn::quick_loot::{
     QuickLootAction, QuickLootCategory, QuickLootRecipient, QuickLootRequest,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
-
-// Mount the node's qualification provisioning helper here as well: PostgreSQL
-// test files are split across shards, so a sibling test module may be absent.
-#[allow(
-    dead_code,
-    reason = "this mount uses the served-policy provisioning entry point"
-)]
-#[path = "../../../../../../apps/game-server/src/qualification_spell_character.rs"]
-mod provision;
 
 struct SnapshotClock(TrustedNow);
 impl clock_registration::Registered for SnapshotClock {}
