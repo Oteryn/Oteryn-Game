@@ -460,6 +460,15 @@ pub(super) async fn prepare_channel(
             (realized, u64::from(realized > 0))
         }
     };
+    if let Some(world) = &bundle {
+        daily_world_changes::horse_station::project_boot(
+            root,
+            &mut channel_runtime,
+            world,
+            reset_epoch,
+        )
+        .await?;
+    }
     boot_report::loaded(Step::Monsters, spawned_monsters);
     crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
         .map_err(|_| BootError::Readiness("world change spawn projection"))?;
