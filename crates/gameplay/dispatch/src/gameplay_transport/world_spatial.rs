@@ -1249,7 +1249,8 @@ mod tests {
     }
 
     #[test]
-    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision() -> Result<(), Box<dyn std::error::Error>> {
+    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut view = SessionVisibility::with_objects(true);
         let mut corpse = at(
             1,
@@ -1264,18 +1265,26 @@ mod tests {
         corpse.generation = 0;
         let mut items = super::super::item_view::SessionItemView::resume(Default::default());
         let mut attach = |entities: &mut [WorldSpatialEntity]| {
-            items.attach_spatial_handles(entities).map_err(|_| WorldSpatialError::Malformed)
+            items
+                .attach_spatial_handles(entities)
+                .map_err(|_| WorldSpatialError::Malformed)
         };
-        let initial = view.snapshot(&channel([corpse]), &mut attach)
+        let initial = view
+            .snapshot(&channel([corpse]), &mut attach)
             .map_err(|error| format!("corpse snapshot: {error:?}"))?;
-        let EntityDetail::Object { item_handle: Some(initial_handle), .. } = initial.entities[1].detail else {
+        let EntityDetail::Object {
+            item_handle: Some(initial_handle),
+            ..
+        } = initial.entities[1].detail
+        else {
             return Err("snapshot corpse has no handle".into());
         };
         corpse.kind = VisibleKind::Corpse {
             native_appearance_id: None,
             item_definition_ref: std::num::NonZeroU32::new(2).ok_or("spent Item ref")?,
         };
-        let changed = view.refresh(&channel([corpse]), &mut attach)
+        let changed = view
+            .refresh(&channel([corpse]), &mut attach)
             .map_err(|error| format!("corpse update: {error:?}"))?;
         assert_eq!(update_ids(&changed), [id(1)]);
         let VisibilityUpdate::Delta(delta) = changed else {

@@ -107,7 +107,9 @@ where
     F: Future<Output = Result<T, DurabilityError>>,
 {
     let first = write().await;
-    if !first.as_ref().is_err_and(|error| classify_checkout_error(error).is_some())
+    if !first
+        .as_ref()
+        .is_err_and(|error| classify_checkout_error(error).is_some())
         || holder_wait_forbidden()
     {
         return first;
@@ -132,7 +134,10 @@ where
             return result;
         }
         result = with_pass_issuance_deadline(deadline, write()).await;
-        if !result.as_ref().is_err_and(|error| classify_checkout_error(error).is_some()) {
+        if !result
+            .as_ref()
+            .is_err_and(|error| classify_checkout_error(error).is_some())
+        {
             return result;
         }
         attempt += 1;

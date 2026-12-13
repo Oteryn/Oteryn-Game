@@ -451,7 +451,8 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
         let result = super::join_leaf_wait(
             stall_bound,
             fence.publish(write_frame_with_progress(stream, &acceptance, started)),
-        ).await;
+        )
+        .await;
         if *started {
             take_fresh_acceptance();
         }

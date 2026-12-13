@@ -46,7 +46,11 @@ async fn observe(
         features: features(false),
     };
     if let Some(coordinator) = owner.premium_coordinator {
-        let _ = owner.premium.wait_for_snapshot(account).await;
+        // One first-snapshot budget covers both the scheduled pull and the durable poll.
+        let snapshot_deadline = Instant::now() + SNAPSHOT_WAIT;
+        let _ =
+            tokio::time::timeout_at(snapshot_deadline, owner.premium.wait_for_snapshot(account))
+                .await;
         let budget = AdmissionRetryBudget::for_command(owner.root);
         let view = coordinator.view(account);
         if let RegisteredSpellAccessOwner::Premium {
@@ -55,7 +59,9 @@ async fn observe(
             && clock.read_current_window().is_some()
         {
             let record = budget
-                .retry_durability("premium_overview_fence", || snapshot_record(owner, account))
+                .retry_durability("premium_overview_fence", || {
+                    snapshot_record(owner, account, snapshot_deadline)
+                })
                 .await
                 .ok()?;
             let current = budget
@@ -154,15 +160,18 @@ fn log_wait(reason: &str, attempt: u64) {
 async fn snapshot_record(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     account: [u8; 16],
+    deadline: Instant,
 ) -> Result<PremiumAccountRecord, DurabilityError> {
     if !owner.premium.has_schedule(account) {
         return owner.root.load_premium_fence(account).await;
     }
-    let deadline = Instant::now() + SNAPSHOT_WAIT;
+    // The first read still gets a short grace when the scheduled pull used the shared budget.
+    let first_read = deadline.max(Instant::now() + ACCOUNT_WAIT);
     let mut attempt = 0;
     loop {
+        let read_deadline = if attempt == 0 { first_read } else { deadline };
         let result =
-            tokio::time::timeout_at(deadline, owner.root.load_premium_fence(account)).await;
+            tokio::time::timeout_at(read_deadline, owner.root.load_premium_fence(account)).await;
         let reason = match result {
             Ok(Ok(record)) if record.conflicting || record.fence.is_some() => return Ok(record),
             Ok(Ok(_)) => "awaiting_first_snapshot",
