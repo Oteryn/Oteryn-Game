@@ -1128,6 +1128,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
+    // FSBOOT-1a: the cold bundle-boot Spite case supplies the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,
