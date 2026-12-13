@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct NativeDecision {
     epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
     nightmare_isles: String,
@@ -20,6 +22,7 @@ impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
@@ -63,6 +66,7 @@ impl NativeDecision {
         };
         Ok(DailyWorldChanges {
             reset_epoch: self.epoch,
+            nomads: self.nomads,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
             nightmare_isles,
