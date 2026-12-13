@@ -1368,9 +1368,14 @@ mod postgres {
                         .await
                         .map_err(debug)?;
                     let held = h.root.issue_ready_semantic_pass().await?;
+                    let lane = crate::durability::DurabilityRoot::with_holder_owner(
+                        SpellLanePermit::of_fresh_scope(harness::scope()?),
+                    )
+                    .await?;
                     let mut contents =
                         std::pin::pin!(h.root.read_corpse_contents(&authority, id(100)));
                     let first_poll = poll_fn(|cx| Poll::Ready(contents.as_mut().poll(cx))).await;
+                    drop(lane);
                     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     if let Poll::Ready(result) = first_poll {
                         result?;
