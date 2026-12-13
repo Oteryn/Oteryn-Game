@@ -1367,11 +1367,11 @@ mod postgres {
                         .open_character_authority(&seal)
                         .await
                         .map_err(debug)?;
-                    let holder = h.root.try_acquire_ready()?;
+                    let held = h.root.issue_ready_semantic_pass().await?;
                     let mut contents =
                         std::pin::pin!(h.root.read_corpse_contents(&authority, id(100)));
                     let first_poll = poll_fn(|cx| Poll::Ready(contents.as_mut().poll(cx))).await;
-                    drop(holder);
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     if let Poll::Ready(result) = first_poll {
                         result?;
                         return Err("corpse read completed while its holder was checked out".into());
