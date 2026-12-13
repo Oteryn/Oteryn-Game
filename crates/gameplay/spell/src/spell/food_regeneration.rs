@@ -10,7 +10,8 @@ pub use oteryn_gameplay_progression::regeneration::{
 
 /// Every condition consumer advances the same clock before consuming due conditions.
 pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zone: bool) {
-    if state.regeneration_next_tick_us.unwrap_or(now) > now {
+    let due = state.regeneration_next_tick_us.unwrap_or(now);
+    if due > now {
         return;
     }
     let fed = state
@@ -28,7 +29,9 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
         credit_second(state, fed);
     }
     credit_equipment(state, in_protection_zone);
-    state.regeneration_next_tick_us = Some(now.saturating_add(u64::from(FOOD_TICK_MS) * 1_000));
+    // Keep the tick phase after late polls, while crediting only one second per turn.
+    let period = u64::from(FOOD_TICK_MS) * 1_000;
+    state.regeneration_next_tick_us = Some(now.saturating_add(period - (now - due) % period));
 }
 
 fn credit_equipment(state: &mut PlayerSpellState, in_protection_zone: bool) {

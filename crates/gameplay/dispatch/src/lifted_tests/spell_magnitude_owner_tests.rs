@@ -16,6 +16,8 @@ use {
     },
 };
 
+#[path = "spell_magnitude_owner_tests/monster_reflection.rs"]
+mod monster_reflection;
 #[path = "spell_magnitude_owner_tests/soul_war.rs"]
 mod soul_war;
 #[path = "spell_magnitude_owner_tests/soulpit_hex.rs"]
@@ -172,7 +174,7 @@ fn fixture_with_immunity(
             health_hidden: false,
         },
     };
-    let policies = if native_source.is_some() {
+    let policies = if native_source.is_some() && soul_war {
         static NATIVE: std::sync::OnceLock<CompiledCreaturePolicies> = std::sync::OnceLock::new();
         NATIVE.get_or_init(|| {
             let path=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
@@ -226,6 +228,10 @@ fn fixture_with_immunity(
                     )
                     .expect("real source creature slot"),
             )
+        } else if let Some(key) = native_source {
+            runtime
+                .admit_pinned_monster_lab_creature(position, key, 20)
+                .expect("real creature slot with the source identity")
         } else {
             runtime
                 .admit_pinned_test_creature(MovementLocalPosition { ..position })
