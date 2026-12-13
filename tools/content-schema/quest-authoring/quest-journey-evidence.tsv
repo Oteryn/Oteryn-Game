@@ -32,8 +32,15 @@ crusader_helmet_quest	Journey	crusader_helmet_journey::crusader_helmet_from_expe
 crystal_wand_quest	Journey	crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards	Demona expertise door, parchment, both source claims and durable completion.
 cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
+demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Demona level door, the ring room via the z15 stairs, both once-only ring claims and claim-set completion.
+double_hero_quest	Journey	double_hero_journey::double_hero_from_hero_cave_through_both_chests	Both Hero Cave chests, once-only claims and claim-set completion.
+doublet_quest	Journey	doublet_journey::doublet_from_trapdoor_through_cellar_barrel	Trapdoor drop into the cellar and the once-only claim bound to the floor under the barrel.
 draconia_quest	Slice	classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order	Final pyramid bags. Separate cases cover keys, doors, levers and escape.
 dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
+druid_outfits_quest	Journey	druid_outfits_journey::druid_outfits_from_ceiron_task_through_amulet_door_chain	Ceiron's chain task, the storage door and the once-only wolf tooth chain chest. The hat errands before the task are seeded.
+edron_goblin_quest	Journey	edron_goblin_journey::edron_goblin_from_cave_hole_through_both_chests	Hole drop into the goblin cave, both once-only chests and durable completion.
+elephant_tusk_quest	Journey	elephant_tusk_journey::elephant_tusk_from_surface_through_tusk_chest	Surface walk to the chest and the once-only claim of both tusks.
+explorer_brooch_quest	Journey	explorer_brooch_journey::explorer_brooch_from_sewer_through_dead_explorer	Sewer grate descent and the once-only brooch on the dead explorer.
 fanfare_quest	Slice	m35_claim_sets::m35_fanfare_access_key_does_not_complete_but_final_chest_does	Key and final chest in separate characters. The crypt route remains unproven.
 feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
 ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_full_native_seals_and_reward_bundle	Selected seal route and atomic reward bundle.
@@ -45,11 +52,14 @@ ghoul_room_quest	Slice	questpc6_access::ghoul_room_well_descends_to_the_key_door
 goblin_merchant_quest	Slice	questpc7_goblin::questpc7_goblin_six_jobs_and_exact_paid_tools	Six-job start and tools. Individual job fixtures cover separate predecessors.
 golden_outfits_quest	Journey	questpc7_golden::questpc7_golden_full_commission_charges_exactly_once	Selected commission and each charged milestone.
 grave_danger_quest	Journey	questpc7_grave::questpc7_grave_whole_native_journey_and_reward	Selected route through native world, death and reward owners.
+griffin_shield_quest	Journey	griffin_shield_journey::griffin_shield_from_demona_gate_through_all_three_chests	Demona level door, all three once-only claims and claim-set completion.
 grimvale_quest	Journey	questpc7_grimvale_story::questpc7_grimvale_whole_native_investigation_and_rewards	Selected personal investigation with native subject state.
 heart_of_destruction_quest	Journey	questpc7_heart_story::questpc7_heart_whole_native_breaches_and_rewards	Selected breaches, boss victories and reward effects.
+heaven_blossom_quest	Journey	heaven_blossom_journey::heaven_blossom_from_shadowthorn_through_blossom_barrel	Descent under Shadowthorn through the tree archways and the once-only blossom barrel.
 hero_of_rathleton_quest	Journey	questpc7_hero::questpc7_hero_full_native_investigation	Selected investigation and native death settlement.
 hidden_threats_quest	Journey	questpc7_native_deaths::questpc7_hidden_full_native_route_and_atomic_valuables	Native route and atomic valuables.
 hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts	Final menu and Culinary Master receipts after seeded progress.
+hunter_outfits_quest	Journey	hunter_outfits_journey::hunter_outfits_from_elane_task_through_crossbow_door	Elane's task, the storage door and the once-only crossbow chest.
 iron_hammer_quest	Journey	q3_reward_journeys::iron_hammer_reward_access	Walk from the west aisle to the hammer chest. Verify refusal and durable reward after reload.
 iron_ore_quest	Journey	q3_reward_journeys::iron_ore_reward_access	Follow the north passage to the ore chest. Verify refusal and durable reward after reload.
 isle_of_the_mists_quest	Journey	q3_reward_journeys::isle_of_the_mists_reward_access	Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload.
