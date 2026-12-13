@@ -278,10 +278,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
-        .ok()?
+        .map_err(|_| issued_unknown)?
+        .map_err(|()| issued_unknown)?
     {
-        return Some(Dispatch::Use(outcome));
+        return Ok(Dispatch::Use(outcome));
     }
     // The shared item-action owner also admits equipped hats and player-targeted toys.
     // Map and position uses must reach their own receipt probes before an unrelated

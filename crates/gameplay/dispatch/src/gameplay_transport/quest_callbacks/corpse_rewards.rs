@@ -75,7 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(reward) = corpse_reward(&definition.production_key) else {
             return Ok(None);
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         permit.check_scope(fence.runtime_scope).map_err(|_| ())?;
