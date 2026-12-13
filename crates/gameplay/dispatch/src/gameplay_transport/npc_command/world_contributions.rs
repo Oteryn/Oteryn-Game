@@ -41,8 +41,8 @@ impl Delivery {
     > {
         let root = admission.root;
         let (authority, node) = (admission.character, admission.holder);
-        let content = super::super::item_ref_admission::NativeItemWeights(native)
-            .for_admission(admission);
+        let content =
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         match self {
             Self::Cake(context) if probe => {
                 root.reconcile_cake_substances(
