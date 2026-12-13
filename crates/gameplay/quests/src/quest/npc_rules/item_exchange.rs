@@ -78,6 +78,7 @@ impl NpcRuleCatalog {
                     | NpcRuleEffect::SetTopic { .. }
                     | NpcRuleEffect::EndConversation { .. }
                     | NpcRuleEffect::Experience { .. }
+                    | NpcRuleEffect::DamagePlayer { .. }
                     | NpcRuleEffect::Achievement { .. } => {}
                     NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. } => {
                         items = true;
