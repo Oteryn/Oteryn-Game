@@ -32,6 +32,20 @@ struct HarvestOwner<'a> {
     node: &'a NodeIncarnationProof,
 }
 
+/// Only a proven equipment refusal refuses the harvest. A durability or database failure
+/// stays an error, so recovery never terminalises a committed receipt as refused.
+fn equipment_refused<T>(
+    checked: std::result::Result<T, crate::durability::character_equipment::EquipmentError>,
+) -> std::result::Result<bool, DurabilityError> {
+    use crate::durability::character_equipment::EquipmentError;
+    match checked {
+        Ok(_) => Ok(false),
+        Err(EquipmentError::Rejected(_)) => Ok(true),
+        Err(EquipmentError::Durability(error)) => Err(error),
+        Err(EquipmentError::Database(error)) => Err(error.into()),
+    }
+}
+
 fn result(disposition: UseDisposition, fresh: bool) -> MapHarvestResult {
     MapHarvestResult { disposition, fresh }
 }
@@ -83,9 +97,9 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
             if previous.is_some()
-                && assert_current_equipment_in_transaction(
+                && equipment_refused(assert_current_equipment_in_transaction(
                     &mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest(),
-                ).await.is_err()
+                ).await)?
             {
                 return Ok(Some(result(UseDisposition::Rejected, false)));
             }
@@ -106,8 +120,8 @@ impl DurabilityRoot {
                 return Ok(replay);
             }
             if operand.scope.content_generation != context.0.source_digest()
-                || assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence,
-                    Some(request.command), context.1.loop_content_digest()).await.is_err() {
+                || equipment_refused(assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence,
+                    Some(request.command), context.1.loop_content_digest()).await)? {
                 return Ok(Some(result(UseDisposition::Rejected, false)));
             }
             let owner = HarvestOwner { permit: context.2, recovery: &record, node: &node };
@@ -406,4 +420,27 @@ async fn write<C: ItemLoopContent>(
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::equipment_refused;
+    use crate::durability::DurabilityError;
+    use crate::durability::character_equipment::EquipmentError;
+
+    #[test]
+    fn only_an_equipment_refusal_refuses_a_harvest() {
+        assert!(matches!(equipment_refused(Ok::<(), _>(())), Ok(false)));
+        assert!(matches!(
+            equipment_refused::<()>(Err(EquipmentError::Rejected("stale equipment"))),
+            Ok(true)
+        ));
+        assert!(matches!(
+            equipment_refused::<()>(Err(EquipmentError::Durability(
+                DurabilityError::CommitOutcomeUnknown
+            ))),
+            Err(DurabilityError::CommitOutcomeUnknown)
+        ));
+        assert!(equipment_refused::<()>(Err(EquipmentError::Database(sqlx::Error::PoolTimedOut))).is_err());
+    }
 }

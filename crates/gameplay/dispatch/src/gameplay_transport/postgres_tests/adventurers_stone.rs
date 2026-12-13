@@ -219,13 +219,22 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
                 ItemKey::Instance(id(STONE)),
             )
             .await;
-        assert_ne!(use_outcome.disposition, UseDisposition::Committed);
+        // The USE terminalises without the donor refusal, so the session stays resumable.
+        assert_eq!(use_outcome.disposition, UseDisposition::Rejected);
+        assert!(
+            !crate::gameplay_transport::connection::FreshAdmissionAuthority::quest_callback_unresolved(
+                &owner, session
+            )
+            .await,
+            "a pending Stone travel never holds the USE result open"
+        );
         assert_eq!(saved_position(&owner, current).await?, ARRIVAL);
         assert_eq!(live_position(&owner, actor).await?, carlin);
         assert!(
             owner.states.guild_stone_moves.held(session),
             "an unknown outcome keeps the capture hold"
         );
+        // The reconnect join's callback preparation settles through this point.
         assert!(owner.resume_dawnport_departure(actor, session).await);
         assert_eq!(live_position(&owner, actor).await?, ARRIVAL);
         assert!(!owner.states.guild_stone_moves.held(session));

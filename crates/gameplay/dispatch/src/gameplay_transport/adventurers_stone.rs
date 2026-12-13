@@ -202,7 +202,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .is_none()
         {
-            if super::pending_holder_busy() {
+            // An unresolved travel keeps its pending record: the USE still terminalises
+            // here, so a reconnect stays resumable, and the join or the next movement
+            // installs the committed landing before any capture.
+            if super::pending_holder_busy() || self.states.guild_stone_moves.held(session) {
                 return Err(UseDisposition::Rejected);
             }
             return Err(self.refuse_stone(session));
