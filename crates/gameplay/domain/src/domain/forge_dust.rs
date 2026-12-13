@@ -210,13 +210,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn limit_accepts_only_exact_d1230_stages() {
+    fn limit_accepts_global_and_grandfathered_stages() {
         assert_eq!(DustLimit::new(99), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::new(100).map(DustLimit::get), Ok(100));
         assert_eq!(DustLimit::new(4_600).map(DustLimit::get), Ok(4_600));
-        assert_eq!(DustLimit::new(101), Err(ForgeDustError::InvalidLimit));
-        assert_eq!(DustLimit::new(225), Err(ForgeDustError::InvalidLimit));
-        assert_eq!(DustLimit::new(226), Err(ForgeDustError::InvalidLimit));
+        assert!(DustLimit::new(101).is_ok());
+        assert!(DustLimit::new(325).is_ok());
+        assert_eq!(DustLimit::new(326), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::new(4_601), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::INITIAL.get(), 100);
     }
