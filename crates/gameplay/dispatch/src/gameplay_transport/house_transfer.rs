@@ -183,10 +183,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if capabilities.selected() != admitted.continuity.selected_capabilities {
             return refuse();
         }
-        if !self
+        let checkpoints_ready = match self
             .prepare_house_transfer_checkpoints(actor, admitted.game_session_id)
             .await
         {
+            Ok(ready) => ready,
+            Err(error) if error.is_holder_unavailable() => return refusal(Refusal::Busy),
+            Err(_) => return refuse(),
+        };
+        if !checkpoints_ready {
             return refuse();
         }
         let tracked_equipment = self

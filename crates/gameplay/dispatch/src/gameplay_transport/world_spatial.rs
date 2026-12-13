@@ -1249,7 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision() {
+    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision() -> Result<(), Box<dyn std::error::Error>> {
         let mut view = SessionVisibility::with_objects(true);
         let mut corpse = at(
             1,
@@ -1261,32 +1261,45 @@ mod tests {
             100,
             7,
         );
-        view.snapshot(&channel([corpse]), &mut no_handles)
-            .expect("snapshot");
+        corpse.generation = 0;
+        let mut items = super::super::item_view::SessionItemView::resume(Default::default());
+        let mut attach = |entities: &mut [WorldSpatialEntity]| {
+            items.attach_spatial_handles(entities).map_err(|_| WorldSpatialError::Malformed)
+        };
+        let initial = view.snapshot(&channel([corpse]), &mut attach)
+            .map_err(|error| format!("corpse snapshot: {error:?}"))?;
+        let EntityDetail::Object { item_handle: Some(initial_handle), .. } = initial.entities[1].detail else {
+            return Err("snapshot corpse has no handle".into());
+        };
         corpse.kind = VisibleKind::Corpse {
             native_appearance_id: None,
-            item_definition_ref: std::num::NonZeroU32::new(2).expect("spent Item ref"),
+            item_definition_ref: std::num::NonZeroU32::new(2).ok_or("spent Item ref")?,
         };
-        let changed = view
-            .refresh(&channel([corpse]), &mut no_handles)
-            .expect("corpse Item update");
+        let changed = view.refresh(&channel([corpse]), &mut attach)
+            .map_err(|error| format!("corpse update: {error:?}"))?;
         assert_eq!(update_ids(&changed), [id(1)]);
         let VisibilityUpdate::Delta(delta) = changed else {
-            panic!("corpse Item delta")
+            return Err("missing corpse delta".into());
         };
-        assert!(matches!(
-            delta.update[0].detail,
+        let (_, bytes) = encode_visibility_delta(&[4, 6], &delta)
+            .map_err(|error| format!("encode corpse delta: {error:?}"))?;
+        let decoded = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(&bytes)
+            .map_err(|error| format!("decode corpse delta: {error:?}"))?;
+        assert_eq!(
+            decoded.update[0].detail,
             EntityDetail::Object {
                 item_definition_ref: 2,
-                ..
+                quantity: 1,
+                item_handle: Some(initial_handle),
             }
-        ));
+        );
         assert_eq!(corpse.revision, 0);
         assert_eq!(
-            view.refresh(&channel([corpse]), &mut no_handles)
-                .expect("unchanged"),
+            view.refresh(&channel([corpse]), &mut attach)
+                .map_err(|error| format!("refresh corpse: {error:?}"))?,
             VisibilityUpdate::Unchanged
         );
+        Ok(())
     }
 
     #[test]

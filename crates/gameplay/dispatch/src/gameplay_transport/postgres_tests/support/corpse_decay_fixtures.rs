@@ -981,7 +981,7 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
     };
 
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6])
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 15])
             .ok_or("corpse view capabilities")?;
     let actor = admitted.runtime_actor.ok_or("corpse opener")?;
     let channel = owner
@@ -1012,7 +1012,8 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
 
     // The real owner cadence and USE share a holder. Keep it occupied for the first
     // dispatch poll, then return it through the same observed pass-completion path.
-    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     let open = regression_routed_corpse_open(owner, &mut admitted, handle, &mut items, visibility);
     tokio::pin!(open);
     let first_poll = tokio::select! {
