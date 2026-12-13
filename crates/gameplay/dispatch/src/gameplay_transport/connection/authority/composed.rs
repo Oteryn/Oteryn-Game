@@ -1284,6 +1284,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::gameplay_transport::HolderBusy,
     > {
         let replay = loop_move::probe_loop_move_receipt(self, command).await?;
+        if replay
+            == crate::gameplay_transport::ReceiptOutcome::Committed(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+            )
+            && !loop_move::reconcile_drag_equipment(self, actor, command).await?
+        {
+            return Ok(
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ),
+            );
+        }
         if replay == crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
             && let Err(error) = quest_collections::finish_replayed_move(self, actor, command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
@@ -1358,6 +1370,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if matches!(replay, Ok(item_move::LoopMoveReplay::Absent)) {
             self.mark_item_mutation(reference, ItemMutationReceipt::Move);
         }
+        if matches!(replay, Ok(item_move::LoopMoveReplay::Moved))
+            && !loop_move::reconcile_drag_equipment(self, actor, command)
+                .await
+                .map_err(DurabilityError::HolderBusy)?
+        {
+            return Err(DurabilityError::Unavailable);
+        }
         replay.map(Some)
     }
 
@@ -1367,8 +1386,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false, None)
-            .await
+        loop_move::move_loop_item_with_house_capacity(
+            self, actor, command, request, false, None, None,
+        )
+        .await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1395,6 +1416,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             request,
             house_capacity_v2,
             None,
+            None,
         )
         .await
     }
@@ -1407,6 +1429,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         house_capacity_v2: bool,
         binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
     ) -> item_move::LoopMoveResult {
+        self.move_loop_item_with_source_from_wire(
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            binding,
+            None,
+        )
+        .await
+    }
+
+    async fn move_loop_item_with_source_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+        equipped_slot: Option<u8>,
+    ) -> item_move::LoopMoveResult {
         loop_move::move_loop_item_with_house_capacity(
             self,
             actor,
@@ -1414,6 +1456,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             request,
             house_capacity_v2,
             Some(binding),
+            equipped_slot,
         )
         .await
     }
