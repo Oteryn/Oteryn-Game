@@ -422,6 +422,15 @@ pub(super) async fn prepare_channel(
         )
         .map_err(|_| BootError::Readiness("world change map projection"))?;
     }
+    if let Some(world) = &bundle
+        && let Some(now) = crate::world_clock::now_utc_ms()
+    {
+        crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .project_light_period(world.base(), world.facts(), now)
+        .map_err(|_| BootError::Readiness("light-period map projection"))?;
+    }
     let daily_items = daily_world_changes::apply_items(bundle.as_ref(), &daily);
     event(&format!(
         "event=daily_world_change reset_epoch={} thawing={} their_masters_voice={} \
@@ -553,10 +562,10 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         world_counters: false,
         swamp_fever: None,
         lumberjack: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        counter_stages: [0; 9],
+        counter_generations: [0; 9],
+        counter_quest_occurrences: [0; 9],
+        counter_progress: [[0; 3]; 9],
         shared_used_sources_mask: 0,
     }
 }

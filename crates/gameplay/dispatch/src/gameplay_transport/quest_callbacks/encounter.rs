@@ -724,8 +724,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection,
             );
         }
-        let room_return = if let Some(delay) = encounter.return_after_ms {
-            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+        // A source visit timeout names its own exit; the generic return uses the STEP origin.
+        let room_return = if let Some((delay, exit)) = encounter
+            .visit_timeout
+            .map(|timeout| {
+                (
+                    timeout.seconds.saturating_mul(1000),
+                    Some(local(timeout.exit)),
+                )
+            })
+            .or_else(|| {
+                encounter.return_after_ms.map(|delay| {
+                    (
+                        delay,
+                        STEP_ORIGIN.try_with(|position| *position).ok().flatten(),
+                    )
+                })
+            }) {
+            let Some(exit) = exit else {
                 return UseDisposition::Rejected;
             };
             if room_contains(encounter, exit) {

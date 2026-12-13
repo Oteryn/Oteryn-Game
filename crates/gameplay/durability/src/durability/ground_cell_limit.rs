@@ -95,7 +95,7 @@ impl GroundCellAdmissionError {
     }
 }
 
-fn source_error(error: SpellItemError) -> super::DurabilityError {
+pub(super) fn source_error(error: SpellItemError) -> super::DurabilityError {
     match error {
         SpellItemError::Database(error) => error.into(),
         SpellItemError::Durability(error) => error,

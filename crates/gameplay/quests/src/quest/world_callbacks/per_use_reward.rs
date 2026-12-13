@@ -9,7 +9,13 @@ pub(super) fn admitted(callback: &Callback) -> bool {
             || (callback.key == "oteryn:quest-callback/great-dragon-hunt-hoard"
                 && callback.quest == "oteryn:quest.adventurers_guild"
                 && callback.selector.action == Some(50808)
-                && callback.selector.unique.is_none()))
+                && callback.selector.unique.is_none())
+            || (!callback.reversible
+                && callback.selector.position.is_some()
+                && matches!(
+                    callback.key.as_str(),
+                    super::super::nimmersatt::CLAIM | super::super::nimmersatt::SNOW
+                )))
         && callback.actor_kind == ActorKind::Player
         && callback.trigger == Trigger::Use
         && !callback.reversible

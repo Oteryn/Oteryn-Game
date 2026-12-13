@@ -12,6 +12,8 @@ macro_rules! pin_scenario_future {
         pin_scenario_future(|| $future)
     };
 }
+#[path = "demon_oak.rs"]
+mod demon_oak;
 
 async fn latch_premium(
     root: &crate::durability::DurabilityRoot,
@@ -75,6 +77,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     use super::super::calassa_comb_door_fixtures as calassa_comb_door;
     let calassa = name.starts_with(calassa_comb_door::PREFIX);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
@@ -134,6 +137,7 @@ fn scenario_case(
     let m07_repair = name.starts_with("m07/machinery-repair-");
     let m07_machinery = name.starts_with("m07/machinery-");
     let m07_machinery_level49 = m07_machinery && name.ends_with("-level49");
+    let demon_oak = matches!(name, demon_oak::NAME | demon_oak::REWARD);
     let m07_realm = name == super::super::m07_realm_trials_fixtures::NAME;
     let source_reward = matches!(
         name,
@@ -145,6 +149,7 @@ fn scenario_case(
     );
     let m07_lion = name.starts_with("m07/lion-");
     let dread_lord = name == "dreamer-dread-lord-scroll";
+    let nightmare_document = name == super::super::nightmare_document_levers_fixtures::NIGHTMARE_DOCUMENT;
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
@@ -239,12 +244,14 @@ fn scenario_case(
     use super::super::courtyard_sightline_fixtures as courtyard;
     let courtyard_sightline = name == courtyard::NAME;
     let hunter_hymn = name == "hunter-hymn-piano";
+    let kroazur = name == "threatened-dreams-kroazur-entry";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
     use super::super::lantern_standard_fixtures as lantern;
     let lantern_standard = name == lantern::NAME;
     let spike_pad = name.starts_with("spike/transform-");
     let native_crop = lantern_standard
+        || kroazur
         || make_believe
         || spike_pad
         || courtyard_sightline
@@ -275,10 +282,12 @@ fn scenario_case(
         || elemental_pin
         || m07_machinery
         || m07_realm
+        || demon_oak
         || m07_lion
         || lion_trial
         || m07_dreamer
         || dread_lord
+        || nightmare_document
         || qready_workbench
         || qready_craft
         || iglues
@@ -307,7 +316,9 @@ fn scenario_case(
         || native_upper
         || paradox_journey;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if cursed_crystal_vortex {
+    let start = if yakchal {
+        Position { y: trigger.y - 1, ..trigger }
+    } else if cursed_crystal_vortex {
         trigger
     } else if erayo {
         Position {
@@ -402,6 +413,8 @@ fn scenario_case(
         super::super::m07_machinery_repairs_fixtures::start()
     } else if m07_machinery {
         super::super::m07_machinery_burn_fixtures::start(name)
+    } else if demon_oak {
+        demon_oak::start(trigger)
     } else if m07_realm {
         super::super::m07_realm_trials_fixtures::start()
     } else if lion_trial {
@@ -412,6 +425,8 @@ fn scenario_case(
         })
     } else if m07_lion {
         super::super::m07_lion_offerings_fixtures::start(name)
+    } else if nightmare_document {
+        super::super::nightmare_document_levers_fixtures::NIGHTMARE_START
     } else if dread_lord {
         super::super::m07_dreamer_levers_fixtures::DREAD_LORD_START
     } else if m07_dreamer {
@@ -976,7 +991,15 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if yakchal {
+        let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
+        let ritual = callback.effects.shared_ritual.as_ref().ok_or("ritual")?;
+        let area: Vec<_> = (ritual.area_min.x..=ritual.area_max.x)
+            .flat_map(|x| (ritual.area_min.y..=ritual.area_max.y)
+                .map(move |y| Position { x, y, floor: trigger.floor }))
+            .collect();
+        world_cells(&callback, trigger, source.appearance, source.ordinal, &[], &[], None, &area)?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -1272,6 +1295,7 @@ fn scenario_case(
             || lantern_standard
             || shared_rewards
             || qengine_reward
+            || demon_oak
             || outfit_world
             || matches!(
                 name,
@@ -1282,6 +1306,7 @@ fn scenario_case(
             || super::super::qc_chests_fixtures::matches(name)
             || super::super::qc_lizard_sanctuary_fixtures::matches_world(name)
             || name.starts_with("engoutfit-")
+            || yakchal
             || name == "engitem-targuna-selected-tool"
             || name == "engitem-native-seal-paint"
             || name == super::super::engitem_seal_paint_lost_ack_fixtures::NAME
@@ -1375,7 +1400,24 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if name.starts_with("banshees-fourth-seal") {
+        let world = if kroazur {
+            use crate::map::overlay::TilePos;
+            let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
+            let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: room.room_min.x, y: room.room_min.y, floor: room.room_min.floor },
+                TilePos { x: exit.x, y: room.room_max.y, floor: exit.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Kroazur native policies")?,
+            )?
+        } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
+            use crate::map::overlay::TilePos;
+            let start = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            super::super::source_world_crop::world(
+                start, source, start, generation.native_gameplay().ok_or("light-period native policies")?,
+            )?
+        } else if name.starts_with("banshees-fourth-seal") {
             let [offering] = callback.offerings.as_slice() else { return Err("fourth-seal offering".into()) };
             super::super::qc_pinned_world::crop(
                 generation.native_gameplay().ok_or("native fourth-seal policies")?,
@@ -1739,6 +1781,8 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("Machinery policies")?,
                 name,
             )?
+        } else if demon_oak {
+            demon_oak::world(generation.native_gameplay().ok_or("Oak policies")?, trigger)?
         } else if m07_realm {
             super::super::m07_realm_trials_fixtures::world(
                 generation.native_gameplay().ok_or("Realm policies")?,
@@ -1750,6 +1794,11 @@ fn scenario_case(
                     .key
                     .strip_prefix("oteryn:quest-callback/")
                     .ok_or("Lion callback key")?,
+            )?
+        } else if nightmare_document {
+            super::super::nightmare_document_levers_fixtures::nightmare_world(
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                &callback,
             )?
         } else if dread_lord {
             super::super::m07_dreamer_levers_fixtures::dread_lord_world(
@@ -1940,6 +1989,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            demon_oak::NAME => Some(120),
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
@@ -2175,8 +2225,8 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer {
-                8 // Player, society contacts, captain and butterfly.
+            if explorer || demon_oak {
+                8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
             } else if name == "qengine-rewards-qnpcfx-m10-inquisition"
@@ -2233,6 +2283,8 @@ fn scenario_case(
                 5
             } else if monk {
                 4
+            } else if let Some(ritual) = &callback.effects.shared_ritual {
+                2 + ritual.waves.iter().map(|wave| usize::from(wave.attempts)).sum::<usize>()
             } else if callback.effects.encounter.is_some() {
                 16
             } else {
@@ -2253,6 +2305,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if koshei || name.starts_with("authored-")
+            || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2324,7 +2377,8 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if regional_hunt_dialogue
+        let eligibility_premium = if nightmare_document
+            || regional_hunt_dialogue
             || feaster
             || cyclops_amulet
             || name == "catalogue-npc-inventory"
@@ -2740,6 +2794,10 @@ fn scenario_case(
                 admitted,
             ))
             .await?;
+        } else if kroazur {
+            Box::pin(super::super::threatened_dreams_kroazur_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if qready_workbench {
             pin_scenario_future!(super::super::qready1_workbenches_fixtures::exercise(
                 &owner,
@@ -2883,6 +2941,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if name == demon_oak::REWARD {
+            Box::pin(demon_oak::reward(&mut owner, &mut admitted, &h, fence, &callback)).await?;
+        } else if demon_oak {
+            Box::pin(demon_oak::exercise(&mut owner, &mut admitted, &h, fence, &callback)).await?;
         } else if m07_realm {
             pin_scenario_future!(super::super::m07_realm_trials_fixtures::exercise(
                 &mut owner,
@@ -2901,6 +2963,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if nightmare_document {
+            Box::pin(super::super::nightmare_document_levers_fixtures::exercise_nightmare_document(
+                &mut owner, &mut admitted, &h, fence.item_fence(), &callback,
+            )).await?;
         } else if dread_lord {
             pin_scenario_future!(
                 super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
@@ -3505,6 +3571,10 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if yakchal {
+            Box::pin(super::super::ice_islands_ritual_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if name == "engitem-targuna-selected-tool" {
             pin_scenario_future!(super::super::srv7_reliable_ram_fixtures::exercise_selected(
                 &mut owner,

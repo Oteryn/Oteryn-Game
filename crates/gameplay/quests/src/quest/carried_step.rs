@@ -142,6 +142,7 @@ pub fn recipe(key: &str) -> Option<&'static Recipe> {
 
 pub(super) fn callbacks() -> impl Iterator<Item = Callback> {
     RECIPES.iter().map(|recipe| Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),

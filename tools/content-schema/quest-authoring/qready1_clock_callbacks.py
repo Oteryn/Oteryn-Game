@@ -111,7 +111,9 @@ def build(root=ROOT):
         86_400,
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_books_3.lua:2937-2951",
     )
-    captain["sources"].append("tibiawiki:Captain Iglues Treasure Quest/Spoiler:1013321:daily-respawn")
+    captain["sources"].append(
+        "tibiawiki:Captain Iglues Treasure Quest/Spoiler:1013321:daily-respawn"
+    )
     captain["selector"]["native"] = {
         "position": captain["selector"]["position"],
         "ordinal": 1,
@@ -139,7 +141,21 @@ def build(root=ROOT):
         "area": "oteryn:content.area.subregion.green_claw_swamp",
         "note": "Chosen walkable room one floor beneath Green Claw Swamp; source map and Item are retained, placement is Oteryn-authored.",
     }
-    return {OUTPUT: {"schema": 1, "callbacks": [captain, cauldron, herb]}, LANDMARK: landmark}
+    light_period_items = [
+        {
+            "callback": HERB,
+            "period": "night",
+            "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/event_raven_herb_bush.lua:1-28",
+        }
+    ]
+    return {
+        OUTPUT: {
+            "schema": 1,
+            "callbacks": [captain, cauldron, herb],
+            "light_period_items": light_period_items,
+        },
+        LANDMARK: landmark,
+    }
 
 
 if __name__ == "__main__":

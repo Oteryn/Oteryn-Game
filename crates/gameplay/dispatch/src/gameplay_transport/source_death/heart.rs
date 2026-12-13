@@ -15,7 +15,7 @@ use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathS
 
 const TRANSITION: &str = "oteryn:quest-transition/heart-destruction/outburst-room-death";
 
-fn progression_error_class(
+pub(super) fn progression_error_class(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> &'static str {
     use crate::durability::character_progression::CharacterProgressionError as E;

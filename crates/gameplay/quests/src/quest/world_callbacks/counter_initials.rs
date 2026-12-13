@@ -6,7 +6,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
         callback.native_rule.is_none()
             && callback.storage.iter().any(|storage| {
                 storage.track == *key
-                    && !storage.preserve
+                    && (!storage.preserve
+                        || callback
+                            .effects
+                            .encounter
+                            .as_ref()
+                            .is_some_and(|encounter| encounter.visit_timeout.is_some()))
                     && *initial <= storage.maximum.max(storage.set)
             })
     })

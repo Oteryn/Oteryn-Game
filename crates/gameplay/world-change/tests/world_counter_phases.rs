@@ -2,13 +2,15 @@
     clippy::expect_used,
     reason = "authored focused phase fixtures must be valid"
 )]
-use oteryn_gameplay_world_change::counter::{BINDINGS_JSON, Bindings, CounterKind as K};
+use oteryn_gameplay_world_change::counter::{
+    BINDINGS_JSON, Bindings, COUNTER_COUNT, CounterKind as K,
+};
 
 fn bindings() -> Bindings {
     serde_json::from_str(BINDINGS_JSON).expect("authored bindings")
 }
-fn stages(kind: K, stage: u8) -> [u8; 8] {
-    let mut values = [1; 8];
+fn stages(kind: K, stage: u8) -> [u8; COUNTER_COUNT] {
+    let mut values = [1; COUNTER_COUNT];
     values[kind.index()] = stage;
     values
 }

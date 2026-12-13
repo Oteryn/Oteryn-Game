@@ -1340,7 +1340,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 if source_flame {
                     3
-                } else if callback.effects.place_item.is_some()
+                } else if callback
+                    .effects
+                    .scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.portable_output)
+                    || callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
                     || matches!(
                         &projection,
@@ -1697,6 +1702,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
+        let recovering_ritual = callback.effects.shared_ritual.is_some()
+            && self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .is_ok_and(|pending| {
+                    pending.get(&session).is_some_and(|record| {
+                        record.cause == cause
+                            && record.callback == callback.key
+                            && record.context.is_some()
+                    })
+                });
+        let shared_ritual = if callback.effects.shared_ritual.is_some() {
+            match self.prepare_shared_ritual(
+                runtime,
+                actor,
+                map,
+                callback,
+                key,
+                expected_revision,
+                cause,
+            ) {
+                Ok(plan) => Some(plan),
+                Err(disposition) => {
+                    if disposition == UseDisposition::Occupied
+                        && let Some(message) = &callback.failure_message
+                    {
+                        self.states.chat.push_quest_feedback(session, message);
+                    }
+                    return disposition;
+                }
+            }
+        } else {
+            None
+        };
+        let wave = match self.prepare_callback_wave(runtime, map, actor, session, callback, cause) {
+            Ok(wave) => wave,
+            Err(disposition) => return disposition,
+        };
         let mut fresh_effects = !durable;
         let mut success_message = if !durable {
             callback.success_message.clone()
@@ -2281,6 +2326,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
+                    if let Some(plan) = shared_ritual {
+                        if fresh || recovering_ritual {
+                            self.publish_shared_ritual(states, plan);
+                        }
+                        self.apply_committed_quest_copy(session, fresh, committed);
+                        self.states.loop_ground.invalidate();
+                        self.schedule_quest_refresh(session);
+                        if (fresh || recovering_ritual)
+                            && let (Some(ritual), QuestCause::Use(command)) = (&callback.effects.shared_ritual, cause) {
+                            let seed = world_callbacks::SharedRitual::seed(
+                                actor.placement_identity(), command.game_session_id().as_bytes(), command.command_id().get(),
+                            );
+                            let message = if ritual.consumes(&seed) { &ritual.consumed_message } else { &ritual.retained_message };
+                            self.states.chat.publish_quest_speech(runtime, actor, session, message);
+                        }
+                        if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+                            records.remove(&session);
+                        }
+                        return UseDisposition::Committed;
+                    }
                     fresh_effects = fresh || resuming_publication;
                     if fresh_effects {
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
@@ -2673,7 +2738,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::Rejected;
                     };
                     committed_teleport = Some(snapshot);
-                } else if !apply_scene() {
+                } else if !(if wave.monsters.is_empty() {
+                    apply_scene()
+                } else {
+                    runtime
+                        .commit_quest_creature_spawn_with_projection(&wave.monsters, apply_scene)
+                        .is_ok()
+                }) {
                     return UseDisposition::Rejected;
                 }
             }
@@ -2795,6 +2866,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 creature_removal::publish(runtime, removal);
             }
         }
+        if let Some(effect) = callback
+            .effects
+            .wave
+            .as_ref()
+            .and_then(|wave| wave.hit_effect)
+        {
+            map.facts.emit_movement_effect(pos, effect);
+        }
+        wave.hit(
+            runtime,
+            states,
+            actor,
+            session,
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
+        );
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);
         }

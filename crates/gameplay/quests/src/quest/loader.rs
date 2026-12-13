@@ -1295,12 +1295,14 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
             include_str!("../../../../../content/quests/world-callbacks/spike-objectives.json"),
             include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
+            include_str!("../../../../../content/quests/world-callbacks/ice-islands-ritual.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
@@ -1327,6 +1329,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
@@ -1356,6 +1361,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/troll-sabotage.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),
@@ -1426,6 +1432,15 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/elvenbane/{suffix}")));
         }
         assert_eq!(expected.len() - before_elvenbane, 2);
+        // Nimmersatt's Lair publishes its authored World cohort natively.
+        for key in [
+            crate::quest::nimmersatt::CLAIM,
+            crate::quest::nimmersatt::RETURN,
+            crate::quest::nimmersatt::SNOW,
+            crate::quest::nimmersatt::WALL,
+        ] {
+            assert!(expected.insert(key.to_owned()));
+        }
         let before_qmech_native = expected.len();
         for suffix in [
             "barbarian-test-mead",

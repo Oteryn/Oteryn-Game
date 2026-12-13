@@ -8,6 +8,9 @@ use crate::map::{
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
+use std::collections::VecDeque;
+use world_callbacks::{EncounterMonster, SharedRitual};
+
 pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
 const MERCHANT_CLEANUP_RETRY_US: u64 = 100_000;
 
@@ -22,6 +25,7 @@ pub(super) struct TimedEncounter {
     reset_at: u64,
     spawned: Vec<ExactActorRef>,
     merchant_loot: Option<Vec<(TilePos, u64)>>,
+    ritual_waves: VecDeque<(u64, Vec<EncounterMonster>)>,
 }
 impl TimedEncounter {
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
@@ -78,6 +82,178 @@ impl TimedEncounter {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "bind the ritual to its USE and Channel owner"
+    )]
+    pub(super) fn prepare_shared_ritual(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        cause: QuestCause,
+    ) -> Result<TimedEncounter, UseDisposition> {
+        let (Some(ritual), QuestCause::Use(command)) = (&callback.effects.shared_ritual, cause)
+        else {
+            return Err(UseDisposition::Rejected);
+        };
+        if !self.states.quest_callbacks.source_target_available(
+            actor,
+            command.game_session_id(),
+            &cause,
+            key,
+            key,
+        ) {
+            return Err(UseDisposition::Occupied);
+        }
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Err(UseDisposition::Rejected);
+        };
+        if runtime.owner_fence().is_err()
+            || native.install_companion_policies(runtime).is_err()
+            || std::iter::once(ritual.first.creature.as_str())
+                .chain(ritual.waves.iter().map(|wave| wave.creature.as_str()))
+                .any(|creature| runtime.companion_policy(creature).is_err())
+        {
+            return Err(UseDisposition::Rejected);
+        }
+        let now = self.owner_now().get();
+        let mut pending = self
+            .states
+            .quest_callbacks
+            .timed
+            .lock()
+            .map_err(|_| UseDisposition::Rejected)?;
+        pending.cancel_where(|memo| {
+            memo.callback.effects.shared_ritual.is_some()
+                && memo.ritual_waves.is_empty()
+                && memo.reset_at <= now
+        });
+        if pending.iter().any(|memo| memo.holds_source_key(key)) {
+            return Err(UseDisposition::Occupied);
+        }
+        if pending.len() >= MAX_TIMED_ENCOUNTERS || pending.try_reserve_one().is_err() {
+            return Err(UseDisposition::Exhausted);
+        }
+        let seed = SharedRitual::seed(
+            actor.placement_identity(),
+            command.game_session_id().as_bytes(),
+            command.command_id().get(),
+        );
+        let mut waves = VecDeque::from([(0, vec![ritual.first.clone()])]);
+        for (index, wave) in ritual.waves.iter().enumerate() {
+            let Ok(index) = u8::try_from(index) else {
+                return Err(UseDisposition::Rejected);
+            };
+            let monsters = ritual
+                .positions(&seed, index)
+                .map(|position| EncounterMonster {
+                    alternatives: Vec::new(),
+                    position,
+                    creature: wave.creature.clone(),
+                })
+                .collect();
+            waves.push_back((u64::from(wave.delay_ms) * 1000, monsters));
+        }
+        Ok(TimedEncounter {
+            callback: callback.clone(),
+            key,
+            revision,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            reset_at: u64::from(ritual.cooldown_ms) * 1000,
+            spawned: Vec::new(),
+            merchant_loot: None,
+            ritual_waves: waves,
+        })
+    }
+
+    /// Waves are relative to the commit; the first one is due on the next owner turn.
+    pub(super) fn publish_shared_ritual(
+        &self,
+        states: &ChannelSpellStates,
+        mut memo: TimedEncounter,
+    ) {
+        let now = self.owner_now().get();
+        memo.reset_at = now.saturating_add(memo.reset_at);
+        for (deadline, _) in &mut memo.ritual_waves {
+            *deadline = now.saturating_add(*deadline);
+        }
+        let due = memo
+            .ritual_waves
+            .front()
+            .map_or(memo.reset_at, |(deadline, _)| *deadline);
+        // Preparation reserved capacity in the same serialized Channel turn.
+        if let Ok(mut pending) = self.states.quest_callbacks.timed.lock() {
+            pending.enqueue(due, memo);
+            states.owner_wake.notify_one();
+        }
+    }
+
+    fn attempt_ritual_spawn(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        monster: &EncounterMonster,
+        effect: u16,
+    ) {
+        let origin = monster.position;
+        if let Ok(policy) = runtime.companion_policy(&monster.creature)
+            && let Ok(census) = runtime.positioned_melee_census()
+        {
+            let health = policy.maximum_health;
+            // Crystal's normal placement tries the requested tile, then adjacent tiles.
+            let nearby = [
+                (0, 0),
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ];
+            for (dx, dy) in nearby {
+                let (Some(x), Some(y)) = (
+                    origin.x.checked_add_signed(dx),
+                    origin.y.checked_add_signed(dy),
+                ) else {
+                    continue;
+                };
+                let position = Position { x, y, ..origin };
+                let at = local(position);
+                if self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+                    && !map
+                        .facts
+                        .quest_callback_blocked(map.overlay.base(), tile(position), false)
+                    && !census
+                        .iter()
+                        .any(|(_, occupied, _)| occupied.position() == at)
+                {
+                    let _ = runtime.commit_quest_creature_spawn(&[(&monster.creature, health, at)]);
+                    break;
+                }
+            }
+        }
+        map.facts.emit_movement_effect(tile(origin), effect);
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "the held native USE occurrence owns one source timer"
@@ -199,6 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 reset_at,
                 spawned: Vec::new(),
                 merchant_loot: None,
+                ritual_waves: VecDeque::new(),
             },
         );
         states.owner_wake.notify_one();
@@ -240,6 +417,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || map.facts.object_revision(memo.key) == memo.revision)
         };
         pending.run_due(now, is_current, |deadline, memo| {
+            if let Some(ritual) = &memo.callback.effects.shared_ritual {
+                while memo
+                    .ritual_waves
+                    .front()
+                    .is_some_and(|(due, _)| *due <= now)
+                {
+                    if let Some((_, monsters)) = memo.ritual_waves.pop_front() {
+                        for monster in monsters {
+                            self.attempt_ritual_spawn(
+                                &mut runtime,
+                                map,
+                                &monster,
+                                ritual.spawn_effect,
+                            );
+                        }
+                    }
+                }
+                // The drained memo remains the Channel cooldown until its reset.
+                return match memo.ritual_waves.front() {
+                    Some((due, _)) => Some(*due),
+                    None => (now < memo.reset_at).then_some(memo.reset_at),
+                };
+            }
             let encounter = memo.callback.effects.encounter.as_ref()?;
             if let Some(loot) = &mut memo.merchant_loot {
                 let Ok(records) = self.states.quest_callbacks.records.lock() else {

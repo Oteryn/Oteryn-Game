@@ -9,7 +9,8 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
-        && (callback.key == targuna_ram::KEY
+        && (callback.effects.shared_ritual.is_some()
+            || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
@@ -21,6 +22,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || callback.effects.wave.is_some()
                     || callback.effects.timed_item_placement.is_some()
                     || matches!(
                         callback.key.as_str(),

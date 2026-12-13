@@ -72,6 +72,47 @@ def serpentine():
     }
 
 
+def nightmare_documents():
+    quest = "oteryn:quest.nightmare_outfits_quest"
+    progress = "oteryn:quest-progress/quest/u7_9/nightmare_outfits/"
+    script = "scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua"
+    # Exact untagged top-level sources in the committed native map. The portable
+    # counterparts are the items that actions_documents.lua accepts on Use.
+    for label, lever_xy, altar_xy, item, lines in (
+        ("follower", (32837, 32221), (32836, 32221), 768, "17-31"),
+        ("officer", (32836, 32229), (32837, 32229), 769, "32-47"),
+        ("leader", (32833, 32224), (32833, 32225), 770, "48-69"),
+    ):
+        lever = position(*lever_xy)
+        altar = position(*altar_xy)
+        claim = progress + "document_" + label + "_claim"
+        yield {
+            "key": "oteryn:quest-callback/nightmare-document-" + label,
+            "quest": quest, "trigger": "use",
+            "selector": {"native": {"position": lever, "ordinal": 2, "appearance": 2772}},
+            "lever": [2772, 2773], "reversible": False, "passages": [], "teleport": None,
+            "storage": [
+                {"track": progress + "outfits", "minimum": 4, "maximum": 5, "set": 4, "preserve": True},
+                {"track": claim, "minimum": 0, "maximum": 0, "set": 1},
+            ],
+            "track_initials": {claim: 0},
+            "offerings": [{"position": altar, "item": "oteryn:item.tibia.i3028", "count": 1}],
+            "requires_world_admission": True,
+            "return_on_failure": False, "failure_message": None,
+            "effects": {
+                "reset_after_ms": 4000, "magic": {"position": altar, "effect": 11},
+                "scene": {"portable_output": True, "open": [
+                    {"position": altar, "create": item, "passable": True},
+                ], "close": []},
+            },
+            "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/" + script + ":" + lines,
+                "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/" + script + ":" + lines,
+                "https://www.tibiawiki.com.br/index.php?oldid=408832",
+            ],
+        }
+
+
 def generate():
     edits = [{"position": position(32592, y), "remove": None, "create": 1270, "passable": False}
              for y in (32105, 32106)]
@@ -90,7 +131,7 @@ def generate():
         "sources": [SOURCE,
             "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/mintwallin_quest/actions_devil_helmet_lever.lua",
             "Committed native region-z14-x127-y125.b3: lever32600,32105,14 appearance2772 ordinal1; action30008 is not retained, so no legacy tag is invented."]
-    }, serpentine()]}
+    }, *nightmare_documents(), serpentine()]}
 
 
 if __name__ == "__main__":

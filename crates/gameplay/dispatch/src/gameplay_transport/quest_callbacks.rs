@@ -57,6 +57,7 @@ pub(super) mod startup_transforms;
 pub(super) mod temporary_portal;
 mod timed_encounter;
 mod timed_passages;
+mod wave;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -524,12 +525,15 @@ fn shared_added_source(
         || callback.selector.appearance != Some(appearance)
         || callback.selector.unique.is_some()
         || callback.selector.action.is_some()
-        || !(oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
-            .iter()
-            .any(|expected| expected == callback)
+        || !(world_callbacks::light_period::owns(callback)
+            || oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
+                .iter()
+                .any(|expected| expected == callback)
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
+            || oteryn_gameplay_quests::quest::nimmersatt::callbacks()
+                .is_ok_and(|expected| expected.iter().any(|expected| expected == callback))
             || oteryn_gameplay_quests::quest::deepling_boss_access::matches(
                 &callback.key,
                 Position {
@@ -598,6 +602,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
         return shared_added_source(map, callback, key).is_some();
+    }
+    if world_callbacks::light_period::owns(callback) {
+        return false;
     }
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
@@ -711,6 +718,16 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     binding.appearance,
                                 )
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                                // The grave retains its epitaph as a sparse map attribute.
+                                || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                                    && !map.facts.base_hidden(key)
+                                    && !map.facts.quest_callback_source_bound(key)
+                                    && map.facts.quest_callback_matches(
+                                        key,
+                                        None,
+                                        None,
+                                        Some(binding.appearance),
+                                    ))
                         }
                     }
                 });
@@ -1663,6 +1680,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         source: Option<super::item_view::ItemKey>,
         target: Option<super::item_view::ItemKey>,
+        intent: Option<&oteryn_protocol_oteryn::world_object::UseIntent>,
     ) -> Option<UseOutcome> {
         use super::item_view::ItemKey;
         use crate::map::view::MapFacts;
@@ -1680,16 +1698,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.item_on_target.is_some() != target.is_some() {
             return Some(UseOutcome::rejected());
         }
+        let selected_tool = if callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|item| item.selected_instance)
+        {
+            let (Some(ItemKey::Instance(instance)), Some(intent)) = (source, intent) else {
+                return Some(UseOutcome::rejected());
+            };
+            let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            Some((instance, encoded))
+        } else {
+            None
+        };
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         let _ = pos;
-        self.use_quest_callback(
+        self.use_quest_callback_with_tool(
             actor,
             command,
             map,
             &WorldObjectTarget {
                 placement,
                 expected_revision: map.facts.object_revision(key),
+            },
+            QuestToolUse {
+                direct: false,
+                explicit_target: false,
+                tool_definition: None,
+                selected_tool,
             },
         )
         .await
@@ -2794,7 +2834,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.requires_live_premium() {
             let _ = self.session_premium_gate(session).await;
         }
+        let mut guarded_write_started = false;
         let operation = async {
+            let step_allowed = self.step_requirements_met(callback, origin, session).await;
             let fence = if character_fence_required(callback) || callback.step_any().is_some() {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
@@ -2922,6 +2964,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return (UseDisposition::Rejected, optional_pvp, None);
             }
+            if !step_allowed {
+                // The outer refusal returns the walker to its STEP origin.
+                return (UseDisposition::Rejected, optional_pvp, None);
+            }
             let gate_passed = if let Some(gate) = step_gate {
                 if runtime.player_control_facts(actor, session).is_err() {
                     return (UseDisposition::StaleState, optional_pvp, None);
@@ -2944,6 +2990,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = match observation {
                 Ok(_) if !gate_passed => UseDisposition::Rejected,
                 Ok(observation) => {
+                    guarded_write_started =
+                        callback.step_requirements.is_some() && callback.requires_durable_commit();
                     Box::pin(self.execute_quest_callback(
                         permit,
                         &mut guards,
@@ -3029,10 +3077,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) if binding.is_some() => entered,
             Err(_)
                 if callback.is_read_only()
+                    || (callback.step_requirements.is_some() && !guarded_write_started)
                     || callback.step_any().is_some()
                     || (callback.minimum_level.is_some()
                         && !callback.requires_durable_commit()) =>
             {
+                // A cancelled predicate read has no receipt to reconcile. In
+                // particular, replay must never start a write before STEP admitted it.
                 self.rollback_quest_step(actor, session, map, callback, entered, origin, false)
                     .await
             }
@@ -3064,6 +3115,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entered
             }
         }
+    }
+
+    async fn step_requirements_met(
+        &self,
+        callback: &Callback,
+        origin: MovementPositionSnapshot,
+        session: GameSessionId,
+    ) -> bool {
+        use super::equipment_move::{
+            equipment_effects_owner::canonical_slot, read_current_equipment,
+        };
+        use oteryn_gameplay_domain::domain::death::EquipmentSlot;
+        use world_callbacks::StepEquipmentSlot;
+
+        let Some(guard) = &callback.step_requirements else {
+            return true;
+        };
+        let previous = native(origin.position()).map(|at| Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        });
+        if !guard.matches_previous(previous) {
+            return false;
+        }
+        let Some(required) = &guard.equipped else {
+            return true;
+        };
+        // The caller holds the same lane permit as equipment moves. Read the
+        // fenced equipment owner before locking the Channel for the callback.
+        read_current_equipment(self, session)
+            .await
+            .is_some_and(|equipment| {
+                equipment.items.iter().any(|item| {
+                    let Some((slot, _)) = canonical_slot(item.slot) else {
+                        return false;
+                    };
+                    let slot = match slot {
+                        EquipmentSlot::Head => StepEquipmentSlot::Head,
+                        EquipmentSlot::Necklace => StepEquipmentSlot::Necklace,
+                        EquipmentSlot::Container => StepEquipmentSlot::Container,
+                        EquipmentSlot::Armor => StepEquipmentSlot::Armor,
+                        EquipmentSlot::RightHand => StepEquipmentSlot::RightHand,
+                        EquipmentSlot::LeftHand => StepEquipmentSlot::LeftHand,
+                        EquipmentSlot::Legs => StepEquipmentSlot::Legs,
+                        EquipmentSlot::Feet => StepEquipmentSlot::Feet,
+                        EquipmentSlot::Ring => StepEquipmentSlot::Ring,
+                        EquipmentSlot::Ammo => StepEquipmentSlot::Ammo,
+                    };
+                    required.matches(slot, &item.definition.production_key)
+                })
+            })
     }
 
     #[allow(

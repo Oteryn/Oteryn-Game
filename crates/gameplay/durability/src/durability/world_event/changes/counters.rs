@@ -1,6 +1,7 @@
 //! World-owned credits join one existing semantic transaction. A receipt and all
 //! affected counters commit together; callbacks never commit the caller's transaction.
 pub mod benevola;
+pub(crate) mod breach;
 mod fire_earth;
 pub(crate) mod fire_feathered;
 pub(super) mod shared_objects;
@@ -11,6 +12,7 @@ use crate::durability::character_progression::assert_runtime_scope_fence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{CharacterId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 pub use oteryn_gameplay_world_change::counter::{Bindings, CounterKind, CounterState, Credit};
+use oteryn_gameplay_world_change::counter::COUNTER_COUNT;
 use oteryn_gameplay_world_change::counter::{
     MAGESLAYER, MAGESLAYER_GOAL, PERSONAL_PHASE_GATES, PersonalPhaseGate,
 };
@@ -43,7 +45,7 @@ pub struct CreditEvent {
     pub source_kind: u8,
     pub occurrence: Vec<u8>,
     pub credits: Vec<(CounterKind, Credit)>,
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; COUNTER_COUNT],
     pub occurred_at_ms: u64,
     pub character: Option<CharacterId>,
 }
@@ -111,21 +113,21 @@ async fn states(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     lock: bool,
-) -> Result<[CounterState; 8], DurabilityError> {
+) -> Result<[CounterState; COUNTER_COUNT], DurabilityError> {
     let statement = if lock {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9 FOR UPDATE"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 10 FOR UPDATE"
     } else {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 10"
     };
     let rows = sqlx::query(statement)
         .bind(world.as_bytes().as_slice())
         .fetch_all(&mut **tx)
         .await?;
-    if rows.len() != 8 {
+    if rows.len() != COUNTER_COUNT {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); 8];
-    let mut seen = [false; 8];
+    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); COUNTER_COUNT];
+    let mut seen = [false; COUNTER_COUNT];
     for row in rows {
         let key: String = row.try_get("change_key")?;
         let kind = CounterKind::from_key(&key).ok_or(DurabilityError::InvalidStoredState)?;
@@ -242,6 +244,7 @@ pub async fn credit(
             ) | (
                 2,
                 Credit::Task(_)
+                    | Credit::BreachHit
                     | Credit::HeartDestroyed
                     | Credit::SoulNetDestroyed
                     | Credit::CoralPathCompleted
@@ -296,7 +299,12 @@ pub async fn credit(
         event.source_kind,
         &event.occurrence,
         &event.credits,
-        event.counter_generations,
+        if event.credits.iter().any(|(kind, _)| *kind == CounterKind::Nimmersatt) {
+            &event.counter_generations[..]
+        } else {
+            // Existing receipts were bound to the first eight counters.
+            &event.counter_generations[..CounterKind::Nimmersatt.index()]
+        },
         event.occurred_at_ms,
         // The receipt key is the full World death. Its payload also freezes the
         // credited principal: substitution conflicts instead of rebinding progress.
@@ -322,7 +330,7 @@ pub async fn credit(
             .fetch_one(&mut **tx)
             .await?;
     let current_ms = u64::try_from(current_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let mut seen = [false; 8];
+    let mut seen = [false; COUNTER_COUNT];
     let mut changed = false;
     let mut mageslayer = false;
     for &(kind, credit) in &event.credits {
