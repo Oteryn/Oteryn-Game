@@ -55,6 +55,7 @@ enum Kind {
     Ask,
     Requests,
     Grant(EntityRef),
+    Deny(EntityRef),
     Copy,
     Cyclopedia,
     Proficiency,
@@ -267,14 +268,19 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
                 target: None,
             });
         }
-        Kind::Grant(target) => {
-            if panel
-                .permission_requests
-                .as_ref()
-                .is_some_and(|requests| requests.contains(&target))
+        Kind::Grant(target) | Kind::Deny(target) => {
+            if !panel.pending
+                && panel
+                    .permission_requests
+                    .as_ref()
+                    .is_some_and(|requests| requests.contains(&target))
             {
                 play.link.inspect(Request::Permission {
-                    action: 2,
+                    action: if matches!(control.kind, Kind::Grant(_)) {
+                        2
+                    } else {
+                        3
+                    },
                     target: Some(target),
                 });
             }
@@ -341,7 +347,7 @@ fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     guard: ModalGuard,
     focus: Res<InputFocus>,
-    controls: Query<(), With<Control>>,
+    controls: Query<(&Control, Has<bevy::ui::InteractionDisabled>)>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut clipboard: ResMut<Clipboard>,
@@ -358,15 +364,22 @@ fn keyboard(
         if event.repeat || event.state != bevy::input::ButtonState::Pressed {
             continue;
         }
-        let close = event.key_code == KeyCode::Escape
-            || (matches!(event.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
-                && !focus.get().is_some_and(|entity| controls.contains(entity)));
-        if close && let Some((key, _, _)) = &state.snapshot {
-            let control = Control {
-                key: *key,
-                kind: Kind::Close,
-            };
-            perform(&owner, &mut state, &mut clipboard, control);
+        let focused = focus.get().and_then(|entity| controls.get(entity).ok());
+        match (event.key_code, focused) {
+            // Bevy's Button activates on Enter and Space only.
+            (KeyCode::NumpadEnter, Some((control, false))) => {
+                perform(&owner, &mut state, &mut clipboard, *control);
+            }
+            (KeyCode::Escape, _) | (KeyCode::Enter | KeyCode::NumpadEnter, None) => {
+                if let Some((key, _, _)) = &state.snapshot {
+                    let control = Control {
+                        key: *key,
+                        kind: Kind::Close,
+                    };
+                    perform(&owner, &mut state, &mut clipboard, control);
+                }
+            }
+            _ => {}
         }
     }
 }
