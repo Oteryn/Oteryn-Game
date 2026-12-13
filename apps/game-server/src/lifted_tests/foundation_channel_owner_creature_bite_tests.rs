@@ -170,6 +170,8 @@ fn an_adjacent_bite_commits_once_and_a_retry_returns_the_first_result() {
     );
     let expected = AppliedBite {
         requested: 8,
+        block_reduction: 0,
+        armor_reduction: 0,
         damage: CreatureDamage {
             applied: 8,
             health_after: 177,

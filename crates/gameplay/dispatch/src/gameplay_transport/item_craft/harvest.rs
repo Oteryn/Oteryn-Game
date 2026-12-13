@@ -85,13 +85,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
             operand: None,
         };
-        let permit = match self.spell_lane_permit().await {
-            Ok(permit) => permit,
-            Err(error) => {
-                super::super::command_write::record_prewrite_read_error(&error);
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-        };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native).with_suspended_imbuements(self, None);
         #[cfg(test)]
@@ -99,33 +92,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.wait().await;
             barrier.wait().await;
         }
-        match retry
-            .retry_command_guard(async || {
-                self.root
-                    .harvest_map_item(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &weights,
-                    )
-                    .await
-            })
+        let has_receipt = match self
+            .root
+            .map_harvest_receipt_exists(request.command, retry.deadline)
             .await
         {
-            Ok(Some(result)) => {
-                drop(permit);
-                if result.disposition == UseDisposition::Committed {
-                    self.refresh_terrain_tools().await;
-                }
-                return Ok(Some(outcome(result.disposition)));
-            }
-            Ok(None) => {}
+            Ok(exists) => exists,
             Err(error) => {
                 super::super::command_write::record_prewrite_read_error(&error);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        };
+        if has_receipt {
+            let permit = match self.spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error) => {
+                    super::super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            };
+            match retry
+                .retry_command_guard(async || {
+                    self.root
+                        .harvest_map_item(
+                            &permit,
+                            self.character,
+                            self.holder,
+                            fence,
+                            request.clone(),
+                            native,
+                            &weights,
+                        )
+                        .await
+                })
+                .await
+            {
+                Ok(Some(result)) => {
+                    drop(permit);
+                    if result.disposition == UseDisposition::Committed {
+                        self.refresh_terrain_tools().await;
+                    }
+                    return Ok(Some(outcome(result.disposition)));
+                }
+                Ok(None) => (),
+                Err(error) => {
+                    super::super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
             }
         }
         #[cfg(test)]
@@ -133,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.wait().await;
             barrier.wait().await;
         }
-        let operand = {
+        let (operand, actor_position) = {
             let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
@@ -229,24 +242,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            // This route probes ordinary world USE before its actual owner.
-            // Only a matching harvest can invalidate an open Trade.
-            if !watch
-                && !self
-                    .states
-                    .player_trades
-                    .physical(command.game_session_id, None)
-            {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
             if watch {
                 // A static clock only publishes feedback. It has no harvest receipt.
                 self.mark_use_receipt(command, None);
             }
-            let Ok(actor_at) = runtime.read_actor_position(actor) else {
+            let Ok(actor_position) = runtime.read_actor_position(actor) else {
                 return Ok(Some(UseOutcome::rejected()));
             };
-            let actor_at = actor_at.position();
+            let actor_at = actor_position.position();
             if actor_at.floor != -i16::from(pos.floor)
                 || actor_at.x.abs_diff(i32::from(pos.x)) > 1
                 || actor_at.y.abs_diff(i32::from(pos.y)) > 1
@@ -287,7 +290,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(UseOutcome::rejected()));
             };
             let actor_pos = TilePos { x, y, floor };
-            MapHarvestOperand {
+            let operand = MapHarvestOperand {
                 scope: TerrainScope {
                     map_revision: crate::map::overlay::map_revision(map.overlay.base()),
                     content_generation: native.source_digest(),
@@ -302,8 +305,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 actor_position: spatial(actor_pos),
                 source_position: spatial(pos),
+            };
+            (operand, actor_position)
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         };
+        {
+            let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+            if runtime.read_actor_position(actor).ok() != Some(actor_position)
+                || !runtime
+                    .player_control_facts(actor, command.game_session_id)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || !states.spell_idle(&runtime, actor, command.game_session_id)
+                || states.is_dead(actor)
+                || !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, None)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        }
         request.operand = Some(operand);
         if !self.bind_use_receipt_owner(command, Some(UseReceipt::Harvest)) {
             return Ok(Some(outcome(UseDisposition::Rejected)));

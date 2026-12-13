@@ -3,6 +3,7 @@ use super::pvp_state::{PVP_CLEANUP_BATCH, PvpCleanup};
 use super::spell_item_transaction::{
     SpellItemError, SpellItemScopeAuthority, check_scope_transaction,
 };
+use oteryn_protocol_oteryn::character_info::PVP_KILL_HISTORY_WINDOW_MS;
 
 pub async fn cleanup_pvp_rows_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -40,9 +41,15 @@ pub async fn cleanup_pvp_rows_in_transaction(
            (SELECT p.character_id, p.death_occurrence_id FROM game_character_unjustified_points p \
               JOIN game_character_roots r ON r.character_id = p.character_id \
              WHERE r.world_id = encode($1,'hex')::uuid \
-               AND p.committed_at < clock_timestamp() - interval '45 days' \
+               AND p.committed_at < clock_timestamp() - $3::bigint * interval '1 millisecond' \
              ORDER BY p.committed_at, p.character_id LIMIT $2 FOR UPDATE OF p)",
-    ).bind(world.as_slice()).bind(PVP_CLEANUP_BATCH).execute(&mut **tx).await?.rows_affected();
+    )
+    .bind(world.as_slice())
+    .bind(PVP_CLEANUP_BATCH)
+    .bind(PVP_KILL_HISTORY_WINDOW_MS)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
     let marks = sqlx::query(
         "DELETE FROM game_character_revenge_marks WHERE (victim_character_id, killer_character_id, \
             death_occurrence_id) IN \
