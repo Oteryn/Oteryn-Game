@@ -458,6 +458,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         crate::gameplay_transport::item_use::gourmet::restore_house(
             self,
+            &retry,
             &admitted,
             &saved.position.record,
             true,
