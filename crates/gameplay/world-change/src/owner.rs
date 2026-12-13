@@ -71,7 +71,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::TheirMastersVoice
                     || day.their_masters_voice)
-                && day.world_counters
+                && day.counter_enabled(kind)
                 && stage
                     .parse::<u8>()
                     .is_ok_and(|stage| stage > 0 && day.counter_stages[kind.index()] == stage)
@@ -80,7 +80,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if key != "their_masters_voice"
         && let Some(kind) = crate::counter::CounterKind::from_key(key)
     {
-        if !day.world_counters || !counter_admitted(kind) {
+        if !day.counter_enabled(kind) || !counter_admitted(kind) {
             return false;
         }
         return match kind {
