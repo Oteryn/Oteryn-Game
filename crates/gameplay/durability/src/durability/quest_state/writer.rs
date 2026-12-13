@@ -1966,7 +1966,7 @@ impl DurabilityRoot {
                     let refusal = if refusal.is_none() {
                         if let Some(source) = grizzly_party.as_ref().or_else(||native.as_ref().and_then(|death|death.party())) {
                             let at_death = match &native {
-                                Some(Death(super::native_kills::NativeQuestDeath { source: super::native_kills::NativeDeathSource::PositionedParty { hunt_at, .. }, .. })) => *hunt_at,
+                                Some(Death(super::native_kills::NativeQuestDeath { source: super::native_kills::NativeDeathSource::PositionedParty { hunt_at, .. }, .. }, _)) => *hunt_at,
                                 _ => None,
                             };
                             match super::super::world_party::frozen_kill_membership(&mut tx, &fence, source, at_death).await {
@@ -2187,7 +2187,7 @@ impl DurabilityRoot {
                     }
                     let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
-                    if matches!(&native, Some(Death(_)))
+                    if matches!(&native, Some(Death(..)))
                         && changes.is_empty() && !completes && reward_experience.is_none()
                     {
                         tx.rollback().await?;
