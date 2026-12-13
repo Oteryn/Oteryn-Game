@@ -19,11 +19,55 @@ pub(super) struct TimedEncounter {
     map: [u8; 32],
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
+    group: Option<Vec<(ExactActorRef, GameSessionId)>>,
     reset_at: u64,
     spawned: Vec<ExactActorRef>,
     merchant_loot: Option<Vec<(TilePos, u64)>>,
 }
 impl TimedEncounter {
+    pub(super) fn for_annihilator(
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        participants: &[(ExactActorRef, GameSessionId)],
+        now: u64,
+    ) -> Option<Self> {
+        let reset_at = now.checked_add(super::annihilator::TRANSFER_AFTER_US)?;
+        Some(Self {
+            callback: callback.clone(),
+            key,
+            revision: revision.checked_add(1)?,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            group: Some(participants.to_vec()),
+            reset_at,
+            spawned: Vec::new(),
+            merchant_loot: None,
+        })
+    }
+
+    pub(super) fn encounter(&self) -> Option<&world_callbacks::Encounter> {
+        self.callback.effects.encounter.as_ref()
+    }
+
+    pub(super) fn group_contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.group
+            .as_ref()
+            .is_some_and(|group| group.contains(&(actor, session)))
+    }
+
+    pub(super) fn source_key(&self) -> u64 {
+        self.key
+    }
+
+    pub(super) fn reset_at(&self) -> u64 {
+        self.reset_at
+    }
+
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
         self.key == key && self.merchant_loot.is_none()
     }
@@ -60,19 +104,21 @@ impl TimedEncounter {
         position: MovementLocalPosition,
         now: u64,
     ) -> bool {
-        now < self.reset_at
+        let participant = if self.group.is_some() {
+            self.group_contains(actor, session)
+        } else {
+            now < self.reset_at
+                && self
+                    .participant
+                    .is_none_or(|participant| participant == (actor, session))
+        };
+        participant
             && self.scope == runtime.encounter_owner_scope()
             && self.content == runtime.content_pin().server_artifact_digest()
             && self.map == map.overlay.base().digest()
             && self.revision == map.facts.object_revision(self.key)
             && self
-                .participant
-                .is_none_or(|participant| participant == (actor, session))
-            && self
-                .callback
-                .effects
-                .encounter
-                .as_ref()
+                .encounter()
                 .is_some_and(|room| super::encounter::room_contains(room, position))
     }
 }
@@ -196,6 +242,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map: map.overlay.base().digest(),
                 scope: runtime.encounter_owner_scope(),
                 participant: personal.then_some((actor, session)),
+                group: None,
                 reset_at,
                 spawned: Vec::new(),
                 merchant_loot: None,
@@ -221,10 +268,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        {
-            let mut states = self.states.spell_states.lock().await;
-            self.expire_regional_visits(&mut runtime, &mut states, map);
-        }
+        let mut states = self.states.spell_states.lock().await;
+        self.expire_regional_visits(&mut runtime, &mut states, map);
+        self.update_demon_helmet_walls(&mut runtime, &mut states, map, true);
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;
         };
@@ -240,6 +286,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || map.facts.object_revision(memo.key) == memo.revision)
         };
         pending.run_due(now, is_current, |deadline, memo| {
+            if memo.group.is_some() {
+                // The admitted Annihilator group is moved at its deadline; a busy
+                // carrier retries on a later owner turn.
+                return (!self.transfer_annihilator_group(
+                    &mut runtime,
+                    &mut states,
+                    map,
+                    memo,
+                    now,
+                ))
+                .then(|| now.saturating_add(MERCHANT_CLEANUP_RETRY_US).max(deadline));
+            }
             let encounter = memo.callback.effects.encounter.as_ref()?;
             if let Some(loot) = &mut memo.merchant_loot {
                 let Ok(records) = self.states.quest_callbacks.records.lock() else {

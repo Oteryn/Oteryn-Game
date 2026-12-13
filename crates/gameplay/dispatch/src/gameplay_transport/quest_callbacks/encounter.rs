@@ -1047,6 +1047,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let group_transfer = if super::annihilator::owns(callback) {
+            let Some(run) = super::timed_encounter::TimedEncounter::for_annihilator(
+                runtime,
+                map,
+                callback,
+                key,
+                expected_revision,
+                &party,
+                self.owner_now().get(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(mut timed) = self.states.quest_callbacks.timed.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if timed.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
+                || timed.iter().any(|run| run.source_key() == key)
+                || timed.try_reserve_one().is_err()
+            {
+                return UseDisposition::Exhausted;
+            }
+            Some((run, timed))
+        } else {
+            None
+        };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
         let mut visits = if encounter.phase.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
@@ -1167,6 +1192,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return UseDisposition::Rejected;
         };
+        if let Some((run, mut timed)) = group_transfer {
+            timed.enqueue(run.reset_at(), run);
+            states.owner_wake.notify_one();
+        }
         if let (Some(capture), Some(prepared), Some(roster)) = (capture.as_mut(), prepared, roster)
         {
             capture.publish_encounter(prepared, roster);

@@ -149,6 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::boss_encounter::SourceBossLever,
             )>,
         >,
+        stations: Option<&annihilator::StationAdmission>,
     ) -> UseDisposition {
         let Some((runtime, states)) = guards.as_mut() else {
             return UseDisposition::Rejected;
@@ -509,6 +510,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if close && callback.lever.is_some() && !callback.reversible {
             return UseDisposition::NothingToUse;
+        }
+        if annihilator::owns(callback)
+            && !stations.is_some_and(|admission| admission.still_current(runtime, callback))
+        {
+            return UseDisposition::Rejected;
         }
         if oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(callback)
             && !self.personal_trial_ready(runtime, callback, key)
