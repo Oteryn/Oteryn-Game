@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2048;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -67,6 +67,7 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+pub mod event_minigames;
 mod feaster_routes;
 pub mod ground;
 mod ground_stack;
@@ -947,6 +948,9 @@ fn load_callback_documents(
     callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/orcsoberfest.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
@@ -2123,6 +2127,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
 
 /// New physical bindings omit display/citation fields and leave every legacy hash unchanged.
 pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
+    let minigame = event_minigames::policy(callback)?;
     // Mutable custody evidence always belongs to the physical writer, even
     // when an author omitted the optional flag. Keep legacy map-only hashes.
     if callback.admission.is_none()
@@ -2149,6 +2154,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         fields.insert(
             "journal_completes".into(),
             super::world_change_journals::completes(&callback.key).into(),
+        );
+    }
+    if let Some(policy) = minigame {
+        fields.insert(
+            "event_minigame".into(),
+            serde_json::to_value(policy).map_err(|error| error.to_string())?,
         );
     }
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {

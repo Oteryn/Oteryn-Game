@@ -230,6 +230,7 @@ fn scenario_case(
         "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy"
     );
     let hot_cuisine_books = name == "m42-hot-cookbooks";
+    let orcsoberfest = name.starts_with("authored-orcsoberfest-ferry");
     let katana_lever = name == "katana-hidden-lever";
     use super::super::courtyard_sightline_fixtures as courtyard;
     let courtyard_sightline = name == courtyard::NAME;
@@ -246,6 +247,7 @@ fn scenario_case(
         || classic_native.is_some()
         || hot_cuisine_books
         || pinned_qc_world
+        || orcsoberfest
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -300,7 +302,12 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if spike_pad {
+    let start = if orcsoberfest {
+        Position {
+            y: trigger.y - 1,
+            ..trigger
+        }
+    } else if spike_pad {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -618,7 +625,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if classic_native.is_some() {
+    let mut callback = if orcsoberfest {
+        callback("orcsoberfest/ferry")?
+    } else if classic_native.is_some() {
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
@@ -950,7 +959,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if orcsoberfest {
+        world(&callback, trigger)?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -1349,7 +1360,13 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if orcsoberfest {
+            super::super::qc_pinned_world::crop(
+                generation.native_gameplay().ok_or("festival native policies")?,
+                start,
+                &[trigger, callback.teleport.ok_or("festival island landing")?],
+            )?
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -2270,6 +2287,7 @@ fn scenario_case(
         let eligibility_premium = if regional_hunt_dialogue
             || feaster
             || cyclops_amulet
+            || orcsoberfest
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -2358,6 +2376,7 @@ fn scenario_case(
             || (frontier && !recover_bait)
             || make_believe
             || lantern_standard
+            || orcsoberfest
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2597,7 +2616,80 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if courtyard_sightline {
+        if orcsoberfest {
+            let in_season = !name.ends_with("-closed");
+            let date = if in_season { "2026-10-09" } else { "2026-10-16" };
+            // Seed the active reset pointer; the normal fenced STEP writes the score and journal.
+            sqlx::query(
+                "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) \
+                 VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1, \
+                 ($7::text || ' 06:00 Europe/Berlin')::timestamptz,'2026-10')",
+            )
+            .bind(owner.world_id.as_bytes().as_slice())
+            .bind(world.base().digest().as_slice())
+            .bind(crate::map::overlay::map_revision(world.base()))
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame_binding.as_slice())
+            .bind(date)
+            .execute(&h.pool)
+            .await?;
+            sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+                .bind(owner.world_id.as_bytes().as_slice()).execute(&h.pool).await?;
+            owner.reset_epoch = 1;
+            let opened = in_season && !name.ends_with("-free-account");
+            let payload = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+            );
+            let reply = wire(&owner, &mut admitted, 1, 1, payload.clone()).await?;
+            if opened {
+                assert_eq!(wire(&owner, &mut admitted, 1, 1, payload).await?, reply);
+            }
+            let expected = if opened { callback.teleport.ok_or("destination")? } else { trigger };
+            assert_eq!(
+                owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
+                local(expected),
+            );
+            let scores: Vec<(String, bool)> = sqlx::query_as(
+                "SELECT season_start::text,(score->>'joined')::boolean FROM game_event_minigame_scores WHERE event_key='orcsoberfest'",
+            ).fetch_all(&h.pool).await?;
+            let state = h.root.read_character_quest_state(&authority, fence.character_id).await.map_err(debug)?;
+            let track = &callback.storage.first().ok_or("festival track")?.track;
+            if opened {
+                assert_eq!(scores, vec![(date.to_owned(), true)]);
+                assert_eq!(state.tracks().get(track), Some(&1));
+            } else {
+                assert!(scores.is_empty());
+                assert!(state.tracks().get(track).is_none_or(|value| *value == 0));
+            }
+            use oteryn_protocol_oteryn::quest_log::{
+                COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+                encode_quest_log_query,
+            };
+            let command = admitted.continuity.next_command_id;
+            let response = wire(
+                &owner,
+                &mut admitted,
+                command,
+                COMMAND_TYPE_QUEST_LOG_QUERY,
+                encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?,
+            ).await?;
+            let Some(QuestLogView::List(entries)) = decode_quest_log(&response).map_err(debug)?.view
+            else {
+                return Err("festival quest log list".into());
+            };
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let listed = journal.content.active().quests();
+            assert_eq!(
+                entries.iter().find(|entry| {
+                    usize::try_from(entry.quest_index).ok()
+                        .and_then(|index| listed.get(index))
+                        .is_some_and(|quest| quest.key == callback.quest)
+                }).map(|entry| entry.completed),
+                opened.then_some(false),
+            );
+            return Ok(());
+        } else if {
             pin_scenario_future!(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if lantern_standard {
             pin_scenario_future!(lantern::exercise(&mut owner, &mut admitted, &h)).await?;

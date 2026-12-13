@@ -1550,6 +1550,16 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        // q115 ports: the Orcsoberfest ferry pair and the shared NRWicked offerings.
+        for suffix in [
+            "orcsoberfest/ferry",
+            "orcsoberfest/return",
+            "shared-offering/nrwicked/gralvalon",
+            "shared-offering/nrwicked/malvaroth",
+            "shared-offering/nrwicked/twisterror",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
         for task in [
             "blue-djinns",
             "green-djinns",
