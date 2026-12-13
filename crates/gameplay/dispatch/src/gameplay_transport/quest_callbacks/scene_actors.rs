@@ -57,6 +57,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &self.movement_cells,
             map.facts.doors(),
             |position| map.facts.house_tile(position),
+            |position, appearance| super::scene::visible_scene_placement(map, position, appearance),
             callback,
             close,
         )?
@@ -79,6 +80,7 @@ fn prepare_scene_move_proof<'a>(
     cells: &'a NativeEntryMovementCells,
     doors: &'a dyn CellBlocker,
     house_tile: impl Fn(TilePos) -> bool,
+    visible_placement: impl Fn(TilePos, u16) -> bool,
     callback: &Callback,
     close: bool,
 ) -> Result<Option<PreparedSceneRelocations<'a>>, UseDisposition> {
@@ -102,12 +104,26 @@ fn prepare_scene_move_proof<'a>(
     } else {
         &scene.evacuate_open
     };
-    sources.extend(evacuations.iter().map(|m| SceneEvacuation {
-        from: local(m.from),
-        players_to: local(m.players_to),
-        creatures_to: local(m.creatures_to),
-        all: m.all,
-    }));
+    sources.extend(
+        evacuations
+            .iter()
+            // A step-out close whose placement is already visible does not evacuate again.
+            .filter(|m| {
+                callback.trigger != Trigger::StepOut
+                    || !scene.close.iter().any(|edit| {
+                        edit.position == m.from
+                            && edit
+                                .create
+                                .is_some_and(|appearance| visible_placement(tile(m.from), appearance))
+                    })
+            })
+            .map(|m| SceneEvacuation {
+                from: local(m.from),
+                players_to: local(m.players_to),
+                creatures_to: local(m.creatures_to),
+                all: m.all,
+            }),
+    );
     if sources.is_empty() {
         return Ok(None);
     }
@@ -219,6 +235,7 @@ mod tests {
                 &cells,
                 &doors,
                 |position| Some(position) == house,
+                |_, _| false,
                 &callback,
                 true,
             )
