@@ -11,6 +11,7 @@ use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
 mod condition;
+mod corpse_rewards;
 mod court_warlock;
 mod creature_removal;
 #[cfg(test)]
