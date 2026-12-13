@@ -16,10 +16,20 @@ use crate::gameplay_transport::connection::{
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 
-use oteryn_protocol_oteryn::creature_push::{CreaturePushIntent, encode_creature_push_intent};
+use oteryn_protocol_oteryn::creature_push::{
+    CAPABILITY_CREATURE_PUSH_V1, COMMAND_TYPE_CREATURE_PUSH_INTENT, CreaturePushIntent,
+    encode_creature_push_intent,
+};
+use oteryn_protocol_oteryn::world_interaction::{
+    CAPABILITY_WORLD_INTERACTION_V1, COMMAND_TYPE_PUSH_INTENT, PushIntent, decode_push_intent,
+    decode_push_result, encode_push_intent,
+};
+use oteryn_protocol_oteryn::world_object::{CAPABILITY_ITEM_USE_V1, UseDisposition};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use oteryn_protocol_oteryn::{MessageType, decode_command_result, decode_wire_envelope};
+use oteryn_protocol_oteryn::{
+    CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
@@ -191,7 +201,11 @@ pub(super) async fn push(
     target: EntityRef,
     to: MovementLocalPosition,
 ) -> TestResult<u8> {
-    let payload = encode_creature_push_intent(&CreaturePushIntent {
+    raw(client, id, &creature_push_payload(target, to)?).await
+}
+
+fn creature_push_payload(target: EntityRef, to: MovementLocalPosition) -> TestResult<Vec<u8>> {
+    encode_creature_push_intent(&CreaturePushIntent {
         target,
         destination: ActorPosition {
             x: to.x,
@@ -199,8 +213,7 @@ pub(super) async fn push(
             floor: to.floor,
         },
     })
-    .map_err(debug)?;
-    raw(client, id, &payload).await
+    .map_err(debug)
 }
 
 pub(super) async fn raw(client: &mut DuplexStream, id: u64, payload: &[u8]) -> TestResult<u8> {
@@ -231,6 +244,25 @@ pub(super) fn scenario(
     seed: &'static str,
     unpushable: bool,
     trap: Option<u16>,
+) -> Result<(), String> {
+    run_scenario(seed, unpushable, trap, None)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum LegacyPushCase {
+    Selected,
+    Unselected,
+}
+
+pub(super) fn legacy_push_scenario(case: LegacyPushCase, frame: &[u8]) -> Result<(), String> {
+    run_scenario("creature_push", false, None, Some((case, frame)))
+}
+
+fn run_scenario(
+    seed: &'static str,
+    unpushable: bool,
+    trap: Option<u16>,
+    legacy_push: Option<(LegacyPushCase, &[u8])>,
 ) -> Result<(), String> {
     run(async |admin| {
         let handyman = seed == "rottin_handyman";
@@ -437,13 +469,22 @@ pub(super) fn scenario(
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        let selected: &[u32] = if matches!(legacy_push, Some((LegacyPushCase::Selected, _))) {
+            &[
+                4,
+                6,
+                CAPABILITY_WORLD_INTERACTION_V1,
+                13,
+                CAPABILITY_ITEM_USE_V1,
+                oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                CAPABILITY_CREATURE_PUSH_V1,
+            ]
+        } else {
+            &[4, 6, 13, CAPABILITY_CREATURE_PUSH_V1]
+        };
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 82])
-                .ok_or("selection")?;
-        assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
-            &[4, 6, 13, 82]
-        );
+            SelectedCapabilities::select(owner.offered_capabilities(), selected).ok_or("selection")?;
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), selected);
         if rottin {
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
@@ -494,7 +535,9 @@ pub(super) fn scenario(
         }
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let client_flow = async {
-            let result = if trap == Some(12187) {
+            let result = if let Some((case, frame)) = legacy_push {
+                legacy_client_scenario(&mut client, &owner, case, frame).await
+            } else if trap == Some(12187) {
                 super::rottin_bushwhacking_fixtures::exercise(Some(&mut client), &owner, admitted, None)
                     .await
             } else if let Some(trap) = trap {
@@ -693,6 +736,167 @@ async fn client_scenario(
     assert_eq!(push(client, 13, target_ref, at(8, 6)).await?, MOVED);
     assert_eq!(position(owner, target).await?, at(8, 6));
     Ok(())
+}
+
+async fn legacy_client_scenario(
+    client: &mut DuplexStream,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    case: LegacyPushCase,
+    frame: &[u8],
+) -> TestResult {
+    prepare(client, owner).await?;
+    let origin = at(3, 2);
+    let destination = at(3, 3);
+    let troll = spawn(owner, "oteryn:creature.troll", origin).await?;
+    let target = reference(owner, troll).await?;
+    let envelope = decode_wire_envelope(&frame[4..])?;
+    let old = envelope.client_command(1)?;
+    assert_eq!(
+        (old.command_id, old.command_type),
+        (2, COMMAND_TYPE_PUSH_INTENT)
+    );
+    assert_eq!(
+        decode_push_intent(old.payload).map_err(debug)?,
+        PushIntent {
+            target,
+            to_x: destination.x,
+            to_y: destination.y,
+        }
+    );
+
+    match case {
+        LegacyPushCase::Selected => {
+            let out_of_reach = encode_push_intent(&PushIntent {
+                target,
+                to_x: i32::MIN,
+                to_y: destination.y,
+            })
+            .map_err(debug)?;
+            let refused = legacy_push_result(client, 1, &out_of_reach).await?;
+            assert_eq!(refused.0, CommandStatus::Accepted);
+            assert_eq!(
+                decode_push_result(&refused.1).map_err(debug)?,
+                (UseDisposition::TooFar, None)
+            );
+            assert_eq!(position(owner, troll).await?, origin);
+
+            shared_push_cooldown(client, owner, troll, frame, old.payload).await?;
+            let malformed =
+                legacy_push_result(client, 8, &old.payload[..old.payload.len() - 2]).await?;
+            assert_eq!(malformed.0, CommandStatus::Rejected);
+            assert_eq!(
+                decode_push_result(&malformed.1).map_err(debug)?,
+                (UseDisposition::Rejected, None)
+            );
+            assert_eq!(position(owner, troll).await?, origin);
+        }
+        LegacyPushCase::Unselected => {
+            let result = legacy_push_result(client, 1, old.payload).await?;
+            assert_eq!(result, (CommandStatus::Rejected, Vec::new()));
+            assert_eq!(position(owner, troll).await?, origin);
+            assert_eq!(push(client, 2, target, destination).await?, MOVED);
+            assert_eq!(position(owner, troll).await?, destination);
+        }
+    }
+    Ok(())
+}
+
+async fn shared_push_cooldown(
+    client: &mut DuplexStream,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    troll: ExactActorRef,
+    old_frame: &[u8],
+    old_payload: &[u8],
+) -> TestResult {
+    use tokio::time::{Instant, advance, pause, resume};
+
+    let origin = position(owner, troll).await?;
+    let target = reference(owner, troll).await?;
+    let modern_return = creature_push_payload(target, origin)?;
+    let legacy_return = encode_push_intent(&PushIntent {
+        target,
+        to_x: origin.x,
+        to_y: origin.y,
+    })
+    .map_err(debug)?;
+    // Keep Tokio from auto-advancing while the server awaits PostgreSQL. The wall-clock
+    // watchdog releases the hold so a stalled receipt can still time out.
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let clock_hold = tokio::task::spawn_blocking(move || {
+        let _ = started.send(());
+        let _ = hold.recv_timeout(Duration::from_secs(45));
+    });
+    ready.await?;
+    pause();
+    let start = Instant::now();
+    let result = async {
+        client.write_all(old_frame).await?;
+        send(client, 3, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
+        let legacy_move = read_push_result(client, 2).await?;
+        assert_eq!(
+            decode_push_result(&legacy_move.1).map_err(debug)?,
+            (UseDisposition::Committed, None)
+        );
+        let modern_exhausted = read_push_result(client, 3).await?;
+        assert_eq!(
+            modern_exhausted,
+            (CommandStatus::Accepted, vec![8, EXHAUSTED])
+        );
+        let destination = at(3, 3);
+        assert_eq!(position(owner, troll).await?, destination);
+        assert_eq!(Instant::now(), start);
+
+        // Requests late in the cooldown must be refused without moving its original deadline.
+        advance(Duration::from_millis(750)).await;
+        send(client, 4, COMMAND_TYPE_PUSH_INTENT, &legacy_return).await?;
+        send(client, 5, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
+        let legacy_exhausted = read_push_result(client, 4).await?;
+        assert_eq!(
+            decode_push_result(&legacy_exhausted.1).map_err(debug)?,
+            (UseDisposition::Exhausted, None)
+        );
+        assert_eq!(legacy_exhausted.0, modern_exhausted.0);
+        assert_eq!(read_push_result(client, 5).await?, modern_exhausted);
+        assert_eq!(position(owner, troll).await?, destination);
+
+        advance(Duration::from_millis(250)).await;
+        assert_eq!(Instant::now(), start + Duration::from_secs(1));
+        send(client, 6, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
+        send(client, 7, COMMAND_TYPE_PUSH_INTENT, old_payload).await?;
+        let modern_move = read_push_result(client, 6).await?;
+        assert_eq!(modern_move, (CommandStatus::Accepted, vec![8, MOVED]));
+        assert_eq!(legacy_move, modern_move);
+        assert_eq!(read_push_result(client, 7).await?, legacy_exhausted);
+        assert_eq!(position(owner, troll).await?, origin);
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }
+    .await;
+    resume();
+    drop(release);
+    clock_hold.await?;
+    result
+}
+
+async fn legacy_push_result(
+    client: &mut DuplexStream,
+    id: u64,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    send(client, id, COMMAND_TYPE_PUSH_INTENT, payload).await?;
+    read_push_result(client, id).await
+}
+
+async fn read_push_result(client: &mut DuplexStream, id: u64) -> TestResult<(CommandStatus, Vec<u8>)> {
+    loop {
+        let frame = read(client).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
 }
 
 async fn relocation_tiles_scenario(
