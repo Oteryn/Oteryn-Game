@@ -934,6 +934,10 @@ fn named_summon_resolves_the_pinned_teleport_cue() -> Result<(), Box<dyn std::er
         .and_then(|records| records.iter().find(|record| record["key"] == key))
         .ok_or("pinned teleport binding")?;
     let id = u16::try_from(record["client_id"].as_u64().ok_or("teleport client ID")?)?;
-    assert_eq!(resolve_source_cue(key), Some(Cue::Effect(id)));
+    // Summon casts resolve the source alias without the `canary.` binding namespace.
+    assert_eq!(
+        resolve_source_cue("appearance:effect/teleport"),
+        Some(Cue::Effect(id))
+    );
     Ok(())
 }
