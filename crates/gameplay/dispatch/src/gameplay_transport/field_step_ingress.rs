@@ -1029,17 +1029,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 }
                                 Ok::<_, DurabilityError>((runtime, states))
                             };
-                            if let Some(pending) = player.take() {
+                            if let Some(mut pending) = player.take() {
+                                // Publish before COMMIT, as the non-snow STEP does: a lost
+                                // acknowledgement parks the receipt with the actor already at
+                                // its destination, so recovery can reinstall it.
+                                let (runtime, states) = publish(true)?;
+                                pending.retain_step_cooldowns(runtime, states);
                                 let mut receipt = permit.detach_receipt(pending, super::player_field::park);
+                                drop((objects, states_guard, runtime_guard));
                                 #[cfg(test)]
                                 if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
                                     tx.into_inner().rollback().await?;
                                     return Err(DurabilityError::Unavailable);
                                 }
                                 receipt.commit(tx.into_inner(), deadline).await?;
-                                let (runtime, states) = publish(true)?;
-                                receipt.attempt_mut().retain_step_cooldowns(runtime, states);
-                                drop((objects, states_guard, runtime_guard));
                                 #[cfg(test)]
                                 if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {
                                     return Err(DurabilityError::Unavailable);
@@ -1058,15 +1061,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     actor, fence, content: source.source_digest(), target: read.target().clone(),
                                     item, tool: None, command: None, binding: None,
                                 };
+                                publish(false)?;
                                 let mut receipt = permit.detach_receipt(pending, super::super::field_removal::park);
+                                drop((objects, states_guard, runtime_guard));
                                 #[cfg(test)]
                                 if super::super::field_removal::faults::take(super::super::field_removal::faults::REMOVAL,false) {
                                     tx.into_inner().rollback().await?;
                                     return Err(DurabilityError::Unavailable);
                                 }
                                 receipt.commit(tx.into_inner(), deadline).await?;
-                                publish(false)?;
-                                drop((objects, states_guard, runtime_guard));
                                 #[cfg(test)]
                                 if super::super::field_removal::faults::take(super::super::field_removal::faults::REMOVAL,true) {
                                     return Err(DurabilityError::Unavailable);
