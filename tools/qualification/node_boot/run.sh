@@ -60,6 +60,9 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   as_operator=()
 fi
 blocked() { printf 'NODE_BOOT_RESULT=BLOCKED reason=%s%s\n' "$1" "$result_mode"; exit 2; }
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && ( "${CI:-}" == true || -n "${GITHUB_ACTIONS:-}" ) ]]; then
+  blocked unprivileged_mode_is_cloud_only
+fi
 if [[ "$NODE_BOOT_UNPRIVILEGED" != 1 ]]; then
   SERVICE_USER="${NODE_BOOT_SERVICE_USER:-oteryn-node-boot}"
   BASE="${NODE_BOOT_BASE:-/srv/oteryn-node-boot}"
@@ -121,7 +124,11 @@ case "${NODE_BOOT_LIFECYCLE:-}" in
     ;;
   *) blocked unknown_lifecycle ;;
 esac
-for program in docker python3 node openssl cargo "${as_operator[@]}" psql setsid timeout; do
+programs=(docker python3 node openssl cargo setsid timeout)
+if [[ "$NODE_BOOT_UNPRIVILEGED" != 1 ]]; then
+  programs+=(sudo psql)
+fi
+for program in "${programs[@]}"; do
   command -v "$program" >/dev/null 2>&1 || blocked "missing_binary_$program"
 done
 NODE_BOOT_PLATFORM_PIN="$PLATFORM_SHA"
@@ -222,6 +229,9 @@ fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -n "${NODE_BOOT_E2E_ONLY:-}" ]]; then
+  NODE_BOOT_SKIP_BASIC=1
+fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
   && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
   && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
@@ -258,8 +268,13 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
 elif [[ "$NODE_BOOT_SPELLS" == 1 ]]; then
   NODE_REQUIRED_CAPABILITIES='[]'
 fi
+platform_source_override="${PLATFORM_SOURCE:-}"
 PLATFORM_SOURCE="${PLATFORM_SOURCE:-$GAME_SOURCE/_platform}"
-if [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" != "$NODE_BOOT_PLATFORM_PIN" ]]; then
+clone_platform=0
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -z "$platform_source_override" &&
+  ! -e "$PLATFORM_SOURCE" && ! -L "$PLATFORM_SOURCE" ]]; then
+  clone_platform=1
+elif [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" != "$NODE_BOOT_PLATFORM_PIN" ]]; then
   blocked exact_platform_checkout_missing
 fi
 readonly SPAWN_PROOF=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend
@@ -279,6 +294,13 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
   done
+  command -v npm >/dev/null 2>&1 || blocked missing_binary_npm
+fi
+if [[ "$clone_platform" == 1 ]]; then
+  git clone --depth 1 --revision "$NODE_BOOT_PLATFORM_PIN" \
+    https://github.com/Oteryn/Oteryn-Platform.git "$PLATFORM_SOURCE" || blocked platform_clone_failed
+  [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" == "$NODE_BOOT_PLATFORM_PIN" ]] \
+    || blocked exact_platform_checkout_missing
 fi
 NODE_BOOT_LIBTEST=""
 WORLD_COMPILER=(cargo +1.100.1 run --locked --release -p oteryn-world-bundle-compiler --)
@@ -472,7 +494,17 @@ install_owned() {
 }
 node_signal() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    python3 "$GAME_SOURCE/tools/qualification/node_boot/signal_node.py" "$WORK/node-pids/$2" "$1"
+    python3 -B - "$GAME_SOURCE/tools/qualification/node_boot" "$WORK/node-pids/$2" "$1" <<'PY_SIGNAL'
+from pathlib import Path
+import signal
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from signal_node import signal_node
+
+signals = {"-0": 0, "-TERM": signal.SIGTERM, "-KILL": signal.SIGKILL}
+sys.exit(signal_node(Path(sys.argv[2]), signals[sys.argv[3]]))
+PY_SIGNAL
   else
     sudo kill "$@"
   fi
@@ -548,10 +580,16 @@ cleanup() {
     evidence "stack=kept project=$WP5_PROJECT rerun=NODE_BOOT_REUSE_STACK=1 remove=NODE_BOOT_REUSE_STACK=teardown"
   else
     if [[ "${NODE_BOOT_UNPRIVILEGED:-0}" == 1 ]]; then
-      local pid_file
+      local pid_file pid attempt
       for pid_file in "$WORK"/node-pids/*; do
         [[ -f "$pid_file" ]] || continue
-        node_signal -TERM "${pid_file##*/}" 2>/dev/null || true
+        pid="${pid_file##*/}"
+        node_signal -TERM "$pid" 2>/dev/null || continue
+        for attempt in {1..20}; do
+          node_signal -0 "$pid" 2>/dev/null || break
+          sleep 0.1
+        done
+        node_signal -KILL "$pid" 2>/dev/null || true
       done
     else
       [[ -z "$NODE_PID" ]] || sudo kill -TERM "$NODE_PID" 2>/dev/null || true
@@ -595,6 +633,9 @@ trap 'interrupted INT 130' INT
 trap 'interrupted TERM 143' TERM
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   evidence "privilege=unprivileged isolation_checks=skipped"
+  if [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
+    mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR"
+  fi
   mkdir "$WORK/node-pids"
 fi
 if [[ "$NODE_BOOT_REUSE_STACK" == teardown ]]; then
@@ -673,7 +714,11 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 
 # Use the merged native producer for every shard; the PHP producer is retired.
-game_platform_start
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+  npm_config_cache="${npm_config_cache:-$WORK/npm-cache}" game_platform_start
+else
+  game_platform_start
+fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
 fi
@@ -1477,9 +1522,23 @@ node_complete_assignment() {
   evidence "node registered=1 assignment=operator ungranted=refused content_activation=sequence_1 content_ungranted=refused content_replay=exact content_stale=refused readiness=true control_socket=$control_socket_mode"
 }
 
-control_socket_peer() { # a non-root peer is closed without an answer
+control_socket_peer() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    evidence "control_socket service_user_peer=skipped"
+    python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as peer:
+    peer.settimeout(5)
+    peer.connect(sys.argv[1])
+    peer.sendall(b"health\n")
+    peer.shutdown(socket.SHUT_WR)
+    with peer.makefile("rb") as response:
+        if json.load(response).get("readiness") is not True:
+            raise SystemExit("qualification peer did not receive ready health")
+PY_PEER
+    evidence "control_socket current_uid_peer=accepted service_user_isolation=unverified"
     return 0
   fi
   sudo -u "$SERVICE_USER" python3 - "$BASE/run/control.sock" "${INTENT_OPERATIONS[0]}" <<'PY'
