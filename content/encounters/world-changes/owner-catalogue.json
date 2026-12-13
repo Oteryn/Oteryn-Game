@@ -1614,7 +1614,7 @@
       "key": "swamp_fever",
       "title": "Swamp Fever World Change",
       "quest": "oteryn:quest.swamp_fever_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1647,10 +1647,17 @@
           "url": "https://tibia.fandom.com/index.php?curid=55045&oldid=749214"
         }
       ],
-      "reason": "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent.",
-      "missing_facts": [
-        "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent."
-      ]
+      "reason": "The retiring day's 100 shared medicine donations prevent the following saved day's epidemic. The epidemic enables the existing Feverish Citizens raid and the native Swamp Troll medicine drop. Saved days predating phase selection keep ordinary Swamp Troll loot. Ottokar's personal exchange remains independent.",
+      "contribution": {
+        "resource": "medicine",
+        "item": "oteryn:item.tibia.i12517",
+        "threshold": 100,
+        "drop_creature": "oteryn:creature.swamp_troll"
+      },
+      "binding": {
+        "kind": "raid",
+        "raid_key": "raid:venore.feverishcitizens"
+      }
     },
     {
       "key": "thawing",
