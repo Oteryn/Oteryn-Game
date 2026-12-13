@@ -406,6 +406,12 @@ fn pass_cost(spread: bool, passive: bool) -> TestResult {
                 scans <= 64,
                 "held monster pass scanned Ground {scans} times in {elapsed:?}"
             );
+            if spread && passive {
+                assert!(
+                    scans <= 1,
+                    "an empty scope needed {scans} Ground scans in one monster pass"
+                );
+            }
         }
         assert!(
             actors

@@ -12,7 +12,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
-        let name = self.chat_speaker_name(admitted.game_session_id).await?.0;
+        let name = match super::super::connection::join_recovery::join_name(actor) {
+            Some(name) => name.as_str().ok()?.to_owned(),
+            None => self.chat_speaker_name(admitted.game_session_id).await?.0,
+        };
         let (runtime, states) = self.runtime_with_spell_states().await;
         runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
         if !states.current_cooldown_transport(

@@ -33,6 +33,13 @@ fn holder_family<F: Future>(
     Box::pin(DurabilityRoot::with_holder_owner(future))
 }
 
+/// Scheduled passes yield to admissions and releases through the root's holder policy.
+fn scheduled_holder_family<F: Future>(
+    future: std::pin::Pin<Box<F>>,
+) -> std::pin::Pin<Box<impl Future<Output = F::Output>>> {
+    Box::pin(DurabilityRoot::with_background_holder(future))
+}
+
 pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootError> {
     let Serving {
         listener,
@@ -170,7 +177,12 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 worker_coins,
                 &loops_stop,
             ),
-            journal_worker::run(root, authority, journal, &loops_stop),
+            scheduled_holder_family(Box::pin(journal_worker::run(
+                root,
+                authority,
+                journal,
+                &loops_stop,
+            ))),
         ),
     )));
     // Never gates serving; its end is not a shutdown reason. The public
@@ -193,21 +205,23 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                     highscores_loop(root, material.world, achievements, &loops_stop),
                     both(
                         both(
-                            super::super::guild_scheduler::run(
+                            scheduled_holder_family(Box::pin(super::super::guild_scheduler::run(
                                 root,
                                 authority,
                                 proof,
                                 material.world,
                                 &loops_stop,
-                            ),
-                            super::super::house_rent_scheduler::run(
-                                root,
-                                authority,
-                                proof,
-                                RuntimeScopeRefV1::channel(material.world, material.channel),
-                                generation,
-                                &loops_stop,
-                            ),
+                            ))),
+                            scheduled_holder_family(Box::pin(
+                                super::super::house_rent_scheduler::run(
+                                    root,
+                                    authority,
+                                    proof,
+                                    RuntimeScopeRefV1::channel(material.world, material.channel),
+                                    generation,
+                                    &loops_stop,
+                                ),
+                            )),
                         ),
                         super::super::market_scheduler::run(
                             root,
@@ -565,6 +579,25 @@ mod tests {
             bytes <= 1024 * 1024,
             "supervisor future retained {bytes} bytes of inline state"
         );
+    }
+
+    #[test]
+    fn scheduled_world_pass_cannot_take_a_foreground_holder_ticket()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let root =
+                super::DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+            let ticket =
+                super::scheduled_holder_family(Box::pin(async { root.holder_waiter() })).await;
+            assert!(
+                ticket.is_none(),
+                "a scheduled world pass took a foreground ticket"
+            );
+            Ok(())
+        })
     }
 
     /// Staging node boot (PvP bootstrap): a spell lane permit held by gameplay startup must not

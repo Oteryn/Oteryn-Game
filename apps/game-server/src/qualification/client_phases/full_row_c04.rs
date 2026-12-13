@@ -235,11 +235,11 @@ async fn journey(
         .chain(ordinary_definition.groups.iter().map(|group| group.cooldown_micros))
         .filter(|&micros| micros > 0).min().map(Duration::from_micros)
         .ok_or("protection-zone-control: no positive Scorch cooldown to distinguish")?;
-    let pz_path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
-            && pz_exit(world, at).is_some()
-    }).ok_or("protection-zone-refusal: no reachable PZ boundary with an adjacent non-PZ tile")?;
-    walk(&mut client, world, &pz_path).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let pz_path = pz_boundary_route(world, from).ok_or_else(|| {
+        format!("protection-zone-refusal: no reachable PZ boundary from {from:?} with an adjacent non-PZ tile")
+    })?;
+    walk_town_actions(&mut client, world, &pz_path).await?;
     let exit = pz_exit(world, tile(client.world_spatial().actor_position)?)
         .ok_or("protection-zone-control: boundary exit disappeared")?;
     let before = mana(&client)?;
@@ -523,6 +523,18 @@ fn assert_no_pz_cooldown(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+fn pz_boundary_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+    town_action_route(
+        world,
+        from,
+        |at| {
+            world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
+                && pz_exit(world, at).is_some()
+        },
+        true,
+    )
+}
+
 fn pz_exit(world: &BundleWorld, from: TilePos) -> Option<StepDirection> {
     [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
         .into_iter().find(|&direction| destination(world, from, direction).is_some_and(|at| {
@@ -536,6 +548,21 @@ fn pz_control_in_window(elapsed: Duration, shortest: Duration) -> bool { elapsed
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c04_finds_a_pz_boundary_after_the_previous_journey_walk() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+                let from = TilePos { x: 32444, y: 32180, floor: -7 };
+                pz_boundary_route(&world, from).ok_or("no reachable PZ boundary from the previous journey")?;
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "C04 route check panicked")??;
+        Ok(())
+    }
 
     #[tokio::test(start_paused = true)]
     async fn indexed_cooldown_probes_isolate_the_individual_timer() -> TestResult {

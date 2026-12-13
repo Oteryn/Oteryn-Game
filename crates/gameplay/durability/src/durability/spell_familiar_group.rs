@@ -177,14 +177,16 @@ impl DurabilityRoot {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             match assert_gameplay_fence(&mut tx,&fence,&node).await? {Ok(_)=>(),Err(error)=>return Ok(Err(error))};
-            let source:serde_json::Value=serde_json::from_slice(SOURCE).map_err(|_|DurabilityError::InvalidStoredState)?;
-            if read(&mut tx,fence.character_id).await?.is_none(){
-                let semantic=binding(fence.character_id,fence.game_session_id,&source)?;
-                sqlx::query("INSERT INTO game_character_source_group_receipts(source_session_id,character_id,revision,group_id,account_type,source_document,semantic_binding) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1,1,$3::jsonb,$4)")
-                    .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_string(&source).map_err(|_|DurabilityError::InvalidStoredState)?).bind(semantic.as_slice()).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_character_source_group(character_id,revision,source_session_id,group_id,account_type) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,1,1)")
-                    .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+            if let Some(snapshot) = read(&mut tx, fence.character_id).await? {
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(Ok(snapshot));
             }
+            let source:serde_json::Value=serde_json::from_slice(SOURCE).map_err(|_|DurabilityError::InvalidStoredState)?;
+            let semantic=binding(fence.character_id,fence.game_session_id,&source)?;
+            sqlx::query("INSERT INTO game_character_source_group_receipts(source_session_id,character_id,revision,group_id,account_type,source_document,semantic_binding) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1,1,$3::jsonb,$4)")
+                .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(serde_json::to_string(&source).map_err(|_|DurabilityError::InvalidStoredState)?).bind(semantic.as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_source_group(character_id,revision,source_session_id,group_id,account_type) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,1,1)")
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut *tx).await?;
             let value=read(&mut tx,fence.character_id).await?.ok_or(DurabilityError::InvalidStoredState)?;
             commit_semantic_transaction(tx,deadline).await?;Ok(Ok(value))
         })).await?

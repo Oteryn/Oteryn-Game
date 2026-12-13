@@ -14,7 +14,7 @@ impl RevisionSlot {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
         fence.expected_character_revision = self
-            .cursor(root, authority)
+            .write_cursor(root, authority)
             .await
             .map_err(CharacterProgressionError::from_authority)?;
         match root

@@ -1,7 +1,23 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
 use super::*;
+use oteryn_dev_client::{EntityDetail, ItemHandle};
+
+fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
+    match detail {
+        EntityDetail::Object {
+            item_handle: Some(handle),
+            ..
+        }
+        | EntityDetail::ObjectWithAppearance {
+            item_handle: Some(handle),
+            ..
+        } => Ok(handle),
+        _ => Err("hunt corpse has no server-issued item handle".into()),
+    }
+}
+
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
-    use oteryn_dev_client::{EntityDetail, EntityKind};
+    use oteryn_dev_client::EntityKind;
     if !client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
@@ -73,13 +89,7 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
     {
         return Err("hunt did not observe damage and target removal".into());
     }
-    let EntityDetail::Object {
-        item_handle: Some(handle),
-        ..
-    } = corpse.detail
-    else {
-        return Err("hunt corpse has no server-issued item handle".into());
-    };
+    let handle = corpse_handle(corpse.detail)?;
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -163,5 +173,39 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         corpse.entity,
         entries.len()
     ));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn hunt_decodes_server_handles_from_both_corpse_projections() -> TestResult {
+    let handle = ItemHandle::new(7).ok_or("test handle")?;
+    let appearance_id = std::num::NonZeroU16::new(8).ok_or("test appearance")?;
+    assert_eq!(
+        corpse_handle(EntityDetail::Object {
+            item_definition_ref: 9,
+            quantity: 1,
+            item_handle: Some(handle),
+        })?,
+        handle
+    );
+    assert_eq!(
+        corpse_handle(EntityDetail::ObjectWithAppearance {
+            item_definition_ref: 9,
+            quantity: 1,
+            item_handle: Some(handle),
+            appearance_id,
+        })?,
+        handle
+    );
+    assert!(
+        corpse_handle(EntityDetail::ObjectWithAppearance {
+            item_definition_ref: 9,
+            quantity: 1,
+            item_handle: None,
+            appearance_id,
+        })
+        .is_err()
+    );
     Ok(())
 }

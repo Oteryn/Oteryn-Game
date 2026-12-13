@@ -158,7 +158,7 @@ impl SessionAppearance {
         item_view: Option<&mut SessionItemView>,
     ) -> Result<(u32, Vec<u8>), super::super::appearance_change::observation::ObservationError>
     {
-        use super::super::appearance_change::observation::ObservationError;
+        use super::super::appearance_change::observation::{ObservationError, with_join_deadline};
         let mut item_view = item_view;
         let mut snapshot = note_none(
             view.snapshot(channel, &mut |entities| {
@@ -180,7 +180,7 @@ impl SessionAppearance {
             );
             let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;
             let projected = Box::pin(projected);
-            let projected = super::super::within_operation(deadline, projected)
+            let projected = with_join_deadline(deadline, projected)
                 .await
                 .unwrap_or(Err(ObservationError::Unavailable));
             let observation = match projected {

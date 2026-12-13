@@ -29,8 +29,8 @@ use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
 use crate::durability::spell_item_transaction::{
-    SpellItemError, SpellItemScopeAuthority, read_creature_empty_tiles_in_transaction,
-    read_creature_scope_tile_in_transaction,
+    SpellItemError, SpellItemScopeAuthority, creature_ground_scope_empty_in_transaction,
+    read_creature_empty_tiles_in_transaction, read_creature_scope_tile_in_transaction,
 };
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::world_runtime::LocalObjectRuntime;
@@ -375,6 +375,7 @@ pub struct CurrentMonsterMap<'a, 'db> {
     objects: &'a LocalObjectRuntime,
     content: &'a NativeGameplayState,
     view: MonsterMap,
+    ground_scope_empty: Option<bool>,
     empty_tiles: BTreeSet<Vec<u8>>,
     read_chunks: BTreeSet<(i32, i32, i16)>,
     source_observed_seconds: Option<u64>,
@@ -416,6 +417,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             room,
             objects,
             content,
+            ground_scope_empty: None,
             empty_tiles: BTreeSet::new(),
             read_chunks: BTreeSet::new(),
             source_observed_seconds: None,
@@ -476,6 +478,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if !valid {
             self.view.valid = false;
             self.view.tiles.clear();
+            self.ground_scope_empty = None;
             self.empty_tiles.clear();
             self.read_chunks.clear();
         }
@@ -489,6 +492,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         &mut sqlx::Transaction<'db, sqlx::Postgres>,
         &SpellItemScopeAuthority,
     ) {
+        self.ground_scope_empty = None;
         (self.tx, self.authority)
     }
     /// Read current Quest DATA once for a bounded callback batch, retaining this
@@ -640,6 +644,15 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 .protection_zone,
         )
     }
+    async fn ground_scope_empty(&mut self) -> Result<bool, SpellItemError> {
+        if let Some(empty) = self.ground_scope_empty {
+            return Ok(empty);
+        }
+        let empty = creature_ground_scope_empty_in_transaction(self.tx, self.authority).await?;
+        self.ground_scope_empty = Some(empty);
+        Ok(empty)
+    }
+
     /// Prefetch the current census's exact addresses in bounded SQL batches. A sparse
     /// World must not read 256 neighbouring cells for every occupied 16x16 chunk.
     /// These observations remain scoped to this borrowed physical transaction;
@@ -655,6 +668,9 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return Err(SpellItemError::Rejected("current Monster Map authority"));
+        }
+        if positions.is_empty() || self.ground_scope_empty().await? {
+            return Ok(());
         }
         let pending = positions
             .iter()
@@ -700,8 +716,10 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             self.room, runtime, at,
         )
         .map_err(SpellItemError::Rejected)?;
+        let scope_empty = self.ground_scope_empty().await?;
         let chunk = (at.x.div_euclid(16), at.y.div_euclid(16), at.floor);
-        if !self.empty_tiles.contains(&target.spatial_position)
+        if !scope_empty
+            && !self.empty_tiles.contains(&target.spatial_position)
             && !self.read_chunks.contains(&chunk)
         {
             let mut positions = Vec::with_capacity(256);
@@ -720,7 +738,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             );
             self.read_chunks.insert(chunk);
         }
-        if self.empty_tiles.contains(&target.spatial_position) {
+        if scope_empty || self.empty_tiles.contains(&target.spatial_position) {
             return Ok(crate::durability::spell_items_abi::DurableTileItems {
                 items: Vec::new(),
                 ownership_generation: self.authority.generation(),

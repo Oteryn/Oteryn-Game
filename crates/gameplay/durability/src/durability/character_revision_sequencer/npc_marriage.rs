@@ -16,24 +16,20 @@ impl RevisionSlot {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
         fence.expected_character_revision = self
-            .cursor(root, authority)
+            .write_cursor(root, authority)
             .await
             .map_err(CharacterProgressionError::from_authority)?;
+        let expected = fence.expected_character_revision;
         let result = root
             .commit_npc_marriage(authority, node, fence, request, content)
             .await;
         match &result {
             Ok(MarriageOutcome::Committed(receipt)) => {
-                *self.cursor = Some(
-                    self.cursor
-                        .as_ref()
-                        .copied()
-                        .filter(|current| current.get() > receipt.committed_revision.get())
-                        .unwrap_or(receipt.committed_revision),
-                )
+                // A replayed historical receipt never moves the cursor back.
+                *self.cursor = Some(expected.max(receipt.committed_revision))
             }
             Err(_) => *self.cursor = None,
-            Ok(MarriageOutcome::Refused(_)) => (),
+            Ok(MarriageOutcome::Refused(_)) => *self.cursor = Some(expected),
         }
         result
     }

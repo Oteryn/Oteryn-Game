@@ -682,11 +682,17 @@ async fn seed_december_robbery(h: &Harness, world: crate::foundation::WorldId) -
         .ok_or("December 13 with Fury Gates, Grimvale, Their Master's Voice, Yasir and Stampede")?;
     let epoch_id = epoch.to_string();
     let world_id = world.as_bytes().as_slice();
+    // Epoch zero uses the database clock. Pick a December 13 that follows it
+    // even when the test runs after the end of the current year's event.
     sqlx::query("INSERT INTO game_world_reset_epochs
         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
         SELECT world_id,$2::text::numeric,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,
-               '2026-12-13 06:00:00 Europe/Berlin'::timestamptz,'2026-12'
-        FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
+               december.local_time AT TIME ZONE 'Europe/Berlin',to_char(december.local_time,'YYYY-MM')
+        FROM game_world_reset_epochs
+        CROSS JOIN LATERAL (
+            SELECT make_timestamp(EXTRACT(YEAR FROM activated_at AT TIME ZONE 'Europe/Berlin')::int+1,12,13,6,0,0) AS local_time
+        ) december
+        WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
         .bind(world_id).bind(&epoch_id).execute(&h.pool).await?;
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
         .bind(world_id).bind(&epoch_id).execute(&h.pool).await?;
