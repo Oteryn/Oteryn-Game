@@ -13,6 +13,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.shared_encounter_offering().is_some()
             || (callback
                 .item_on_target
                 .as_ref()

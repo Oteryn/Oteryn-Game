@@ -406,6 +406,15 @@ pub enum EncounterPhase {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_offerings: Option<SharedOfferings>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SharedOfferings {
+    pub threshold: u16,
+    pub despawn_after_ms: u32,
 }
 
 /// A source rite transports the exact players on bounded stations. The initiator
@@ -1084,6 +1093,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let shared_offering = callback.shared_encounter_offering().is_some();
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1112,6 +1122,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !callback.starts_merchant_wave()
+                && !shared_offering
                 && (!lever
                     || (effects.scene.is_none()
                         && effects.party_transfer.is_none()
@@ -1180,13 +1191,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || callback.personal_room_entry().is_none()
         }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
-            || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
+            || (encounter.minimum_level == 0
+                && !source_party
+                && !callback.starts_merchant_wave()
+                && !shared_offering)
             || if let Some(timing) = encounter.timing {
                 !encounter.players.is_empty()
                     || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
-                        && super::spike_mound::chances(callback).is_none())
+                        && super::spike_mound::chances(callback).is_none()
+                        && !shared_offering)
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
                     || callback.native_rule.is_some()
