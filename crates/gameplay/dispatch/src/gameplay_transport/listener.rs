@@ -728,7 +728,7 @@ async fn run_control_loss_lifecycle<A: FreshAdmissionAuthority>(
 ) {
     #[cfg(test)]
     reconnect_checkpoint(ReconnectCheckpoint::LossLifecycle).await;
-    let deadline =
+    let mut deadline =
         tokio::time::Instant::now() + lost.wait + crate::durability::ROOT_RECOVERY_WINDOW;
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
@@ -761,11 +761,17 @@ async fn run_control_loss_lifecycle<A: FreshAdmissionAuthority>(
             match settled {
                 Ok(session) => break session,
                 Err(()) => {
-                    if tokio::time::Instant::now() >= deadline {
-                        break None;
+                    let now = tokio::time::Instant::now();
+                    if now >= deadline {
+                        if lost.reset.is_some() || lost.pending_join.is_none() {
+                            break None;
+                        }
+                        // An unpublished join still owns the possibly committed session.
+                        // Keep its recovery record through a missed holder window, as the
+                        // ordinary loss loop does for an unknown durable decision.
+                        deadline = now + crate::durability::ROOT_RECOVERY_WINDOW;
                     }
-                    tokio::time::sleep_until((tokio::time::Instant::now() + backoff).min(deadline))
-                        .await;
+                    tokio::time::sleep_until((now + backoff).min(deadline)).await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                 }
             }

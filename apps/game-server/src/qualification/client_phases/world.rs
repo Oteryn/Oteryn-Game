@@ -3299,6 +3299,8 @@ pub(super) async fn journeys(
     let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
     if let Err(error) = &profile_result {
         evidence(&format!("world_profile state=failed error={error}"));
+        // The profile peer can still occupy the cell used by core's saved-position check.
+        wait_character_released(clients, 0).await?;
     }
     let mut client = connect_world(clients, 0x71).await?;
     for capability in [17, 18, 151, 152, 153, 179, 230] {
