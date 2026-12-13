@@ -444,6 +444,7 @@ impl BundleFacts {
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
         // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
+        // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
             167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
@@ -451,7 +452,7 @@ impl BundleFacts {
             9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
             14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680,
             17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100,
-            49362,
+            49362, 50244,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -1097,10 +1098,14 @@ impl BundleFacts {
         self.placements.get(found)?.1.attrs.depot
     }
 
-    /// Current source action id of a named base placement, including a canonical
-    /// callback transform. The original value comes from the admitted bundle.
+    /// Current action id of authored scenery, including callback changes and
+    /// relocations. The original value comes from the admitted bundle.
     pub fn action_at(&self, key: u64) -> Option<u16> {
         let state = self.callbacks.lock().ok()?;
+        self.scenery_action(&state, key)
+    }
+
+    fn scenery_action(&self, state: &CallbackStates, key: u64) -> Option<u16> {
         if let Some(action) = state.actions.get(&key) {
             return *action;
         }
