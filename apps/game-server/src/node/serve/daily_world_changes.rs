@@ -49,6 +49,7 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
         seed: hash.finalize().into(),
         fungus: changes.their_masters_voice,
         lumberjack: changes.lumberjack,
+        thornfire_stage: changes.thornfire_stage,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),
@@ -934,6 +935,7 @@ pub(crate) mod tests {
             .block_on(super::super::realize_bundle_spawns(
                 &mut runtime,
                 &map,
+                0,
                 &oteryn_foundation::CancellationToken::new(),
             ))
             .expect("activation");

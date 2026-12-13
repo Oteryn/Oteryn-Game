@@ -986,6 +986,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    import thornfire_item_profiles
+
+    thornfire_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import m41_quest_item_profiles
 
     m41_quest_item_profiles.admit(

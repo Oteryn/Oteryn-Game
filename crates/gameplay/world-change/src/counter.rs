@@ -13,9 +13,11 @@ pub enum CounterKind {
     FireFeathered,
     MagesTower,
     TheirMastersVoice,
+    Thornfire,
 }
 impl CounterKind {
-    pub const ALL: [Self; 8] = [
+    pub const COUNT: usize = 9;
+    pub const ALL: [Self; Self::COUNT] = [
         Self::Deeplings,
         Self::DemonWars,
         Self::FireEarth,
@@ -24,6 +26,7 @@ impl CounterKind {
         Self::FireFeathered,
         Self::MagesTower,
         Self::TheirMastersVoice,
+        Self::Thornfire,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -35,6 +38,7 @@ impl CounterKind {
             Self::FireFeathered => "the_fire_feathered_serpent",
             Self::MagesTower => "the_mage_s_tower",
             Self::TheirMastersVoice => "their_masters_voice",
+            Self::Thornfire => "thornfire",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -69,6 +73,7 @@ pub enum Credit {
         ordinal: u8,
     },
     VoiceMage,
+    Extinguished,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CounterError {
@@ -135,6 +140,7 @@ impl CounterState {
                         }
                     }
             }
+            CounterKind::Thornfire => crate::phase::valid_progress(self.stage, self.counts),
             CounterKind::Overhunting => (1..=2).contains(&self.stage),
             CounterKind::FireEarth => self.stage <= 1,
             _ => (1..=3).contains(&self.stage),
@@ -246,6 +252,13 @@ impl CounterState {
             }
             (CounterKind::TheirMastersVoice, Credit::VoiceMage) if next.stage == 3 => {
                 next.stage = 4;
+            }
+            (CounterKind::Thornfire, Credit::Kill(home)) if next.stage == 1 => {
+                next.counts[0] |=
+                    crate::phase::home_bit(home).ok_or(CounterError::InvalidCredit)?;
+            }
+            (CounterKind::Thornfire, Credit::Extinguished) if next.stage == 2 => {
+                add(&mut next.counts[1], 1)?;
             }
             // The prince lanes preserve their faction's shared count and also
             // identify the eligible death to the personal achievement owner.
@@ -389,6 +402,10 @@ impl CounterState {
         let mut next = self.tick(kind, now_ms)?;
         next.epoch = epoch;
         match kind {
+            CounterKind::Thornfire => {
+                next.stage = crate::phase::at_save(self.stage, self.counts);
+                next.counts = [0; 3];
+            }
             CounterKind::DemonWars => {
                 let difference = i128::from(next.counts[0]) - i128::from(next.counts[1]);
                 let step = if difference >= 100 {
@@ -662,7 +679,7 @@ impl Bindings {
         &'a self,
         creature: &str,
         position: (i32, i32, i16),
-        stages: [u8; 8],
+        stages: [u8; CounterKind::COUNT],
     ) -> Option<Option<&'a str>> {
         self.spawn_rules
             .iter()

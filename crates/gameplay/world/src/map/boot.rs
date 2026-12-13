@@ -2020,6 +2020,7 @@ pub mod tests {
                 seed: [7; 32],
                 lumberjack: false,
                 fungus: true,
+                thornfire_stage: 0,
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,

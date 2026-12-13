@@ -192,6 +192,8 @@ def build():
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.consecration_row(
         item, operand, fixed, MESSAGES, snapshot["sources"]["tainted_holy_water"]))
+    import thornfire_item_profiles
+    recipes.append(load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"])
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 
