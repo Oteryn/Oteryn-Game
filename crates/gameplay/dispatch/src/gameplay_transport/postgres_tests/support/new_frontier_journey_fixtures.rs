@@ -23,6 +23,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 pub(super) const NAME: &str = "authored-new-frontier";
 pub(super) const BAIT_RECOVERY: &str = "authored-new-frontier-bait-recovery";
 pub(super) const POLISHER_RETRY: &str = "authored-new-frontier-polisher-retry";
+pub(super) const HORIZONS: &str = "authored-new-frontier-horizons";
 const QUEST: &str = "oteryn:quest.the_new_frontier_quest";
 const TRACK: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/";
 const BOSS: &str = "oteryn:creature.shard_of_corruption";
@@ -42,6 +43,17 @@ const CONTACTS: [(&str, Position, Position); 8] = [
     ("telas", pos(33276, 31800, 6), pos(33276, 31802, 6)),
     ("king_tibianus", pos(32311, 32172, 6), pos(32311, 32173, 6)),
 ];
+// Mission 8: Ztiss's offer in the Zao prison. Mission 10: Chrak in Zao, the Ongulf report,
+// then Chemar's carpet route to Farmine and Cael's later Tomes of Knowledge.
+const HORIZON_CONTACTS: [(&str, Position, Position); 5] = [
+    ("ongulf", pos(33024, 31539, 12), pos(33024, 31538, 12)),
+    ("chrak", pos(33078, 31022, 2), pos(33078, 31023, 2)),
+    ("chemar", pos(33269, 32440, 6), pos(33269, 32441, 6)),
+    // The prison floor ends south of Ztiss; the red carpet north of him is the approach.
+    ("ztiss", pos(33170, 31231, 11), pos(33170, 31230, 11)),
+    ("cael", pos(33028, 31513, 10), pos(33028, 31514, 10)),
+];
+const TOME: u32 = 10217;
 const CITY: Position = pos(33061, 31527, 12);
 const ZAO: Position = pos(32993, 31547, 4);
 const MINE_PLATFORM: Position = pos(33055, 31527, 12);
@@ -228,6 +240,9 @@ pub(super) async fn exercise(
     a.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("Frontier capabilities")?;
+    if name == HORIZONS {
+        return horizons(owner, a, h).await;
+    }
 
     let names = CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
     let [ongulf, melfar, lazaran, humgolf, wyrdin, angus, telas, king] =
@@ -477,6 +492,175 @@ pub(super) async fn exercise(
     Ok(())
 }
 
+/// Only the Mission 9 predecessor counters use fixture privileges; every Mission 10
+/// write below passes through the real dialogue owner, session fence and track store.
+async fn seed(h: &Harness, tracks: &[(&str, i64)]) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (suffix, value) in tracks {
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
+            .bind(id(41).as_slice())
+            .bind(format!("{TRACK}{suffix}"))
+            .bind(QUEST)
+            .bind(value)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn horizons_state(
+    h: &Harness,
+    questline: i64,
+    mission09: i64,
+    mission10: i64,
+    door: i64,
+) -> TestResult {
+    assert_eq!(track(h, "questline").await?, questline);
+    assert_eq!(track(h, "mission09_1").await?, mission09);
+    assert_eq!(track(h, "mission10_1").await?, mission10);
+    assert_eq!(track(h, "mission10/magic_carpet_door").await?, door);
+    Ok(())
+}
+
+async fn horizons(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use NpcIntentDisposition::{Ok as Spoken, Rejected};
+    use oteryn_protocol_oteryn::npc_service::NpcConversationState;
+    let names = HORIZON_CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
+    let [ongulf, chrak, chemar, ztiss, cael] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        names.each_ref().map(String::as_str),
+        HORIZON_CONTACTS.map(|(_, place, _)| place),
+    )
+    .await?;
+    // Missions 6 and 7 end in the Zao prison at questline 23; Ztiss's deal closes Mission 8.
+    seed(h, &[("questline", 23)]).await?;
+    travel_to(owner, a, HORIZON_CONTACTS[3].2).await?;
+    say(
+        owner,
+        a,
+        ztiss,
+        &["hi", "guezt", "offer", "work", "yes", "yes"],
+        Spoken,
+    )
+    .await?;
+    assert_eq!(track(h, "mission08").await?, 2);
+    horizons_state(h, 24, 1, 0, 0).await?;
+    // The arena fight of Mission 9 is not driven here: seed its won state.
+    seed(h, &[("questline", 27), ("mission09_1", 2)]).await?;
+    horizons_state(h, 27, 2, 0, 0).await?;
+    let xp = experience(h).await?;
+
+    // Ongulf has nothing for questline 27; the report needs Chrak's word first.
+    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 27, 2, 0, 0).await?;
+
+    travel_to(owner, a, HORIZON_CONTACTS[1].2).await?;
+    say(owner, a, chrak, &["hi", "mission"], Spoken).await?;
+    horizons_state(h, 28, 3, 1, 0).await?;
+    say(owner, a, chrak, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 28, 3, 1, 0).await?;
+
+    travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    horizons_state(h, 29, 3, 2, 1).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    horizons_state(h, 29, 3, 2, 1).await?;
+    // The settlement report already paid the 8000 experience the source grants here.
+    assert_eq!(experience(h).await?, xp);
+
+    // The Zao carpet route opens on mission10_1 = 2.
+    travel_to(owner, a, HORIZON_CONTACTS[2].2).await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    let actor = a.runtime_actor.ok_or("player")?;
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("live session")?
+        .item_fence();
+    let mut quote = None;
+    for (offset, text) in ["hi", "zao"].into_iter().enumerate() {
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        let outcome = owner
+            .npc_talk(
+                actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: a.game_session_id,
+                    command_id: a.continuity.next_command_id + u64::try_from(offset)?,
+                    item_fence: Some(fence),
+                },
+                NpcTalkIntent {
+                    npc_actor: chemar,
+                    text: text.into(),
+                },
+            )
+            .await;
+        assert_eq!(outcome.disposition, Spoken, "{text}");
+        quote = outcome.conversation;
+    }
+    let quote = quote.ok_or("Zao carpet quote")?;
+    assert_eq!(quote.open, Some((chemar, NpcConversationState::Confirming)));
+    assert!(
+        quote
+            .lines
+            .iter()
+            .any(|line| line.ends_with("for 60 gold?")),
+        "{:?}",
+        quote.lines
+    );
+    horizons_state(h, 29, 3, 2, 1).await?;
+
+    // After the quest Cael reads the seventh Tome of Knowledge, which opens the snake head
+    // teleport. The six earlier tomes are seeded as read.
+    seed(h, &[("tomeof_knowledge", 6)]).await?;
+    carry(h, TOME).await?;
+    assert_eq!(carried(h, TOME).await?, 1);
+    travel_to(owner, a, HORIZON_CONTACTS[4].2).await?;
+    say(owner, a, cael, &["hi", "tome", "yes"], Spoken).await?;
+    assert_eq!(track(h, "tomeof_knowledge").await?, 7);
+    assert_eq!(track(h, "snake_head_teleport").await?, 1);
+    assert_eq!(carried(h, TOME).await?, 0);
+    horizons_state(h, 29, 3, 2, 1).await
+}
+
+/// Puts one item into the main backpack the way the other fixtures seed carried items.
+async fn carry(h: &Harness, item: u32) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($4,'hex')::uuid)")
+        .bind(id(201).as_slice())
+        .bind(id(42).as_slice())
+        .bind(format!("oteryn:item.tibia.i{item}"))
+        .bind(id(202).as_slice())
+        .execute(&mut *tx)
+        .await?;
+    let placed = sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) SELECT e.character_id,e.world_id,e.parent_item_instance_id,encode($2,'hex')::uuid,max(e.placement_ordinal)+1,encode($3,'hex')::uuid FROM game_item_container_entries e JOIN game_item_container_slots s ON s.item_instance_id=e.parent_item_instance_id WHERE e.character_id=encode($1,'hex')::uuid GROUP BY e.character_id,e.world_id,e.parent_item_instance_id ORDER BY count(*) DESC LIMIT 1")
+        .bind(id(41).as_slice())
+        .bind(id(201).as_slice())
+        .bind(id(202).as_slice())
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(
+        placed.rows_affected(),
+        1,
+        "the main backpack holds the carried item"
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn experience(h: &Harness) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state")
@@ -696,6 +880,34 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
             (33057, 31028, 33058, 31030),
             (33057, 31028),
             vec![object(33057, 31029, vec![8309, 2472])]
+        ),
+        crop!(
+            "region-z02-x129-y121.b3",
+            (2, 129, 121),
+            (33078, 31022, 33079, 31024),
+            (33078, 31023),
+            vec![]
+        ),
+        crop!(
+            "region-z06-x129-y126.b3",
+            (6, 129, 126),
+            (33269, 32440, 33270, 32442),
+            (33269, 32441),
+            vec![]
+        ),
+        crop!(
+            "region-z11-x129-y121.b3",
+            (11, 129, 121),
+            (33170, 31230, 33171, 31232),
+            (33170, 31230),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
+            (33028, 31513, 33029, 31515),
+            (33028, 31514),
+            vec![]
         ),
     ];
     native_scene_with_appearances(native, crops, &[], &[2772, 2773])
