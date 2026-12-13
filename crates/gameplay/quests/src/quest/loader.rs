@@ -1517,10 +1517,14 @@ mod tests {
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
             "worldchg-m31/lumberjack/clearing",
+            "worldchg-m31/spirit_grounds/arrival",
+            "worldchg-m31/spirit_grounds/return-darashia",
+            "worldchg-m31/spirit_grounds/return-ghostlands",
+            "worldchg-m31/spirit_grounds/return-vengoth",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 12);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
