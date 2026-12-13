@@ -13,6 +13,7 @@
 //!    re-check the session-independent World state: the replacement remains live and the killed
 //!    actor generation has not returned. Finish with another accepted LOGOUT.
 use super::*;
+use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
 use oteryn_dev_client::{
     DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent, WorldSpatialEntity,
 };
@@ -157,7 +158,50 @@ async fn wait_until(
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+fn rest_route(client: &DevClientSession, world: &BundleWorld) -> TestResult<Vec<TownAction>> {
+    let from = tile(client.world_spatial().actor_position)?;
+    let blocked = visible_blocking_tiles(client);
+    town_action_route_avoiding(
+        world,
+        from,
+        |at| is_logout_rest_tile(world, at),
+        true,
+        |at| !blocked.contains(&at),
+    )
+    .ok_or_else(|| "no legitimate route to a protection zone that admits logout".into())
+}
+
+fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
+    let position = |at: TilePos| {
+        VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor)).ok()
+    };
+    position(observer)
+        .zip(position(spawn))
+        .is_some_and(|(observer, spawn)| VisibilitySettings::REFERENCE.can_see(observer, spawn))
+}
+
+fn visibility_exit_step(
+    world: &BundleWorld,
+    mut at: TilePos,
+    spawn: TilePos,
+    path: &[TownAction],
+) -> Option<usize> {
+    for (index, action) in path.iter().enumerate() {
+        at = match *action {
+            TownAction::Step(direction) => destination(world, at, direction)?,
+            TownAction::OpenDoor { key, .. } => crate::map::view::placement_of(key)?.0,
+            TownAction::ChangeFloor { landing, .. } => landing,
+        };
+        if !spawn_visible(at, spawn) {
+            return Some(index);
+        }
+    }
+    None
+}
+
+async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let path = rest_route(client, world)?;
+    walk_town_actions(client, world, &path).await?;
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("logout reply={reply:?}").into());
@@ -177,41 +221,58 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     )?;
     progress.begin("admission");
     let mut client = connect_world(clients, 0xb1).await?;
-    let (spawn, target, replacement) =
-        spawn_journey(clients, progress, &mut client, world, &metadata.spawns).await?;
-
-    progress.begin("logout");
-    logout(&mut client).await?;
+    let encounter = spawn_journey(clients, progress, &mut client, world, &metadata.spawns).await;
+    if encounter.is_ok() {
+        progress.begin("logout");
+    }
+    let released = logout(&mut client, world).await;
+    if let Err(error) = &released {
+        evidence(&format!("W01B_RELEASE_GAP {error}"));
+    }
+    let (spawn, target, replacement) = encounter?;
+    released?;
     progress.pass("logout", "Accepted");
     drop(client);
+
     progress.begin("fresh-admission");
     let mut fresh = connect_world(clients, 0xb2).await?;
-    progress.begin("fresh-admission-route");
-    let path = rat_followup_route(world, tile(fresh.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) == 1
-    })
-    .ok_or("fresh admission cannot route to rat spawn")?;
-    walk_town_actions(&mut fresh, world, &path).await?;
-    progress.begin("fresh-admission-state");
-    wait_until(
-        &mut fresh,
-        tokio::time::Instant::now() + Duration::from_secs(10),
-        |client| {
-            client
-                .world_entities()
-                .is_some_and(|entities| entities.get(&replacement).is_some())
-        },
-    )
-    .await?;
-    if fresh
-        .world_entities()
-        .is_some_and(|entities| entities.get(&target).is_some())
-    {
-        return Err("killed actor generation returned after fresh admission".into());
+    let checked = async {
+        progress.begin("fresh-admission-route");
+        let path = rat_followup_route(world, tile(fresh.world_spatial().actor_position)?, |at| {
+            distance(at, spawn) == 1
+        })
+        .ok_or("fresh admission cannot route to rat spawn")?;
+        walk_town_actions(&mut fresh, world, &path).await?;
+        progress.begin("fresh-admission-state");
+        wait_until(
+            &mut fresh,
+            tokio::time::Instant::now() + Duration::from_secs(10),
+            |client| {
+                client
+                    .world_entities()
+                    .is_some_and(|entities| entities.get(&replacement).is_some())
+            },
+        )
+        .await?;
+        if fresh
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some())
+        {
+            return Err("killed actor generation returned after fresh admission".into());
+        }
+        progress.pass("fresh-admission-state", replacement);
+        TestResult::Ok(())
     }
-    progress.pass("fresh-admission-state", replacement);
-    progress.begin("final-logout");
-    logout(&mut fresh).await?;
+    .await;
+    if checked.is_ok() {
+        progress.begin("final-logout");
+    }
+    let released = logout(&mut fresh, world).await;
+    if let Err(error) = &released {
+        evidence(&format!("W01B_RELEASE_GAP {error}"));
+    }
+    checked?;
+    released?;
     progress.pass("final-logout", "Accepted");
     Ok(())
 }
@@ -342,6 +403,20 @@ async fn spawn_journey(
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
     progress.begin("nearby-refusal");
+    // Move toward the exit while the escape lanes are clear, stopping before
+    // the first step that would release the spawn from player interest.
+    let away = rest_route(client, world)?;
+    let exit_step = visibility_exit_step(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        spawn,
+        &away,
+    )
+    .ok_or("route to a protection zone never leaves spawn interest")?;
+    walk_town_actions(client, world, &away[..exit_step]).await?;
+    if !spawn_visible(tile(client.world_spatial().actor_position)?, spawn) {
+        return Err("waiting position is outside the authored spawn's interest".into());
+    }
     let blocked_until =
         tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
     verdict::Harness::global().bounded_wait(blocked_until, "bounded-observation");
@@ -368,14 +443,13 @@ async fn spawn_journey(
     progress.pass("nearby-refusal", (spawn, respawn_ms));
 
     progress.begin("leave-interest");
-    let from = tile(client.world_spatial().actor_position)?;
-    let away = rat_followup_route(world, from, |at| distance(at, spawn) >= 20)
-        .ok_or("no legitimate walking route outside spawn interest")?;
+    let away = rest_route(client, world)?;
     walk_town_actions(client, world, &away).await?;
-    progress.pass(
-        "leave-interest",
-        tile(client.world_spatial().actor_position)?,
-    );
+    let outside = tile(client.world_spatial().actor_position)?;
+    if spawn_visible(outside, spawn) {
+        return Err("retreat left the authored spawn in player interest".into());
+    }
+    progress.pass("leave-interest", outside);
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
     let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
