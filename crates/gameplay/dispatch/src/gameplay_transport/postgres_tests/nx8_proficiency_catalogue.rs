@@ -144,6 +144,25 @@ fn scenario() -> TestResult {
                 .await
                 .is_some()
         );
+        let scorcher = "oteryn:item.tibia.i21348";
+        let index = generation
+            .native_gameplay()
+            .and_then(|native| native.item_index())
+            .ok_or("active Item index")?;
+        let scorcher_offset = catalogue
+            .weapon_keys()
+            .filter(|key| index.revision(key).is_some())
+            .position(|key| key == scorcher)
+            .ok_or("scorcher browse offset")?;
+        let browse = FreshAdmissionAuthority::weapon_proficiency_browse(
+            &owner,
+            deps.actor,
+            session,
+            u32::try_from(scorcher_offset)?,
+        )
+        .await
+        .ok_or("scorcher browse page")?;
+        let browsed_scorcher = browse.rows.first().ok_or("scorcher browse row")?;
         let mut browse_names = std::collections::BTreeMap::new();
         let mut offset = 0;
         loop {
@@ -176,6 +195,7 @@ fn scenario() -> TestResult {
         let mut command_id = 1_u64;
         let mut keys = std::collections::BTreeSet::new();
         let mut saw_sword = false;
+        let mut saw_scorcher = false;
         loop {
             let protocol = oteryn_protocol_oteryn::encode_client_command(1, &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
@@ -197,6 +217,11 @@ fn scenario() -> TestResult {
             assert_eq!(page.offset, offset);
             for entry in &page.entries {
                 assert!(keys.insert(entry.weapon.clone()), "catalogue repeats a weapon");
+                if entry.weapon == scorcher {
+                    saw_scorcher = true;
+                    assert_eq!(entry.definition, browsed_scorcher.definition.get());
+                    assert_eq!(entry.name, browsed_scorcher.name, "scorcher display name");
+                }
                 if entry.definition != 0 {
                     assert_eq!(
                         Some(&entry.name),
@@ -222,6 +247,7 @@ fn scenario() -> TestResult {
             assert!(!page.entries.is_empty(), "catalogue stopped before its total");
         }
         assert!(saw_sword);
+        assert!(saw_scorcher);
         assert!(browse_names.is_empty());
         assert_eq!(keys.len(), crate::durability::character_proficiency::ProficiencyDefinitions::active_weapon_count(catalogue.as_ref()));
         eprintln!("nx8_proficiency_catalogue: executed all {offset} weapon tracks through production wire in {:?}", started.elapsed());
