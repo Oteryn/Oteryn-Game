@@ -711,7 +711,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut fresh).await
 }
 
-async fn general_stats(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
+async fn general_stats(
+    client: &mut DevClientSession,
+) -> TestResult<(oteryn_protocol_oteryn::cyclopedia_character::GeneralStats, Option<u8>)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let tab = wire::CharacterTab::GeneralStats as u8;
     let reply = client
@@ -725,7 +727,8 @@ async fn general_stats(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     if reply.status != CommandStatus::Accepted || reply.payload.first() != Some(&tab) {
         return Err(format!("GeneralStats refused: {reply:?}").into());
     }
-    Ok(reply.payload)
+    general_stats::decode_live(&reply, client.selected_capabilities())
+        .ok_or_else(|| "invalid negotiated GeneralStats reply".into())
 }
 
 async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
@@ -736,14 +739,8 @@ async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
     {
         return Err("need=served-vocation-for-separate-level-6-druid".into());
     }
-    let stats = general_stats(client).await?;
-    let vocation = stats.last().copied();
-    let level = u32::from_le_bytes(
-        stats
-            .get(9..13)
-            .ok_or("GeneralStats level missing")?
-            .try_into()?,
-    );
+    let (stats, vocation) = general_stats(client).await?;
+    let level = stats.level;
     if !["druid", "elder_druid"]
         .into_iter()
         .any(|name| wire::vocation_id(name) == vocation)
@@ -758,13 +755,8 @@ async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
-    let payload = general_stats(client).await?;
-    Ok(u64::from_le_bytes(
-        payload
-            .get(1..9)
-            .ok_or("GeneralStats XP missing")?
-            .try_into()?,
-    ))
+    let (stats, _) = general_stats(client).await?;
+    Ok(stats.experience)
 }
 
 async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -> TestResult<u64> {

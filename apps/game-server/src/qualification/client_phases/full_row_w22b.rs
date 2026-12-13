@@ -19,6 +19,7 @@
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_protocol_oteryn::{charm_progression as charm, daily_boost, prey};
 use std::collections::BTreeSet;
 
@@ -314,17 +315,13 @@ async fn stamina(client: &mut DevClientSession) -> TestResult<u16> {
     if reply.status != CommandStatus::Accepted {
         return Err(format!("stamina tab status={:?}", reply.status).into());
     }
-    decode_stamina(&reply.payload, general_stats::selected(client))
+    decode_stamina(&reply, client.selected_capabilities())
 }
 
-fn decode_stamina(payload: &[u8], vocation_selected: bool) -> TestResult<u16> {
-    use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
-    if payload.first() != Some(&(CharacterTab::GeneralStats as u8)) {
-        return Err("expected native GeneralStats reply for stamina".into());
-    }
-    general_stats::validate(payload, vocation_selected)?;
-    // The validated GeneralStats body places stamina after the seven skills.
-    Ok(u16::from_le_bytes(payload[29..31].try_into()?))
+fn decode_stamina(reply: &GatedCommandResult, selected_capabilities: &[u32]) -> TestResult<u16> {
+    let (stats, _) = general_stats::decode_live(reply, selected_capabilities)
+        .ok_or("expected negotiated GeneralStats reply for stamina")?;
+    Ok(stats.stamina_minutes)
 }
 
 async fn hunt_rat(
@@ -364,7 +361,11 @@ mod tests {
 
     #[test]
     fn review_regression_stamina_decodes_both_native_layouts() -> TestResult {
-        use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabExtension, TabView};
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+            CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1, GeneralStats, MovementSpeed, TabExtension,
+            TabView,
+        };
         let view = TabView::GeneralStats(GeneralStats {
             stamina_minutes: 840,
             last_vitals: Some((321, 123)),
@@ -375,10 +376,28 @@ mod tests {
             vocation_id: Some(1),
             ..Default::default()
         }).map_err(|_| "extended encode")?;
-        for (payload, selected) in [(legacy, false), (extended, true)] {
-            assert_eq!(decode_stamina(&payload, selected)?, 840);
-            assert!(decode_stamina(&payload, !selected).is_err());
-        }
+        let vocation = [CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1];
+        let both = [vocation[0], CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1];
+        let mut with_speed = extended.clone();
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed { current: 220, base: 220 }),
+            &mut with_speed,
+        );
+        let mut reply = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: legacy,
+        };
+        assert_eq!(decode_stamina(&reply, &[])?, 840);
+        assert!(decode_stamina(&reply, &vocation).is_err());
+        reply.payload = extended;
+        assert_eq!(decode_stamina(&reply, &vocation)?, 840);
+        assert!(decode_stamina(&reply, &[]).is_err());
+        assert!(decode_stamina(&reply, &both).is_err());
+        reply.payload = with_speed;
+        assert_eq!(decode_stamina(&reply, &both)?, 840);
+        assert!(decode_stamina(&reply, &vocation).is_err());
         Ok(())
     }
 

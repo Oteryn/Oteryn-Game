@@ -95,7 +95,7 @@ pub(super) fn route_near_placement<T: Copy>(
     Some((selected.get()?, path))
 }
 
-fn offset(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
+pub(super) fn offset(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
     Some(TilePos {
         x: at.x.checked_add_signed(dx)?,
         y: at.y.checked_add_signed(dy)?,
@@ -140,7 +140,7 @@ fn sewer_descent(world: &BundleWorld, sewer: TilePos) -> Option<(TilePos, TownAc
     Some((landing, TownAction::ChangeFloor { key, landing }))
 }
 
-fn ladder_ascent(world: &BundleWorld, ladder: TilePos) -> Option<(TilePos, TownAction)> {
+pub(super) fn ladder_ascent(world: &BundleWorld, ladder: TilePos) -> Option<(TilePos, TownAction)> {
     let key = map_object_key(world, ladder, |entry| {
         !entry.bound
             && !entry.pickupable
@@ -188,20 +188,40 @@ pub(super) async fn walk_town_actions(
     world: &BundleWorld,
     actions: &[TownAction],
 ) -> TestResult {
+    walk_town_actions_observed(client, world, actions, |_| {}).await
+}
+
+pub(super) async fn walk_town_actions_observed(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    actions: &[TownAction],
+    mut observe: impl FnMut(&oteryn_dev_client::SessionEvent),
+) -> TestResult {
     let mut steps = Vec::new();
+    let landing = |at, direction| destination(world, at, direction);
     for action in actions {
         if let TownAction::Step(direction) = *action {
             steps.push(direction);
             continue;
         }
-        walk(client, world, &steps).await?;
+        walk_with_landing_budget(client, &steps, landing, None, None, &mut observe).await?;
         steps.clear();
-        if let Some((direction, landing)) = use_town_action(client, world, *action).await? {
-            walk_with_landings(client, &[direction], |_, _| Some(landing)).await?;
+        if let Some((direction, arrival)) = use_town_action(client, world, *action).await? {
+            walk_with_landing_budget(
+                client,
+                &[direction],
+                |_, _| Some(arrival),
+                None,
+                None,
+                &mut observe,
+            )
+            .await?;
         }
-        client.take_events();
+        for event in client.take_events() {
+            observe(&event);
+        }
     }
-    walk(client, world, &steps).await
+    walk_with_landing_budget(client, &steps, landing, None, None, observe).await
 }
 
 pub(super) async fn use_town_action(
