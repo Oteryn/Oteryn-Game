@@ -376,10 +376,8 @@ pub trait CurrentFamiliarSourceOwner: source_registration::Registered {
 }
 use super::native_combat_cast::UnresolvedSpellCommit;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::domain::CharacterId;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_familiar::FamiliarStateOccurrence;
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::spell_items_abi::SpellItemTransactionRequest;
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
@@ -797,10 +795,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         familiar_login_checkout(
             login_budget,
             async || {
-                crate::gameplay_transport::character_gameplay_fence::current_once(
-                    self, session, false,
-                )
-                .await
+                use crate::durability::character_authority::CharacterAuthorityError;
+                match self
+                    .root
+                    .read_gameplay_fence_matching(self.character, session, |current| {
+                        current.session_state() == GameSessionState::Active
+                    })
+                    .await
+                {
+                    Ok(fence) => Ok(fence),
+                    Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                    Err(_) => Ok(None),
+                }
             },
             familiar_checkout_unavailable,
         )
@@ -1236,38 +1242,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<FamiliarFenceRead<CurrentCharacterGameplayFence>, DurabilityError> {
         use crate::durability::character_authority::CharacterAuthorityError;
 
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await?;
-        let row = (
-            current.session_state(),
-            current
-                .current_control_loss_epoch()
-                .map(|epoch| epoch.get()),
-            current.current_transport(),
-        );
-        if familiar_end_read(end, Some(row)) != FamiliarFenceRead::Proven(()) {
-            return Ok(FamiliarFenceRead::Mismatch);
-        }
-        let character = CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let root = self
+        let fence = self
             .root
-            .read_current_character(self.character, character)
+            .read_gameplay_fence_matching(self.character, session, move |current| {
+                let row = (
+                    current.session_state(),
+                    current
+                        .current_control_loss_epoch()
+                        .map(|epoch| epoch.get()),
+                    current.current_transport(),
+                );
+                familiar_end_read(end, Some(row)) == FamiliarFenceRead::Proven(())
+            })
             .await
             .map_err(|error| match error {
                 CharacterAuthorityError::Unavailable(error) => error,
                 _ => DurabilityError::Unavailable,
             })?;
-        Ok(FamiliarFenceRead::Proven(CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: root.revision,
-        }))
+        Ok(fence.map_or(FamiliarFenceRead::Mismatch, FamiliarFenceRead::Proven))
     }
     async fn read_familiar_equipment_speed(
         &self,
