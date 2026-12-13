@@ -110,10 +110,10 @@ fn house_guild_acl_hardening_reapplies_with_legacy_door_rows() -> TestResult {
             .iter()
             .find(|migration| migration.version == MIGRATION_VERSION)
             .ok_or("house guild ACL hardening migration is missing")?;
-        sqlx::raw_sql(&migration.sql).execute(&mut *tx).await?;
+        sqlx::raw_sql(migration.sql.clone()).execute(&mut *tx).await?;
         let installed: (String, bool) = sqlx::query_as(constraint).fetch_one(&mut *tx).await?;
         assert!(!installed.1);
-        sqlx::raw_sql(&migration.sql).execute(&mut *tx).await?;
+        sqlx::raw_sql(migration.sql.clone()).execute(&mut *tx).await?;
         let repeated: (String, bool) = sqlx::query_as(constraint).fetch_one(&mut *tx).await?;
         assert_eq!(repeated, installed);
         let list_key: String = sqlx::query_scalar(
