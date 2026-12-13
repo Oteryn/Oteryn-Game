@@ -72,8 +72,8 @@ impl CyclopediaPremiumGate for Premium<'_> {
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn cyclopedia_content(&self) -> Option<content::AdmittedArea> {
-        content::admit_entry(self.active_generation, self.movement_cells())
+    pub(super) fn cyclopedia_content(&self) -> Option<()> {
+        content::admit_world(self.active_generation, self.movement_cells())
     }
     pub(super) async fn cyclopedia_wire(
         &self,
