@@ -2189,6 +2189,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.source_boss_use_unresolved(session)
             || self.has_pending_quest_callback(session)
             || self.states.dawnport_departures.held(session)
+            || self.states.guild_stone_moves.held(session)
     }
 
     async fn prepare_quest_callback_resume(&self, admitted: &mut AdmittedSession) -> bool {

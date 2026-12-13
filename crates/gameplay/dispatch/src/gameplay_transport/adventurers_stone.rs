@@ -1,13 +1,13 @@
 //! Carried Adventurer's Stone admission and its paired Guild return.
 use super::*;
-use crate::durability::character_last_position::LastVitals;
+use crate::durability::character_last_position::{FinalLastPosition, LastVitals};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::quest_state::adventurers_stone::GuildStoneTravel;
 use crate::foundation::{CommandId, CommandRef, MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 // Crystal 201189f8 data-global/scripts/actions/adventurers_guild/adventurers_stone.lua:5-22,96.
@@ -49,18 +49,44 @@ fn tile(at: MovementLocalPosition) -> Option<TilePos> {
 }
 
 // Prevent periodic captures of the old position between the durable write and its live install.
+// A travel whose outcome is not proven keeps its record, including when the operation is
+// cancelled, until movement, capture or resume settles it (the Dawnport departure pattern).
 #[derive(Default)]
-pub(super) struct GuildStoneMoves(Mutex<HashSet<GameSessionId>>);
+pub(super) struct GuildStoneMoves {
+    moving: Mutex<HashSet<GameSessionId>>,
+    pending: Mutex<HashMap<GameSessionId, PendingStone>>,
+    #[cfg(test)]
+    pub(super) lose_outcome: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+struct PendingStone {
+    movement: StoneMove,
+    placed: FinalLastPosition,
+}
 
 impl GuildStoneMoves {
     pub(super) fn held(&self, session: GameSessionId) -> bool {
-        self.0
+        self.moving
             .lock()
-            .map_or(true, |pending| pending.contains(&session))
+            .map_or(true, |moving| moving.contains(&session))
+            || self
+                .pending
+                .lock()
+                .map_or(true, |pending| pending.contains_key(&session))
     }
 
-    fn start(&self, session: GameSessionId) -> Option<MoveHold<'_>> {
-        self.0.lock().ok()?.insert(session).then(|| MoveHold {
+    pub(super) fn forget(&self, session: GameSessionId) {
+        if let Ok(mut pending) = self.pending.lock() {
+            pending.remove(&session);
+        }
+    }
+
+    fn start(&self, session: GameSessionId, resume: bool) -> Option<MoveHold<'_>> {
+        if !resume && self.pending.lock().ok()?.contains_key(&session) {
+            return None;
+        }
+        self.moving.lock().ok()?.insert(session).then(|| MoveHold {
             moves: self,
             session,
         })
@@ -74,12 +100,13 @@ struct MoveHold<'a> {
 
 impl Drop for MoveHold<'_> {
     fn drop(&mut self) {
-        if let Ok(mut pending) = self.moves.0.lock() {
-            pending.remove(&self.session);
+        if let Ok(mut moving) = self.moves.moving.lock() {
+            moving.remove(&self.session);
         }
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct StoneMove {
     pub actor: ExactActorRef,
     pub fence: CurrentCharacterItemFence,
@@ -188,6 +215,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &crate::map::boot::BundleMap,
         movement: StoneMove,
     ) -> Option<MovementPositionSnapshot> {
+        self.run_stone_move(map, movement, None).await
+    }
+
+    /// Movement, capture and resume finish a travel whose commit outcome stayed unknown
+    /// before they can overwrite its saved landing.
+    pub(super) async fn resume_guild_stone_move(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let pending = match self.states.guild_stone_moves.pending.lock() {
+            Ok(pending) => pending.get(&session).copied(),
+            Err(_) => return false,
+        };
+        let Some(pending) = pending else {
+            return true;
+        };
+        if pending.movement.actor != actor || self.states.spell_states.lock().await.is_dead(actor) {
+            // A new actor restores the durable landing through first entry; death's respawn
+            // owns placement.
+            self.states.guild_stone_moves.forget(session);
+            return true;
+        }
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
+            return false;
+        };
+        let Some(map) = self.bundle_map() else {
+            return false;
+        };
+        let Ok((current, _)) = super::FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(session)
+            .await
+        else {
+            return false;
+        };
+        let Some(fresh) = super::item_fence_of(current) else {
+            return false;
+        };
+        // Same-session recovery may advance only the connection, as for a Dawnport departure.
+        let mut movement = pending.movement;
+        movement.fence.connection_generation = fresh.connection_generation;
+        if movement.fence != fresh {
+            return false;
+        }
+        self.run_stone_move(map, movement, Some(pending.placed))
+            .await
+            .is_some()
+    }
+
+    async fn run_stone_move(
+        &self,
+        map: &crate::map::boot::BundleMap,
+        movement: StoneMove,
+        stored: Option<FinalLastPosition>,
+    ) -> Option<MovementPositionSnapshot> {
         let StoneMove {
             actor,
             fence,
@@ -198,11 +280,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } = movement;
         let session = command.game_session_id();
         let closed = crate::map::floor::BundleDoors(&map.facts);
-        let _hold = self.states.guild_stone_moves.start(session)?;
+        let _hold = self
+            .states
+            .guild_stone_moves
+            .start(session, stored.is_some())?;
         // Travel advances the quest and Character root together. It follows the
         // same spell lane then Character revision order as other quest callbacks.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
-        let (proof, placed) = {
+        let (proof, placed, from) = {
             let (runtime, states) =
                 super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
                     .await;
@@ -216,24 +301,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
+            // A resumed travel installs from the live position; its landing is the stored one.
+            let from = match stored {
+                Some(_) => runtime.read_actor_position(actor).ok()?,
+                None => expected,
+            };
             let proof = crate::map::floor::prepare_quest_callback_teleport(
                 &runtime,
                 self.movement_cells(),
                 actor,
                 session,
-                expected,
+                from,
                 destination,
                 super::pvp_live::pz_blocked(&states, actor, session, self.owner_now()),
                 &closed,
             )
             .ok()?;
-            let mut placed = self.placed_record(&runtime, destination);
-            placed.record.vitals = state
-                .saved_vitals()
-                .and_then(|(health, mana)| LastVitals::new(health, mana));
-            placed.record.rest = Some(state.bed_rest_snapshot(self.owner_now().get()));
-            (proof, placed)
+            let placed = stored.unwrap_or_else(|| {
+                let mut placed = self.placed_record(&runtime, destination);
+                placed.record.vitals = state
+                    .saved_vitals()
+                    .and_then(|(health, mana)| LastVitals::new(health, mana));
+                placed.record.rest = Some(state.bed_rest_snapshot(self.owner_now().get()));
+                placed
+            });
+            (proof, placed, from)
         };
+        self.states
+            .guild_stone_moves
+            .pending
+            .lock()
+            .ok()?
+            .insert(session, PendingStone { movement, placed });
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let attempt = async || {
             self.root
@@ -257,10 +356,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             result
         };
+        #[cfg(test)]
+        let result = if self
+            .states
+            .guild_stone_moves
+            .lose_outcome
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            // The commit happened, but its outcome and the receipt lookup were both lost.
+            result.and(Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
         revision.observe_endgame_progression();
         if let Err(error) = result {
+            let busy = super::checkout_outcome(&error);
+            // Only a proven refusal or an unstarted checkout releases the record; an unknown
+            // outcome keeps it, so the committed landing is installed before any capture.
+            if busy.is_some() || matches!(error, crate::durability::DurabilityError::CommitRejected)
+            {
+                self.states.guild_stone_moves.forget(session);
+            }
             if matches!(travel, GuildStoneTravel::Enter { .. })
-                && let Some(busy) = super::checkout_outcome(&error)
+                && let Some(busy) = busy
             {
                 super::park_command(busy);
             }
@@ -268,8 +388,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let mut runtime = self.runtime.lock().await;
         let arrival = runtime.commit_source_step(proof).ok()?;
+        self.states.guild_stone_moves.forget(session);
         let _ = map.facts.emit_movement_effect(
-            tile(expected.position())?,
+            tile(from.position())?,
             super::character_home_town::TELEPORT_EFFECT,
         );
         let _ = map.facts.emit_movement_effect(

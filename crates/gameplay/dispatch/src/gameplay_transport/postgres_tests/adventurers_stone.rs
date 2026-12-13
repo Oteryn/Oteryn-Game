@@ -49,6 +49,7 @@ enum Case {
     Wire,
     BattleSign,
     Return,
+    LostOutcome,
 }
 
 #[test]
@@ -73,6 +74,14 @@ fn adventurers_stone_persists_landing_and_guild_exit_consumes_origin_postgres() 
         return Ok(());
     };
     on_stack(admin, "guild_stone_return", Case::Return)
+}
+
+#[test]
+fn adventurers_stone_unknown_outcome_keeps_the_landing_until_resume_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_stack(admin, "guild_stone_lost", Case::LostOutcome)
 }
 
 fn on_stack(admin: String, name: &'static str, case: Case) -> TestResult {
@@ -190,7 +199,50 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             owner.owner_now(),
         );
     }
-    if matches!(case, Case::Return) {
+    if matches!(case, Case::LostOutcome) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let carlin = MovementLocalPosition {
+            x: i32::from(CARLIN.x),
+            y: i32::from(CARLIN.y),
+            floor: 7,
+        };
+        // The Enter commit lands, then its outcome and the receipt lookup are both lost.
+        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        let use_outcome = owner
+            .use_backpack_item(
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: 1,
+                    item_fence: admitted.item_fence,
+                },
+                ItemKey::Instance(id(STONE)),
+            )
+            .await;
+        assert_ne!(use_outcome.disposition, UseDisposition::Committed);
+        assert_eq!(saved_position(&owner, current).await?, ARRIVAL);
+        assert_eq!(live_position(&owner, actor).await?, carlin);
+        assert!(
+            owner.states.guild_stone_moves.held(session),
+            "an unknown outcome keeps the capture hold"
+        );
+        assert!(owner.resume_dawnport_departure(actor, session).await);
+        assert_eq!(live_position(&owner, actor).await?, ARRIVAL);
+        assert!(!owner.states.guild_stone_moves.held(session));
+
+        // The Guild exit consumes the origin, and its outcome is lost in the same way.
+        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        let _ = owner
+            .ordinary_paced_step(actor, session, StepDirection::East, None, None)
+            .await;
+        assert_eq!(stored_origin(&h).await?, None);
+        assert_eq!(saved_position(&owner, current).await?, carlin);
+        assert_ne!(live_position(&owner, actor).await?, carlin);
+        assert!(owner.states.guild_stone_moves.held(session));
+        assert!(owner.resume_dawnport_departure(actor, session).await);
+        assert_eq!(live_position(&owner, actor).await?, carlin);
+        assert!(!owner.states.guild_stone_moves.held(session));
+    } else if matches!(case, Case::Return) {
         assert_eq!(owner.home_town(session, None).await, Some(8));
         let use_outcome = owner
             .use_backpack_item(
@@ -272,6 +324,19 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn live_position(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult<MovementLocalPosition> {
+    Ok(owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position())
 }
 
 fn wire_position(p: MovementLocalPosition) -> ActorPosition {
