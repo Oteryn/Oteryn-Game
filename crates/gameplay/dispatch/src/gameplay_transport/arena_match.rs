@@ -1063,6 +1063,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<String>()
         );
         Some(RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             command,

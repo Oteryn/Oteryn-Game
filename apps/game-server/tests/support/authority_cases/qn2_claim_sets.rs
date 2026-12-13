@@ -167,6 +167,7 @@ async fn mint_claim(
         return Err("claim command".into());
     };
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         root_charges_remaining: None,
         root_fluid_subtype: None,

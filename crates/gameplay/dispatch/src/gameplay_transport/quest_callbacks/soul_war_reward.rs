@@ -201,6 +201,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             let request = RewardClaimMintRequest {
+                cooldown_hours: None,
                 backpack_outputs: false,
                 additional_items: Vec::new(),
                 command: CommandRef::new(command.game_session_id, id),

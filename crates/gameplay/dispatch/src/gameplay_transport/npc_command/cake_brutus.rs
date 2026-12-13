@@ -134,6 +134,7 @@ pub(super) async fn apply(
     };
     let name = if category == 1 { "item" } else { "cupcake" };
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         root_charges_remaining: None,
         root_fluid_subtype: None,

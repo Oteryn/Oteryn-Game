@@ -152,6 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 let request = RewardClaimMintRequest {
                     additional_items: Vec::new(),
+                    cooldown_hours: None,
                     backpack_outputs: false,
                     command: CommandRef::new(command.game_session_id, id),
                     claim: TypedDefinitionRef {
