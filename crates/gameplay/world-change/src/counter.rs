@@ -271,7 +271,7 @@ impl CounterState {
             (CounterKind::FireFeathered, Credit::Kill(0..=1) | Credit::MissionComplete) => {}
             (CounterKind::MagesTower, Credit::Kill(0)) => add(&mut next.counts[0], 1)?,
             (CounterKind::MagesTower, Credit::Kill(1))
-                if next.stage == 1 && next.counts[0] >= 2000 =>
+                if next.stage == 1 && next.counts[0] >= MAGES_TOWER_WORLD_KILLS =>
             {
                 next.stage = 2;
                 next.counts[0] = 0;
@@ -729,6 +729,88 @@ mod tests {
             let saved = pending.at_save(kind, 1, false, &parameters, 0)?;
             assert_eq!(saved.stage, stage, "kill counts {counts:?}");
         }
+        Ok(())
+    }
+}
+
+/// Personal participation required in a projected World phase.
+#[derive(Debug, Clone, Copy)]
+pub struct PersonalPhaseGate {
+    pub kind: CounterKind,
+    pub stage: u8,
+    pub credit_lane: u8,
+    pub minimum: u64,
+    pub center: (i32, i32, i16),
+    pub radius: u32,
+    pub exit: (i32, i32, i16),
+}
+
+impl PersonalPhaseGate {
+    pub fn contains(self, (x, y, floor): (i32, i32, i16)) -> bool {
+        let (cx, cy, z) = self.center;
+        floor == z && x.abs_diff(cx) <= self.radius && y.abs_diff(cy) <= self.radius
+    }
+
+    pub fn awards_credit(self, kind: CounterKind, credit: Credit) -> bool {
+        self.kind == kind && credit == Credit::Kill(self.credit_lane)
+    }
+
+    pub fn qualifies(self, count: u64) -> bool {
+        count >= self.minimum
+    }
+}
+
+// Crystal creaturescripts_raging_mage_1.lua:17–28 and BR revision 409775.
+// The native projection uses the fixed tower arena around the boss spawn.
+pub const PERSONAL_PHASE_GATES: [PersonalPhaseGate; 1] = [PersonalPhaseGate {
+    kind: CounterKind::MagesTower,
+    stage: 2,
+    credit_lane: 0,
+    minimum: 250,
+    center: (33142, 31529, 2),
+    radius: 10,
+    exit: (33142, 31529, 3),
+}];
+
+pub const MAGES_TOWER_WORLD_KILLS: u64 = 2000;
+pub const MAGESLAYER: &str = "oteryn:achievement/mageslayer";
+pub const MAGESLAYER_GOAL: u32 = 2;
+
+impl CounterState {
+    /// The death that converts the energized mage begins the final encounter.
+    /// Crystal's Mageslayer branch applies to energized defeats before conversion.
+    pub fn mageslayer_credit(self, after: Self, credit: Credit) -> bool {
+        self.stage == 1 && after.stage == 1 && credit == Credit::Kill(1)
+    }
+}
+
+#[cfg(test)]
+mod personal_phase_tests {
+    use super::*;
+
+    #[test]
+    fn mages_tower_personal_phase_gate_and_achievement_edges() -> Result<(), CounterError> {
+        let [gate] = PERSONAL_PHASE_GATES;
+        let (x, y, floor) = gate.center;
+        assert!(gate.contains((x + 10, y - 10, floor)));
+        assert!(!gate.contains((x + 11, y, floor)));
+        assert!(!gate.contains(gate.exit));
+        assert!(gate.awards_credit(gate.kind, Credit::Kill(0)));
+        assert!(!gate.awards_credit(gate.kind, Credit::Kill(1)));
+        assert!(!gate.awards_credit(CounterKind::FireEarth, Credit::Kill(0)));
+        assert!(!gate.qualifies(0));
+        assert!(!gate.qualifies(249));
+        assert!(gate.qualifies(250));
+        let mut state = CounterState::new(gate.kind, 1, false);
+        let kill = Credit::Kill(1);
+        let parameters = Parameters::default();
+        assert!(state.mageslayer_credit(state.credit(gate.kind, kill, &parameters, 1)?, kill));
+        assert!(!state.mageslayer_credit(state, Credit::Kill(0)));
+        state.counts[0] = MAGES_TOWER_WORLD_KILLS;
+        let after = state.credit(gate.kind, kill, &parameters, 1)?;
+        assert_eq!(after.stage, gate.stage);
+        assert!(!state.mageslayer_credit(after, kill));
+        assert!(!after.mageslayer_credit(after, kill));
         Ok(())
     }
 }
