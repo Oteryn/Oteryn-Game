@@ -200,14 +200,12 @@ pub(super) async fn buy_from_lubo(
     unit_price: u64,
 ) -> TestResult<()> {
     // Crystal's Lubo sells the pick (50 gp) and five-slot presents (6 gp).
-    let shop = TilePos {
-        x: 32489,
-        y: 32119,
-        floor: -7,
-    };
-    walk_near(client, world, shop, 2).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let route = lubo_route(world, from)
+        .ok_or_else(|| format!("no authored route from {from:?} to {LUBO_SHOP:?}"))?;
+    town_actions::walk_town_actions(client, world, &route).await?;
     let target = e2ei_c::approach_vendor(client, world, "Lubo", |at| {
-        e2ei_c::near_vendor_placement(at, shop)
+        e2ei_c::near_vendor_placement(at, LUBO_SHOP)
     })
     .await?;
     for text in ["hi", "trade"] {
@@ -275,24 +273,68 @@ pub(super) async fn buy_from_lubo(
     Ok(())
 }
 
-async fn walk_near(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    target: TilePos,
-    range: u16,
-) -> TestResult<()> {
-    let here = tile(client.world_spatial().actor_position)?;
-    let path = route_avoiding(
+const LUBO_SHOP: TilePos = TilePos {
+    x: 32489,
+    y: 32119,
+    floor: -7,
+};
+
+fn lubo_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(
         world,
-        here,
-        |at| {
-            at.floor == target.floor
-                && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= range
-        },
+        from,
+        |at| e2ei_c::near_vendor_placement(at, LUBO_SHOP),
+        true,
         |at| route_available(at) && at != WOLF_BLOCKED_LANDING,
     )
-    .ok_or_else(|| format!("no ordinary route from {here:?} to {target:?}"))?;
-    walk(client, world, &path).await
+}
+
+#[test]
+fn qualification_e2ef3_lubo_route_reaches_the_served_shop() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| check_lubo_route().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Lubo route check panicked")??;
+    Ok(())
+}
+
+#[cfg(test)]
+fn check_lubo_route() -> TestResult {
+    let (world, metadata, _) = super::super::compiled_town_bundle()?;
+    let from = TilePos {
+        y: TOWN.y - 1,
+        ..TOWN
+    };
+    let path =
+        lubo_route(&world, from).ok_or("Lubo is unreachable from the saved town position")?;
+    let landing = path
+        .into_iter()
+        .try_fold(from, |at, action| match action {
+            TownAction::Step(direction) => destination(&world, at, direction),
+            TownAction::OpenDoor { key, .. } => {
+                crate::map::view::placement_of(key).map(|(at, _)| at)
+            }
+            TownAction::ChangeFloor { landing, .. } => Some(landing),
+        })
+        .ok_or("Lubo route crosses a missing landing")?;
+    let lubo = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.lubo")
+        .ok_or("town bundle has no Lubo placement")?;
+    assert!(lubo.placements.iter().any(|placed| {
+        e2ei_c::near_vendor_placement(
+            landing,
+            TilePos {
+                x: placed.x,
+                y: placed.y,
+                floor: placed.floor,
+            },
+        )
+    }));
+    Ok(())
 }
 
 async fn wait<T>(
