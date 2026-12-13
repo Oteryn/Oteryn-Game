@@ -315,7 +315,7 @@ pub(super) fn frame(
         (TitleButton::Close(widget), "widget-close"),
     ] {
         let slot = art::fixed(commands, &skins.font, key, Vec2::splat(12.));
-        commands.entity(slot).try_insert((button, Button));
+        commands.entity(slot).insert((button, Button));
         commands.entity(bar).add_child(slot);
     }
     let body = commands
@@ -376,7 +376,7 @@ pub(super) fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Enti
         let slot = art::fixed(commands, &skins.font, key, ARROW);
         commands
             .entity(slot)
-            .try_insert((SidebarArrow { side, add }, Button));
+            .insert((SidebarArrow { side, add }, Button));
         commands.entity(strip).add_child(slot);
     }
     strip

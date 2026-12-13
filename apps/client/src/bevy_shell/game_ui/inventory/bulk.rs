@@ -525,7 +525,7 @@ fn button(
     if matches!(destination, Destination::Open(_)) {
         commands
             .entity(button)
-            .try_insert(Name::new("inventory.bulk.destination"));
+            .insert(Name::new("inventory.bulk.destination"));
     }
     let caption = commands
         .spawn(source::button_caption(caption, skins.font.clone()))
@@ -611,10 +611,7 @@ mod tests {
                 command_id,
                 server_sequence: command_id,
                 status,
-                payload: reply
-                    .encode()
-                    .ok_or(SessionError::SessionUnusable)?
-                    .to_vec(),
+                payload: reply.encode().to_vec(),
             })
         }
 

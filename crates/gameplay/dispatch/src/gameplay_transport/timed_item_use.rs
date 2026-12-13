@@ -43,16 +43,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(Some(super::connection::UseOutcome::rejected()));
         }
         if !matches!(replay, Ok(Some(_))) {
-            let inventory = self
+            let backpack = self
                 .root
-                .read_item_use_inventory(self.character, self.holder, fence)
+                .read_character_backpack(self.character, fence.character_id)
                 .await
-                .ok()?;
-            let definition = &inventory
-                .backpack
+                .ok()??;
+            let definition = &backpack
+                .entries
                 .iter()
-                .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
                 .find(|entry| entry.item.item_instance_id == id)?
                 .item
                 .definition;

@@ -357,7 +357,7 @@ fn navigation_controls(
         .id();
     commands.entity(panel).add_child(buttons);
     let float = art::fixed(commands, &skins.font, "minimap-float", Vec2::splat(20.));
-    commands.entity(float).try_insert((
+    commands.entity(float).insert((
         Name::new("Minimap float"),
         bevy::ui_widgets::Button,
         super::hud_panes::float::FloatToggle(super::hud_panes::float::MINIMAP),
@@ -382,13 +382,13 @@ fn navigation_controls(
         let button = art::fixed(commands, &skins.font, key, Vec2::splat(20.));
         commands
             .entity(button)
-            .try_insert(bevy::ui_widgets::Button)
+            .insert(bevy::ui_widgets::Button)
             .observe(navigate);
         match action {
             Some(action) => commands
                 .entity(button)
-                .try_insert(NavigationControl { generation, action }),
-            None => commands.entity(button).try_insert(FullMap(generation)),
+                .insert(NavigationControl { generation, action }),
+            None => commands.entity(button).insert(FullMap(generation)),
         };
         commands.entity(buttons).add_child(button);
     }

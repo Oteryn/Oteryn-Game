@@ -562,7 +562,7 @@ fn button(
         .observe(activate)
         .id();
     if matches!(control.kind, Kind::Select(_)) {
-        commands.entity(entity).try_insert(Node {
+        commands.entity(entity).insert(Node {
             width: percent(100.),
             min_height: px(24.),
             border: UiRect::all(px(1.)),
@@ -573,7 +573,7 @@ fn button(
         });
     }
     if disabled {
-        commands.entity(entity).try_insert(InteractionDisabled);
+        commands.entity(entity).insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))

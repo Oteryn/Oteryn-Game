@@ -166,13 +166,13 @@ pub(super) fn render(
             if choice == tab { 200. } else { 140. },
         );
         if choice == tab {
-            commands.entity(button).try_insert(Checked);
+            commands.entity(button).insert(Checked);
         }
     }
     if tab == Tab::Titles {
         commands
             .entity(content)
-            .try_insert(super::super::feature_forms::TitlesHost);
+            .insert(super::super::feature_forms::TitlesHost);
         button(commands, skin, body, control, tr!("Close"), false);
         return body;
     }
@@ -281,7 +281,7 @@ pub(super) fn render(
         commands.entity(content).add_child(filters);
         if let Some((search, _)) = holdings_editor {
             if !panel.holdings_selected || panel.target.is_some() {
-                commands.entity(search).try_insert(InteractionDisabled);
+                commands.entity(search).insert(InteractionDisabled);
             } else {
                 commands.entity(search).remove::<InteractionDisabled>();
             }
@@ -317,7 +317,7 @@ pub(super) fn render(
                 !panel.holdings_selected || panel.target.is_some(),
             );
             if holdings_editor.and_then(|(_, selected)| selected) == location {
-                commands.entity(choice).try_insert(Checked);
+                commands.entity(choice).insert(Checked);
             }
         }
         if let Some(page) = &panel.items.page {
@@ -402,7 +402,7 @@ pub(super) fn render(
                     panel.gallery.page.is_none(),
                 );
                 if panel.gallery.outfit_source == source {
-                    commands.entity(choice).try_insert(Checked);
+                    commands.entity(choice).insert(Checked);
                 }
             }
         }
@@ -615,7 +615,7 @@ fn achievement_controls(
         let entity = plain_button(commands, skin, controls, label, !panel.selected, 140.);
         commands
             .entity(entity)
-            .try_insert(AchievementControl {
+            .insert(AchievementControl {
                 window: control,
                 intent: Intent::AchievementPage {
                     completion: mode,
@@ -624,7 +624,7 @@ fn achievement_controls(
             })
             .observe(activate_achievement);
         if mode == completion {
-            commands.entity(entity).try_insert(Checked);
+            commands.entity(entity).insert(Checked);
         }
     }
     if let Some(page) = &panel.achievements.page {
@@ -642,7 +642,7 @@ fn achievement_controls(
             if let Some(page) = page {
                 commands
                     .entity(entity)
-                    .try_insert(AchievementControl {
+                    .insert(AchievementControl {
                         window: control,
                         intent: Intent::AchievementPage { completion, page },
                     })
@@ -694,10 +694,7 @@ fn sized_button(
     width: f32,
 ) -> Entity {
     let button = plain_button(commands, skin, parent, label, disabled, width);
-    commands
-        .entity(button)
-        .try_insert(control)
-        .observe(activate);
+    commands.entity(button).insert(control).observe(activate);
     button
 }
 
@@ -713,7 +710,7 @@ fn plain_button(
         .spawn(source::button(skin.buttons.clone(), width))
         .id();
     if disabled {
-        commands.entity(button).try_insert(InteractionDisabled);
+        commands.entity(button).insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))
@@ -770,7 +767,7 @@ fn badge_filters(
             88.,
         );
         if filter == panel.badge_filter {
-            commands.entity(button).try_insert(Checked);
+            commands.entity(button).insert(Checked);
         }
     }
 }

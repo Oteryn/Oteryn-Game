@@ -52,7 +52,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_, '_, '_>,admitted:A
     reconcile_coin_market(&coin,coins).await;
     let op=uuid(&r.operation);
     coin.detail(op).await.ok()?
-   }else if result["operation"].is_string(){coin.detail(uuid(&r.operation)).await.ok()?}else{result}
+   }else{result}
   }
   7=>match coins.execute(&PlatformRequest::History{account,cursor:r.cursor}).await {
    Ok(Reply::History(h))=>json!({"result":"ok","history":h.entries.into_iter().map(|e|json!({"entry":e.entry_id,"operation":e.operation_id,"kind":e.kind,"coin_class":e.coin_class,"available_delta":e.available_delta,"reserved_delta":e.reserved_delta,"occurred_at":e.occurred_at})).collect::<Vec<_>>(),"next_cursor":h.next_cursor}),

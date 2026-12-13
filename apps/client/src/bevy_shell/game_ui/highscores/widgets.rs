@@ -62,7 +62,7 @@ pub(super) fn body(
         .id();
     commands.entity(frame).add_child(root);
     let choices = row(commands, root);
-    commands.entity(choices).try_insert((
+    commands.entity(choices).insert((
         ScrollArea,
         Node {
             width: percent(100.),
@@ -292,7 +292,7 @@ pub(super) fn body(
         }
     }
     let updated = label(commands, skin, root, &updated_text(panel, now));
-    commands.entity(updated).try_insert(Updated);
+    commands.entity(updated).insert(Updated);
     if let Some(feedback) = feedback.or(panel.feedback.as_deref()) {
         label(commands, skin, root, feedback);
     }
@@ -376,7 +376,7 @@ fn cells(
     for (value, width) in values.into_iter().zip([55., 180., 150., 340., 75., 200.]) {
         let cell = commands
             .spawn(source::text(value, source::font(font.clone(), false)))
-            .try_insert((
+            .insert((
                 TextColor(color),
                 Node {
                     width: px(width),
@@ -427,12 +427,12 @@ fn button(
     if enabled {
         commands
             .entity(entity)
-            .try_insert(Action { kind, ..action })
+            .insert(Action { kind, ..action })
             .observe(activate);
     } else {
         commands
             .entity(entity)
-            .try_insert(bevy::ui::InteractionDisabled);
+            .insert(bevy::ui::InteractionDisabled);
     }
     let text = commands
         .spawn(source::button_caption(caption, skin.font.clone()))

@@ -246,7 +246,9 @@ fn slot_timer<'a>(
             (entry.cast_index, entry.cooldown_groups.as_slice())
         }
         Some(BarAction::Use { definition, .. }) => {
-            let entry = item_actions::rune_entry(mailbox, *definition)?;
+            let entry = entries
+                .iter()
+                .find(|entry| entry.rune_item == Some(definition.get()))?;
             (entry.cast_index, entry.cooldown_groups.as_slice())
         }
         Some(action @ BarAction::Text { .. }) => {
@@ -426,7 +428,7 @@ impl crate::play::PlayLink {
             else {
                 continue;
             };
-            if let Some(source_id) = mailbox
+            if let Some(definition) = mailbox
                 .spell_catalog
                 .catalog
                 .entries()
@@ -436,8 +438,7 @@ impl crate::play::PlayLink {
             {
                 label.push_str(&format!(
                     "\nVisible: {}",
-                    crate::play::PreferenceStore::item_definition_ref(source_id)
-                        .and_then(|definition| amount::visible_count(&mailbox, definition))
+                    amount::visible_count(&mailbox, definition)
                         .map_or_else(|| "?".into(), |count| count.to_string())
                 ));
             }

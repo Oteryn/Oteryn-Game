@@ -45,7 +45,7 @@ pub(super) fn build(
             );
             commands
                 .entity(button)
-                .try_insert(Move { index, down })
+                .insert(Move { index, down })
                 .observe(shift);
         }
     }

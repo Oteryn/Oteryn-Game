@@ -45,22 +45,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         shutdown: &CancellationToken,
     ) -> (&'static str, RespawnExit) {
-        // The boost enriches kills. A refused draw must leave the spawn owner runnable.
-        if stopping_first(
-            self.root
-                .with_background_operation(self.initialize_daily_boost()),
-            shutdown,
-        )
-        .await
-        .is_none()
-        {
-            return ("unknown", RespawnExit::Shutdown);
-        }
-
+        // A busy durability holder is transient; never stop the world's existing spawn loop.
         loop {
             let Some(initialized) = stopping_first(
-                self.root
-                    .with_background_operation(self.initialize_cyclopedia_respawn()),
+                self.root.with_background_operation(async {
+                    self.initialize_daily_boost().await?;
+                    self.initialize_cyclopedia_respawn().await
+                }),
                 shutdown,
             )
             .await

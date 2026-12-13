@@ -127,9 +127,9 @@ fn restore_scroll(
     }
     commands
         .entity(event.entity)
-        .try_insert(ScrollScope(generation));
+        .insert(ScrollScope(generation));
     if let Some(position) = memory.positions.get(key).cloned() {
-        commands.entity(event.entity).try_insert(position);
+        commands.entity(event.entity).insert(position);
     }
 }
 
@@ -222,7 +222,7 @@ fn tool_button(
         .observe(tool_activate)
         .id();
     if !enabled {
-        commands.entity(entity).try_insert(InteractionDisabled);
+        commands.entity(entity).insert(InteractionDisabled);
     }
     if let ToolAction::ManualSort { checked } | ToolAction::NestedSort { checked } = action {
         let indicator = commands
@@ -375,10 +375,7 @@ fn tool_activate(
                 descending,
                 recursive,
             };
-            let Some(bytes) = request.encode() else {
-                return;
-            };
-            for (index, value) in bytes.into_iter().enumerate() {
+            for (index, value) in request.encode().into_iter().enumerate() {
                 play.link.container_sort_edit(index, value.to_string());
             }
             play.link

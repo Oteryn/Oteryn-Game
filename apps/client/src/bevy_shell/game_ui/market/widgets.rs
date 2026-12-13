@@ -78,7 +78,7 @@ pub(super) fn render(
     let categories = scroll(commands, left, px(137.), 0);
     commands
         .entity(categories)
-        .try_insert(Name::new("market.categories"));
+        .insert(Name::new("market.categories"));
     button(
         commands,
         skin,
@@ -358,9 +358,7 @@ pub(super) fn render(
     }
     // Tibia Global's bottom row: 75px buttons, Close last.
     let footer = row(commands, root);
-    commands
-        .entity(footer)
-        .try_insert(Name::new("market.footer"));
+    commands.entity(footer).insert(Name::new("market.footer"));
     for (kind, title) in [
         (Kind::Browse, "Offers"),
         (Kind::Statistics, "Details"),
@@ -395,7 +393,7 @@ fn table_row(commands: &mut Commands, skin: &Skins, parent: Entity, cells: [Stri
         let fill = index == 0;
         let cell = commands
             .spawn(source::text(value, source::font(skin.font.clone(), false)))
-            .try_insert((
+            .insert((
                 TextLayout::no_wrap(),
                 crate::bevy_shell::ui::window_layout::Scaled {
                     width: Some(width),
@@ -433,7 +431,7 @@ fn category_button(
             },
             Name::new("market.category"),
         ))
-        .try_insert(Node {
+        .insert(Node {
             width: px(140.),
             min_height: px(22.),
             flex_shrink: 0.,
@@ -524,7 +522,7 @@ pub(super) fn scroll(commands: &mut Commands, parent: Entity, height: Val, role:
 pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .try_insert((
+        .insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -562,7 +560,7 @@ pub(super) fn button(
                 _ => "market.action",
             }),
         ))
-        .try_insert(Node {
+        .insert(Node {
             width: px(width),
             max_width: percent(100.),
             min_height: px(22.),
@@ -577,7 +575,7 @@ pub(super) fn button(
         .id();
     let text = commands
         .spawn(source::button_caption(value, skin.font.clone()))
-        .try_insert((
+        .insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

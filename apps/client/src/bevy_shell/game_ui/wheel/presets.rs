@@ -45,7 +45,7 @@ pub(super) fn render(
         );
         commands
             .entity(entity)
-            .try_insert(Action { key, index })
+            .insert(Action { key, index })
             .observe(activate);
     }
     widgets::label(

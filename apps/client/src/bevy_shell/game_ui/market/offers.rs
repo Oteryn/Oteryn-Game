@@ -390,7 +390,7 @@ fn validate(
         if enabled && disabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         } else if !enabled && !disabled {
-            commands.entity(entity).try_insert(InteractionDisabled);
+            commands.entity(entity).insert(InteractionDisabled);
         }
     }
 }
@@ -444,7 +444,7 @@ fn sync_anonymity(
     let enabled = anonymity.value(owner.generation());
     for (entity, control) in &controls {
         if enabled && control.0.generation == owner.generation() {
-            commands.entity(entity).try_insert(bevy::ui::Checked);
+            commands.entity(entity).insert(bevy::ui::Checked);
         } else {
             commands.entity(entity).remove::<bevy::ui::Checked>();
         }

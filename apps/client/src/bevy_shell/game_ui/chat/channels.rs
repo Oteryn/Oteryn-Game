@@ -61,7 +61,7 @@ pub(super) fn setup(commands: &mut Commands, root: Entity, skins: &Skins) {
         })
         .id();
     let input = widgets::text_input(commands, skins, Field::Recipient, 120);
-    commands.entity(input).try_insert(Node {
+    commands.entity(input).insert(Node {
         flex_grow: 1.,
         min_width: px(0.),
         height: px(23.),

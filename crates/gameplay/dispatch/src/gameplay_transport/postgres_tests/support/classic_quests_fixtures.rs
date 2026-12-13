@@ -101,26 +101,7 @@ async fn install_offsets<const N: usize>(
     positions: Option<[Position; N]>,
     offset: impl Fn(i32) -> (i32, i32),
 ) -> TestResult<[EntityRef; N]> {
-    install_npcs(
-        owner,
-        admitted,
-        &keys,
-        positions.as_ref().map(|positions| positions.as_slice()),
-        offset,
-    )
-    .await?
-    .try_into()
-    .map_err(|_| "exact NPC refs".into())
-}
-
-pub(super) async fn install_npcs(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-    keys: &[&str],
-    positions: Option<&[Position]>,
-    offset: impl Fn(i32) -> (i32, i32),
-) -> TestResult<Vec<EntityRef>> {
-    prepare_npc_service(owner, admitted, keys).await?;
+    prepare_npc_service(owner, admitted, &keys).await?;
     let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let at = runtime
@@ -128,8 +109,7 @@ pub(super) async fn install_npcs(
         .map_err(debug)?
         .position();
     let placements = keys
-        .iter()
-        .copied()
+        .into_iter()
         .enumerate()
         .map(|(i, key)| {
             let p = if let Some(positions) = positions.as_ref() {
@@ -193,9 +173,7 @@ pub(super) async fn install_published<const N: usize>(
         .collect::<TestResult<Vec<_>>>()?;
     prepare_npc_service(owner, admitted, &keys).await?;
     let mut runtime = owner.runtime.lock().await;
-    place_npcs(&mut runtime, &keys, placements)?
-        .try_into()
-        .map_err(|_| "exact NPC refs".into())
+    place_npcs(&mut runtime, keys, placements)
 }
 
 async fn prepare_npc_service(
@@ -258,11 +236,11 @@ async fn prepare_npc_service(
     Ok(())
 }
 
-fn place_npcs(
+fn place_npcs<const N: usize>(
     runtime: &mut crate::foundation::ChannelRuntimeV1,
-    keys: &[&str],
+    keys: [&str; N],
     mut placements: Vec<NpcPlacements>,
-) -> TestResult<Vec<EntityRef>> {
+) -> TestResult<[EntityRef; N]> {
     placements.sort_by(|left, right| left.key.cmp(&right.key));
     runtime
         .place_npcs(&NpcPlacementTable { npcs: placements }, |_| true, true)
@@ -275,7 +253,7 @@ fn place_npcs(
                 .npcs
                 .into_iter()
                 .find_map(|npc| {
-                    (runtime.npc_key(npc.actor) == Some(*key)).then_some(EntityRef {
+                    (runtime.npc_key(npc.actor) == Some(key)).then_some(EntityRef {
                         identity: npc.actor.placement_identity(),
                         generation: npc.generation,
                     })
@@ -283,7 +261,7 @@ fn place_npcs(
                 .ok_or("placed source NPC")?,
         );
     }
-    Ok(found)
+    found.try_into().map_err(|_| "exact NPC refs".into())
 }
 
 pub(super) async fn talk(

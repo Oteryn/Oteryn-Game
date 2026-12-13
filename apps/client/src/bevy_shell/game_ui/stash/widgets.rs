@@ -202,7 +202,7 @@ pub(super) fn build(
                 .carried_menu
                 .is_some_and(|(selected, _)| selected == row)
             {
-                commands.entity(entity).try_insert(Checked);
+                commands.entity(entity).insert(Checked);
             }
         }
         if let Some((_, container)) = state.carried_menu {
@@ -282,7 +282,7 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).observe(open_row_menu).try_insert((
+            commands.entity(entity).observe(open_row_menu).insert((
                 Row(row.handle),
                 TabIndex(0),
                 bevy::picking::hover::Hovered::default(),
@@ -394,12 +394,12 @@ fn supply_controls(
             enabled,
         );
         if checked {
-            commands.entity(entity).try_insert(Checked);
+            commands.entity(entity).insert(Checked);
         }
     }
 
     let menu = line(commands, root);
-    commands.entity(menu).try_insert((
+    commands.entity(menu).insert((
         SupplyMenu,
         Node {
             display: Display::None,
@@ -456,11 +456,11 @@ fn button(
         },
     ));
     if !enabled {
-        entity.try_insert(InteractionDisabled);
+        entity.insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
     if matches!(kind, Kind::Row(_)) {
-        commands.entity(entity).try_insert(Node {
+        commands.entity(entity).insert(Node {
             width: percent(100.),
             min_height: px(28.),
             height: Val::Auto,
@@ -474,7 +474,7 @@ fn button(
         .spawn(source::button_caption(caption, skins.font.clone()))
         .id();
     if matches!(kind, Kind::Row(_)) {
-        commands.entity(text).try_insert(Node {
+        commands.entity(text).insert(Node {
             max_width: percent(100.),
             flex_shrink: 1.,
             ..default()

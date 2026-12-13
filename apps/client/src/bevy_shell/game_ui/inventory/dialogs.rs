@@ -134,13 +134,10 @@ pub(super) fn context(
         .add_children(&[opened.scrim, opened.root]);
     commands
         .entity(opened.scrim)
-        .try_insert(MenuScrim)
+        .insert(MenuScrim)
         .observe(dismiss_menu);
     for (entity, (_, control)) in opened.entries.iter().zip(entries) {
-        commands
-            .entity(*entity)
-            .try_insert(control)
-            .observe(activate);
+        commands.entity(*entity).insert(control).observe(activate);
     }
 }
 #[derive(Component)]

@@ -35,7 +35,7 @@ pub(super) fn spawn(
         .observe(keyboard)
         .id();
     if disabled {
-        commands.entity(entry).try_insert(InteractionDisabled);
+        commands.entity(entry).insert(InteractionDisabled);
     }
     let target = panel
         .combat

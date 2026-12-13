@@ -70,7 +70,7 @@ pub(super) fn build(
         ))
         .id();
     if panel.pending || !panel.selected {
-        commands.entity(search).try_insert(InteractionDisabled);
+        commands.entity(search).insert(InteractionDisabled);
     }
     commands.entity(window).add_child(search);
     label(
@@ -302,7 +302,7 @@ fn button(
         .observe(activate)
         .id();
     if disabled {
-        commands.entity(button).try_insert(InteractionDisabled);
+        commands.entity(button).insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(caption, skin.font.clone()))

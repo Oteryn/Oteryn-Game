@@ -31,7 +31,7 @@ pub(super) fn build(
         );
         commands
             .entity(button)
-            .try_insert(Choice(language))
+            .insert(Choice(language))
             .observe(select);
     }
 }

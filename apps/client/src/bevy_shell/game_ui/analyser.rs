@@ -477,14 +477,14 @@ fn project(
             play.link.charm_race_names_request();
             commands
                 .entity(caption)
-                .try_insert(Text::new(if panel.loot_only_tracked {
+                .insert(Text::new(if panel.loot_only_tracked {
                     "Show all drops"
                 } else {
                     "Show tracked only"
                 }));
         }
         if window.text != text {
-            commands.entity(window.report).try_insert(Text::new(&text));
+            commands.entity(window.report).insert(Text::new(&text));
             window.text = text;
         }
     }

@@ -354,7 +354,7 @@ pub(super) fn spawn_local_marker(
             ChildOf(row),
             source::text(label, source::font(skins.font.clone(), false)),
         ))
-        .try_insert(TextColor(color));
+        .insert(TextColor(color));
 }
 
 #[cfg(test)]

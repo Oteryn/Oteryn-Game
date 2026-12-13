@@ -233,13 +233,13 @@ impl Widgets<'_, '_, '_> {
             },
         ));
         if !enabled {
-            button.try_insert(InteractionDisabled);
+            button.insert(InteractionDisabled);
         }
         if matches!(
             kind,
             Kind::Request(Intent::Withdraw(_) | Intent::Deposit(_))
         ) {
-            button.try_insert(Node {
+            button.insert(Node {
                 width: percent(100.),
                 min_height: px(26.),
                 height: Val::Auto,

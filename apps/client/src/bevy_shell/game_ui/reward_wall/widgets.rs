@@ -144,14 +144,14 @@ pub(super) fn build(
             .enumerate()
         {
             let cell = row(commands, body);
-            commands.entity(cell).try_insert(DayCell);
+            commands.entity(cell).insert(DayCell);
             let today = panel
                 .wall
                 .is_some_and(|wall| usize::from(cycle_day(wall.lane_day)) == index + 1);
             if today {
                 commands
                     .entity(cell)
-                    .try_insert(BackgroundColor(Color::srgb_u8(65, 65, 45)));
+                    .insert(BackgroundColor(Color::srgb_u8(65, 65, 45)));
             }
             label(
                 commands,
@@ -396,7 +396,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .try_insert((
+        .insert((
             TextLayout::default(),
             Node {
                 flex_basis: px(0.),
@@ -426,7 +426,7 @@ fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).try_insert(InteractionDisabled);
+        commands.entity(entity).insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(text, skin.font.clone()))

@@ -27,7 +27,7 @@ pub(super) fn attach(
     {
         commands
             .entity(entity)
-            .try_insert((
+            .insert((
                 DeliveryMarket {
                     generation: state.generation,
                     revision: state.revision,

@@ -335,7 +335,7 @@ fn track_toggles(
         if !tracking.ready || entry.kills == 0 {
             commands
                 .entity(button)
-                .try_insert(bevy::ui::InteractionDisabled);
+                .insert(bevy::ui::InteractionDisabled);
         }
         let caption = commands
             .spawn((

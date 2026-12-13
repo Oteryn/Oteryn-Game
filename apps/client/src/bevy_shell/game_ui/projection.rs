@@ -168,7 +168,7 @@ pub(super) fn item_appearances(
             }
             commands
                 .entity(entity)
-                .try_insert(Name::new(format!("Item appearance {appearance_id}")));
+                .insert(Name::new(format!("Item appearance {appearance_id}")));
         } else {
             let label = commands
                 .spawn((
@@ -183,7 +183,7 @@ pub(super) fn item_appearances(
                 .id();
             commands
                 .entity(entity)
-                .try_insert(Name::new(format!("Appearance unavailable, {count} items")))
+                .insert(Name::new(format!("Appearance unavailable, {count} items")))
                 .add_child(label);
         }
         if artwork.show_count && count > 1 {
@@ -234,7 +234,7 @@ pub(super) fn item_appearances(
                 commands.entity(entity).add_child(decoration);
             }
         }
-        commands.entity(entity).try_insert(next);
+        commands.entity(entity).insert(next);
     }
 }
 

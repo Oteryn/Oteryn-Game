@@ -56,16 +56,16 @@ struct Button {
 impl Button {
     fn project(&self, commands: &mut Commands, key: Key, kind: Kind, value: &str, enabled: bool) {
         let mut entity = commands.entity(self.entity);
-        entity.try_insert((
+        entity.insert((
             Control { key, kind },
             Name::new(format!("Team Finder: {value}")),
         ));
         if enabled {
             entity.remove::<InteractionDisabled>();
         } else {
-            entity.try_insert(InteractionDisabled);
+            entity.insert(InteractionDisabled);
         }
-        commands.entity(self.text).try_insert(Text::new(value));
+        commands.entity(self.text).insert(Text::new(value));
     }
 }
 
@@ -300,9 +300,7 @@ impl Page {
                 }
             };
             if self.listing_handles != handles {
-                commands
-                    .entity(self.list)
-                    .try_insert(ScrollPosition::default());
+                commands.entity(self.list).insert(ScrollPosition::default());
                 self.listing_handles = handles;
             }
         }
@@ -325,11 +323,11 @@ impl Page {
         } else {
             ""
         };
-        commands.entity(self.status).try_insert(Text::new(status));
+        commands.entity(self.status).insert(Text::new(status));
         visibility(commands, self.status, !status.is_empty());
         commands
             .entity(self.feedback)
-            .try_insert(Text::new(panel.feedback.clone()));
+            .insert(Text::new(panel.feedback.clone()));
 
         // Grow with the page, then reuse the same row controls for later replies.
         while self.rows.len() < names.len() {
@@ -522,7 +520,7 @@ impl Widgets {
         }
         commands
             .entity(self.leader_feedback)
-            .try_insert(Text::new(leader.feedback.clone()));
+            .insert(Text::new(leader.feedback.clone()));
 
         self.close
             .project(commands, key, Kind::Close, tr!("Close"), true);

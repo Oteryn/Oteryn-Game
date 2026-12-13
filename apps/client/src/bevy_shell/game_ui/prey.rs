@@ -434,7 +434,7 @@ fn button(
         .observe(activate)
         .id();
     if disabled {
-        commands.entity(child).try_insert(InteractionDisabled);
+        commands.entity(child).insert(InteractionDisabled);
     }
     label(commands, skin, child, text);
     commands.entity(parent).add_child(child);

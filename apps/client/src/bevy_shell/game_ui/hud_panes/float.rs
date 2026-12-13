@@ -150,7 +150,7 @@ pub(super) fn project(
             if locked && draggable.contains(root) {
                 commands.entity(root).remove::<DraggableDialog>();
             } else if !locked && !draggable.contains(root) {
-                commands.entity(root).try_insert(DraggableDialog);
+                commands.entity(root).insert(DraggableDialog);
             }
         }
         let parent = parents.get(content).ok().map(ChildOf::parent);
@@ -170,11 +170,11 @@ pub(super) fn project(
         }
         if wanted && parent != Some(root) {
             moved = true;
-            commands.entity(content).try_insert(ChildOf(root));
+            commands.entity(content).insert(ChildOf(root));
             if let Some((region, None)) = region
                 && let Ok(mut node) = nodes.get_mut(content)
             {
-                commands.entity(content).try_insert(Docked {
+                commands.entity(content).insert(Docked {
                     flex_grow: node.flex_grow,
                     flex_shrink: node.flex_shrink,
                     max_height: node.max_height,

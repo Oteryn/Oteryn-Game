@@ -19,13 +19,13 @@ pub struct Request {
     pub recursive: bool,
 }
 impl Request {
-    pub fn encode(self) -> Option<[u8; 4]> {
-        (self.view <= 15).then_some([
+    pub fn encode(self) -> [u8; 4] {
+        [
             self.view,
             self.key as u8,
             u8::from(self.descending),
             u8::from(self.recursive),
-        ])
+        ]
     }
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let [view @ 0..=15, key, descending @ 0..=1, recursive @ 0..=1] = *bytes else {
@@ -49,7 +49,7 @@ impl Request {
 mod tests {
     use super::*;
     #[test]
-    fn container_sort_canonical_wire() -> Result<(), &'static str> {
+    fn container_sort_canonical_wire() {
         for key in [
             SortKey::Name,
             SortKey::Weight,
@@ -64,10 +64,7 @@ mod tests {
                         descending,
                         recursive,
                     };
-                    assert_eq!(
-                        Request::decode(&request.encode().ok_or("valid sort request")?),
-                        Some(request)
-                    );
+                    assert_eq!(Request::decode(&request.encode()), Some(request));
                 }
             }
         }
@@ -82,6 +79,5 @@ mod tests {
         ] {
             assert_eq!(Request::decode(bytes), None);
         }
-        Ok(())
     }
 }

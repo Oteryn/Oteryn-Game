@@ -286,13 +286,7 @@ async fn managed_preview(link: &PlayLink, peer: &mut DuplexStream) -> Result<(),
             recursive: false
         })
     );
-    accept(
-        peer,
-        42,
-        command.command_id,
-        &Reply::Preview(3).encode().ok_or("valid preview reply")?,
-    )
-    .await?;
+    accept(peer, 42, command.command_id, &Reply::Preview(3).encode()).await?;
     while !matches!(
         link.managed_move_status(1),
         Some(Status::Preview { stacks: 3, .. })
@@ -379,9 +373,7 @@ fn single_browse_and_bulk_senders_cannot_overtake_managed_confirm() -> Result<()
             &mut peer,
             43,
             command,
-            &wire::container_batch::Reply::Committed(3)
-                .encode()
-                .ok_or("valid committed reply")?,
+            &wire::container_batch::Reply::Committed(3).encode(),
         )
         .await?;
         no_frame(&mut peer).await;

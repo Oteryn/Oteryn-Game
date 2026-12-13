@@ -101,7 +101,7 @@ pub(super) fn build(
     commands.entity(details).add_child(details_scroll);
     let conversation = conversation::build(commands, skin, details, details_scroll, generation);
     let status = label(commands, skin, details_scroll, "");
-    commands.entity(status).try_insert((
+    commands.entity(status).insert((
         TextLayout::default(),
         Node {
             width: percent(100.),
@@ -401,7 +401,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> E
                 ..default()
             },
         ))
-        .try_insert(TextLayout::default())
+        .insert(TextLayout::default())
         .id();
     commands.entity(parent).add_child(label);
     label
@@ -420,7 +420,7 @@ fn action(
             source::button(skin.buttons.clone(), width),
             Action { generation, kind },
         ))
-        .try_insert(Node {
+        .insert(Node {
             width: px(width),
             max_width: percent(100.),
             height: px(20.),

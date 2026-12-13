@@ -61,7 +61,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
 fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: impl Into<String>) {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .try_insert(TextLayout::default())
+        .insert(TextLayout::default())
         .id();
     commands.entity(parent).add_child(entity);
 }
@@ -126,7 +126,7 @@ pub(super) fn render(
                         },
                         source::button(skin.buttons.clone(), 430.),
                     ))
-                    .try_insert(Node {
+                    .insert(Node {
                         width: percent(100.),
                         min_height: px(20.),
                         flex_shrink: 0.,
@@ -136,9 +136,7 @@ pub(super) fn render(
                     .observe(activate)
                     .id();
                 if !model.selected || model.pending {
-                    commands
-                        .entity(row)
-                        .try_insert(bevy::ui::InteractionDisabled);
+                    commands.entity(row).insert(bevy::ui::InteractionDisabled);
                 }
                 let marker = if index == selected_index { "> " } else { "" };
                 text(
@@ -478,10 +476,7 @@ fn button(
     width: f32,
 ) {
     let button = button_shell(commands, skin, parent, label, enabled, width);
-    commands
-        .entity(button)
-        .try_insert(control)
-        .observe(activate);
+    commands.entity(button).insert(control).observe(activate);
 }
 
 fn button_shell(
@@ -498,7 +493,7 @@ fn button_shell(
     if !enabled {
         commands
             .entity(button)
-            .try_insert(bevy::ui::InteractionDisabled);
+            .insert(bevy::ui::InteractionDisabled);
     }
     let label = commands
         .spawn(source::button_caption(label, skin.font.clone()))

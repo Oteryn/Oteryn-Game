@@ -212,7 +212,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
                 ..default()
             },
         ))
-        .try_insert(TextLayout::default())
+        .insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(feedback);
     let buttons = commands

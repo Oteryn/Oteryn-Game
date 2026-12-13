@@ -60,7 +60,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
                 ..default()
             },
         ))
-        .try_insert((
+        .insert((
             chat_font(font_size),
             Pickable::default(),
             TextColor(speech_color(row.line.as_ref())),
@@ -74,7 +74,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         commands
             .entity(entity)
             .remove::<Text>()
-            .try_insert((
+            .insert((
                 TextColor(Color::NONE),
                 TextLayout::default(),
                 KeywordDrag::default(),
@@ -91,7 +91,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
                     ..default()
                 },
             ))
-            .try_insert((TextLayout::default(), line_height))
+            .insert((TextLayout::default(), line_height))
             .id();
         let mut offset = 0;
         let mut span = |label: &str, keyword| {
@@ -113,7 +113,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
                 ChildOf(rich),
             ));
             if keyword {
-                span.try_insert(Keyword);
+                span.insert(Keyword);
             }
         };
         for range in &npc.spans {
@@ -365,7 +365,7 @@ pub(super) fn message_menu(
     {
         commands
             .entity(*entity)
-            .try_insert(MessageControl {
+            .insert(MessageControl {
                 message: message.clone(),
                 scope,
                 position,
@@ -600,7 +600,7 @@ fn save_as(
     for (entity, append) in menu.entries.into_iter().zip([true, false]) {
         commands
             .entity(entity)
-            .try_insert(MessageControl {
+            .insert(MessageControl {
                 action: MessageAction::SaveTo { editor, append },
                 ..control.clone()
             })
@@ -676,7 +676,7 @@ fn message_action(
                 let entity = message_row(&mut commands, &skins, owner.generation(), &row);
                 let mut input = EditableText::new(&row.text);
                 input.queue_edit(bevy::text::TextEdit::SelectAll);
-                commands.entity(entity).try_insert((input, ChildOf(parent)));
+                commands.entity(entity).insert((input, ChildOf(parent)));
                 state.row_entities = vec![entity];
                 state.selection = Some(entity);
                 focus.set(entity, bevy::input_focus::FocusCause::Navigated);

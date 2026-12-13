@@ -482,10 +482,7 @@ pub(super) fn button(
     enabled: bool,
 ) -> Entity {
     let entity = action_button(commands, skins, parent, caption, enabled);
-    commands
-        .entity(entity)
-        .try_insert(control)
-        .observe(activate);
+    commands.entity(entity).insert(control).observe(activate);
     entity
 }
 pub(super) fn action_button(
@@ -497,7 +494,7 @@ pub(super) fn action_button(
 ) -> Entity {
     let mut entity = commands.spawn(source::button(skins.buttons.clone(), 100.));
     if !enabled {
-        entity.try_insert(InteractionDisabled);
+        entity.insert(InteractionDisabled);
     }
     let entity = entity.id();
     let text = commands

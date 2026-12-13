@@ -85,7 +85,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .try_insert(bevy::picking::Pickable::default())
+        .insert(bevy::picking::Pickable::default())
         .observe(toggle_details)
         .id();
     let store = commands
@@ -97,7 +97,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .try_insert(Pickable::default())
+        .insert(Pickable::default())
         .observe(open_store)
         .id();
     let details = commands
@@ -134,7 +134,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
             GlobalZIndex(120),
         ))
-        .try_insert(TextLayout::default());
+        .insert(TextLayout::default());
 }
 fn open_store(
     event: On<Activate>,
@@ -377,7 +377,7 @@ fn icon(
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .try_insert(TextColor(if active {
+        .insert(TextColor(if active {
             Color::srgb_u8(120, 220, 120)
         } else {
             source::DISABLED_TEXT_COLOR

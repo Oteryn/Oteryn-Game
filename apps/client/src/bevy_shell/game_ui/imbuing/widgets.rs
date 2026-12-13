@@ -429,7 +429,7 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
     let entity = commands
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .try_insert((
+        .insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -450,7 +450,7 @@ fn button(
 ) {
     let entity = commands
         .spawn((source::button(skins.buttons.clone(), 220.), control))
-        .try_insert(Node {
+        .insert(Node {
             width: percent(100.),
             min_height: px(24.),
             flex_shrink: 0.,
@@ -460,11 +460,11 @@ fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).try_insert(InteractionDisabled);
+        commands.entity(entity).insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skins.font.clone()))
-        .try_insert(TextLayout::default())
+        .insert(TextLayout::default())
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);

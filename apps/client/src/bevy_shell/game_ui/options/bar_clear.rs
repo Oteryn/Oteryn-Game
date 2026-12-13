@@ -32,10 +32,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 &format!("action_bars.clear_{}_{}", side.to_lowercase(), number + 1),
                 false,
             );
-            commands
-                .entity(button)
-                .try_insert(ClearBar(row))
-                .observe(clear);
+            commands.entity(button).insert(ClearBar(row)).observe(clear);
         }
     }
 }

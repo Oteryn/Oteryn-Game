@@ -9,7 +9,7 @@ pub(super) fn setup(
     skins: Res<Skins>,
     overlay: Res<DevOverlay>,
 ) {
-    commands.entity(regions.vitals).try_insert(Node {
+    commands.entity(regions.vitals).insert(Node {
         width: percent(100.),
         flex_shrink: 0.,
         flex_direction: FlexDirection::Column,
@@ -78,7 +78,7 @@ pub(super) fn setup(
                     ..default()
                 },
             ))
-            .try_insert((
+            .insert((
                 TextLayout::justify(Justify::Center),
                 TextColor(Color::WHITE),
             ))
@@ -89,7 +89,7 @@ pub(super) fn setup(
     let monk = row(&mut commands);
     commands
         .entity(monk)
-        .try_insert((MonkRow, crate::bevy_shell::hints::LensHudTarget::Monk));
+        .insert((MonkRow, crate::bevy_shell::hints::LensHudTarget::Monk));
     commands
         .entity(monk)
         .entry::<Node>()
@@ -100,12 +100,12 @@ pub(super) fn setup(
         super::super::art::fixed(&mut commands, &skins.font, "status-harmony", STATUS_ICON);
     let label = commands
         .spawn((MonkLabel, source::text("", font.clone())))
-        .try_insert(TextColor(Color::WHITE))
+        .insert(TextColor(Color::WHITE))
         .id();
     let serene = super::super::art::fixed(&mut commands, &skins.font, "status-serene", STATUS_ICON);
     commands
         .entity(serene)
-        .try_insert((SereneIcon, Visibility::Hidden));
+        .insert((SereneIcon, Visibility::Hidden));
     commands
         .entity(monk)
         .add_children(&[harmony, label, serene]);
@@ -132,7 +132,7 @@ pub(super) fn setup(
                 },
                 GlobalZIndex(5),
             ))
-            .try_insert((TextColor(Color::srgb(1., 1., 0.6)), TextLayout::default()))
+            .insert((TextColor(Color::srgb(1., 1., 0.6)), TextLayout::default()))
             .id();
         commands.entity(regions.world).add_child(status);
     }
@@ -170,7 +170,7 @@ pub(super) fn setup(
                 ..default()
             },
         ))
-        .try_insert(TextLayout::default())
+        .insert(TextLayout::default())
         .id();
     commands
         .entity(sidebar.analytics)
@@ -179,7 +179,7 @@ pub(super) fn setup(
 
 /// The combat column of the inventory widget, docked at the right of the equipment.
 pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: Entity) {
-    commands.entity(equipment).try_insert(Node {
+    commands.entity(equipment).insert(Node {
         width: percent(100.),
         min_height: px(142.),
         flex_shrink: 0.,
@@ -205,7 +205,7 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
     let stop = button(commands, skins, 0, Command::Stop, "Stop", COMBAT_COLUMN);
     commands
         .entity(stop)
-        .try_insert((CombatControl, BorderColor::all(Color::NONE)));
+        .insert((CombatControl, BorderColor::all(Color::NONE)));
     commands.entity(column).add_child(stop);
     let grid = |commands: &mut Commands, rows: u16| {
         commands
@@ -230,14 +230,14 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         "PvP",
         COMBAT_COLUMN,
     );
-    commands.entity(toggle).try_insert((
+    commands.entity(toggle).insert((
         CombatControl,
         BorderColor::all(Color::NONE),
         Name::new("Show expert PvP controls"),
     ));
     commands
         .entity(pvp)
-        .try_insert((ExpertControls, Name::new("Expert PvP controls")));
+        .insert((ExpertControls, Name::new("Expert PvP controls")));
     commands.entity(column).add_children(&[modes, toggle, pvp]);
     for (parent, command, key) in [
         (
@@ -264,7 +264,7 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         (pvp, Command::Expert(3), "combat-pvp-redfist"),
     ] {
         let slot = super::super::art::fixed(commands, &skins.font, key, Vec2::splat(COMBAT_BUTTON));
-        commands.entity(slot).try_insert((
+        commands.entity(slot).insert((
             CombatControl,
             HudAction {
                 generation: 0,

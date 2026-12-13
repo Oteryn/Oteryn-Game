@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 #[path = "weapon_proficiency_cast.rs"]
 mod cast_perks;
 #[path = "weapon_proficiency_shaping.rs"]
-pub(super) mod shaping;
+mod shaping;
 use super::timed_item_clock::ClockCheckpointError;
 pub use shaping::ProductionProficiencyShaping;
 

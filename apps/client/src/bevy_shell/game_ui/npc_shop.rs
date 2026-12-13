@@ -502,11 +502,11 @@ fn project(
         } else {
             commands
                 .entity(entity)
-                .try_insert(bevy::ui::InteractionDisabled);
+                .insert(bevy::ui::InteractionDisabled);
         }
         if let Kind::Side(side) = action.kind {
             if Some(side) == state.side {
-                commands.entity(entity).try_insert(bevy::ui::Checked);
+                commands.entity(entity).insert(bevy::ui::Checked);
             } else {
                 commands.entity(entity).remove::<bevy::ui::Checked>();
             }

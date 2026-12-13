@@ -226,7 +226,7 @@ fn project(
         .id();
     let label = commands
         .spawn(source::text(&text, source::font(skins.font.clone(), false)))
-        .try_insert((
+        .insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

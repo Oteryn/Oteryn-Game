@@ -49,7 +49,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins, world: Entity) {
                     ..default()
                 },
             ))
-            .try_insert((TextColor(color), TextLayout::default()))
+            .insert((TextColor(color), TextLayout::default()))
             .id();
         commands.entity(panel).add_child(line);
     }
