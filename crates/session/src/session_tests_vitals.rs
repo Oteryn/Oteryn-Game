@@ -1,8 +1,14 @@
 /// An admitted session whose join carried actor vitals, paired with the peer end.
 pub(super) async fn vitals_pair() -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
+    vitals_pair_with_content(CONTENT_GENERATION).await
+}
+
+async fn vitals_pair_with_content(
+    content_generation: [u8; 32],
+) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let joining = tokio::spawn(async move {
-        send_vitals_join(&mut peer).await?;
+        send_vitals_join_with_content(&mut peer, content_generation).await?;
         Ok::<_, BoxError>(peer)
     });
     let session = Session::admit(client, admission()?).await?;
@@ -208,7 +214,9 @@ fn expired_idle_window_does_not_start_queued_delta_but_finishes_started_frame()
     })?
 }
 
-async fn gift_pair(capabilities: &'static [u32]) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
+async fn gift_pair(
+    capabilities: &'static [u32],
+) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let joining = tokio::spawn(async move {
         let low = actor_spell::encode_actor_vitals(&vitals(1, 5)).map_err(|e| format!("{e:?}"))?;

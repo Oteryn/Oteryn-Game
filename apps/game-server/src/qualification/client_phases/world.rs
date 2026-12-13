@@ -2898,8 +2898,9 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(255) {
+                // Requires current Premium.
                 verdict::indexed("G23.full", async {
-                    full_row_g23::run_packet(clients).await;
+                    full_row_g23::run_packet(clients, world, &metadata.npcs).await;
                     release_row_characters(clients).await
                 })
                 .await;
