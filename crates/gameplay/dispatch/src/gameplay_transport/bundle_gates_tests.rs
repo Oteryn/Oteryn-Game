@@ -1238,6 +1238,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Quest journey readmission fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/w15dq_quest_journey_readmission.rs",
+        2,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
