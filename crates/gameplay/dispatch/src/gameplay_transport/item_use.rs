@@ -748,7 +748,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 command.command_id,
-                &Effect::Potion(vec![restore]),
+                (&Effect::Potion(vec![restore]), false),
                 self.owner_ms(),
             );
         }
@@ -1419,6 +1419,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
         }
+        let vintage_bonus = known_commit
+            && kind == ItemUseKind::Potion
+            && self
+                .root
+                .vintage_potion_bonus(self.world_id)
+                .await
+                .unwrap_or(false);
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if known_commit {
@@ -1432,7 +1439,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     session,
                     command.command_id,
-                    effect,
+                    (effect, vintage_bonus),
                     self.owner_ms(),
                 );
             }
@@ -2246,7 +2253,7 @@ fn apply_effect(
     actor: ExactActorRef,
     session: GameSessionId,
     command_id: u64,
-    effect: &Effect,
+    (effect, vintage_bonus): (&Effect, bool),
     now_ms: u64,
 ) {
     match effect {
@@ -2266,7 +2273,10 @@ fn apply_effect(
                     i64::from(restore.min),
                     i64::from(restore.max),
                 );
-                let amount = u64::try_from(drawn).unwrap_or(0);
+                let amount = crate::durability::world_event::vintage::restore(
+                    u64::try_from(drawn).unwrap_or(0),
+                    vintage_bonus,
+                );
                 let _ = match restore.resource {
                     ReferenceRestoreResource::Health => {
                         states.apply_health_gain(runtime, actor, session, amount)

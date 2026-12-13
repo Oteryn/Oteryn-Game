@@ -265,6 +265,8 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
+        super::autumn_vintage::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);

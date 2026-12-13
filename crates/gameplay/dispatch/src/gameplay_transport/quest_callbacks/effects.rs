@@ -153,6 +153,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return entered;
         };
+        self.commit_callback_portal(permit, actor, session, entered, (pos, to), || {
+            map.facts
+                .quest_portal_destination(pos, self.owner_now().get())
+                == Some(to)
+        })
+        .await
+    }
+
+    pub(super) async fn commit_callback_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        (pos, to): (TilePos, TilePos),
+        still_admitted: impl FnOnce() -> bool + Send,
+    ) -> MovementPositionSnapshot {
+        let Some(map) = self.bundle_map() else {
+            return entered;
+        };
         let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
@@ -183,13 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return entered;
         }
-        // The policy lookup awaited outside the owner. A lever/expiry may have
-        // removed the pair while it was in flight; never teleport through that stale read.
-        if map
-            .facts
-            .quest_portal_destination(pos, self.owner_now().get())
-            != Some(to)
-        {
+        if !still_admitted() {
             return entered;
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
