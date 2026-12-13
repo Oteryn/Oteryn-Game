@@ -158,6 +158,7 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                recovery: None,
             },
         }
     }
