@@ -33,12 +33,12 @@ fn support_consent_reaches_real_play_queue() -> Result<(), Box<dyn std::error::E
 
 use oteryn_client::{
     combat_input::{CombatCommand, CombatReport},
-    play::{Stepper, run_session},
+    play::{Stepper, SubmissionStamp, run_session},
 };
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::{
-    CommandStatus, GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection,
-    StepOutcome,
+    CommandStatus, ExchangeProgress, GatedCommandResult, LogoutResult, SessionError, SessionEvent,
+    StepDirection, StepOutcome,
 };
 use std::time::Duration;
 struct Peer {
@@ -48,38 +48,29 @@ struct Peer {
     sent: tokio::sync::mpsc::UnboundedSender<(u32, Vec<u8>)>,
 }
 impl Stepper for Peer {
-    // The play loop sends feature commands through the logout exchange
-    // registry; record the synthetic first write as the client's own fixtures do.
+    fn feature_selected(&self, capability: u32) -> bool {
+        self.selected && capability == 462
+    }
     async fn feature_exchange(
         &mut self,
         command: &FeatureCommand,
-        _: Option<oteryn_client::play::SubmissionStamp>,
-        progress: &oteryn_session::ExchangeProgress,
+        _: Option<SubmissionStamp>,
+        progress: &ExchangeProgress,
     ) -> Result<GatedCommandResult, SessionError> {
         if !self.feature_selected(command.capability) {
             return Err(SessionError::CapabilityNotSelected {
                 capability: command.capability,
             });
         }
-        let reply = self.feature(command).await?;
-        if progress.fixture_first_write(command.kind, reply.command_id) {
-            Ok(reply)
-        } else {
-            Err(SessionError::LogoutInterrupted { sent: false })
+        let command_id = 1;
+        if !progress.fixture_first_write(command.kind, command_id) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
         }
-    }
-    fn feature_selected(&self, capability: u32) -> bool {
-        self.selected && capability == 462
-    }
-    async fn feature(
-        &mut self,
-        command: &FeatureCommand,
-    ) -> Result<GatedCommandResult, SessionError> {
         self.sent
             .send((command.kind, command.payload.clone()))
             .map_err(|_| SessionError::SessionUnusable)?;
         Ok(GatedCommandResult {
-            command_id: 1,
+            command_id,
             server_sequence: 1,
             status: self.status,
             payload: self.reply.clone(),
@@ -206,32 +197,23 @@ fn support_delivery_feedback(kind: u32, subject: &'static str) -> Result<(), Str
                             assert_eq!(sent_kind, kind);
                             assert_eq!(&payload[1..], preview.as_bytes());
                             assert_eq!(payload[0], 1);
-                            if removed {
-                                tokio::time::timeout(Duration::from_secs(3), async {
-                                    while path.exists() {
-                                        tokio::task::yield_now().await;
-                                    }
-                                })
-                                .await
-                                .map_err(|e| e.to_string())?;
-                            }
                         }
-                        // Settle the queued delivery before logout closes the exchange queue.
-                        let notice = format!("{subject} {expected}");
-                        let shown = || {
-                            let chat = link.chat_panel();
-                            chat.console
-                                .notices
-                                .text(chat.console.filters, chat.console.display)
-                                .contains(&notice)
-                        };
+                        let expected_notice = format!("{subject} {expected}");
                         tokio::time::timeout(Duration::from_secs(3), async {
-                            while !shown() {
+                            loop {
+                                let chat = link.chat_panel();
+                                let notices = chat
+                                    .console
+                                    .notices
+                                    .text(chat.console.filters, chat.console.display);
+                                if notices.contains(&expected_notice) {
+                                    break;
+                                }
                                 tokio::task::yield_now().await;
                             }
                         })
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|error| format!("{expected_notice}: {error}"))?;
                         link.request_logout();
                         tokio::time::timeout(Duration::from_secs(3), task)
                             .await
@@ -239,15 +221,6 @@ fn support_delivery_feedback(kind: u32, subject: &'static str) -> Result<(), Str
                             .map_err(|e| e.to_string())?;
                         assert_eq!(path.exists(), !removed);
                         assert!(received.try_recv().is_err());
-                        let chat = link.chat_panel();
-                        let notices = chat
-                            .console
-                            .notices
-                            .text(chat.console.filters, chat.console.display);
-                        assert!(
-                            notices.contains(&format!("{subject} {expected}")),
-                            "{notices}"
-                        );
                     }
                     Ok(())
                 })

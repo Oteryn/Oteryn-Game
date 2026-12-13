@@ -153,6 +153,8 @@ impl Database {
         name: &str,
         template: Option<&str>,
     ) -> TestResult<Self> {
+        const PREFIX: &str = "crs_";
+        const POSTGRES_IDENTIFIER_BYTES: usize = 63;
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -164,19 +166,21 @@ impl Database {
         {
             return Err("unsafe PostgreSQL test admin URL".into());
         }
-        let suffix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos();
-        let name = format!("crs_{name}_{suffix}");
         let mut admin = sqlx::PgConnection::connect(&admin_url).await?;
-        let version: String = sqlx::query_scalar("SHOW server_version_num")
-            .fetch_one(&mut admin)
-            .await?;
+        let (version, suffix): (String, String) = sqlx::query_as(
+            "SELECT current_setting('server_version_num'), replace(gen_random_uuid()::text, '-', '')",
+        )
+        .fetch_one(&mut admin)
+        .await?;
         assert_eq!(
             version,
             oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM,
             "canonical target is PostgreSQL 18.6"
         );
+        // Reserve room for the entire per-clone suffix before adding the fixture tag.
+        let tag_bytes = POSTGRES_IDENTIFIER_BYTES - PREFIX.len() - 1 - suffix.len();
+        let tag = &name[..name.floor_char_boundary(tag_bytes)];
+        let name = format!("{PREFIX}{tag}_{suffix}");
         let template = match template {
             Some(template) => template.to_owned(),
             // No tokio timer here: several suites run with paused tokio time, where a timer

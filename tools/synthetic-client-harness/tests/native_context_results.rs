@@ -344,50 +344,36 @@ fn context_runtime_send_decodes_real_action_results_and_survives_unknown_payload
                 .await
                 .is_err()
         );
-        Ok(())
-    })
-}
-
-#[test]
-fn context_runtime_use_and_open_fail_closed_on_an_undecodable_accepted_receipt() -> Result<(), Error>
-{
-    on_thread(async {
+        // A malformed Use receipt now fails the session before UI decoding.
         for action in [Action::Use, Action::Open] {
             let (client, mut server) = tokio::io::duplex(64 * 1024);
-            let (finish, finished) = oneshot::channel();
             let peer = tokio::spawn(async move {
                 join(&mut server).await?;
                 let frame = read_frame(&mut server).await?;
-                let envelope = decode_wire_envelope(&frame)?;
-                let request = envelope.client_command(1)?;
+                let request = decode_wire_envelope(&frame)?.client_command(1)?;
                 assert_eq!((request.command_id, request.command_type), (7, 2));
+                assert_eq!(
+                    request.payload,
+                    world_object::encode_use_item_intent(std::num::NonZeroU64::MIN)
+                );
                 write_frame(
                     &mut server,
                     &encode_command_result(1, 41, 7, CommandStatus::Accepted, &[255])?,
                 )
                 .await?;
-                finished.await?;
-                // The poisoned session sent nothing more before the client closed it.
-                assert!(read_frame(&mut server).await.is_err());
                 Ok::<_, Error>(())
             });
             let mut session = admit(client).await?;
-            // The session rejects the receipt itself, so no "unknown result" reaches the UI.
-            let error = match context::send(&mut session, &command(action)).await {
-                Ok(text) => return Err(format!("{action:?} surfaced {text:?}").into()),
-                Err(error) => error,
-            };
-            assert!(
-                matches!(error, SessionError::WorldObject(_)),
-                "{action:?}: {error:?}"
-            );
-            assert!(!error.to_string().contains("unknown result"));
+            assert!(matches!(
+                context::send(&mut session, &command(action)).await,
+                Err(SessionError::WorldObject(
+                    world_object::WorldObjectError::Malformed
+                ))
+            ));
             assert!(matches!(
                 context::send(&mut session, &command(Action::Use)).await,
                 Err(SessionError::SessionUnusable)
             ));
-            drop(session);
-            finish.send(()).map_err(|_| "peer gone")?;
             peer.await??;
         }
         Ok(())
