@@ -172,6 +172,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
         if (may_debit(callback)
+            || callback.effects.source_appearance.is_some()
             || callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY)
             && !self.paid_callback_can_start(session, session, |pending| {
                 pending.cause == cause && pending.callback == callback.key
@@ -355,7 +356,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
         }
-        if !source_is_ready(callback, after.appearance_id) {
+        if callback
+            .effects
+            .source_appearance
+            .is_some_and(|id| id != after.appearance_id)
+            || !source_is_ready(callback, after.appearance_id)
+        {
             return UseDisposition::NothingToUse;
         }
         if callback.key == oteryn_gameplay_quests::quest::barbarian_mead::AWAKE_BEAR {
@@ -876,6 +882,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.source_appearance.is_some()
             {
                 Some(key)
             } else {
@@ -1758,6 +1765,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut nest_spawn = None;
+        let source_transform = if callback.effects.source_appearance.is_some() {
+            if !durable
+                || close
+                || projection.is_some()
+                || !passages.is_empty()
+                || !replacements.is_empty()
+                || scene_moves.is_some()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(reserved) = map
+                .facts
+                .reserve_source_boss_lever(key, expected_revision, after)
+            else {
+                return UseDisposition::Rejected;
+            };
+            Some(reserved)
+        } else {
+            None
+        };
         if durable {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
@@ -2536,7 +2563,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                 )
             };
-            if let Some((scene, delay)) = paid_scene {
+            if let Some(transform) = source_transform {
+                transform.publish();
+            } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(scene) = ground_conversion {
                 scene.publish();

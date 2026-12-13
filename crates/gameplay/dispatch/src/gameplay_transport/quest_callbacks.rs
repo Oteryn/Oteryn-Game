@@ -676,6 +676,14 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
+                    if let Some(appearance) = callback.effects.source_appearance
+                        && !map
+                            .facts
+                            .base_entry(pos, ordinal, id)
+                            .is_some_and(|facts| facts.appearance_id == appearance)
+                    {
+                        return false;
+                    }
                     use world_callbacks::StepInTransition;
                     match callback.effects.step_in_transition {
                         Some(StepInTransition::FloorChange) => {
@@ -1267,10 +1275,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     fn callback_needs_end_path_settlement(&self, pending: &Pending) -> bool {
         pending.tomb.is_some()
-            || self
-                .callback_content()
-                .iter()
-                .any(|callback| callback.key == pending.callback && may_debit(callback))
+            || self.callback_content().iter().any(|callback| {
+                callback.key == pending.callback
+                    && (may_debit(callback) || callback.effects.source_appearance.is_some())
+            })
     }
 
     /// Both a paid occurrence and tomb entry need their original actors for settlement.
@@ -2312,6 +2320,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if scene_items.is_some()
                 || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)
                 || callback.shared_encounter_offering().is_some()
+                || callback.effects.source_appearance.is_some()
                 || VampireCoffinKind::for_callback(&callback.key).is_some()
             {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);

@@ -148,6 +148,7 @@ fn scenario_case(
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
+    let lions_fountain = name == super::super::q115_lions_rock_fixtures::NAME;
     let m44_amphora = name == "m44-lions-amphora-1";
     let m44_lions = name.starts_with("m44-lions-strength/");
     let m44_children = name == "qn1-children-lever-1/ordinary";
@@ -266,6 +267,7 @@ fn scenario_case(
         || qm47
         || qm50
         || m44
+        || lions_fountain
         || m07_too_hot
         || last_creep
         || elemental_pin
@@ -474,6 +476,8 @@ fn scenario_case(
         }
     } else if barbarian_horn {
         super::super::qm48_mammoth_fixtures::horn_start(trigger)
+    } else if lions_fountain {
+        Position { y: trigger.y - 1, ..trigger }
     } else if qm48 || m44 {
         Position {
             x: trigger.x,
@@ -1253,7 +1257,8 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if twenty_miles
+        let h = if lions_fountain
+            || twenty_miles
             || lantern_standard
             || shared_rewards
             || qengine_reward
@@ -1492,6 +1497,10 @@ fn scenario_case(
         } else if m44_flower {
             super::super::m44_flower_lifecycle_fixtures::world(
                 generation.native_gameplay().ok_or("flower policies")?,
+            )?
+        } else if lions_fountain {
+            super::super::q115_lions_rock_fixtures::world(
+                generation.native_gameplay().ok_or("fountain policies")?,
             )?
         } else if m44_amphora {
             super::super::m44_amphora_lifecycle_fixtures::world(
@@ -2395,7 +2404,11 @@ fn scenario_case(
                 super::super::engenc_asura_dispatch_fixtures::catalogue(name)?,
             ));
         }
-        if m44_flower {
+        if lions_fountain {
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                super::super::q115_lions_rock_fixtures::catalogue(lowered.catalogue())?,
+            ));
+        } else if m44_flower {
             owner.quest_catalogue = Some(std::sync::Arc::new(
                 super::super::m44_flower_lifecycle_fixtures::catalogue(
                     owner.quest_catalogue.as_ref().ok_or("flower catalogue")?,
@@ -3140,6 +3153,11 @@ fn scenario_case(
                 &h,
                 name.ends_with("/later"),
                 name.ends_with("/uncertain"),
+            ))
+            .await?;
+        } else if lions_fountain {
+            Box::pin(super::super::q115_lions_rock_fixtures::exercise(
+                &owner, &mut admitted, &h, fence, variant == "full",
             ))
             .await?;
         } else if m44_amphora {
