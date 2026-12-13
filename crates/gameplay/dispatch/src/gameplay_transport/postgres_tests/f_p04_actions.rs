@@ -109,11 +109,9 @@ fn postgres_case(
                     .bind(pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO game_world_reset_active(world_id,reset_epoch) VALUES(encode($1,'hex')::uuid,0)")
                     .bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
-                // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
-                sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_character_build_state(character_id,vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries,committed_character_revision,last_build_occurrence_id) VALUES(encode($1,'hex')::uuid,'knight',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,2,encode($2,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vocation='knight'")
-                    .bind(id(41).as_slice()).bind(id(30).as_slice()).execute(&mut *tx).await?;
                 tx.commit().await?;
+                // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
+                knight_vocation(&owner, &admitted).await?;
                 exercise(&owner, &h, admitted).await
             }.await;
             h.cleanup().await?;
@@ -122,6 +120,65 @@ fn postgres_case(
             Ok(())
         })
     })
+}
+
+/// Choose a vocation through the real build writer so that its receipt matches the
+/// committed build state, as the Task Board progression fixture does.
+async fn knight_vocation(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildOccurrence, NO_VOCATION, convert_vocation,
+    };
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "vocation fixture fence")?
+        .ok_or("vocation fixture fence")?;
+    let before = owner
+        .root
+        .read_character_build_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(before.vocation(), NO_VOCATION);
+    let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
+        include_bytes!("../../../../../../tools/content-schema/native-gameplay/build-training.json"),
+        "content-1",
+    )
+    .map_err(debug)?;
+    let after = convert_vocation(&formula, &before, "knight").map_err(debug)?;
+    let mut occurrence = [0xA7; 16];
+    occurrence[..2].copy_from_slice(&64_999_u16.to_be_bytes());
+    occurrence[6] = 0x70;
+    occurrence[8] = 0x80;
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    slot.commit_build(
+        owner.root,
+        owner.character,
+        owner.holder,
+        fence,
+        BuildChangeRequest {
+            occurrence: BuildOccurrence::from_bytes(occurrence).map_err(debug)?,
+            cause: BuildCause::VocationChoice,
+            before,
+            after: after.clone(),
+            pruned_stance: None,
+        },
+        &formula,
+        None,
+    )
+    .await
+    .map_err(debug)?;
+    assert_eq!(
+        owner
+            .root
+            .read_character_build_state(owner.character, fence.character_id)
+            .await
+            .map_err(debug)?,
+        after
+    );
+    Ok(())
 }
 
 fn request(action: u8, selection: u16, race: &str) -> TestResult<Vec<u8>> {
