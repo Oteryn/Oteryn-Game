@@ -42,6 +42,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    RemoveItem,
 }
 
 #[cfg(test)]
@@ -49,7 +50,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::CharacterRequirements;
+pub use character_requirements::{ActiveCondition, CharacterRequirements};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -90,6 +91,8 @@ pub mod phase;
 #[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
+mod remove_item;
+pub use remove_item::remove_item_transform;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -699,10 +702,16 @@ impl Callback {
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
-        !self.storage.is_empty()
+        (!self.storage.is_empty() || self.has_equipped_head_requirement())
             && self.operation_count() == 0
             && (self.storage.iter().all(|storage| storage.read_only)
                 || self.legacy_phantom_army_passage())
+    }
+
+    pub fn has_equipped_head_requirement(&self) -> bool {
+        self.character_requirements
+            .as_ref()
+            .is_some_and(CharacterRequirements::has_equipped_head)
     }
 
     // Crystal movements_teleport.lua:8-25 only reads the access flag. Main-era
@@ -1344,7 +1353,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         let unique_storage: BTreeSet<_> = callback.storage.iter().map(|s| &s.track).collect();
         let operation_tracks: BTreeSet<_> = callback.operations().map(|s| &s.track).collect();
         let alias_positions: BTreeSet<_> = selector.position_aliases.iter().copied().collect();
-        if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
+        if (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
+            || (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
             callback.quest != "oteryn:quest.dangerous_depths_quest"
@@ -1415,7 +1425,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
-                && !callback.effects.loot_merchant)
+                && !callback.effects.loot_merchant
+                && callback.trigger != Trigger::RemoveItem)
             || selector.target_definition.as_ref().is_some_and(|definition| {
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
@@ -1474,7 +1485,17 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .effects
                 .teleport_effect
-                .is_some_and(|effect| effect == 0 || effect > 255 || callback.teleport.is_none())
+                .is_some_and(|effect| {
+                    effect == 0
+                        || effect > 255
+                        || (callback.teleport.is_none() && callback.step_any().is_none())
+                })
+            || callback.effects.failure_teleport_effect.is_some_and(|effect| {
+                !(1..=255).contains(&effect)
+                    || callback.trigger != Trigger::StepIn
+                    || !callback.return_on_failure
+                    || callback.teleport.is_none()
+            })
             || (callback.actor_kind == ActorKind::Monster
                 && (callback.selector.position.is_none()
                     || callback.trigger == Trigger::Use
@@ -1600,7 +1621,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         })
                 })
             })
-            || ((callback.legacy_phantom_army_passage()
+            || ((callback.has_equipped_head_requirement()
+                || callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
@@ -1716,11 +1738,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .character_requirements
                 .as_ref()
-                .is_some_and(|requirements| {
-                    !requirements.valid()
-                        || !callback.requires_world_admission
-                        || callback.actor_kind != ActorKind::Player
-                })
+                .is_some_and(|requirements| !requirements.admits(callback))
             || callback.present.len() > MAX_EFFECTS
             || callback
                 .present

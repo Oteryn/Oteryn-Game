@@ -6038,9 +6038,9 @@
   "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
   "external_wiki_read": false,
   "input_sha256": {
-    "content/quests/definitions/quests-00000-00099.json": "1cc84613837566d7f2705524ef644e5084b0ed3f8da5539f135b538b6958668f",
-    "content/quests/definitions/quests-00100-00199.json": "91d13f489453b42077c51bc120c4dd95e7c652d9a1955027a3c21b658ec0d0e4",
-    "content/quests/definitions/quests-00200-00299.json": "3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+    "content/quests/definitions/quests-00000-00099.json": "5ba5ec35ddfe2b8963b275f20ad5c95398663c5ded86f8f23b6bb5065b58c74b",
+    "content/quests/definitions/quests-00100-00199.json": "cf883a612029a24d1a579ef1bb9f55f63ef9b019da4440ce0fe6b2d2bfb6a1e6",
+    "content/quests/definitions/quests-00200-00299.json": "198d1c4ca961755a2c53852b37a42f4d7fbc086b4072e85f0ef8066ff0625ce4",
     "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
     "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "35a9f057801a15fc003c8d4ff4b7735c3ca3a9dbaf49bdfa9d482b855ac71989",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"

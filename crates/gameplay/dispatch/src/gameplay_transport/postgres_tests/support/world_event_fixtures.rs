@@ -19,7 +19,7 @@ use oteryn_protocol_oteryn::{
 };
 
 #[path = "world_event/reset_fixture.rs"]
-mod event_fixture;
+pub(super) mod event_fixture;
 
 pub(super) fn scenario_with_consumers(epochs: u64, consumers: bool) -> TestResult {
     scenario_run(epochs, None, consumers, None)
@@ -620,7 +620,7 @@ async fn exchange_with_end(
     Ok(results)
 }
 
-struct T94Bootstrap;
+pub(super) struct T94Bootstrap;
 
 impl crate::native_admission_source::account_characters::EpochFence for T94Bootstrap {
     fn read(

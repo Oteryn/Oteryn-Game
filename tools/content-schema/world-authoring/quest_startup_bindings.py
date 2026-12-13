@@ -28,6 +28,7 @@ SPECS = (
     ("lever.lua", "LeverUnique", 30009, "unique"),
     ("lever.lua", "LeverUnique", 30034, "unique"),
     ("lever.lua", "LeverAction", 5633, "action"),
+    ("item.lua", "ItemAction", 2070, "action"),
     ("item.lua", "ItemAction", 4503, "action"),
     ("door_key.lua", "KeyDoorAction", "Storage.Quest.Key.ID4502", "action"),
     # World change returns: the Fury Dungeon archway (fury_gates.lua) and the

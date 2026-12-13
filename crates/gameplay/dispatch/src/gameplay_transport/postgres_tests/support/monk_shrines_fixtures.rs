@@ -26,9 +26,10 @@ pub(super) async fn exercise(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     world: &crate::map::boot::BundleWorld,
-    full_backpack: bool,
-    capacity: bool,
+    scenario: &str,
 ) -> TestResult {
+    let full_backpack = scenario.ends_with("full-backpack");
+    let capacity = scenario.ends_with("capacity");
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -341,6 +342,26 @@ pub(super) async fn exercise(
             )
             .await?;
             return Ok(());
+        }
+        if index == 0 && scenario.ends_with("remove-item") {
+            let _runtime = owner.runtime.lock().await;
+            let from = crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            let to = crate::map::overlay::TilePos { x: p.x + 1, ..from };
+            let lit = callback.effects.transform.ok_or("lit shrine form")?;
+            let unlit = callback.selector.appearance.ok_or("unlit shrine form")?;
+            let facts = world.facts();
+            let batch = facts
+                .prepare_quest_platform_batch(world.base(), from, to, &[lit], &[])
+                .ok_or("real USE must have lit the shrine")?;
+            assert!(facts.apply_quest_map_item_batch(world.base(), &batch));
+            let arrival = facts.movement_items(to);
+            assert_eq!(arrival.len(), 1);
+            assert_eq!(arrival[0].facts.appearance_id, unlit);
+            assert!(!facts.apply_quest_map_item_batch(world.base(), &batch));
+            let due = facts.next_movement_decay_time().ok_or("shrine decay")?;
+            assert_eq!(facts.expire_movement_items(due), 0);
+            assert!(facts.base_hidden(key));
+            assert_eq!(facts.movement_items(to), arrival);
         }
         let receipts: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")

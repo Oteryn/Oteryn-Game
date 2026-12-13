@@ -354,6 +354,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"b5c362e28e85b935de1d7013a6cac14af4762101b7180dfa624a8199284ce206"),
             hash(b"bf08b3e67a14405a9e534c8030cb1a6dbb1bcb324d40feb10e8829fb4bf9f5de"),
             hash(b"4cb4fb97f08bd127e0dc854cb58d77830c7a1b52de2fdb7e70209d4fb9e81d69"),
+            hash(b"22b97abe5fa416abef3231392e3d0239b6f7117516d447599ef018bd3ee83b84"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -387,6 +388,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"5cbcc415adb5bb8ed3b77d0729ecff0950da236c0d0daa2aa03d4d1310241d18"),
             hash(b"3bdee16746deca8cdd330199b8a0d495d43b33eefa61adfa5cd88a1b1a8d5dff"),
             hash(b"979d30cef6af5f4427051a8ccc3e2bb787d12a21522f3589c68122012d67f998"),
+            hash(b"7882b58653e8573910ede3d0ece761466e7f56594f5bfe641a15e13ac9c3321b"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -396,6 +398,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"4ccce72f5f05d84b3b7d08d6700eeb4870b3eb1fe51035c9a365a5eb8ce157ef"),
             hash(b"1340761bfbdacd2e05b795c423e911fd1f02ee51a231dde935656d42ac65e32b"),
             hash(b"63858703f4c6acb6c77c4fac6862ff5769ce231d15e9516cda3ace5e170e536a"),
+            hash(b"a61848fb183124c1ecae4e9b37ef111aab518966688bbe8517cb56dab09f355d"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
@@ -419,6 +422,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59"),
             hash(b"983ca7d7ec7db4c43718493cfd9cce425f48b13ae505f818cc0a24b8ebfa6dc8"),
+            hash(b"971bbeec9b1935665f7176a730fd7534f59352895ef8c48c86225895d25f08c1"),
         ],
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
@@ -427,6 +431,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"5793c69f3f4292f99562de63251de77d79b564b279722c73ed9bc99fbd90f228"),
             hash(b"f5caa6d75827807c7ac05b75f56708a6e5b610374a7dbdc714ea1b5676f2c752"),
+            hash(b"946dea5a95906468666b58285637c9fe74ec7b9f724efc24a17d565bec1d0983"),
         ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
@@ -435,6 +440,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"31d63448cc3ba6af1d86ae5ea4682621d67d4bdde20120c553a017565ae63870"),
             hash(b"a7a0181e70602b56283e1ada157412987b097dd3f9d8e38c11c1615e36d131da"),
+            hash(b"f67d7247e770335a8a66bc6428e103a24a1095584ac34ddc3c79bb894f279208"),
         ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
@@ -443,6 +449,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"070c30d713634e576dd534b627fab88bf309a04644fc2a6f57c15a70bc35fa01"),
             hash(b"2298c74f2c60f700390552127b09ae41208d8863fe2d48d28b361ce69259936c"),
+            hash(b"3bf9b86e5bb7e77f0b9915214ffd04bdd626097e4d5d5dd6dd1346c1ac63dfc3"),
         ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
@@ -458,6 +465,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"cbfafe208ac50b4388b7aa17eaa5bcd00fe8c67f3d69a6c9c7d7edb93816ffc3"),
             hash(b"fa38e601a3933ba5dbf897edb895d552cd5464dec7dbc03056176bf890b512e4"),
+            hash(b"6730e1650409795953b5ef941c04c22c5c14621d2c092a2144923372b5a96ded"),
         ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
@@ -466,6 +474,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"becbc71413ab034487e7d52d9875296d87b69c56f7c4ed9260285d9b0de6dbc7"),
             hash(b"a76804395e64caa7f24e6cfca2b47339cefabd53fe9fa1e2f7ec82b3b3798019"),
+            hash(b"4c69b7d80c8cf74cc620b744409d22e8aef71ab9f6eff827967ef0e3fe1131c4"),
         ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
     ),
@@ -481,6 +490,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"5c9939ebcf500ec027b7a75de3c18e375aab90bc98cdbc27fd7f65e328001863"),
             hash(b"3313df36289a231db2136c7d5dd01b96cdd9755d017647be47a76d1fb2572303"),
+            hash(b"91412aa1fb294865f50f72d907abe080855dd132be3ad19c6f5ba968b299acb9"),
         ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
@@ -500,9 +510,10 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        &[hash(
-            b"9d777b5baabf6bd6b9b101f0ea0021e4ff5510421ff019adef67a3f069154b4d",
-        )],
+        &[
+            hash(b"9d777b5baabf6bd6b9b101f0ea0021e4ff5510421ff019adef67a3f069154b4d"),
+            hash(b"0323ff6a7f308d96ff57229ef25a8fd2a170620105ea856ca725d8ba44602344"),
+        ],
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
 ];

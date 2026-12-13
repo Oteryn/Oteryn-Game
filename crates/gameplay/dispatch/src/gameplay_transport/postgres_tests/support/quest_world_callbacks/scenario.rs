@@ -302,8 +302,14 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
+    let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let start = if cursed_crystal_vortex {
         trigger
+    } else if erayo {
+        Position {
+            x: trigger.x + 1,
+            ..trigger
+        }
     } else if spike_pad {
         Position {
             y: trigger.y - 1,
@@ -2032,6 +2038,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+        } else if erayo {
+            let landing = callback.teleport.ok_or("Erayo stair landing")?;
+            let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::compiled_step_passage(
+                [tile(start), tile(landing), tile(refusal)],
+                generation.native_gameplay().ok_or("Erayo native policies")?,
+            )?
         } else if cursed_crystal_vortex {
             use crate::map::overlay::TilePos;
             let at = TilePos { x: start.x, y: start.y, floor: start.floor };
@@ -2891,6 +2905,10 @@ fn scenario_case(
                 name,
             )
             .await?;
+        } else if erayo {
+            Box::pin(super::super::assassin_erayo_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
+            )).await?;
         } else if failure_landing {
             super::super::conditional_callback_failure_fixtures::exercise(
                 &owner,
@@ -4478,8 +4496,7 @@ fn scenario_case(
                 &h,
                 &authority,
                 &world,
-                name.ends_with("full-backpack"),
-                name.ends_with("capacity"),
+                name,
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {

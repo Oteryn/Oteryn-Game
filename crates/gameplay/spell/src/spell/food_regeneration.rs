@@ -21,11 +21,15 @@ pub(super) fn step_due(state: &mut PlayerSpellState, now: u64, in_protection_zon
         )
         .is_some();
     if in_protection_zone && state.resting_streak >= 2 {
-        credit_resting_second(state, state.resting_streak, fed);
+        for _ in 0..state.seasonal_regeneration_multiplier {
+            credit_resting_second(state, state.resting_streak, fed);
+        }
     } else if in_protection_zone {
         hold_fed_second(state, fed);
     } else {
-        credit_second(state, fed);
+        for _ in 0..state.seasonal_regeneration_multiplier {
+            credit_second(state, fed);
+        }
     }
     credit_equipment(state, in_protection_zone);
     state.regeneration_next_tick_us = Some(now.saturating_add(u64::from(FOOD_TICK_MS) * 1_000));
@@ -196,6 +200,27 @@ mod tests {
         state.health = 100;
         state.mana = 100;
         state
+    }
+
+    #[test]
+    fn seasonal_reward_advances_both_native_clocks_twice() {
+        let mut normal = actor(Vocation::Knight);
+        let mut boosted = normal.clone();
+        let mut protected = normal.clone();
+        boosted.set_seasonal_regeneration_multiplier(2);
+        protected.set_seasonal_regeneration_multiplier(2);
+
+        for second in 1..=60 {
+            step_due(&mut normal, second * 1_000_000, false);
+            if second <= 30 {
+                step_due(&mut boosted, second * 1_000_000, false);
+                step_due(&mut protected, second * 1_000_000, true);
+            }
+        }
+
+        assert!(normal.health > 100 && normal.mana > 100);
+        assert_eq!((boosted.health, boosted.mana), (normal.health, normal.mana));
+        assert_eq!((protected.health, protected.mana), (100, 100));
     }
 
     #[test]

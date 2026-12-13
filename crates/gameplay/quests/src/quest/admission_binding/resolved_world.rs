@@ -193,8 +193,9 @@ mod tests {
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach, plus Q03's
-        // three Insectoid costume claims.
-        assert_eq!(base.len(), 1_711);
+        // three Insectoid costume claims. Quest train Q02 adds the Calassa dive,
+        // Erayo's entrance and the Monk shrine reset.
+        assert_eq!(base.len(), 1_714);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",

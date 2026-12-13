@@ -187,6 +187,64 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/assassin-erayo-house",
+      "quest": "oteryn:quest.assassin_outfit",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32517,
+            "y": 32909,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 485
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32517,
+        "y": 32910,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Erayo spotted you at the entrance.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 3
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua:1-18"
+      ],
+      "character_requirements": {
+        "step_any": {
+          "carried_items": [
+            "oteryn:item.tibia.i3049",
+            "oteryn:item.tibia.i3086"
+          ],
+          "active_condition": "invisible"
+        }
+      },
+      "failure_teleport": {
+        "x": 32519,
+        "y": 32914,
+        "floor": -7
+      }
+    },
+    {
       "key": "oteryn:quest-callback/bear-room-stone-switch",
       "quest": "oteryn:quest.bear_room_quest",
       "trigger": "use",
@@ -675,7 +733,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:d3f822ea8898ef64ca2c5b3a0b851400878000c42d38ff3dda7a2ad72625c84f",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:483cfc4b5b4d914ccbe0d850fe0f0c0d13ee977cd3f9d2b7c2155ec3852d3426",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -712,7 +770,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:d3f822ea8898ef64ca2c5b3a0b851400878000c42d38ff3dda7a2ad72625c84f",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:483cfc4b5b4d914ccbe0d850fe0f0c0d13ee977cd3f9d2b7c2155ec3852d3426",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
