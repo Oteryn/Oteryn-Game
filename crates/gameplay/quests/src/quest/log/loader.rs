@@ -139,7 +139,8 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 .as_ref()
                 .and_then(|start| track(lowered, &start.progress).map(|key| (key, start.at_least)))
         };
-        if lowered.catalogue().definition_hash(&key).is_none()
+        if (lowered.catalogue().definition_hash(&key).is_none()
+            && !super::playable_journals::projects_existing_warmaster(lowered.catalogue(), &key))
             || (quest.start.is_some() && start.is_none())
         {
             exclusions.push(QuestLogExclusion {
@@ -247,6 +248,11 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.extend(windward_survey_journal(lowered));
     super::super::world_change_journals::append_journals(&mut entries)?;
+    for journal in super::playable_journals::entries() {
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.key == journal.key) {
+            *entry = journal;
+        }
+    }
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
