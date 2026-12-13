@@ -202,7 +202,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && admitted
             .continuity
             .selected_capabilities
-            .contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1)
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
         && admitted
             .continuity
             .selected_capabilities
@@ -213,8 +213,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         if let Some(outcome) = authority
-            .server_modal_offer_bed(*admitted, intent.target.clone(), resolved)
+            .server_modal_offer_bed(*admitted, command.command_id, intent.target.clone(), resolved)
             .await
+            .map_err(|_| match transport::current_write() {
+                WriteState::NotIssued => read_failed,
+                write => write,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -812,6 +816,32 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Err(_) => Dispatch::Use(UseOutcome::rejected()),
         }
     })
+}
+
+#[cfg(test)]
+impl transport::ComposedFreshAdmission<'_, '_, '_> {
+    /// Give the actual USE route a map handle minted by the test's item view.
+    pub(in crate::gameplay_transport) async fn route_bed_handle_for_test(
+        &self,
+        admitted: &mut AdmittedSession,
+        command: ClientCommandView<'_>,
+        item_view: SessionItemView,
+    ) -> Option<UseOutcome> {
+        match route(
+            self,
+            admitted.runtime_actor?,
+            admitted,
+            command,
+            &mut Some(item_view),
+            &mut None,
+            &None,
+        )
+        .await.ok()?
+        {
+            Dispatch::Use(outcome) => Some(outcome),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
