@@ -839,18 +839,14 @@ impl DurabilityRoot {
         })
     }
 
-    /// Durably charge one DUR03-RL-08 work unit to the candidate's reservation
-    /// in its own committed transaction, before the pass does any work. The
-    /// conditional UPDATE takes the row lock and re-checks the budget, so
-    /// concurrent holders of the same cause never exceed the maximum.
+    /// Charge one DUR03-RL-08 work unit before attempting an unfinished mint.
+    /// A committed receipt can be replayed without spending the reservation's
+    /// budget. Check under the same cause lock used by the mint writers.
     async fn charge_item_mint_work_unit(
         &self,
         recovery: CharacterRecoveryFenceV1,
         candidate: &mut ItemMintCandidate,
     ) -> Result<()> {
-        if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
-            return Err(ItemMintError::CapacityExceeded);
-        }
         let cause = candidate.request.cause.clone();
         let transaction_id = candidate.transaction_id;
         let charged = self
@@ -859,6 +855,14 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_cause(&mut tx, &cause).await?;
+                    if let Some(row) = load_receipt(&mut tx, &cause).await? {
+                        if uuid_text(row.try_get("transaction_id")?)? != transaction_id {
+                            return Ok(Err(ItemMintError::ConflictingCandidate));
+                        }
+                        commit_semantic_transaction(tx, deadline).await?;
+                        return Ok(Ok(None));
+                    }
                     let used = bind_cause!(
                         sqlx::query(concat!(
                             "UPDATE game_item_mint_reservations \
@@ -894,15 +898,16 @@ impl DurabilityRoot {
                     let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(used))
+                    Ok(Ok(Some(used)))
                 })
             })
             .await?;
         match charged {
-            Ok(used) => {
+            Ok(Some(used)) => {
                 candidate.work_units_used = used;
                 Ok(())
             }
+            Ok(None) => Ok(()),
             Err(ItemMintError::CapacityExceeded) => {
                 candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
                 Err(ItemMintError::CapacityExceeded)

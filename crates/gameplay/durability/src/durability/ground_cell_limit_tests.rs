@@ -1679,6 +1679,72 @@ mod postgres {
     }
 
     #[test]
+    fn committed_corpse_replay_does_not_exhaust_the_mint_budget() -> TestResult {
+        use crate::durability::item_mint::CORPSE_MATERIALIZATION_PURPOSE_KEY;
+        use crate::durability::item_mint_audit::RL08_RETRY_WORK_UNITS_MAX;
+
+        run("corpse_mint_replay_budget", async |h| {
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let recovery = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let mut corpse =
+                frozen_mint(h, 100, &target(), CORPSE_MATERIALIZATION_PURPOSE_KEY).await?;
+            let permit = corpse.fresh_death_lane_permit().await;
+            let winner = id(harness::CHARACTER);
+            let ItemMintOutcome::Committed(committed) = h
+                .root
+                .commit_corpse_mint(&permit, &recovery, &h.node, &mut corpse, winner)
+                .await
+                .map_err(debug)?
+            else {
+                return Err("fresh corpse did not commit".into());
+            };
+            let charged = corpse.work_units_used();
+            assert_eq!(charged, 1);
+            let before = mint_footprint(h).await?;
+            for _ in 0..RL08_RETRY_WORK_UNITS_MAX {
+                let mut replay =
+                    frozen_mint(h, 100, &target(), CORPSE_MATERIALIZATION_PURPOSE_KEY).await?;
+                assert_eq!(
+                    h.root
+                        .commit_corpse_mint(&permit, &recovery, &h.node, &mut replay, winner)
+                        .await
+                        .map_err(debug)?,
+                    ItemMintOutcome::AlreadyCommitted(committed.clone())
+                );
+                corpse = replay;
+            }
+            assert_eq!(corpse.work_units_used(), charged);
+
+            // Recreate the reservation left by the old replay path.
+            for _ in charged..RL08_RETRY_WORK_UNITS_MAX {
+                sqlx::query(
+                    "UPDATE game_item_mint_reservations SET work_units_used = work_units_used + 1
+                     WHERE transaction_id = encode($1,'hex')::uuid",
+                )
+                .bind(committed.transaction_id.as_slice())
+                .execute(&h.pool)
+                .await?;
+            }
+            let mut exhausted =
+                frozen_mint(h, 100, &target(), CORPSE_MATERIALIZATION_PURPOSE_KEY).await?;
+            assert_eq!(exhausted.work_units_used(), RL08_RETRY_WORK_UNITS_MAX);
+            assert_eq!(
+                h.root
+                    .commit_corpse_mint(&permit, &recovery, &h.node, &mut exhausted, winner)
+                    .await
+                    .map_err(debug)?,
+                ItemMintOutcome::AlreadyCommitted(committed)
+            );
+            assert_eq!(mint_footprint(h).await?, before);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn native_locked_census_enforces_64_and_preserves_zero_admission_truth() -> TestResult {
         run("ground_cap", async |h| {
             mint(h, 1, 63, &target()).await?;
