@@ -66,7 +66,7 @@ async fn first_admission(admin: String, return_before_deadline: bool) -> TestRes
             client_build_id: "first-admission-readiness",
             supported_capabilities: &[],
         }).map_err(debug)?;
-        let mut held = h.root.try_acquire_ready()?;
+        let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
         assert!(!h.root.is_ready());
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let admitted = {
@@ -209,7 +209,7 @@ fn admission_equipment_effects_phase_not_exhausted() -> TestResult {
                     result = &mut entry => return Err(format!("entry ended before the worn imbuement read: {:?}", result.0).into()),
                     () = checkout.0.notified() => {}
                 }
-                let mut held = h.root.try_acquire_ready()?;
+                let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                 // Equipment and its fence were already read. Only the last durable checkout
                 // sees the busy holder. Poll once while held, then observe its actual return.
                 assert!(owner.runtime.try_lock().is_ok(), "equipment I/O must precede the runtime lock");
@@ -380,7 +380,7 @@ mod listener_path {
             // S2 has started after the initial fenced Character read and released
             // its pending-slot read. The competing pass now takes the one real holder.
             h.root.maintain_ready_once().await?;
-            let mut held = h.root.try_acquire_ready()?;
+            let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
             assert!(!h.root.has_ready_demand());
             assert!(!h.root.is_ready());
             proceed.send(()).map_err(|_| "evidence peer closed")?;

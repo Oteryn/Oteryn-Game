@@ -102,14 +102,6 @@ impl FreshAdmissionAuthority for GuardAuthority {
         !self.training_unavailable.replace(false)
     }
 
-    async fn observe_character_inventory(
-        &self,
-        _: ExactActorRef,
-        _: GameSessionId,
-    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
-        Some(Default::default())
-    }
-
     async fn cyclopedia_tracker_snapshot(&self, _: AdmittedSession) -> Option<Vec<u8>> {
         use oteryn_protocol_oteryn::cyclopedia_tracker::{TrackerSnapshot, encode_domain_snapshot};
         encode_domain_snapshot(
@@ -1039,9 +1031,13 @@ fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), B
                                     tutorial_notices: Default::default(),
                                 },
                                 failure: Cell::new(Some(|| DurabilityError::RootNotReady)),
+                                combat_fault: None,
+                                combat_changes: Cell::new(0),
                                 activity,
                                 ordinary_activity: false,
                                 training_calls: Cell::new(0),
+                                retry: false,
+                                training_unavailable: Cell::new(false),
                                 commands: Default::default(),
                             };
                             let (_, frames) = drive_session(&authority, admitted, std::slice::from_ref(&bytes)).await?;
@@ -1114,6 +1110,7 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
                             failure: Cell::new(Some(failure)),
                             activity,
                             ordinary_activity: false,
+                            training_calls: Cell::new(0),
                             retry: true,
                             training_unavailable: Cell::new(false),
                             commands: Default::default(),
@@ -1230,6 +1227,7 @@ fn retained_reply_suppresses_private_data_but_preserves_committed_step()
                         failure: Cell::new(None),
                         activity: false,
                         ordinary_activity: false,
+                        training_calls: Cell::new(0),
                         retry: false,
                         training_unavailable: Cell::new(false),
                         commands: Default::default(),
@@ -1384,6 +1382,7 @@ fn combat_refusal_case(expert: bool) -> Result<(), Box<dyn Error>> {
                         failure: Cell::new(None),
                         activity: false,
                         ordinary_activity: false,
+                        training_calls: Cell::new(0),
                         retry: false,
                         training_unavailable: Cell::new(false),
                         commands: Default::default(),

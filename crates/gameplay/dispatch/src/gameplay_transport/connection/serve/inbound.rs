@@ -23,7 +23,24 @@ fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
         }
         _ => ("unknown", "unknown"),
     };
-    frame_error_event(kind, closed_by, bytes_read, body)
+    let mut event = frame_error_event(kind, closed_by, bytes_read, body);
+    let (prefix, pending) = frames.pending_frame();
+    let frame_length = <[u8; 4]>::try_from(prefix).map_or_else(
+        |_| "unavailable".to_owned(),
+        |bytes| u32::from_be_bytes(bytes).to_string(),
+    );
+    let command_type = decode_wire_envelope(pending)
+        .and_then(|envelope| envelope.client_command(envelope.connection_generation()))
+        .map_or_else(
+            |_| "unavailable".to_owned(),
+            |command| command.command_type.to_string(),
+        );
+    let decode_error = error.to_string().replace(char::is_whitespace, "_");
+    let _ = write!(
+        event,
+        " command_type={command_type} frame_length={frame_length} decode_error={decode_error}"
+    );
+    event
 }
 
 fn frame_decode_error_event(body: &[u8], error: FoundationProtocolError) -> String {

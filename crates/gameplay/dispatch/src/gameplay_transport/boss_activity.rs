@@ -340,7 +340,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await
             {
                 Ok(allocations) => allocations,
-                Err(error) => return boss_read_refusal("allocation_read", id, &error, detail_selected),
+                Err(error) => {
+                    return boss_read_refusal("allocation_read", id, &error, detail_selected);
+                }
             };
             for allocation in &allocations {
                 let Some(registered) = self
@@ -510,7 +512,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                                 {
                                     continue;
                                 }
-                                return boss_read_refusal("participant_entry", id, cause, detail_selected);
+                                return boss_read_refusal(
+                                    "participant_entry",
+                                    id,
+                                    cause,
+                                    detail_selected,
+                                );
                             }
                             super::operator_event(&format!(
                                 "event=boss_activity_refused phase=participant_entry error={error:?} command_id={id}",
@@ -694,6 +701,7 @@ mod tests {
     fn boss_lever_selected_preflight_uses_busy_payload() -> Result<(), Box<dyn std::error::Error>> {
         let (status, payload) = boss_room_read_error(
             wire::COMMAND_TYPE_BOSS_LEVER,
+            1,
             DurabilityError::RootPassDeadlineExceeded,
             true,
         )
@@ -752,7 +760,7 @@ mod tests {
         .await?
         .err()
         .ok_or("boss lever dispatch must preserve the durability error")?;
-        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read, false)
+        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, 1, read, false)
             .ok_or("boss lever dispatch must return a reply")?;
 
         assert_eq!(status, CommandStatus::Rejected);

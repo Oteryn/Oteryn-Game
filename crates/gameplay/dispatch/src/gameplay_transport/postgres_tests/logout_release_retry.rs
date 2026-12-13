@@ -63,7 +63,7 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
                             return Poll::Ready(Ok(Ok(reply)));
                         }
                         if SAVES.get() > refused && harness.root.is_ready() {
-                            return Poll::Ready(harness.root.try_issue_semantic_pass().map(Err));
+                            return Poll::Ready(crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass()).map(Err));
                         }
                         Poll::Pending
                     }),

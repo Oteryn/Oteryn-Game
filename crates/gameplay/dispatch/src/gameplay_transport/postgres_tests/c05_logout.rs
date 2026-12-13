@@ -103,7 +103,7 @@ fn scenario(write_hold: Option<Duration>) -> TestResult {
                     }
                     () = barrier.0.notified() => {}
                 }
-                let pass = h.root.try_issue_semantic_pass()?;
+                let pass = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 if let Some(hold) = write_hold {
                     let start = Arc::clone(&barrier);
                     let writing = pass.run(move |holder, deadline| {

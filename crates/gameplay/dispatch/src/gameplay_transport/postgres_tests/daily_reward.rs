@@ -302,7 +302,7 @@ async fn shrine_refusal_while_holder_busy(
             }
         }
         owner.root.await_ready().await?;
-        let mut holder = owner.root.try_acquire_ready()?;
+        let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
         let command = |id, kind| {
             oteryn_protocol_oteryn::encode_client_command(
                 admitted.continuity.connection_generation,

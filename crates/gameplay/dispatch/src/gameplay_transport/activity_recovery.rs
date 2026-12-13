@@ -47,12 +47,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
                     .map_err(|error| match error {
+                        // `retry_input_guard` keeps an unknown commit outcome distinct.
                         crate::durability::DurabilityError::Database(
                             crate::durability::SqlxFailureClass::RetryableStatement,
-                        )
-                        | crate::durability::DurabilityError::CommitOutcomeUnknown => {
-                            crate::durability::DurabilityError::RootUnavailable
-                        }
+                        ) => crate::durability::DurabilityError::RootNotReady,
                         other => other,
                     })
             })

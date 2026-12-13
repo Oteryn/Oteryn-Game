@@ -111,7 +111,7 @@ async fn exercise(h: &Harness) -> TestResult {
     };
     let commands = async {
         expect_message(&mut client, MessageType::SnapshotCommit).await?;
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let id = admitted.continuity.next_command_id;
         assert_eq!(
             query(&mut client, admitted, id).await?,

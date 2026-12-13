@@ -138,8 +138,7 @@ fn soulpit_discovery_yields_on_populated_and_empty_pages_postgres() -> TestResul
 
             // The next page is empty. Even a single global scan would
             // outlast the foreground budget on this pass.
-            h.root
-                .try_issue_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
                 .run(|holder, _| {
                     Box::pin(async move {
                         sqlx::query("SET holder_test.slow_first_read = 'yes'")
@@ -214,7 +213,7 @@ fn logout_training_fence_retries_a_busy_holder_with_paused_time_postgres() -> Te
                     .is_some()
             );
 
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let mut logout_read = pin!(owner.training_release_store(store, &admitted, true));
             tokio::time::pause();
             let started = Instant::now();

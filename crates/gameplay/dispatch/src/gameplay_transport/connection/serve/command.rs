@@ -6,13 +6,13 @@ use crate::foundation::admission_authority_publication::GameSessionUseAuthorizat
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
+use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     chat::COMMAND_TYPE_CHAT_INTENT,
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
 };
-use oteryn_protocol_oteryn as wire;
 use std::cell::Cell;
 use std::fmt::Display;
 
@@ -2089,7 +2089,13 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .command_selected(command.command_type)
         && decode_logout_intent(command.payload).is_ok();
-    let guards = input_guards(authority, admitted, command, woken, ordinary_activity_session);
+    let guards = input_guards(
+        authority,
+        admitted,
+        command,
+        woken,
+        ordinary_activity_session,
+    );
     if logout {
         crate::gameplay_transport::logout::with_logout_command(
             generation,

@@ -931,7 +931,6 @@ impl AdmissionRetryBudget<'_> {
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
     {
-        use crate::durability::DurabilityError;
         let mut wait = LogoutFenceWait::for_budget(stage, self);
         #[cfg(test)]
         let mut attempt_in_call = 0usize;

@@ -22,6 +22,7 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
                 let budget = AdmissionRetryBudget {
                     deadline: started + COMMAND_HOLDER_WINDOW,
                     backoff: RECONCILE_BACKOFF,
+                    retry_holder: true,
                     stale_rounds: super::FRESH_ADMISSION_ROUNDS,
                     root: None,
                     _foreground: None,

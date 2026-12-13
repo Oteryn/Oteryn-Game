@@ -98,7 +98,7 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
             skull: 0,
         }];
 
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let read = owner.observe_party_icons(admitted);
         tokio::pin!(read);
         assert!(
@@ -118,7 +118,7 @@ fn party_icon_query_retries_and_returns_typed_busy_until_holder_returns() -> Tes
             let generation = admitted.continuity.connection_generation;
             super::party_skull_fixtures::icon_snapshot_revision(&mut client, generation).await?;
             let id = admitted.continuity.next_command_id;
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             assert_eq!(
                 query(&mut client, generation, id).await?,
                 (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL.to_vec())

@@ -1356,7 +1356,13 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
                     )?,
                     arrived_while_buffered: false,
                     buffered_original: false,
+                    admission: None,
                     received_at: tokio::time::Instant::now(),
+                    dispatched_at: tokio::time::Instant::now(),
+                    deadline: tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+                    holder_waiter: None,
+                    park: None,
+                    write: crate::gameplay_transport::WriteState::not_issued(),
                 };
                 let lines = oteryn_error_codes::capture(|| {
                     assert!(matches!(
