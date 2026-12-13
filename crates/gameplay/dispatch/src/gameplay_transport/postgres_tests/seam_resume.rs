@@ -166,7 +166,23 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                                 barrier.1.notify_one();
                                 return owner.resume(attempt).await.map_err(debug);
                             }
-                            let mut resume = std::pin::pin!(owner.resume(attempt));
+                            let held = crate::gameplay_transport::fixture_checkout(
+                                h.root.checkout_semantic_pass(),
+                            )?;
+                            let registered = Arc::new(tokio::sync::Notify::new());
+                            let mut resume = std::pin::pin!(
+                                crate::durability::DurabilityRoot::with_holder_owner(
+                                    crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                                        Arc::clone(&registered),
+                                        owner.resume(attempt),
+                                    ),
+                                )
+                            );
+                            tokio::select! {
+                                result = &mut resume => return Err(format!("resume ended before taking a holder ticket: {result:?}").into()),
+                                () = registered.notified() => {}
+                            }
+                            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                             // Hold the exact publication gap open: admission must remain pending,
                             // rather than permanently reject a durably reconnectable session.
                             assert!(

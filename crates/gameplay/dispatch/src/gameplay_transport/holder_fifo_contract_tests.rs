@@ -128,9 +128,13 @@ fn movement_preflight_refusals_have_closed_operator_evidence() {
 #[test]
 fn initial_join_appearance_uses_bounded_required_observation() {
     let initial = include_str!("connection/appearance_change.rs");
-    assert!(initial.contains("within_operation(deadline, projected)"));
-    assert!(initial.contains("JOIN_APPEARANCE_WINDOW"));
+    let observation = include_str!("appearance_change/observation.rs");
+    assert!(
+        initial.contains("let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;")
+    );
+    assert!(initial.contains("with_join_deadline(deadline, projected)"));
     assert!(!initial.contains("crate::durability::holder_deadline().is_some(),"));
+    assert!(observation.contains(".scope((), super::super::within_operation(deadline, read))"));
 }
 
 #[tokio::test(start_paused = true)]

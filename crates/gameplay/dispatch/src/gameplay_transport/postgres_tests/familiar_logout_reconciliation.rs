@@ -11,6 +11,11 @@ use crate::gameplay_transport::connection::{
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
 #[test]
+fn familiar_logout_waits_for_holder_after_clean_end_commit_postgres() -> TestResult {
+    scenario(true, Finish::BusyVerification)
+}
+
+#[test]
 fn familiar_logout_committed_unknown_retries_logout_without_replaying_write_postgres() -> TestResult
 {
     scenario(true, Finish::Logout)
@@ -57,6 +62,7 @@ fn logout_training_refusal_releases_kill_hold_before_retry_postgres() -> TestRes
 
 #[derive(Clone, Copy)]
 enum Finish {
+    BusyVerification,
     Logout,
     Loss,
     ContendedLoss,
@@ -71,6 +77,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
     }
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async move |admin| {
         let name = match (committed, finish) {
+            (_, Finish::BusyVerification) => "familiar_logout_busy_verification",
             (true, Finish::Logout) => "familiar_logout_known_retry",
             (false, Finish::Logout) => "familiar_logout_absent_retry",
             (true, Finish::Loss) => "familiar_logout_known_loss",
@@ -136,6 +143,51 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 .item_fence(),
         );
         let store = FreshAdmissionStore::from_root(h.root.clone());
+
+        if matches!(finish, Finish::BusyVerification) {
+            use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+            use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
+
+            let reply = {
+                let committed = RetryBarrier::default();
+                let queued = std::sync::Arc::new(tokio::sync::Notify::new());
+                let logout = crate::durability::DurabilityRoot::with_holder_owner(
+                    HOLDER_TICKET_REGISTERED.scope(
+                        queued.clone(),
+                        DURABILITY_RETRY_BARRIER.scope(
+                            ("familiar_logout_committed", std::cell::Cell::new(Some(committed.clone()))),
+                            pin_future(|| owner.logout_session(admitted)),
+                        ),
+                    ),
+                );
+                tokio::pin!(logout);
+                tokio::select! {
+                    reply = &mut logout => return Err(format!("logout ended before clean-end commit: {reply:?}").into()),
+                    () = committed.0.notified() => {}
+                }
+                assert_eq!(receipt_count_for(&h, None).await?, 1);
+
+                let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+                committed.1.notify_one();
+                tokio::select! {
+                    reply = &mut logout => return Err(format!("logout ended on a busy verification checkout: {reply:?}").into()),
+                    () = queued.notified() => {}
+                }
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                logout.await
+            };
+            assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+            assert_eq!(receipt_count_for(&h, None).await?, 1);
+            assert_eq!(
+                store.current_session(session).await?.session_state(),
+                GameSessionState::Terminal,
+            );
+            eprintln!("FAMILIAR_LOGOUT_VERIFY committed once, waited for holder, and ended the session");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
 
         // This is the real logout producer and its minted transition, with no
         // physical familiar. Hide only a real commit acknowledgement, or hold
@@ -295,7 +347,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                         GameSessionState::Active
                     );
                 }
-                Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused => {
+                Finish::BusyVerification | Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -485,7 +537,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 assert_eq!(released, GraceExpiryResult::Released);
                 assert_eq!(writes, if committed { 0 } else { 1 });
             }
-            Finish::Terminal | Finish::RetiredOwner => return Err("not a release case".into()),
+            Finish::BusyVerification | Finish::Terminal | Finish::RetiredOwner => return Err("not a release case".into()),
         }
         assert_eq!(
             store.current_session(session).await?.session_state(),

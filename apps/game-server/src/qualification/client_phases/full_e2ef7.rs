@@ -3891,51 +3891,20 @@ async fn hunt_one_inner(
 ) -> TestResult {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let positions: Vec<_> = meta
-        .spawns
-        .sources
-        .iter()
-        .flat_map(|s| s.points.iter().map(move |p| (s.floor, p)))
-        .filter(|(_, p)| {
-            meta.spawns
-                .creatures
-                .get(p.creature as usize)
-                .is_some_and(|c| c.key == "oteryn:creature.rat")
-        })
-        .map(|(floor, p)| TilePos {
-            x: p.x,
-            y: p.y,
-            floor,
-        })
-        .collect();
     let route_started = tokio::time::Instant::now();
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|t| !t.protection_zone())
-            && positions
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1)
-    })
-    .ok_or("no reachable unprotected rat spawn in compiled world within 160-tile route budget")?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = authored_spawn_path(world, from, &meta.spawns, "oteryn:creature.rat")
+        .ok_or("no reachable unprotected rat spawn in compiled world within 160-tile route budget")?;
     evidence(&format!(
         "acquisition step=hunt-route state=complete elapsed_ms={} steps={}",
         route_started.elapsed().as_millis(),
         path.len()
     ));
-    acquisition_step("hunt-walk", async {
-        for direction in &path {
-            if acquisition_deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
-            {
-                return Err("ordinary acquisition budget exhausted during rat route".into());
-            }
-            // Finish each STEP and its frames before checking the budget. Cancelling
-            // a command mid-reply would leave cleanup using a desynchronised session.
-            walk(client, world, std::slice::from_ref(direction)).await?;
-        }
-        Ok(())
-    })
+    // Keep each in-flight STEP or USE intact before checking the acquisition deadline.
+    acquisition_step(
+        "hunt-walk",
+        town_actions::walk_town_actions_observed(client, world, &path, acquisition_deadline, |_| {}),
+    )
     .await?;
     let respawn_deadline = acquisition_deadline
         .unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(75));
@@ -4499,7 +4468,21 @@ pub(super) async fn acquire(
 ) -> TestResult<std::num::NonZeroU32> {
     acquisition_step(
         "item",
-        acquire_inner(client, world, definitions, key, count),
+        acquire_inner(client, world, definitions, key, count, None),
+    )
+    .await
+}
+
+pub(super) async fn acquire_from_vendor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    definitions: &crate::content::item_ref::ItemDefinitionIndex,
+    key: &str,
+    vendor: &str,
+) -> TestResult<std::num::NonZeroU32> {
+    acquisition_step(
+        "item",
+        acquire_inner(client, world, definitions, key, 1, Some(vendor)),
     )
     .await
 }
@@ -4510,6 +4493,7 @@ async fn acquire_inner(
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
+    required_vendor: Option<&str>,
 ) -> TestResult<std::num::NonZeroU32> {
     let basis = spatial_basis::current(client)?;
     use native::npc_service as npc;
@@ -4543,6 +4527,9 @@ async fn acquire_inner(
         else {
             continue;
         };
+        if required_vendor.is_some_and(|required| required != name) {
+            continue;
+        }
         let Some(vendor) = metadata
             .npcs
             .npcs
