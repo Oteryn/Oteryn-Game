@@ -138,6 +138,19 @@ fn staff_chain_survives_bazaar_transfer_after_unban() -> TestResult {
         .await?;
         assert_eq!(stored, (seller, Some(Uuid::from_bytes(id(92)))));
 
+        // The observer seed has no progression row; a Bazaar transition captures one.
+        sqlx::query(
+            "INSERT INTO game_character_progression_state
+             SELECT $1,r.character_revision,s.level,s.total_experience,s.profile_revision,
+                    s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,
+                    s.declaration_revision,s.policy_revision,s.reward_revision
+             FROM game_character_progression_state s JOIN game_character_roots r ON r.character_id=$1
+             WHERE s.character_id=$2",
+        )
+        .bind(target)
+        .bind(Uuid::from_bytes(id(41)))
+        .execute(&h.pool)
+        .await?;
         let source = RecoverySource::start(&h).await?;
         let escrow = Uuid::from_bytes(id(95));
         source

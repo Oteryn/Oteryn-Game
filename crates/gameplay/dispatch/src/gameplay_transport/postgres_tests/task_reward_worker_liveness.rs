@@ -70,6 +70,13 @@ async fn exercise(h: &Harness) -> TestResult {
     let refused = stale.facts.occurrence;
     let stale_target = stale.target;
     assert_eq!(queue.append(stale), AppendOutcome::Queued);
+    // Reclaim the first death's encounter slot before the second, as `drain_deaths` does.
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_encounter_actor(stale_target)
+        .map_err(debug)?;
 
     let target = queue_death(&owner, &deps.admitted, "oteryn:creature.rat", 13).await?;
     let TakeOutcome::Taken(taken) = queue.take(session, generation) else {
