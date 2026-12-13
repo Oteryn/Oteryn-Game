@@ -354,7 +354,13 @@ async fn exchange_selected_source(
                     let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                     assert_eq!(result.command_id, command_id - 1);
                     assert_eq!(
-                        containers::decode_container_view_result(result.payload).map_err(debug)?,
+                        containers::decode_container_view_result(result.payload).map_err(|error| {
+                            format!(
+                                "{error:?} status={:?} len={}",
+                                result.status,
+                                result.payload.len()
+                            )
+                        })?,
                         containers::ContainerViewOutcome::Opened
                     );
                     opened = true;
@@ -490,7 +496,13 @@ async fn exchange_selected_source(
                 if reply.command_id == command_id {
                     let disposition =
                         oteryn_protocol_oteryn::world_object::decode_use_result(reply.payload)
-                            .map_err(debug)?;
+                            .map_err(|error| {
+                                format!(
+                                    "{error:?} status={:?} len={}",
+                                    reply.status,
+                                    reply.payload.len()
+                                )
+                            })?;
                     if effects.is_none() {
                         return Ok::<_, Box<dyn std::error::Error>>((Some(disposition), actual));
                     }
