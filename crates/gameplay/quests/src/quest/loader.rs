@@ -753,25 +753,30 @@ mod tests {
     }
 
     #[test]
-    fn cartography_has_no_runtime_assignment_or_map_grant() -> Result<(), String> {
-        use super::super::reward_callbacks;
+    fn cartography_assignment_grants_the_map_with_its_survey_route() -> Result<(), String> {
+        use super::super::{reward_callbacks, world_callbacks};
         const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
         const ASSIGNMENT: &str = "oteryn:quest-reward/cartography-101/assign";
         const TRACK: &str = "oteryn:quest-progress/cartography-101/assignment";
         let state = embedded();
         let catalogue = state.catalogue();
-        assert!(
-            reward_callbacks::offered_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
+        let assign = reward_callbacks::offered_for(catalogue)?
+            .into_iter()
+            .find(|row| row.key == ASSIGNMENT)
+            .ok_or("Rotem assignment")?;
+        assert_eq!(
+            assign.give.as_ref().map(|item| item.item.as_str()),
+            Some("oteryn:item.tibia.i22107")
         );
-        assert!(
-            reward_callbacks::load_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
-        );
-        assert!(catalogue.transition(ASSIGNMENT).is_none());
-        assert!(catalogue.track(TRACK).is_none());
+        assert!(catalogue.transition(ASSIGNMENT).is_some());
+        assert!(catalogue.track(TRACK).is_some());
+        // The map is only granted together with its eighteen survey landmarks.
+        let landmarks = world_callbacks::load_for(catalogue)?
+            .into_iter()
+            .filter(|callback| callback.quest == QUEST)
+            .filter(|callback| callback.effects.direct_use_area.is_some())
+            .count();
+        assert_eq!(landmarks, 18);
         Ok(())
     }
 
@@ -1351,6 +1356,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),

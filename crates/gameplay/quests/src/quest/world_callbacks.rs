@@ -1071,6 +1071,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/cartography-101.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
     ))?);
     callbacks.extend(parse_with_provenance(
@@ -1410,15 +1413,20 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
-            callback.quest != "oteryn:quest.dangerous_depths_quest"
-                || !callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+            // Closed direct-survey owners: the Dangerous Depths charts and Rotem's map.
+            let tool = callback.item_on_target.as_ref().map(|tool| tool.item.as_str());
+            let gnome_chart = callback.quest == "oteryn:quest.dangerous_depths_quest"
+                && callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+                && matches!(tool, Some("oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308"));
+            let cartography = callback.quest == "oteryn:quest.authored.cartography_101_quest"
+                && callback.key.starts_with("oteryn:quest-callback/cartography-101/")
+                && tool == Some("oteryn:item.tibia.i22107");
+            !(gnome_chart || cartography)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
-                    tool.reusable
-                        && tool.selected_instance
-                        && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
+                    tool.reusable && tool.selected_instance
                 })
                 || !valid_pos(minimum)
                 || minimum.floor != maximum.floor

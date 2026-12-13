@@ -767,6 +767,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
     include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/cartography-101.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
