@@ -376,10 +376,8 @@ pub trait CurrentFamiliarSourceOwner: source_registration::Registered {
 }
 use super::native_combat_cast::UnresolvedSpellCommit;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::domain::CharacterId;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_familiar::FamiliarStateOccurrence;
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::spell_items_abi::SpellItemTransactionRequest;
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
@@ -619,7 +617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if config.source_digest() != content.source_digest() {
             return Err(FamiliarLoginError::Refused("config"));
         }
-        let owned = self
+        let (fence, owned) = self
             .read_familiar_lifecycle_inputs_with_budget(
                 actor,
                 session,
@@ -633,7 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = self.active_familiar_index(base_familiar_vocation(vocation)) else {
             return Ok(None);
         };
-        let fence = self.familiar_lifecycle_fence(session, Some(budget)).await?;
+        // Group initialization validates the same fence in its transaction.
         let group = familiar_login_checkout(
             Some(budget),
             async || {
@@ -703,6 +701,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<OwnedCastFacts, ()> {
         self.read_familiar_lifecycle_inputs_with_budget(actor, session, content, access, None)
             .await
+            .map(|(_, facts)| facts)
             .map_err(|_| ())
     }
 
@@ -713,7 +712,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         access: &impl super::super::spell_access_facts::CurrentSpellAccessOwner,
         login_budget: Option<&AdmissionRetryBudget<'_>>,
-    ) -> Result<OwnedCastFacts, FamiliarLoginError> {
+    ) -> Result<(CurrentCharacterGameplayFence, OwnedCastFacts), FamiliarLoginError> {
         let fence = self.familiar_lifecycle_fence(session, login_budget).await?;
         let raw = familiar_login_checkout(
             login_budget,
@@ -785,6 +784,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })?;
         OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
+            .map(|facts| (fence, facts))
             .map_err(|_| FamiliarLoginError::Refused("owned_facts"))
     }
     async fn familiar_lifecycle_fence(
@@ -795,10 +795,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         familiar_login_checkout(
             login_budget,
             async || {
-                crate::gameplay_transport::character_gameplay_fence::current_once(
-                    self, session, false,
-                )
-                .await
+                use crate::durability::character_authority::CharacterAuthorityError;
+                match self
+                    .root
+                    .read_gameplay_fence_matching(self.character, session, |current| {
+                        current.session_state() == GameSessionState::Active
+                    })
+                    .await
+                {
+                    Ok(fence) => Ok(fence),
+                    Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                    Err(_) => Ok(None),
+                }
             },
             familiar_checkout_unavailable,
         )
@@ -1078,7 +1086,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !committed.matches_request(&prepared.fence, &prepared.request) {
             return FamiliarLogoutSave::Unknown;
         }
-        let Ok(fresh) = self.familiar_logout_fence(session, end).await.into_save() else {
+        #[cfg(test)]
+        crate::gameplay_transport::logout::pause_durability_retry("familiar_logout_committed")
+            .await;
+        // The write is committed. A busy checkout during verification can wait
+        // within the existing release budget without replaying the clean end.
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok(FamiliarFenceRead::Proven(fresh)) = budget
+            .retry_durability("familiar_logout_verify", || {
+                self.read_familiar_logout_fence(session, end)
+            })
+            .await
+        else {
             return FamiliarLogoutSave::Unknown;
         };
         let runtime = self.runtime.lock().await;
@@ -1211,44 +1230,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         end: FamiliarActorEnd,
     ) -> FamiliarFenceRead<CurrentCharacterGameplayFence> {
-        let read = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await;
-        let row = read.as_ref().ok().map(|(current, _)| {
-            (
-                current.session_state(),
-                current.current_control_loss_epoch().map(|v| v.get()),
-                current.current_transport(),
-            )
-        });
-        match familiar_end_read(end, row) {
-            FamiliarFenceRead::Proven(()) => {}
-            FamiliarFenceRead::Mismatch => return FamiliarFenceRead::Mismatch,
-            FamiliarFenceRead::Unavailable => return FamiliarFenceRead::Unavailable,
-        }
-        let Ok((current, _)) = read else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        let Ok(character) = CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-        else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        let Ok(root) = self
-            .root
-            .read_current_character(self.character, character)
+        self.read_familiar_logout_fence(session, end)
             .await
-        else {
-            return FamiliarFenceRead::Unavailable;
-        };
-        FamiliarFenceRead::Proven(CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: root.revision,
-        })
+            .unwrap_or(FamiliarFenceRead::Unavailable)
+    }
+
+    async fn read_familiar_logout_fence(
+        &self,
+        session: GameSessionId,
+        end: FamiliarActorEnd,
+    ) -> Result<FamiliarFenceRead<CurrentCharacterGameplayFence>, DurabilityError> {
+        use crate::durability::character_authority::CharacterAuthorityError;
+
+        let fence = self
+            .root
+            .read_gameplay_fence_matching(self.character, session, move |current| {
+                let row = (
+                    current.session_state(),
+                    current
+                        .current_control_loss_epoch()
+                        .map(|epoch| epoch.get()),
+                    current.current_transport(),
+                );
+                familiar_end_read(end, Some(row)) == FamiliarFenceRead::Proven(())
+            })
+            .await
+            .map_err(|error| match error {
+                CharacterAuthorityError::Unavailable(error) => error,
+                _ => DurabilityError::Unavailable,
+            })?;
+        Ok(fence.map_or(FamiliarFenceRead::Mismatch, FamiliarFenceRead::Proven))
     }
     async fn read_familiar_equipment_speed(
         &self,

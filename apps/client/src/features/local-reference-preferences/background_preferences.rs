@@ -15,6 +15,13 @@ impl SettingsState {
         self.store.as_ref().is_some_and(PreferenceStore::saving) || self.session_save.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn active_preference_write_finished(&self) -> bool {
+        self.store
+            .as_ref()
+            .is_none_or(PreferenceStore::background_write_finished)
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn poll_background_save(&mut self) -> PreferenceSaveCompletion {
         let mut completion = PreferenceSaveCompletion::default();
