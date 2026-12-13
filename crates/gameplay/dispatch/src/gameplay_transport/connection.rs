@@ -214,7 +214,7 @@ pub(super) use serve::discarded_guard_refusal;
 pub(crate) use serve::reject_unavailable_use;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::{
-    regression_grizzly_step_capacity, regression_routed_step_with_wait,
+    melee_tick_test, regression_grizzly_step_capacity, regression_routed_step_with_wait,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
