@@ -3415,7 +3415,9 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
         let native_source = |c: &Callback| {
             player_step(c)
                 && c.teleport.is_some()
-                && (guarded(c) || c.effects.step_in_transition.is_some())
+                && (guarded(c)
+                    || c.effects.step_in_transition.is_some()
+                    || (c.return_on_failure && c.effects.timed_obstruction.is_some()))
                 && c.selector
                     .native
                     .as_ref()
