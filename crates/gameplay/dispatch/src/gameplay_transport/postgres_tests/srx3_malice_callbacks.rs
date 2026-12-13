@@ -170,6 +170,69 @@ fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResu
                 maximum
             );
             drop(runtime);
+
+            let (actor, target) = {
+                let mut runtime = view.runtime.lock().await;
+                let actor = admitted.runtime_actor.ok_or("Instance player")?;
+                let origin = runtime.read_actor_position(actor).map_err(debug)?.position();
+                let adjacent = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+                    .into_iter()
+                    .map(|(dx, dy)| MovementLocalPosition {
+                        x: origin.x + dx,
+                        y: origin.y + dy,
+                        floor: origin.floor,
+                    })
+                    .find(|at| {
+                        let cells = view.effective_movement_cells();
+                        cells.index().lookup(cells.scope(), crate::content::LogicalCell {
+                            x: at.x, y: at.y, z: i32::from(at.floor),
+                        }) == Ok(crate::content::CollisionClass::Walkable)
+                            && runtime.native_summon_cell_free(*at)
+                    })
+                    .ok_or("walkable cell adjacent to the player")?;
+                let before = runtime.read_actor_position(boss).map_err(debug)?;
+                runtime.borrow_movement_position().commit_creature_relocation(boss, before, adjacent)
+                    .map_err(debug)?;
+                (actor, oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: boss.placement_identity(),
+                    generation: boss.actor_local_generation(),
+                })
+            };
+            let session = admitted.game_session_id;
+            assert_eq!(
+                view.select_attack_target(actor, session, 947, Some(target)).await,
+                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+            );
+            view.refresh_attack_weapon(actor, session).await;
+            let (expected, boss_before) = {
+                let runtime = view.runtime.lock().await;
+                let boss_before = runtime.companion_snapshot(boss).map_err(debug)?.health;
+                let mut states = view.states.spell_states.lock().await;
+                let state = states.get_mut(&runtime, actor, session).ok_or("Instance player vitals")?;
+                state.install_equipped_offence(Default::default());
+                // At level 2,000 Malice's buffed defense and armor can leave less than
+                // 100 post-block damage. Drive the recoil cap deterministically.
+                state.facts.level = 8_000;
+                state.facts.max_health = 1_000;
+                state.restore_saved_vitals(1_000, state.facts.max_mana);
+                let expected = crate::spell::actor_conditions::stage_typed_hit_in_world(
+                    &runtime, actor, state, 10, crate::player_lethal::PlayerHitKind::Physical,
+                    view.owner_now().get(),
+                ).map_err(debug)?.1.health_after;
+                assert!(expected < state.vitals().health);
+                (expected, boss_before)
+            };
+            view.drain_auto_attacks().await;
+            let runtime = view.runtime.lock().await;
+            let post_block = boss_before - runtime.companion_snapshot(boss).map_err(debug)?.health;
+            assert!(post_block >= 100, "Malice swing must reach the recoil cap, landed {post_block}");
+            let states = view.states.spell_states.lock().await;
+            assert_eq!(
+                states.get(&runtime, actor, session).ok_or("Instance player vitals")?.vitals().health,
+                expected, "buffed Malice reflects the committed auto-attack"
+            );
+            drop(states);
+            drop(runtime);
             drop(view);
             drop(owner);
             drop(authority);

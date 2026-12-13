@@ -1,15 +1,49 @@
-use super::actor_spell::{ChannelSpellStates, native_public_death_cause};
+use super::actor_spell::{ChannelSpellStates, public_death_cause_for_creature};
+use crate::content::ReferenceResistanceKind;
 use crate::durability::character_death::PublicDeathCause;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::player_lethal::PlayerHitKind;
+use crate::spell::actor_conditions::stage_preprocessed_player_hit;
+use crate::spell::cast::PlayerSpellState;
+use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
+use oteryn_gameplay_items::equipment_effects::apply_protection;
+use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 
-pub(super) fn percent(definition: &[u8], element: &str) -> u32 {
-    match (definition, element) {
-        // TibiaWiki BR, Menacing Carnivor; Crystal menacing_carnivor.lua:117-119.
-        (b"oteryn:creature.menacing_carnivor", "physical") => 100,
-        _ => 0,
-    }
+fn species_percent(definition: &[u8], element: &str) -> u32 {
+    include!(concat!(env!("OUT_DIR"), "/monster_reflection_lookup.rs"))
+}
+
+pub(super) fn percent(
+    runtime: &ChannelRuntimeV1,
+    reflector: ExactActorRef,
+    definition: &[u8],
+    element: &str,
+    reflect_species: bool,
+) -> Result<u32, CarrierError> {
+    let species = if reflect_species {
+        species_percent(definition, element)
+    } else {
+        0
+    };
+    runtime
+        .soul_war_reflection(reflector, element)?
+        .checked_add(species)
+        .ok_or(CarrierError::DamageOverflow)
+}
+
+pub(super) fn element(kind: PlayerHitKind) -> Option<(&'static str, ReferenceResistanceKind)> {
+    use ReferenceResistanceKind as R;
+    Some(match kind {
+        PlayerHitKind::Physical => ("physical", R::Physical),
+        PlayerHitKind::Fire => ("fire", R::Fire),
+        PlayerHitKind::Earth => ("earth", R::Earth),
+        PlayerHitKind::Energy => ("energy", R::Energy),
+        PlayerHitKind::Ice => ("ice", R::Ice),
+        PlayerHitKind::Holy => ("holy", R::Holy),
+        PlayerHitKind::Death => ("death", R::Death),
+        _ => return None,
+    })
 }
 
 pub(super) fn damage(post_block: u64, percent: u32, caster_max_health: u32) -> Option<u32> {
@@ -20,32 +54,84 @@ pub(super) fn damage(post_block: u64, percent: u32, caster_max_health: u32) -> O
     u32::try_from(reflected.min(cap)).ok()
 }
 
-pub(super) struct SwingReflection {
+pub(super) fn defense_prey(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (attacker, session): (ExactActorRef, GameSessionId),
+    race: &str,
+    now: u64,
+) -> u8 {
+    states.prey_percent(runtime, attacker, session, race, 2, now)
+}
+
+pub(super) fn stage_hit(
+    runtime: &ChannelRuntimeV1,
+    attacker: ExactActorRef,
+    state: &PlayerSpellState,
+    amount: u32,
+    kind: PlayerHitKind,
+    now: u64,
+    defense_prey: u8,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+    ),
+    SpellCastDisposition,
+> {
+    // Crystal combat.cpp:906-938 applies Defense Prey after blocking the return
+    // hit and before combatChangeHealth settles HP and mana shield.
+    let shielding = state
+        .wheel_battle_instinct(runtime, attacker, now)
+        .ok_or(SpellCastDisposition::Rejected)?
+        .shielding;
+    let blocked = state
+        .after_player_block_with_equipment(amount, kind, shielding, now, |amount| {
+            match element(kind)
+                .and_then(|(_, resistance)| state.equipped_element_protection(resistance))
+            {
+                Some(protection) => {
+                    u32::try_from(apply_protection(i64::from(amount), protection)?).ok()
+                }
+                None => Some(amount),
+            }
+        })
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let reduction = (u64::from(blocked) * u64::from(defense_prey.min(100)) / 100) as u32;
+    stage_preprocessed_player_hit(state, blocked - reduction, now)
+}
+
+pub(super) struct MonsterReflection {
     reflector: ExactActorRef,
     cause: Option<PublicDeathCause>,
     parts: [(u32, PlayerHitKind); 2],
 }
 
-impl SwingReflection {
+impl MonsterReflection {
     pub(super) fn prepare(
         runtime: &ChannelRuntimeV1,
         reflector: ExactActorRef,
+        definition: &[u8],
         parts: [(i64, &str); 2],
         caster_max_health: u32,
     ) -> Option<Self> {
-        let definition = runtime.current_live_creature_identity(reflector).ok()?;
         let parts = parts.map(|(post_block, element)| {
-            let amount = u64::try_from(post_block)
-                .ok()
-                .and_then(|post_block| {
-                    damage(post_block, percent(definition, element), caster_max_health)
-                })
-                .unwrap_or_default();
+            let amount = if post_block > 0 {
+                percent(runtime, reflector, definition, element, true)
+                    .ok()
+                    .and_then(|percent| damage(post_block as u64, percent, caster_max_health))
+                    .unwrap_or_default()
+            } else {
+                0
+            };
             (amount, PlayerHitKind::from_element(Some(element)))
         });
         parts.iter().any(|(amount, _)| *amount > 0).then(|| Self {
             reflector,
-            cause: native_public_death_cause(runtime, reflector),
+            cause: runtime
+                .companion_snapshot_including_dead(reflector)
+                .ok()
+                .and_then(|source| public_death_cause_for_creature(runtime, &source)),
             parts,
         })
     }
@@ -55,12 +141,23 @@ impl SwingReflection {
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         (attacker, session): (ExactActorRef, GameSessionId),
+        race: &str,
         now: SemanticTimeMicros,
     ) {
         let source = super::analyser::source(runtime, self.reflector);
+        let prey = defense_prey(runtime, states, (attacker, session), race, now.get());
         for (amount, kind) in self.parts.into_iter().filter(|(amount, _)| *amount > 0) {
-            let _ = states.apply_creature_damage_kind_from(
-                runtime, attacker, session, amount, kind, now, source, self.cause,
+            let Ok(amount) = runtime.tibiadrome_incoming_damage(attacker, amount, now.get()) else {
+                continue;
+            };
+            let _ = states.apply_player_damage_stage(
+                runtime,
+                attacker,
+                session,
+                kind,
+                source,
+                self.cause,
+                |state| stage_hit(runtime, attacker, state, amount, kind, now.get(), prey).ok(),
             );
         }
     }

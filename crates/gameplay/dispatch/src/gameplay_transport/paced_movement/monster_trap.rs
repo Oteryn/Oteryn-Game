@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
     runtime: &mut ChannelRuntimeV1,
-    states: &ChannelSpellStates,
+    states: &mut ChannelSpellStates,
     map: &BundleMap,
     now: u64,
 ) {
@@ -174,7 +174,7 @@ fn silvered_trap_hit(
 
 fn spike_trap_hit(
     runtime: &mut ChannelRuntimeV1,
-    states: &ChannelSpellStates,
+    states: &mut ChannelSpellStates,
     actor: crate::foundation::ExactActorRef,
     key: u64,
     rule: Trap,
@@ -481,7 +481,7 @@ mod tests {
             .admit_pinned_monster_lab_creature(at, creature, health)
             .map_err(|error| format!("{error:?}"))?;
         runtime.install_creature_policy(rat, creature)?;
-        let states = ChannelSpellStates::default();
+        let mut states = ChannelSpellStates::default();
         let health_before =
             i64::try_from(runtime.live_creature_health(rat).ok_or("rat before hit")?)?;
         assert!(map.facts.record_monster_step(MonsterStep {
@@ -496,7 +496,7 @@ mod tests {
                 .commit_quest_platform_displacement(at, away, |_, _, _| true, || true)
                 .map_err(|error| format!("{error:?}"))?;
         }
-        apply_monster_trap_steps(&mut runtime, &states, map, 1_000_000);
+        apply_monster_trap_steps(&mut runtime, &mut states, map, 1_000_000);
         let after_step_in = appearance()?;
         let recurring_blade = trap == 2145 && !protection_zone && !volatile && !phase;
         if recurring_blade {
@@ -513,7 +513,7 @@ mod tests {
                 from: away,
                 to: at
             }));
-            apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
+            apply_monster_trap_steps(&mut runtime, &mut states, map, 1_000_001);
             assert_eq!(
                 i64::try_from(runtime.live_creature_health(rat).ok_or("replayed trap")?)?,
                 health_after,
@@ -525,7 +525,7 @@ mod tests {
             from: at,
             to: away,
         }));
-        apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
+        apply_monster_trap_steps(&mut runtime, &mut states, map, 1_000_001);
         let after_step_out = appearance()?;
         if recurring_blade {
             map.facts.expire_movement_items(11_000_000);

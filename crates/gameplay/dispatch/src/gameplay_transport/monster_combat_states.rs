@@ -101,7 +101,7 @@ impl crate::monster_combat_lane::MonsterCombatStates for ChannelSpellStates {
         )
     }
     fn tick_source_creature_conditions(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
