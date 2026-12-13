@@ -183,7 +183,7 @@ type CorpseClientDriver = for<'a> fn(
 pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResult {
     scenario_with_creature_observed(
         Some(CorpseDecayCheck::Client(drive)), false, None, false, false, false,
-        (None, None, None), false, None,
+        (None, None, None), false, None, None,
     )
 }
 

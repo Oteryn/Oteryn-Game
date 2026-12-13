@@ -59,6 +59,7 @@ impl<'a, A: FreshAdmissionAuthority> CombatConnection<'a, A> {
                 payload,
             },
         )?;
+        let now = tokio::time::Instant::now();
         command::execute(
             &mut self.server,
             self.authority,
@@ -67,7 +68,13 @@ impl<'a, A: FreshAdmissionAuthority> CombatConnection<'a, A> {
                 frame,
                 arrived_while_buffered: false,
                 buffered_original: false,
-                received_at: tokio::time::Instant::now(),
+                received_at: now,
+                dispatched_at: now,
+                deadline: now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                admission: None,
+                holder_waiter: None,
+                park: None,
+                write: crate::gameplay_transport::WriteState::not_issued(),
             },
         )
         .await

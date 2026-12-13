@@ -889,9 +889,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                         (class_id, boss || forged)
                     });
-                let Some(talisman) = talismans.get(&entry.session) else {
-                    continue;
-                };
                 let talisman = talismans.get(&entry.session).unwrap_or(&no_talisman);
                 let Some([talisman_damage, talisman_life]) = bounty_talisman::hit_bonuses(
                     talisman,

@@ -74,7 +74,11 @@ pub(super) async fn exercise_relog(
         read_message(&mut client, MessageType::SnapshotCommit).await?;
         // Exhaust any holder retry in the input guards. Return the holder for
         // the separate resume reconciliation and Daily Boost epoch read.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let crate::durability::CheckoutOutcome::Acquired(held) =
+            owner.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("idle holder before the busy-holder window".into());
+        };
         let id = resumed.continuity.next_command_id;
         let frame = encode_client_command(
             resumed.continuity.connection_generation,
