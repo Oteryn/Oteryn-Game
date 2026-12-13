@@ -447,16 +447,7 @@ fn decode_admitted_vocation(
     reply: &GatedCommandResult,
     selected_capabilities: &[u32],
 ) -> TestResult<(u8, u32)> {
-    use oteryn_dev_client::client_ui::cyclopedia_character::{TabExtensions, decode_statistics_reply};
-    use oteryn_protocol_oteryn::cyclopedia_character as wire;
-
-    let extensions = TabExtensions {
-        vocation: selected_capabilities.contains(&wire::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
-        death_details: false,
-    };
-    let movement_speed =
-        selected_capabilities.contains(&wire::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1);
-    let (stats, vocation) = decode_statistics_reply(reply, extensions, movement_speed)
+    let (stats, vocation) = general_stats::decode_live(reply, selected_capabilities)
         .ok_or("step=player-monk-choice observed=invalid-negotiated-GeneralStats")?;
     let vocation = vocation.ok_or("step=player-monk-choice observed=vocation-extension-missing")?;
     Ok((vocation, stats.level))
