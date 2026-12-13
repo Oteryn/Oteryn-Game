@@ -1,11 +1,15 @@
 //! Native workers publish only milestone flags to the Bevy scenario runner.
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicU8, Ordering},
 };
 
 #[derive(Clone, Default)]
-pub(crate) struct Trace(Arc<AtomicU8>);
+pub(crate) struct Trace {
+    flags: Arc<AtomicU8>,
+    /// The `GameplayEntryError::class` of the first failed admission.
+    admission_failure: Arc<OnceLock<&'static str>>,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Milestone {
@@ -31,10 +35,20 @@ impl Milestone {
 
 impl Trace {
     pub(crate) fn mark(&self, event: Milestone) {
-        self.0.fetch_or(event.bit(), Ordering::Release);
+        self.flags.fetch_or(event.bit(), Ordering::Release);
     }
 
     pub(crate) fn flags(&self) -> u8 {
-        self.0.load(Ordering::Acquire)
+        self.flags.load(Ordering::Acquire)
+    }
+
+    /// Marks `AdmissionFailed`, keeping the class of the first failure for the event log.
+    pub(crate) fn fail_admission(&self, class: &'static str) {
+        let _ = self.admission_failure.set(class);
+        self.mark(Milestone::AdmissionFailed);
+    }
+
+    pub(crate) fn admission_failure(&self) -> Option<&'static str> {
+        self.admission_failure.get().copied()
     }
 }

@@ -10,13 +10,20 @@ use oteryn_protocol_oteryn::inventory_capacity::{
 };
 use oteryn_protocol_oteryn::{decode_command_result, decode_state_delta};
 
+#[derive(Clone, Copy)]
+enum AppearanceRead {
+    Ready,
+    Busy,
+    InFlight,
+}
+
 struct AppearanceChannel {
     channel: Channel,
     outcome: Option<appearance::ChangeResult>,
     revision: Cell<u64>,
     calls: Cell<usize>,
     defer_input: bool,
-    appearance_busy: Cell<bool>,
+    appearance_read: Cell<AppearanceRead>,
     names_busy: Cell<bool>,
 }
 impl FreshAdmissionAuthority for AppearanceChannel {
@@ -165,14 +172,16 @@ impl FreshAdmissionAuthority for AppearanceChannel {
         session: GameSessionId,
         _: bool,
         entities: Vec<EntityRef>,
-        _periodic: bool,
+        periodic: bool,
     ) -> Result<Observation, ObservationError> {
-        if self.appearance_busy.get() {
-            return Err(ObservationError::HolderBusy);
+        match self.appearance_read.get() {
+            AppearanceRead::Ready => self
+                .appearance_observation(actor, session, entities)
+                .await
+                .ok_or(ObservationError::Unavailable),
+            AppearanceRead::InFlight if !periodic => std::future::pending().await,
+            AppearanceRead::Busy | AppearanceRead::InFlight => Err(ObservationError::HolderBusy),
         }
-        self.appearance_observation(actor, session, entities)
-            .await
-            .ok_or(ObservationError::Unavailable)
     }
 }
 
@@ -195,20 +204,28 @@ fn appearance_change_rejected_unresolved_and_downgraded_clients_publish_nothing(
 
 #[test]
 fn busy_appearance_keeps_committed_step_and_defers_new_player() -> TestResult {
-    committed_step_during_busy_projection(false, true)
+    committed_step_during_busy_projection(false, AppearanceRead::Busy)
+}
+
+#[test]
+fn in_flight_appearance_keeps_committed_step_and_defers_new_player() -> TestResult {
+    committed_step_during_busy_projection(false, AppearanceRead::InFlight)
 }
 
 #[test]
 fn busy_names_keep_committed_step_and_published_identity() -> TestResult {
-    committed_step_during_busy_projection(true, true)
+    committed_step_during_busy_projection(true, AppearanceRead::Busy)
 }
 
 #[test]
 fn busy_names_alone_keep_committed_step_and_defer_new_player() -> TestResult {
-    committed_step_during_busy_projection(true, false)
+    committed_step_during_busy_projection(true, AppearanceRead::Ready)
 }
 
-fn committed_step_during_busy_projection(named: bool, appearance_busy: bool) -> TestResult {
+fn committed_step_during_busy_projection(
+    named: bool,
+    appearance_read: AppearanceRead,
+) -> TestResult {
     use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
     use oteryn_protocol_oteryn::world_spatial_entities::{
         EntityFields, decode_world_spatial_entities_delta_with_fields,
@@ -220,7 +237,7 @@ fn committed_step_during_busy_projection(named: bool, appearance_busy: bool) -> 
             revision: Cell::new(1),
             calls: Cell::new(0),
             defer_input: false,
-            appearance_busy: Cell::new(false),
+            appearance_read: Cell::new(AppearanceRead::Ready),
             names_busy: Cell::new(false),
         };
         let mut admitted = session(&[6], SessionContinuity::FRESH);
@@ -259,7 +276,7 @@ fn committed_step_during_busy_projection(named: bool, appearance_busy: bool) -> 
             let mut entrant = creature([9; 16], at(102, 100), 1);
             entrant.kind = VisibleKind::Player;
             authority.channel.others.borrow_mut().push(entrant);
-            authority.appearance_busy.set(appearance_busy);
+            authority.appearance_read.set(appearance_read);
             authority.names_busy.set(named);
             let step = encode_client_command(
                 1,
@@ -293,7 +310,7 @@ fn committed_step_during_busy_projection(named: bool, appearance_busy: bool) -> 
                 }));
             }
 
-            authority.appearance_busy.set(false);
+            authority.appearance_read.set(AppearanceRead::Ready);
             authority.names_busy.set(false);
             let mapping = read_one(&mut client).await?;
             let delta = decode_state_delta(decode_wire_envelope(&mapping)?.payload())?;
@@ -346,7 +363,7 @@ async fn scenario_actor(
         revision: Cell::new(1),
         calls: Cell::new(0),
         defer_input: false,
-        appearance_busy: Cell::new(false),
+        appearance_read: Cell::new(AppearanceRead::Ready),
         names_busy: Cell::new(false),
     };
     let mut admitted = session(&[6], SessionContinuity::FRESH);
@@ -586,7 +603,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                     revision: Cell::new(1),
                     calls: Cell::new(0),
                     defer_input: true,
-                    appearance_busy: Cell::new(false),
+                    appearance_read: Cell::new(AppearanceRead::Ready),
                     names_busy: Cell::new(false),
                 };
                 let bundle_appearance =

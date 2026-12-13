@@ -615,6 +615,9 @@ async fn with_recorded_peer<T>(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let drive = async { drive(admit_client(client, admitted).await?).await };
+    // The listener scopes each connection separately. A server-held spell
+    // lane must not suppress the independent driver's bounded holder wait.
+    let serve = crate::durability::DurabilityRoot::with_holder_owner(serve);
     let ((), result) = tokio::time::timeout(Duration::from_secs(30), async {
         tokio::try_join!(serve, drive)
     })

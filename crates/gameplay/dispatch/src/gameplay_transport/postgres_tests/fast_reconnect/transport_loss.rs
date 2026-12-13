@@ -391,6 +391,17 @@ pub(super) async fn reconnect_overlap(
         )
     };
     let drive = async {
+        let title_lock = if overlap == Overlap::Preframed {
+            // Login titles are optional. Hold their table through proof delivery so
+            // a blocked title refresh cannot quietly take the proof's holder budget.
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_character_titles IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *tx)
+                .await?;
+            Some(tx)
+        } else {
+            None
+        };
         let mut original = connect().await?;
         write_frame(&mut original, bootstrap).await?;
         let bytes = read_frame(&mut original).await?;
@@ -405,6 +416,9 @@ pub(super) async fn reconnect_overlap(
             }
             None => return Err("reconnect proof".into()),
         };
+        if let Some(tx) = title_lock {
+            tx.rollback().await?;
+        }
         if matches!(overlap, Overlap::BeforeEnd(_)) {
             eprintln!("HOLDER_PG before_end_server_accepted_proof {overlap:?}");
         }

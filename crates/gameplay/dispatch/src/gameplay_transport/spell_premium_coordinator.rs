@@ -19,8 +19,7 @@ use crate::durability::premium_activation_latch::{
     EmptyLatchHeld, PreDeliveryBypass, PremiumActivationLatch, PremiumActivationRead, PremiumGateTx,
 };
 use crate::durability::{
-    DurabilityError, DurabilityRoot, fresh_admission::FreshAdmissionStore,
-    item_transfer::CurrentCharacterItemFence,
+    DurabilityError, DurabilityRoot, item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use crate::premium::{PremiumConsumer, TrustedNow};
@@ -697,19 +696,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_equipment::EquipmentError;
         use crate::durability::character_progression::CharacterProgressionError;
         let active = self.active_generation?;
-        let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (current, _) = premium_binding_checkout(budget, || store.current_session_at(session))
-            .await
-            .ok()?;
-        if current.session_state() != GameSessionState::Active {
-            return None;
-        }
-        let character =
-            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-                .ok()?;
-        let record = premium_binding_checkout(budget, || async {
+        let gameplay = premium_binding_checkout(budget, || async {
             self.root
-                .read_current_character(self.character, character)
+                .read_gameplay_fence_matching(self.character, session, |current| {
+                    current.session_state() == GameSessionState::Active
+                })
                 .await
                 .map_err(|error| match error {
                     CharacterAuthorityError::Unavailable(error) => error,
@@ -717,20 +708,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         })
         .await
-        .ok()?;
-        if record.world_id.as_bytes() != self.world_id.as_bytes() {
+        .ok()??;
+        if gameplay.runtime_scope.world_id() != self.world_id {
             return None;
         }
-        let gameplay = crate::durability::character_progression::CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: record.revision,
-        };
         let digest = active.identity().server_artifact_digest();
+        // The equipment read re-proves the fence and the Character's account
+        // against the current session in one transaction.
         let raw = premium_binding_checkout(budget, || async {
             self.root
                 .read_lifecycle_durable_facts(self.character, self.holder, &gameplay, digest)
@@ -742,9 +726,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await
         .ok()?;
-        if raw.account != *record.account_id.as_bytes() {
-            return None;
-        }
         let promoted = premium_binding_checkout(budget, || async {
             self.root
                 .read_promotion_for_session(self.character, self.holder, raw.fence)
@@ -761,7 +742,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if raw.fence.runtime_scope != scope
             || raw.fence.scope_ownership_generation != runtime.binding().scope_generation()
             || runtime.content_pin().server_artifact_digest() != digest
-            || raw.equipment.character_revision != record.revision.get()
+            || raw.equipment.character_revision != gameplay.expected_character_revision.get()
         {
             return None;
         }
@@ -779,7 +760,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             session,
             fence: raw.fence,
-            character_revision: record.revision.get(),
+            character_revision: gameplay.expected_character_revision.get(),
             content_digest: digest,
             placement_identity: physical.placement_identity,
             placement_revision: physical.placement_revision,

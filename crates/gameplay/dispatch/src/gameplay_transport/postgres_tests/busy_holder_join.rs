@@ -345,6 +345,7 @@ async fn exercise(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
     let connect = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+        let check_preference = !expire && !ambiguous && !promoted;
         let joining = admit_frame_by(&mut server, &frame, &owner, &Identifiers, deadline);
         let outcome = if ambiguous {
             FRESH_COMMIT_ACK_BARRIER.scope(barrier.clone(), joining).await
@@ -358,6 +359,13 @@ async fn exercise(
         };
         let end = match outcome {
             Ok(admitted) => {
+                if check_preference {
+                    h.root.await_ready().await?;
+                    assert!(
+                        !h.root.background_holder_ready(),
+                        "a scheduled pass can take the holder between acceptance and the initial snapshot"
+                    );
+                }
                 if promoted {
                     assert_eq!(
                         owner.states.premium_sessions.lock().map_err(|_| "Premium sessions")?
@@ -369,6 +377,13 @@ async fn exercise(
             },
             Err(end) => end,
         };
+        if check_preference {
+            h.root.await_ready().await?;
+            assert!(
+                h.root.background_holder_ready(),
+                "publication kept the holder preference into the live session"
+            );
+        }
         drop(server);
         release.notify_one();
         assert!(

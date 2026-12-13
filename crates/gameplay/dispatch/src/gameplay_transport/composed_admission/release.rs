@@ -373,7 +373,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 kill_acknowledgement
                     .settle(self, ReleaseEnd::Committed)
                     .await;
-                let result = self.retire(session, actor).await;
+                let result = self
+                    .retire_with_offline_ack(session, actor, logout.is_some())
+                    .await;
                 self.forget_kill_release(kills).await;
                 ReleaseAttempt::Done(result)
             }
