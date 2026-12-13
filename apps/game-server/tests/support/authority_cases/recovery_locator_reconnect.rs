@@ -53,6 +53,43 @@ fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResu
     })
 }
 
+/// The fixture Character is interpreted under `content-1`; production pairs the
+/// training formula and the authored appearance packet under `s3b-content-1`. Rebind both to
+/// the Character's revision, as the dispatch composed fixtures do, so offline training
+/// settlement at admission proves the same content context instead of refusing it.
+fn content_one_generation(
+    world: oteryn_protocol_oteryn::WorldId,
+) -> TestResult<(
+    oteryn_gameplay_content::content::ContentActivationController,
+    oteryn_gameplay_content::content::NativeEntryContentPin,
+)> {
+    use oteryn_gameplay_content::content::native_gameplay::{NativeGameplayInput, test_support};
+    use sha2::Digest;
+    const CONTENT: &str = "content-1";
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/spells.manifest.json");
+    let mut supplied = NativeGameplayInput::from_manifest(&manifest).map_err(debug)?;
+    if supplied.loot_tables.is_none() {
+        return Err("the manifest pins loot_tables".into());
+    }
+    supplied
+        .build_training
+        .as_mut()
+        .ok_or("the manifest pins build training")?
+        .content_revision = CONTENT.into();
+    let cosmetics = &mut supplied.cosmetics;
+    let mut packet: Value = serde_json::from_slice(&cosmetics.bytes)?;
+    if packet["availability"] == "authored" {
+        packet["authoring"]["document"]["content_revision"] = CONTENT.into();
+        cosmetics.bytes = serde_json::to_vec(&packet)?;
+        cosmetics.sha256 = sha2::Sha256::digest(&cosmetics.bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    }
+    Ok(test_support::try_activate_input(world, &supplied).map_err(debug)?)
+}
+
 async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?;
     let mut readiness = Source::new(now)?;
@@ -69,10 +106,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
-    let (content, pin) =
-        oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
-            world, None,
-        );
+    let (content, pin) = content_one_generation(world)?;
     sqlx::query(
         "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
          VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
