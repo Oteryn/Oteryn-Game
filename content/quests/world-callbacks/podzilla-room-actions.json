@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/podzilla/weakened-barrier",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33844,
+          "y": 31993,
+          "floor": -10
+        },
+        "appearance": 10857,
+        "action": null,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33844,
+            "y": 31993,
+            "floor": -10
+          },
+          "appearance": 10857,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=445577",
+        "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33844,
+            "y": 31993,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      },
+      "success_message": "The overload clears the weakened barrier."
+    },
+    {
+      "key": "oteryn:quest-callback/podzilla/vortex",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33853,
+          "y": 31985,
+          "floor": -11
+        },
+        "appearance": 8287,
+        "action": null,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33853,
+            "y": 31985,
+            "floor": -11
+          },
+          "appearance": 8287,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=445577",
+        "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33853,
+            "y": 31985,
+            "floor": -11
+          },
+          "effect": 13
+        }
+      },
+      "success_message": "Vortex energy surrounds you for 45 seconds."
+    },
+    {
+      "key": "oteryn:quest-callback/podzilla/barrier-west",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33851,
+          "y": 31983,
+          "floor": -11
+        },
+        "appearance": 8280,
+        "action": null,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33851,
+            "y": 31983,
+            "floor": -11
+          },
+          "appearance": 8280,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=445577",
+        "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33851,
+            "y": 31983,
+            "floor": -11
+          },
+          "effect": 13
+        }
+      },
+      "success_message": "Your energy destroys the first barrier."
+    },
+    {
+      "key": "oteryn:quest-callback/podzilla/barrier-east",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33852,
+          "y": 31983,
+          "floor": -11
+        },
+        "appearance": 8287,
+        "action": null,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33852,
+            "y": 31983,
+            "floor": -11
+          },
+          "appearance": 8287,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=445577",
+        "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33852,
+            "y": 31983,
+            "floor": -11
+          },
+          "effect": 13
+        }
+      },
+      "success_message": "Your energy destroys the second barrier."
+    }
+  ]
+}

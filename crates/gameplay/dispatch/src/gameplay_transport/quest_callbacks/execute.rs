@@ -261,6 +261,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let room_action = super::super::encounter_phases::room_action(&callback.key);
+        let action_time = self.owner_now().get();
+        if let Some(action) = room_action
+            && !states.encounter_phases.interact(
+                runtime,
+                (actor, session),
+                action,
+                action_time,
+                false,
+            )
+        {
+            return UseDisposition::Rejected;
+        }
         if callback.effects.party_transfer.is_some()
             && self
                 .states
@@ -2667,6 +2680,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, expected.position()),
                 underwater(map, snapshot.position()),
             );
+        }
+        if let Some(action) = room_action
+            && !states.encounter_phases.interact(
+                runtime,
+                (actor, session),
+                action,
+                action_time,
+                true,
+            )
+        {
+            return UseDisposition::Rejected;
         }
         if fresh_effects && publish_owner_effects {
             if let Some(condition) = &condition {
