@@ -4,7 +4,9 @@ use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::read_world_field_policy_in_transaction;
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1,
+};
 use oteryn_gameplay_combat_rules::pvp::{PvpRelation, WorldPvpType};
 use sqlx::{Postgres, Row, Transaction};
 
@@ -59,6 +61,24 @@ pub async fn read_expert_pvp_context_in_transaction(
     .ok_or_else(refused)?;
     let world = policy.bind(tx).mode().combat_type();
     Ok((world, read_black_skull(tx, authority).await?))
+}
+
+/// Read the caster's current skull for Animate Dead under the cast's item fence.
+pub async fn read_animate_dead_black_skull_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    match authority.runtime_scope() {
+        RuntimeScopeRefV1::Channel { .. } => {
+            let (_, black) = read_expert_pvp_context_in_transaction(tx, root, authority).await?;
+            Ok(black)
+        }
+        RuntimeScopeRefV1::Instance { .. } => {
+            // Animate Dead needs the Character's skull independently of field policy.
+            read_current_black_skull_in_transaction(tx, authority).await
+        }
+    }
 }
 
 /// Current Character skull under the same session and owner fence as the cast.
@@ -131,8 +151,12 @@ impl LivePvpActors {
             source_lease: runtime.bound_attacker_lease(actor, session).ok()?,
             target_lease: runtime.bound_attacker_lease(target, target_session).ok()?,
             target_session,
-            placements: runtime.visible_entities().players.iter()
-                .map(|player| player.actor.placement_identity().to_vec()).collect(),
+            placements: runtime
+                .visible_entities()
+                .players
+                .iter()
+                .map(|player| player.actor.placement_identity().to_vec())
+                .collect(),
         })
     }
 
@@ -141,8 +165,11 @@ impl LivePvpActors {
         self.attacker.matches_current(runtime)
             && self.target.matches_current(runtime)
             && runtime.bound_attacker_lease(self.attacker_actor, session) == Ok(self.source_lease)
-            && runtime.bound_attacker_lease(self.target_actor, self.target_session) == Ok(self.target_lease)
-            && visible.players.iter()
+            && runtime.bound_attacker_lease(self.target_actor, self.target_session)
+                == Ok(self.target_lease)
+            && visible
+                .players
+                .iter()
                 .map(|player| player.actor.placement_identity())
                 .zip(self.placements.iter())
                 .all(|(current, previous)| current.as_slice() == previous)
@@ -159,8 +186,14 @@ pub async fn read_live_pvp_in_transaction(
     target: ExactActorRef,
     target_session: GameSessionId,
 ) -> Result<LivePvpFacts> {
-    let actors = LivePvpActors::capture(runtime, actor, authority.game_session_id(), target, target_session)
-        .ok_or_else(refused)?;
+    let actors = LivePvpActors::capture(
+        runtime,
+        actor,
+        authority.game_session_id(),
+        target,
+        target_session,
+    )
+    .ok_or_else(refused)?;
     read_prepared_live_pvp(tx, root, authority, &actors).await
 }
 
@@ -171,13 +204,31 @@ pub async fn read_prepared_live_pvp(
     actors: &LivePvpActors,
 ) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let attacker = actors.attacker.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
-        .await?.ok_or_else(refused)?;
-    let target_id = actors.target.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
-        .await?.ok_or_else(refused)?;
+    let attacker = actors
+        .attacker
+        .read_current_character_in_scope(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+        .ok_or_else(refused)?;
+    let target_id = actors
+        .target
+        .read_current_character_in_scope(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+        .ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
-        .current_session_in_transaction(tx, actors.target_session).await?;
-    if attacker != authority.character_id_bytes() || attacker == target_id
+        .current_session_in_transaction(tx, actors.target_session)
+        .await?;
+    if attacker != authority.character_id_bytes()
+        || attacker == target_id
         || actors.source_lease.character_id().as_bytes() != &attacker
         || actors.source_lease.generation() != authority.character_lease_generation()
         || actors.target_lease.character_id().as_bytes() != &target_id
@@ -245,8 +296,10 @@ pub async fn read_prepared_live_pvp(
             target_aggressor_of_actor: retaliation,
             target_aggressor_of_actor_group: group_aggressor,
         },
-        actor_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("actor_black")?,
-        target_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("target_black")?,
+        actor_black: world != WorldPvpType::RetroHardcore
+            && row.try_get::<bool, _>("actor_black")?,
+        target_black: world != WorldPvpType::RetroHardcore
+            && row.try_get::<bool, _>("target_black")?,
         marked: retaliation
             || (world == WorldPvpType::RetroOpen && same_party)
             || row.try_get::<bool, _>("marked")?,
@@ -347,7 +400,8 @@ async fn record_harm_in_transaction(
     let unjustified = facts.world.uses_frag_penalties()
         && !facts.relation.war_between
         && !facts.same_party
-        && !(facts.world == WorldPvpType::RetroOpen && facts.relation.same_party_or_guild == Some(true))
+        && !(facts.world == WorldPvpType::RetroOpen
+            && facts.relation.same_party_or_guild == Some(true))
         && !facts.marked
         && !facts.relation.target_aggressor_of_actor;
     for id in ids {
