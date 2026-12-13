@@ -179,14 +179,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(monk) = self.load_monk_state(character_id).await else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay());
         phase.set("build");
-        let build = match self
-            .root
-            .read_character_build_state(self.character, character_id)
+        let Some(fence) = item_fence_of(current) else {
+            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+        };
+        let combat_build = match self
+            .load_admission_combat_build(budget, fence, None)
             .await
         {
-            Ok(build) => build,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            Ok(snapshot) => snapshot,
+            Err(AdmissionRefusal::Unavailable) => {
+                return (FirstEntryOutcome::RefusedUnavailable, None, None);
+            }
+            Err(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
         };
         phase.set("stamina");
         let stamina = match self
@@ -206,13 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(stance) => stance,
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
-        if let Some(native) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-        {
-            let Some(fence) = item_fence_of(current) else {
-                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-            };
+        if let Some(native) = native {
             // Equipment also checks interpretation, but reports a generic durability failure.
             // Classify the stale starter authority before asking the equipment owner to write.
             phase.set("interpretation");
@@ -250,7 +252,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     native,
                     newhaven_template,
                     fence,
-                    &build,
+                    &combat_build.build,
                     facts.vocation,
                     phase,
                 )
@@ -534,26 +536,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
-        if !self.states.spell_states.lock().await.load_owned_build(
-            &runtime,
-            actor,
-            game_session_id,
-            &build,
-        ) {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
-        }
-        if let Some(formula) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .and_then(|native| native.training_formula())
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, actor, game_session_id)
+            .and_then(|state| combat_build.install(state))
+            .is_none()
         {
-            let mut states = self.states.spell_states.lock().await;
-            if states
-                .get_mut(&runtime, actor, game_session_id)
-                .is_none_or(|state| state.enable_owned_training(&build, formula).is_err())
-            {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
-            }
+            return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
         self.states.spell_states.lock().await.load_stamina_at(
             &runtime,
