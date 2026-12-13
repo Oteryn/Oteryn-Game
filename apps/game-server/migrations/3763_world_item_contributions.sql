@@ -71,3 +71,49 @@ DO $$ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION game_item_world_contribution_proven() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_item_world_contribution_proven() TO oteryn_game_runtime;
+
+-- A repeatable quest donation pays its carried take into the World tally
+-- instead of a MINT or XP obligation. Prove that tally receipt was written in
+-- this transaction for this exact command, callback, resource and amount.
+DO $migration$
+DECLARE
+    body TEXT := pg_get_functiondef('game_quest_carried_repeatable_complete(game_quest_reward_sources)'::regprocedure);
+    anchor TEXT := 'IF p.mint_transaction_id IS NOT NULL OR expected_xp_amount IS NULL THEN RETURN FALSE; END IF;';
+BEGIN
+    IF (length(body)-length(replace(body,anchor,'')))/length(anchor)<>1 THEN
+        RAISE EXCEPTION 'Missing exact carried payment anchor for World contributions';
+    END IF;
+    body := replace(body,anchor,$payment$IF p.mint_transaction_id IS NOT NULL
+            OR (expected_xp_amount IS NULL AND NOT p.plan ? 'world_contribution')
+        THEN RETURN FALSE; END IF;$payment$);
+    anchor := '    SELECT * INTO r FROM game_character_quest_receipts';
+    IF (length(body)-length(replace(body,anchor,'')))/length(anchor)<>1 THEN
+        RAISE EXCEPTION 'Missing exact carried receipt anchor for World contributions';
+    END IF;
+    body := replace(body,anchor,$proof$    IF p.plan ? 'world_contribution' AND NOT coalesce(
+        jsonb_typeof(p.plan->'world_contribution')='string'
+        AND p.plan->'give'='null'::jsonb
+        AND coalesce(p.plan->'experience','null'::jsonb)='null'::jsonb
+        AND jsonb_array_length(p.plan->'take')=1
+        AND p.plan#>>'{take,0,count}' ~ '^[1-9][0-9]{0,4}$'
+        AND EXISTS(SELECT 1 FROM game_world_change_contributions c
+            JOIN (VALUES('swamp_fever','oteryn:item.tibia.i12517','medicine'))
+                AS rule(contribution,item,resource)
+              ON rule.contribution=p.plan->>'world_contribution'
+             AND rule.item=p.plan#>>'{take,0,item}' AND rule.resource=c.resource
+            JOIN game_world_reset_active a
+              ON a.world_id=c.world_id AND a.reset_epoch=c.reset_epoch
+            WHERE c.xmin=pg_current_xact_id()::xid
+              AND c.amount=(p.plan#>>'{take,0,count}')::bigint
+              AND c.operation_id=substring(sha256(
+                    uuid_send(p.character_id)||uuid_send(p.cause_id)
+                    ||int8send((CASE WHEN p.cause_ordinal>=9223372036854775808
+                        THEN p.cause_ordinal-18446744073709551616
+                        ELSE p.cause_ordinal END)::bigint)
+                    ||convert_to(p.plan->>'key','UTF8')) FROM 1 FOR 16)),
+        false)
+    THEN RETURN FALSE; END IF;
+$proof$ || anchor);
+    EXECUTE body;
+    EXECUTE format('ALTER FUNCTION game_quest_carried_repeatable_complete(game_quest_reward_sources) SET search_path=pg_catalog,%I,pg_temp',current_schema());
+END $migration$;

@@ -86,6 +86,18 @@ fn scenario() -> TestResult {
             EntityRef { identity: actor.placement_identity(), generation: actor.actor_local_generation() }
         };
 
+        // The coal debit is an item action: it proves the Channel's recorded
+        // active Content, as the other consume-transform fixtures record it,
+        // before the reset history pins that Content.
+        let native = active.native_gameplay().ok_or("native content")?;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(world.as_bytes().as_slice()).bind(deps.admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(world.as_bytes().as_slice()).bind(deps.admitted.channel_id.as_bytes().as_slice())
+            .bind(native.source_digest().as_slice())
+            .bind(active.identity().client_artifact_digest().as_slice())
+            .bind(bundle.frame_binding_digest(world).as_slice()).execute(&h.pool).await?;
+
         // Seed the committed epoch predecessor. Every debit and sailing below uses
         // the runtime role and the normal database guards.
         for epoch in 1_i64..=3 {
@@ -97,8 +109,10 @@ fn scenario() -> TestResult {
             .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
         let binding = contribution_for_npc(JUNKAR).ok_or("Steamship contribution binding")?;
         let goal = i64::from(binding.goal.get());
+        // The backpack lists its newest stack first: two half-goal stacks fund
+        // the ship and the single coal stays carried when Junkar is full.
         super::item_look_fixtures::seed_main_backpack(
-            &h, &[(binding.item.as_str(), goal / 2), (binding.item.as_str(), goal / 2), (binding.item.as_str(), 1),
+            &h, &[(binding.item.as_str(), 1), (binding.item.as_str(), goal / 2), (binding.item.as_str(), goal / 2),
                 ("oteryn:item.tibia.i3035", i64::try_from(route.route.price / 100)?)],
         ).await?;
         talk(&owner, &deps, npc, 1, "hi").await?;

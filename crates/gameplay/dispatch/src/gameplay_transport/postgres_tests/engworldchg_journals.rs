@@ -1146,6 +1146,13 @@ async fn exercise_outfit_claims(
                 },
             )
             .await?;
+            // The costume room is out of Orockle's range, so the walk back
+            // opens a new conversation before the next task.
+            assert_eq!(
+                talk(owner, admitted, orockle, serial, "hi").await?,
+                NpcIntentDisposition::Ok
+            );
+            serial += 1;
             assert_eq!(
                 talk(owner, admitted, orockle, serial, "kollos").await?,
                 NpcIntentDisposition::Ok
