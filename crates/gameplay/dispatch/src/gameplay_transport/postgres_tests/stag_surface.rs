@@ -16,7 +16,7 @@ fn stag_surface_night_start_refill_and_dawn_cleanup_postgres() -> TestResult {
         run(async |admin| {
             reset();
             let h =
-                Harness::create_with_admission_seed(admin, "stag-surface", false, false).await?;
+                Harness::create_with_admission_seed(admin, "stag_surface", false, false).await?;
             let [exposed, covered, ..] = source::BLOCKS;
             let block_tiles = |origin: Position| {
                 (0..8).flat_map(move |x| {

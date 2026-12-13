@@ -1103,18 +1103,25 @@ async fn exercise_outfit_claims(
     };
     let report = &shared_world_progress::BINDINGS[4];
     let points = hive_access::favour_reward(4);
-    let earned: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2",
-    )
-    .bind(shared_world_progress::HIVE_QUEST)
-    .bind(report.key)
-    .fetch_one(&h.pool)
-    .await?;
-    let mut war_exp = earned * points;
-    let favour = value(h, hive_access::FAVOUR).await?;
+    // The claim gate counts every Hive task turn-in, not only the repeated report.
+    let mut war_exp = 0;
+    for (transition, reward) in hive_access::war_experience_sources() {
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts
+             WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'",
+        )
+        .bind(shared_world_progress::HIVE_QUEST)
+        .bind(transition)
+        .fetch_one(&h.pool)
+        .await?;
+        war_exp += earned * reward;
+    }
+    let war_exp_start = war_exp;
+    let leftover = value(h, hive_access::FAVOUR).await?;
     assert_eq!(
-        favour, 0,
-        "buying scent spent the Favour from earlier turn-ins"
+        leftover,
+        hive_access::favour_reward(4) + hive_access::favour_reward(5),
+        "buying scent spent fifty Favour and left the conversation's two turn-ins"
     );
 
     for stage in 0..3 {
@@ -1194,9 +1201,10 @@ async fn exercise_outfit_claims(
             .fetch_one(&h.pool)
             .await?;
     assert!(completed);
+    // Claims check the lifetime total without spending Favour.
     assert_eq!(
         value(h, hive_access::FAVOUR).await?,
-        war_exp - earned * points
+        leftover + war_exp - war_exp_start
     );
     Ok(admitted.continuity.next_command_id)
 }

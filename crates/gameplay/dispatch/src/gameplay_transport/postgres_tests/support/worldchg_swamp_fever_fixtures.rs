@@ -2,6 +2,7 @@ use super::fixture::{Harness, debug};
 use super::qengine_rewards_fixtures::wire_conversation;
 use super::qengine_voucher_stories_fixtures::{mint, quantity};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_world_change::owner::{contribution_rule, is_active};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
@@ -40,6 +41,26 @@ pub(super) async fn exercise(
         .parse()?;
     let [ottokar] =
         super::classic_quests_fixtures::install(owner, admitted, [donation.npc.as_str()]).await?;
+    // Ottokar's session setup follows the afflicted voucher story.
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.extend([3, 6]);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("NPC service capabilities")?;
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, "Swamp donor", owner.owner_now());
+    owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
 
     // Seed the immutable save history and move its active pointer like
     // worldchg_owner. The ordinary reset-day reader composes the saved policy.

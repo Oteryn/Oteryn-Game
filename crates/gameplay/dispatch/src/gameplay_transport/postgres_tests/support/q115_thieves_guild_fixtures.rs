@@ -51,6 +51,47 @@ pub(super) async fn exercise(
             &[4, 6, 11, 15, 18],
         )
         .ok_or("USE capabilities")?;
+    // The wall note owns Mission 08, so arrange its save directly, as the
+    // Postman mailbox fixture does. The USE below earns its own fenced receipt.
+    let catalogue = owner.quest_catalogue.as_ref().ok_or("Thieves Guild catalogue")?;
+    let definition = catalogue
+        .definition_hash(&callback.quest)
+        .ok_or("Thieves Guild definition")?;
+    let character = fence.character_id.as_bytes().as_slice();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let state = sqlx::query(
+        "INSERT INTO game_character_quest_states
+         (character_id,quest_key,pinned_content_revision,definition_hash,started_character_revision,committed_character_revision)
+         SELECT character_id,$2,$3,$4,character_revision,character_revision FROM game_character_roots
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .bind(&callback.quest)
+    .bind(catalogue.content_revision())
+    .bind(definition.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(state.rows_affected(), 1);
+    let seeded = sqlx::query(
+        "INSERT INTO game_character_quest_tracks
+         (character_id,track_key,quest_key,value,committed_character_revision)
+         SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .bind(&track.track)
+    .bind(&callback.quest)
+    .bind(stage)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(seeded.rows_affected(), 1);
+    tx.commit().await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     let quantity = async || -> TestResult<Vec<sqlx::types::Uuid>> {
         Ok(sqlx::query_scalar(
             "SELECT item_instance_id FROM game_item_instances

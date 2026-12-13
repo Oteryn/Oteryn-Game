@@ -149,7 +149,8 @@ pub(super) async fn exercise(
         (
             i32::from(rule.portal.destination.x),
             i32::from(rule.portal.destination.y),
-            i16::from(rule.portal.destination.floor)
+            // Movement-local floors are the negated map floors.
+            -i16::from(rule.portal.destination.floor)
         )
     );
     assert_eq!(

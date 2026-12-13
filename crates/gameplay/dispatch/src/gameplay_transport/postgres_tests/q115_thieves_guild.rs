@@ -15,15 +15,17 @@ fn scenario(ready: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    let callback = callback("thieves-guild-cathedral-note")?;
-    let native = callback.selector.native.as_ref().ok_or("Cathedral wall")?;
-    let track = callback.storage.first().ok_or("Mission 08")?;
-    let stage = if ready { track.minimum } else { track.set };
-    literal_uses::exercise(
-        callback.clone(),
-        native.appearance,
-        native.ordinal,
-        Some(stage),
-        true,
-    )
+    super::kill_reward_e2e_fixtures::scenario_thread::run("thieves-guild-cathedral-note", move || {
+        let callback = callback("thieves-guild-cathedral-note")?;
+        let native = callback.selector.native.as_ref().ok_or("Cathedral wall")?;
+        let track = callback.storage.first().ok_or("Mission 08")?;
+        let stage = if ready { track.minimum } else { track.set };
+        literal_uses::exercise(
+            callback.clone(),
+            native.appearance,
+            native.ordinal,
+            Some(stage),
+            false,
+        )
+    })
 }

@@ -64,6 +64,7 @@ fn scenario() -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.reset_epoch = 1;
         deps.initialize(&owner).await;
+        deps.bind_current_lease(&owner).await?;
         let session = deps.admitted.game_session_id;
         owner.states.chat.install_npc_talk(Arc::clone(&book));
         owner.states.chat.admit(session, "Fixture Hero", owner.owner_now());

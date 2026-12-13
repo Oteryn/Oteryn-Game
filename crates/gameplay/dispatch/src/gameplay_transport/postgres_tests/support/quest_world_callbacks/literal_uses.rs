@@ -198,8 +198,11 @@ fn exercise_case(
             };
             let storage = callback.storage.first().ok_or("guard storage")?;
             // Advance the fixture revision before loading a mailbox's persisted
-            // predecessor. The actual Postman tracks are owned by their callbacks.
-            let (quest, track) = if mailbox_selection.is_some() {
+            // predecessor. The actual Postman tracks are owned by their callbacks,
+            // and so is the Thieves Guild track the timed wall note writes.
+            let owned_track =
+                mailbox_selection.is_some() || callback.effects.timed_item_placement.is_some();
+            let (quest, track) = if owned_track {
                 ("oteryn:quest.fixture_mailbox_setup", "oteryn:quest-progress/fixture/mailbox-setup")
             } else {
                 (callback.quest.as_str(), storage.track.as_str())
@@ -301,7 +304,7 @@ fn exercise_case(
                 save.commit().await?;
                 historical_hash = Some(hash);
                 owner.quest_catalogue = Some(std::sync::Arc::new(active));
-            } else if mailbox_selection.is_none() {
+            } else if !owned_track {
                 owner.quest_catalogue = Some(catalogue);
             }
         }
