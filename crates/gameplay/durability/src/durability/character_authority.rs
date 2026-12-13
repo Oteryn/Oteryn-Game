@@ -13,6 +13,7 @@ use crate::character_recovery_fence::{
     recovery_record_digest,
 };
 use crate::domain::{AccountId, CharacterId, CharacterRevision, WorldId};
+use crate::foundation::{AuthenticatedTransportRefV1, GameSessionAuthoritySnapshot};
 use oteryn_gameplay_characters::character_authority_audit::{
     EVENT_SCHEMA_REVISION, EVENT_TYPE_CHARACTER_AUTHORITY_BOOTSTRAPPED, RETENTION_PROFILE,
     encode_bootstrap,
@@ -96,21 +97,30 @@ pub(super) async fn current_gameplay_fence_in_transaction(
     {
         return Ok(None);
     }
+    gameplay_fence_from_current_session(tx, &current)
+        .await
+        .map(Some)
+}
+
+async fn gameplay_fence_from_current_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    current: &GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+) -> Result<super::character_progression::CurrentCharacterGameplayFence> {
     let character = *current.commit().character_id().as_bytes();
     let character_id = CharacterId::from_bytes(character)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     let Some(record) = read_current_character_in_transaction(tx, character).await? else {
         return Err(CharacterAuthorityError::Rejected);
     };
-    Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
+    Ok(super::character_progression::CurrentCharacterGameplayFence {
         character_id,
-        game_session_id: session,
+        game_session_id: current.commit().game_session_id(),
         connection_generation: current.current_connection_generation(),
         character_lease_generation: current.current_character_lease().generation(),
         runtime_scope: current.current_runtime_scope(),
         scope_ownership_generation: current.current_scope_generation(),
         expected_character_revision: record.revision,
-    }))
+    })
 }
 
 fn uuid_v7_shape(value: &[u8; 16]) -> bool {
@@ -263,6 +273,39 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         self.read_gameplay_fence(authority, session, false, true).await
+    }
+
+    /// Check the operation's exact session binding and read its Character fence
+    /// in one holder pass. Only a current row can disprove the binding.
+    pub async fn read_gameplay_fence_matching(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: crate::foundation::GameSessionId,
+        matches: impl FnOnce(&GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>) -> bool
+        + Send
+        + 'static,
+    ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+        let recovery = authority.record_for(self)?;
+        let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::db::lock_admission_relations(&mut tx).await?;
+                    let current = store.current_session_in_transaction(&mut tx, session).await?;
+                    let fence = if matches(&current) {
+                        gameplay_fence_from_current_session(&mut tx, &current).await.map(Some)
+                    } else {
+                        Ok(None)
+                    };
+                    if fence.is_ok() {
+                        commit_semantic_read(tx, deadline).await?;
+                    }
+                    Ok(fence)
+                })
+            })
+            .await?
     }
 
     /// Current session and Character revision for advisory projections.
