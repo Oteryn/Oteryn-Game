@@ -6,4 +6,4 @@
     reason = "callers use the served-policy provisioning entry point"
 )]
 #[path = "../../../../../../../apps/game-server/src/qualification_spell_character.rs"]
-pub(in crate::gameplay_transport::postgres_tests) mod provision;
+pub(crate) mod provision;
