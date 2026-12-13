@@ -394,6 +394,18 @@ impl DurabilityRoot {
 }
 
 impl DurabilityRoot {
+    pub async fn world_cake_receipt_exists(
+        &self,
+        command: CommandRef,
+        deadline: tokio::time::Instant,
+    ) -> Result<bool, DurabilityError> {
+        self.retained_receipt_exists(
+            "SELECT EXISTS(SELECT 1 FROM game_cake_bite_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            command,
+            deadline,
+        ).await
+    }
+
     /// Only the committed movement dispatcher supplies this source-qualified step.
     #[allow(clippy::too_many_arguments)]
     pub async fn record_cake_errand_step(
