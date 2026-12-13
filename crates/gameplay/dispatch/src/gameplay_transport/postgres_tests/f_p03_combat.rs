@@ -66,6 +66,16 @@ fn selected_loot_prey_adds_a_roll_only_for_its_race_and_below_the_grade_chance()
     )
 }
 
+#[test]
+fn rowless_prey_kill_credits_checkpoint_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("rowless-prey-kill", || {
+        scenario(Bonus::Experience, 2, true)
+    })
+}
+
 fn run_vectors(name: &'static str, bonus: Bonus) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -74,7 +84,7 @@ fn run_vectors(name: &'static str, bonus: Bonus) -> TestResult {
         .stack_size(64 << 20)
         .spawn(move || {
             for grade in [2, 10] {
-                scenario(bonus, grade).map_err(|error| error.to_string())?;
+                scenario(bonus, grade, false).map_err(|error| error.to_string())?;
             }
             Ok::<(), String>(())
         })?
@@ -84,7 +94,7 @@ fn run_vectors(name: &'static str, bonus: Bonus) -> TestResult {
     Ok(())
 }
 
-fn scenario(bonus: Bonus, grade: u8) -> TestResult {
+fn scenario(bonus: Bonus, grade: u8, rowless: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -399,9 +409,51 @@ fn scenario(bonus: Bonus, grade: u8) -> TestResult {
                         assert_eq!(row.loot_table.entries, expected, "{race} grade {grade}");
                     }
                     let death = (entry.facts, entry.target, entry.activity_observed_at);
-                    taken.requeue();
+                    if rowless {
+                        // Re-submit the physical death through the same owner with no
+                        // ordinary reward catalogue. Only the Prey checkpoint is owed.
+                        taken.finish();
+                    } else {
+                        taken.requeue();
+                    }
                     death
                 };
+                if rowless {
+                    assert_eq!(reward_counts(&h.pool).await?, (0, 0, 0));
+                    for _ in 0..2 {
+                        {
+                            let mut runtime = owner.runtime.lock().await;
+                            let states = owner.states.spell_states.lock().await;
+                            let attack = owner.states.attack.lock().await;
+                            crate::gameplay_transport::kill_reward::record_creature_kill(
+                                &mut runtime,
+                                KillSink {
+                                    prey: Some(&states),
+                                    activity: &[],
+                                    queue: attack.kills(),
+                                    rewards: &Default::default(),
+                                    charms: None,
+                                },
+                                killed_actor, facts.principal, facts.death_at_ms, observed_at,
+                            );
+                            let TakeOutcome::Taken(taken) = attack.kills().take(session, 2) else {
+                                return Err("rowless Prey settlement must be queued".into());
+                            };
+                            let entry = taken.entry().ok_or("rowless settlement")?;
+                            assert_eq!(entry.facts.occurrence, facts.occurrence);
+                            assert_eq!(entry.row.is_none(), true);
+                            assert_eq!(entry.prey_checkpoint.is_some(), true);
+                            taken.requeue();
+                        }
+                        drain(&owner, session).await?;
+                        assert_eq!(reward_counts(&h.pool).await?, (0, 0, 1));
+                        let loot: i64 = sqlx::query_scalar(
+                            "SELECT chosen_loot_gold FROM game_character_prey_slots WHERE slot=1",
+                        ).fetch_one(&h.pool).await?;
+                        assert_eq!(loot, 0);
+                    }
+                    return Ok(());
+                }
                 drain(&owner, session).await?;
                 if bonus == Bonus::Experience {
                     // Crystal 201189f8 data/events/scripts/player.lua:519-523,627 applies

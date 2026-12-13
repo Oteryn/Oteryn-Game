@@ -483,7 +483,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             .observe(activate_effects)
             .id();
         if !panel.editing() || panel.preview.pending.is_some() {
-            commands.entity(button).insert(InteractionDisabled);
+            commands.entity(button).try_insert(InteractionDisabled);
         }
         let caption = commands
             .spawn(source::button_caption(
@@ -585,7 +585,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let entity = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -610,7 +610,7 @@ fn button(
         Control { key, kind },
     ));
     if !enabled {
-        entity.insert(InteractionDisabled);
+        entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
     let caption = commands

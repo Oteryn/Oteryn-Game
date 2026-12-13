@@ -43,7 +43,7 @@ pub(super) fn spawn(
     commands.entity(labels).add_children(&[status, follow]);
     commands
         .entity(entry)
-        .insert(Details {
+        .try_insert(Details {
             target: row.entity,
             status,
             follow,

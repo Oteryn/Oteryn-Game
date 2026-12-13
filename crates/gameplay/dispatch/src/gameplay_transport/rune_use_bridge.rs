@@ -90,12 +90,34 @@ impl LegacyRuneUse {
     }
 }
 
-pub(super) fn routes(intent: &UseIntent, selected: &SelectedCapabilities) -> bool {
-    selected.contains(CAPABILITY_RUNE_USE_V1)
-        && (matches!(intent.target, UseTarget::Item(_))
-            || (matches!(intent.target, UseTarget::ItemByDefinition(_))
-                && (intent.use_with.is_some() || intent.use_with_position.is_some())))
-        && intent.use_with_map_item.is_none()
+pub(super) async fn routes(
+    authority: &impl FreshAdmissionAuthority,
+    intent: &UseIntent,
+    selected: &SelectedCapabilities,
+    items: Option<&SessionItemView>,
+    containers: Option<&super::container_view::ContainerViewState>,
+) -> bool {
+    if !selected.contains(CAPABILITY_RUNE_USE_V1) || intent.use_with_map_item.is_some() {
+        return false;
+    }
+    let definition = match intent.target {
+        UseTarget::Item(handle) => items.and_then(|items| {
+            let key = items.resolve(handle)?;
+            items
+                .projected_definition(key)
+                .or_else(|| containers?.projected_definition(key))
+        }),
+        UseTarget::ItemByDefinition(definition)
+            if intent.use_with.is_some() || intent.use_with_position.is_some() =>
+        {
+            Some(definition)
+        }
+        _ => None,
+    };
+    match definition {
+        Some(definition) => authority.is_rune_use_source(definition).await,
+        None => false,
+    }
 }
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
