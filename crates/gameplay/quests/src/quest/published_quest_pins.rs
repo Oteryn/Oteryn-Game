@@ -1147,6 +1147,9 @@ const BIGFOOT_DAILY_PIN: DefinitionHash =
     hash(b"df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf");
 const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
 const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
+    hash(b"1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110");
+/// The Gnomus ordnance escort adds its tracks after the daily pin.
+const DANGEROUS_DEPTHS_PRE_ESCORT: DefinitionHash =
     hash(b"44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863");
 const BIGFOOT_CRYSTAL_PACKAGES: &str =
     "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
@@ -1180,6 +1183,7 @@ const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87"),
             hash(b"b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"),
             hash(b"7fa750757e1538451eef088596b846c0bd4369b78b40a0c57efdbcb047ee6830"),
+            DANGEROUS_DEPTHS_PRE_ESCORT,
         ],
     ),
     (
@@ -1706,7 +1710,7 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         (
             DANGEROUS_DEPTHS,
             DANGEROUS_DEPTHS_DAILY_PIN,
-            hash(b"7eeeb51a19ab487323a17ca610d6c4add87a0497a2ad0afe6f40c05cd22d1b73"),
+            hash(b"e5858e053f87e18aff3b8719ad1e6631264aa546ce702be8a27dd36e9ec9c8ea"),
             hash(b"b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722"),
             &[],
         ),

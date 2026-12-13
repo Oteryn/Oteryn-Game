@@ -64,6 +64,7 @@ use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
 mod counter_alias;
+pub mod escort;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
 pub mod npc_program;
@@ -125,6 +126,8 @@ pub enum QuestCause {
     /// A sealed actual native onThink callback, in its own occurrence namespace.
     SourceThink(SourceThinkOccurrence),
     SourceStep(SourceStepOccurrence),
+    /// One exact creature translation, shared by all quest credit recipients.
+    MonsterStep(SourceStepOccurrence),
 }
 
 impl QuestCause {
@@ -139,6 +142,7 @@ impl QuestCause {
             Self::CreatureDeath(_) => "creature_death",
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
+            Self::MonsterStep(_) => "monster_step",
         }
     }
 
@@ -157,7 +161,7 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
         }
     }
 
@@ -181,6 +185,9 @@ impl QuestCause {
             "creature_death" if ordinal == 0 => {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
+            "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
             "source_step" if ordinal == 0 => Self::SourceStep(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
