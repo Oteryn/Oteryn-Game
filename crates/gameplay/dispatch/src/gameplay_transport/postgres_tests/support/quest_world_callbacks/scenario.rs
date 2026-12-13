@@ -12,6 +12,8 @@ macro_rules! pin_scenario_future {
         pin_scenario_future(|| $future)
     };
 }
+#[path = "seasonal_hatch.rs"]
+mod seasonal_hatch;
 
 async fn latch_premium(
     root: &crate::durability::DurabilityRoot,
@@ -1245,6 +1247,7 @@ fn scenario_case(
         let h = if twenty_miles
             || lantern_standard
             || shared_rewards
+            || name.starts_with("spring_into_life/")
             || qengine_reward
             || outfit_world
             || matches!(
@@ -2173,6 +2176,8 @@ fn scenario_case(
                 3
             } else if name == "classic-quests-npc" || twenty_miles {
                 6
+            } else if name.starts_with("spring_into_life/") {
+                4
             } else if classic_npc || qd_world {
                 5
             } else if monk {
@@ -3503,6 +3508,10 @@ fn scenario_case(
                 .await?;
         } else if name == "qengine-rewards-goblin-intro" {
             super::super::questpc7_goblin_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if name.starts_with("spring_into_life/") {
+            Box::pin(seasonal_hatch::exercise(
+                &mut owner, &mut admitted, &h, &callback, trigger, variant == "outside",
+            )).await?;
         } else if name == "qengine-rewards-feaster-thaian" {
             super::super::questpc7_feaster_thaian_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;

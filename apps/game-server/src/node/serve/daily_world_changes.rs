@@ -54,6 +54,14 @@ fn map_changes(
         lumberjack: changes.lumberjack,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        seasonal_items: changes
+            .seasonal_items()
+            .map(|(appearance, at, active)| crate::map::daily::SeasonalItem {
+                appearance,
+                at,
+                active,
+            })
+            .collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),
         variants: Some(
             oteryn_gameplay_world_change::variants::nomads(changes.nomads).map_err(|reason| {
@@ -70,9 +78,6 @@ pub(super) fn prepare_map(
     world: WorldId,
     changes: &DailyWorldChanges,
 ) -> Result<crate::map::boot::CheckedBundle, crate::map::boot::BootRefusal> {
-    if changes.reset_epoch == 0 {
-        return Ok(checked);
-    }
     Ok(checked.with_daily_map(map_changes(world, changes)?))
 }
 
@@ -110,6 +115,16 @@ pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacem
         }
         npc.placements.retain(|placement| placement.floor == -7);
         return !npc.placements.is_empty();
+    }
+    if changes.reset_epoch != 0
+        && oteryn_gameplay_world_change::owner::timed_hatch::events()
+            .iter()
+            .any(|event| {
+                event.hatch.npc == npc.key
+                    && oteryn_gameplay_world_change::owner::is_active(changes, &event.key)
+            })
+    {
+        return false;
     }
     if changes.reset_epoch != 0
         && let Some((_, (x, y, z))) = shared_npcs(changes).find(|(key, _)| *key == npc.key)

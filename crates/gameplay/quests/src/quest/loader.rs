@@ -1510,10 +1510,12 @@ mod tests {
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
             "worldchg-m31/lumberjack/clearing",
+            "worldchg-m31/spring_into_life/nest-1",
+            "worldchg-m31/spring_into_life/nest-2",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 10);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

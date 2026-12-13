@@ -2250,7 +2250,7 @@ impl DurabilityRoot {
                         }
                     }
                     if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
+                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, now, (&recovery, &node)).await?
                     { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     let mut hoard_reward = None;
                     if native_claim {
@@ -2263,7 +2263,7 @@ impl DurabilityRoot {
                     if let (Some(callback), Some(admission), Some(tuple)) = (&reward_callback, *reward_admission, reward_tuple)
                         && let Err(mut reason) = super::super::reward_claim_mint::quest::apply(
                             &mut tx, tuple, (&reward_root, &recovery), &node, fence, &request,
-                            callback, admission, reward_achievement.as_ref(), &catalogue, stored_state.is_none(),
+                            callback, admission, reward_achievement.as_ref(), &catalogue, now, stored_state.is_none(),
                         ).await?
                     {
                         // Gnomally reports a missing payment before a destination problem.

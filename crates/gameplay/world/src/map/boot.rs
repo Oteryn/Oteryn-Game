@@ -1365,6 +1365,7 @@ pub mod tests {
                 seed: [0; 32],
                 fungus: false,
                 lumberjack: false,
+                seasonal_items: Vec::new(),
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,
@@ -2173,6 +2174,7 @@ pub mod tests {
                 fungus: true,
                 grimvale_full_moon: false,
                 items: Vec::new(),
+                seasonal_items: Vec::new(),
                 trader: None,
                 variants: None,
             })
