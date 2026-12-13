@@ -135,6 +135,7 @@ pub(in super::super) enum Case {
     Conversions,
     CurrentDust,
     DustLimit,
+    DustProgression(u16),
     DustCap,
     Refusals,
     Fences,
@@ -224,8 +225,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
-            Case::Preview
-            | Case::Items(_)
+            Case::Preview => (300, 300),
+            Case::DustProgression(limit) => (i64::from(limit), limit),
+            Case::Items(_)
             | Case::Integrity
             | Case::CoreRefusal
             | Case::MixedFee(_) => (1000, 1000),
@@ -249,7 +251,8 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if matches!(case, Case::Preview) {
+        let preview = matches!(case, Case::Preview | Case::Items(Operation::Transfer));
+        if preview {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -270,10 +273,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 "Preview fixture requires its active pinned item index"
             );
         }
-        if matches!(
+        if preview || matches!(
             case,
-            Case::Preview
-                | Case::RevisionChanged
+            Case::RevisionChanged
                 | Case::DustStageChanged
                 | Case::LegacyBudget
                 | Case::LegacyLogin
@@ -299,6 +301,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::Conversions => super::conversions(&h, &owner, &mut admitted).await?,
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
+            Case::DustProgression(limit) => {
+                super::dust_progression(&h, &owner, &mut admitted, limit).await?
+            }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,

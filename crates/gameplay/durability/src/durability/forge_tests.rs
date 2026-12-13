@@ -232,31 +232,29 @@ fn convergence_transfer_requires_both_class_four_and_keeps_the_donor_tier_within
 }
 
 #[test]
-fn accepted_dust_limit_and_next_cost_follow_separately_classified_evidence() {
+fn global_dust_limit_and_next_cost() -> Result<(), ForgeDustError> {
     let initial = ForgeDustLimit::INITIAL;
     assert_eq!(initial.current_limit(), Ok(100));
-    let (cost, second) = initial.next_upgrade().unwrap();
-    assert_eq!(cost, 25); // GUI/CIPSOFT initial cost.
-    assert_eq!(second.current_limit(), Ok(120));
-    assert_eq!(second.next_upgrade().unwrap().0, 26); // PARITY_WIKI general cost.
+    let (cost, second) = initial.next_upgrade()?;
+    assert_eq!(cost, 25);
+    assert_eq!(second.current_limit(), Ok(101));
+    assert_eq!(second.next_upgrade()?.0, 26);
     for upgrades in 0..225 {
-        let current = ForgeDustLimit::new(upgrades).unwrap();
-        let (cost, next) = current.next_upgrade().unwrap();
-        assert_eq!(current.current_limit(), Ok(100 + 20 * u32::from(upgrades)));
+        let current = ForgeDustLimit::new(upgrades)?;
+        let (cost, next) = current.next_upgrade()?;
+        assert_eq!(current.current_limit(), Ok(100 + u32::from(upgrades)));
         assert_eq!(cost, 25 + u32::from(upgrades));
-        assert_eq!(
-            next.current_limit(),
-            Ok(current.current_limit().unwrap() + 20)
-        );
+        assert_eq!(next.current_limit(), Ok(current.current_limit()? + 1));
     }
+    Ok(())
 }
 
 #[test]
-fn wiki_dust_ceiling_refuses_further_upgrades_and_invalid_states() {
-    let penultimate = ForgeDustLimit::new(224).unwrap();
-    let (last_cost, maximum) = penultimate.next_upgrade().unwrap();
+fn global_dust_ceiling_refuses_further_upgrades_and_invalid_states() -> Result<(), ForgeDustError> {
+    let penultimate = ForgeDustLimit::new(224)?;
+    let (last_cost, maximum) = penultimate.next_upgrade()?;
     assert_eq!(last_cost, 249);
-    assert_eq!(maximum.current_limit(), Ok(4600)); // PARITY_WIKI, not a GUI display.
+    assert_eq!(maximum.current_limit(), Ok(325));
     assert_eq!(
         maximum.next_upgrade(),
         Err(ForgeDustError::MaximumLimitReached)
@@ -267,6 +265,7 @@ fn wiki_dust_ceiling_refuses_further_upgrades_and_invalid_states() {
             Err(ForgeDustError::InvalidUpgradeCount)
         );
     }
+    Ok(())
 }
 
 #[test]
