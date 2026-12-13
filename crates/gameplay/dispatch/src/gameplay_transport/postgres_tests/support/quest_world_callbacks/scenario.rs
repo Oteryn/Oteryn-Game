@@ -1257,6 +1257,7 @@ fn scenario_case(
                 name,
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
             )
+            || name.starts_with("bewitched/offer-")
             || name == "srv7-reliable-ram"
             || name.starts_with("m09-treasure-")
             || super::super::qc_chests_fixtures::matches(name)
@@ -2742,11 +2743,27 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if name.starts_with("bewitched/offer-") {
+            pin_scenario_future!(super::super::qready1_world_clocks_fixtures::bewitched(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            ))
+            .await?;
+        } else if name == "qready1-bewitched-contribution" {
+            pin_scenario_future!(
+                super::super::qready1_world_clocks_fixtures::legacy_bewitched(
+                    &owner,
+                    &mut admitted,
+                    &h,
+                    &callback,
+                )
+            )
+            .await?;
         } else if matches!(
             name,
-            "qready1-bewitched-contribution"
-                | "qready1-threatened-raven-herb"
-                | "captain-iglues-left-chest"
+            "qready1-threatened-raven-herb" | "captain-iglues-left-chest"
         ) {
             pin_scenario_future!(super::super::qready1_world_clocks_fixtures::exercise(
                 &mut owner,

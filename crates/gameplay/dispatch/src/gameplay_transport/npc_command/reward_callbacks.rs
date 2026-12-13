@@ -652,6 +652,25 @@ pub(super) fn prepare(
                         .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
                 })
             };
+            if matches!(phase, Phase::Rewards { .. })
+                && context.2 == "oteryn:npc.minzy"
+                && catalogue
+                    .track(oteryn_gameplay_quests::quest::bewitched::FAVOUR)
+                    .is_some()
+                && matches!(text.as_str(), "favour" | "favor" | "trade")
+            {
+                let balance =
+                    track_value(oteryn_gameplay_quests::quest::bewitched::FAVOUR).unwrap_or(0);
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec![
+                        format!("You have {balance} Favor."),
+                        "Ask for a potion by name, or for a black, grey, or white raven kit."
+                            .into(),
+                    ],
+                });
+            }
             let account_matches = |offer: &Offer| {
                 offer.requires_premium.is_none_or(|required| {
                     let premium = admission
