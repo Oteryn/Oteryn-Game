@@ -645,11 +645,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|source| {
-                let to = destination(
-                    &**runtime, cells, actor, session, origin, direction, blocking,
-                )
-                .ok()?;
-                bundle_environment_contact(cells, &**runtime, source, to)
+                let to = destination(runtime, cells, actor, session, origin, direction, blocking)
+                    .ok()?;
+                bundle_environment_contact(cells, runtime, source, to)
             });
         let result = states.step_with_non_player_field_contact(
             runtime,

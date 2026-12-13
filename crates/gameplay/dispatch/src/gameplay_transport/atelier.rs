@@ -34,7 +34,11 @@ pub(super) mod checkout_probe {
             if *selected != read || fired.get() {
                 return None;
             }
-            let pass = root.try_issue_semantic_pass().ok()?;
+            let crate::durability::CheckoutOutcome::Acquired(pass) =
+                root.checkout_semantic_pass().checkout_outcome()
+            else {
+                return None;
+            };
             fired.set(true);
             Some(pass)
         })
