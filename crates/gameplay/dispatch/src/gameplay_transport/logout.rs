@@ -366,9 +366,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             in_protection_zone,
         )
     }
-    /// One attempt of the release on the `Abandoned` path, with no retry: the client retries a
-    /// `BUSY`. A failure before the commit reads the durable row and settles the fence
-    /// (`settle_unended`) before `BUSY`, so no character write stays fenced.
+    /// Retry pre-commit refusal under the same logout fence. Unknown writes
+    /// keep their existing terminal reconciliation path.
     async fn release_logout(
         &self,
         admitted: AdmittedSession,
@@ -412,16 +411,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         acknowledgement.hold.channel_switch = channel_switch;
         let mut settled_death = None;
         let mut kills = None;
-        let step = self
-            .release_attempt(
-                &admitted,
-                &store,
-                release,
-                &mut acknowledgement.hold,
-                &mut settled_death,
-                &mut kills,
-            )
-            .await;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let step = loop {
+            let step = self
+                .release_attempt(
+                    &admitted,
+                    &store,
+                    release,
+                    &mut acknowledgement.hold,
+                    &mut settled_death,
+                    &mut kills,
+                )
+                .await;
+            if !matches!(step, ReleaseAttempt::Retry)
+                || !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                break step;
+            }
+        };
         let reply = match step {
             ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                 LogoutReply::Result(LogoutResult::Accepted)

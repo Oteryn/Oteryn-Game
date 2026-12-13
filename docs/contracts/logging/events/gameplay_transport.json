@@ -651,6 +651,14 @@
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
     },
     {
+      "event": "quick_loot_refused",
+      "level": "warn",
+      "span": false,
+      "fields": ["reason", "command_id", "server_sequence"],
+      "codes": [],
+      "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
+    },
+    {
       "event": "release_deferred",
       "level": "warn",
       "span": false,

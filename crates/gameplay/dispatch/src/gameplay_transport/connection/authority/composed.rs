@@ -2723,6 +2723,60 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.resume_session(attempt).await
     }
 
+    async fn await_admitted_premium(&self, admitted: AdmittedSession) {
+        let (Some(actor), Some(account), Some(coordinator)) = (
+            admitted.runtime_actor,
+            self.session_account(admitted.game_session_id),
+            self.premium_coordinator,
+        ) else {
+            return;
+        };
+        if self.premium.wait_for_snapshot(account).await.is_err()
+            || self.session_account(admitted.game_session_id) != Some(account)
+        {
+            return;
+        }
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        if budget
+            .retry_durability("join_premium_activation", || {
+                coordinator.market_premium_gate(account)
+            })
+            .await
+            .is_ok()
+        {
+            let _ = self
+                .refresh_and_apply_spell_access_for_transport(
+                    actor,
+                    admitted.game_session_id,
+                    Some(&budget),
+                    Some(admitted.continuity.connection_generation),
+                )
+                .await;
+        }
+    }
+
+    async fn release_unaccepted_join(&self, admitted: AdmittedSession) -> GraceExpiryResult {
+        let Some(controller) = admitted.controller else {
+            return GraceExpiryResult::NotApplicable;
+        };
+        let scoped = match self.resolve_runtime_view(admitted).await {
+            Ok(scoped) => scoped,
+            Err(()) => return GraceExpiryResult::Unknown,
+        };
+        scoped
+            .as_ref()
+            .unwrap_or(self)
+            .release_terminal_with_store(
+                admitted,
+                TerminalRelease::UnacceptedJoin(controller.transport),
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    self.root.clone(),
+                ),
+                false,
+            )
+            .await
+    }
+
     /// The abandoned-session release follows the same fence, commit and settle steps as grace
     /// expiry (CHARM-DESC-FENCE-LEASE §3 item 1), under one transition token minted for it.
     async fn release_abandoned(&self, admitted: AdmittedSession) -> GraceExpiryResult {

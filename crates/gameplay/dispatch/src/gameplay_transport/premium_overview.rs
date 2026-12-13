@@ -1,9 +1,12 @@
 //! T165: observe the authenticated actor's existing Premium fence and live gate.
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use super::{
-    ComposedFreshAdmission, character_info::CharacterInfoReply, connection::AdmittedSession,
+    AdmissionRetryBudget, ComposedFreshAdmission, character_info::CharacterInfoReply,
+    connection::AdmittedSession,
 };
-use crate::durability::premium_fence::EntitlementState;
+use crate::durability::{
+    DurabilityError, character_authority::CharacterAuthorityError, premium_fence::EntitlementState,
+};
 use oteryn_protocol_oteryn::premium_overview::{Feature, Overview, State};
 
 pub(super) async fn query(
@@ -23,11 +26,22 @@ async fn observe(
     if !super::battle_instinct_status::actor_is_current(&*owner.runtime.lock().await, admitted) {
         return None;
     }
-    let account = owner
-        .root
-        .premium_overview_account(owner.character, owner.holder, fence)
-        .await
-        .ok()?;
+    let current_account = async || {
+        AdmissionRetryBudget::for_command(owner.root)
+            .retry_durability("premium_overview_account", || async {
+                owner
+                    .root
+                    .premium_overview_account(owner.character, owner.holder, fence)
+                    .await
+                    .map_err(|error| match error {
+                        CharacterAuthorityError::Unavailable(error) => error,
+                        _ => DurabilityError::Unavailable,
+                    })
+            })
+            .await
+            .ok()
+    };
+    let account = current_account().await?;
     let mut result = Overview {
         state: State::Unavailable,
         authority_revision: 0,
@@ -37,7 +51,14 @@ async fn observe(
         features: features(false),
     };
     if let Some(coordinator) = owner.premium_coordinator {
-        let gate = coordinator.premium_gate(account).await;
+        let _ = owner.premium.wait_for_snapshot(account).await;
+        let budget = AdmissionRetryBudget::for_command(owner.root);
+        let current = budget
+            .retry_durability("premium_overview_activation", || {
+                coordinator.market_premium_gate(account)
+            })
+            .await
+            .unwrap_or(false);
         let view = coordinator.view(account);
         if let RegisteredSpellAccessOwner::Premium {
             consumer, clock, ..
@@ -45,7 +66,12 @@ async fn observe(
             && let Some(now) = clock.read_current_window()
         {
             result.observed_at_us = now.upper_us().max(0);
-            let record = owner.root.load_premium_fence(account).await.ok()?;
+            let record = budget
+                .retry_durability("premium_overview_fence", || {
+                    owner.root.load_premium_fence(account)
+                })
+                .await
+                .ok()?;
             if !record.conflicting
                 && let Some(fence) = record.fence.filter(|f| !f.conflicting)
             {
@@ -59,7 +85,7 @@ async fn observe(
                     EntitlementState::Revoked => State::Revoked,
                     EntitlementState::NotYetEffective => State::Scheduled,
                 };
-                if gate.require().is_ok()
+                if current
                     && let Some(current) = consumer
                         .current_premium(account, Some(now))
                         .filter(|c| c.authority_revision == e.authority_revision)
@@ -74,12 +100,7 @@ async fn observe(
         }
     }
     // An ownership/lease takeover during the observation cannot return a predecessor's account.
-    if owner
-        .root
-        .premium_overview_account(owner.character, owner.holder, fence)
-        .await
-        .ok()?
-        != account
+    if current_account().await? != account
         || !super::battle_instinct_status::actor_is_current(&*owner.runtime.lock().await, admitted)
     {
         return None;

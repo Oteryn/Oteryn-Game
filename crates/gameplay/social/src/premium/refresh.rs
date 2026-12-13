@@ -169,6 +169,31 @@ impl PremiumRefresher {
         );
     }
 
+    /// Wait for the scheduled pull to fence its response. This does not issue
+    /// a new pull, bypass backoff or reserve the durability holder.
+    pub async fn wait_for_snapshot(&self, account: [u8; 16]) -> Result<(), &'static str> {
+        if self.inner.client.is_none() {
+            return Err("not_configured");
+        }
+        let mut status = self
+            .schedules()
+            .get(&account)
+            .map(|schedule| schedule.status.clone())
+            .ok_or("not_admitted")?;
+        let snapshot = tokio::time::timeout(
+            PULL_TIMEOUT + crate::durability::ROOT_RECOVERY_WINDOW,
+            status.wait_for(|status| status.completed.is_some()),
+        )
+        .await
+        .map_err(|_| "refresh_timeout")?
+        .map_err(|_| "schedule_closed")?
+        .completed;
+        match snapshot.ok_or("schedule_closed")?.1 {
+            Next::Refresh => Ok(()),
+            Next::Retry(failure, ..) => Err(failure),
+        }
+    }
+
     /// Join the active pull or ask the existing account task for a new pull.
     /// The caller holds no transaction while waiting. Respect backoff and the attempt floor.
     /// A queued pull beyond the caller's wait budget will run in the background.

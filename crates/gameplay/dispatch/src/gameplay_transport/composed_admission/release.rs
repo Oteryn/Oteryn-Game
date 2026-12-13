@@ -1,5 +1,42 @@
 use super::*;
 
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct HolderCheckoutProbe {
+    before_read: tokio::sync::Notify,
+    proceed: tokio::sync::Notify,
+    read_failed: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl HolderCheckoutProbe {
+    pub(in crate::gameplay_transport) async fn pause(&self) {
+        self.before_read.notify_one();
+        self.proceed.notified().await;
+    }
+
+    pub(in crate::gameplay_transport) fn blocked(&self) {
+        self.read_failed.notify_one();
+    }
+
+    pub(in crate::gameplay_transport) async fn contend(
+        &self,
+        root: &DurabilityRoot,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        self.before_read.notified().await;
+        // Another foreground pass briefly wins the real holder at the selected checkout.
+        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
+        self.proceed.notify_one();
+        self.read_failed.notified().await;
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CONDITION_RELEASE_PROBE: std::cell::Cell<Option<std::sync::Arc<HolderCheckoutProbe>>>;
+}
+
 /// A cancelled release gives up its kill mark's slot while preserving the
 /// mark and parked entries for the next owner to reconcile.
 struct ReleaseKillAcknowledgement {
@@ -75,7 +112,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // ATTACK0-RL-03: a closed client stays in the world until its in-fight deadline ends.
         if !matches!(
             release,
-            TerminalRelease::StaffKick(_) | TerminalRelease::StaffKickLost(_)
+            TerminalRelease::UnacceptedJoin(_)
+                | TerminalRelease::StaffKick(_)
+                | TerminalRelease::StaffKickLost(_)
         ) {
             if wait_for_combat {
                 while self.hold_while_in_fight(actor, session).await {}
@@ -228,6 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (
                 TerminalRelease::Abandoned(_)
+                | TerminalRelease::UnacceptedJoin(_)
                 | TerminalRelease::CapabilityMismatch(_)
                 | TerminalRelease::StaffKick(_)
                 | TerminalRelease::StaffKickLost(_),
@@ -249,7 +289,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await {
             return ReleaseAttempt::Retry;
         }
+        #[cfg(test)]
+        let probe = CONDITION_RELEASE_PROBE
+            .try_with(std::cell::Cell::take)
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(probe) = &probe {
+            probe.pause().await;
+        }
         if !self.save_conditions_at_actor_end(actor, session).await {
+            #[cfg(test)]
+            if let Some(probe) = probe {
+                probe.blocked();
+            }
             return ReleaseAttempt::Retry;
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
@@ -330,7 +383,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .release_staff_lost_session(session, &account_id, epoch)
                         .await
                 }
-                TerminalRelease::Logout(transport) | TerminalRelease::StaffKick(transport) => {
+                TerminalRelease::Logout(transport)
+                | TerminalRelease::StaffKick(transport)
+                | TerminalRelease::UnacceptedJoin(transport) => {
                     releasing
                         .release_logout_session(session, &account_id, transport)
                         .await
