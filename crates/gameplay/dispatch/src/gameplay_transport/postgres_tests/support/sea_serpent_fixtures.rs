@@ -18,7 +18,7 @@ pub(super) async fn exercise(
     let catalogue = owner.quest_catalogue.clone().ok_or("quest catalogue")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let context = {
         let runtime = owner.runtime.lock().await;
         QuestWorldContext {
@@ -198,7 +198,7 @@ pub(super) async fn exercise(
             UseDisposition::Committed
         );
         let feedback = owner.states.chat.drain(session);
-        let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let replay = slot
             .commit_world_callback(
