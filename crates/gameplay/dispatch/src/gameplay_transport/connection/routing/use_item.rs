@@ -679,6 +679,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     disposition: oteryn_protocol_oteryn::world_object::UseDisposition::StaleState,
                     ..UseOutcome::rejected()
                 }),
+            // RUNE-USE-0 §3: a targeted USE of an item with no admitted rune spell is
+            // NOTHING_TO_USE; no owner was called, so nothing was written.
+            Ok(UseIntent { target: UseTarget::Item(_) | UseTarget::ItemByDefinition(_), use_with, use_with_position, use_with_map_item: None })
+                if (use_with.is_some() || use_with_position.is_some())
+                    && admitted.continuity.selected_capabilities.contains(
+                        oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
+                    )
+                => Dispatch::Use(UseOutcome {
+                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse,
+                    ..UseOutcome::rejected()
+                }),
             // ITEM-USE-WIRE-1: fields 4 and 5 decode only under capability 15.
             // Creature and unrouted position targets still fail closed here.
             Ok(UseIntent {

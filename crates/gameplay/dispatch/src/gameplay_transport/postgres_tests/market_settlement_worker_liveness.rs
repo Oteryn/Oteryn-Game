@@ -30,6 +30,17 @@ async fn exercise(h: &Harness) -> TestResult {
     let parked = Uuid::from_bytes(id(189));
     let valid = Uuid::from_bytes(id(190));
     let retained_credit = u64::MAX.to_string();
+    // The bank headroom guard counts every held market credit of an account, so an
+    // unpayable parked credit freezes its own account's bank. Park it on a peer
+    // account; the successor proves the worker queue is not blocked behind it.
+    sqlx::query(
+        "INSERT INTO game_character_account_guards(account_id) VALUES(encode($1,'hex')::uuid)",
+    )
+    .bind(id(191).as_slice())
+    .execute(&h.pool)
+    .await?;
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name) SELECT encode($2,'hex')::uuid,encode($3,'hex')::uuid,world_id,lifecycle,1,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Parked Peer' FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(id(192).as_slice()).bind(id(191).as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_market_books VALUES ($1,'oteryn:item.tibia.i3031')")
         .bind(world_uuid)
         .execute(&h.pool)
@@ -44,8 +55,8 @@ async fn exercise(h: &Harness) -> TestResult {
     )
     .bind(parked)
     .bind(world_uuid)
-    .bind(Uuid::from_bytes(id(40)))
-    .bind(Uuid::from_bytes(id(41)))
+    .bind(Uuid::from_bytes(id(191)))
+    .bind(Uuid::from_bytes(id(192)))
     .bind(&retained_credit)
     .execute(&h.pool)
     .await?;

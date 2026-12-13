@@ -1,4 +1,4 @@
-use super::fixture::{Harness, debug, fence, id};
+use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::RecoverySource;
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::staff_fixtures::{Signing, canonical, hex, sha};
@@ -38,7 +38,14 @@ fn staff_chain_survives_bazaar_transfer_after_unban() -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let issuer = fence(1)?.item_fence();
+        // The admission seed commits a later lease generation; sign as the current session.
+        let session = crate::foundation::GameSessionId::decode(&id(50)).map_err(debug)?;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?
+                .0;
+        let issuer = crate::gameplay_transport::item_fence_of(current).ok_or("issuer fence")?;
         let target = Uuid::from_bytes(id(101));
         let seller: Uuid =
             sqlx::query_scalar("SELECT account_id FROM game_character_roots WHERE character_id=$1")

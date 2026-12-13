@@ -1,5 +1,6 @@
 use super::cyclopedia_fixtures::support::exchange;
-use super::fixture::{Harness, debug, fence, id};
+use super::death_ml_loss_composed_fixtures::current_fence;
+use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::domain::CharacterId;
@@ -82,7 +83,8 @@ fn cyclopedia_completed_achievements_include_each_earning_sibling() -> TestResul
             .map_err(debug)?;
         deps.initialize(&owner).await;
         let mut admitted = deps.admitted;
-        admitted.item_fence = Some(fence(1)?.item_fence());
+        // The admission seed commits lease generation 2; prove the session's current fence.
+        admitted.item_fence = Some(current_fence(&owner, admitted.game_session_id).await?.item_fence());
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             BUNDLE_WORLD_OFFERED_CAPABILITIES,
