@@ -210,24 +210,6 @@ pub(super) async fn kill_and_open(
     }
 }
 
-fn named_spawn_path(
-    world: &BundleWorld,
-    from: TilePos,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    creature: &str,
-) -> Option<Vec<TownAction>> {
-    let points = full_row_p05::spawn_points(spawns, creature);
-    hunt_approach_route(world, from, creature, |at| {
-        !world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            && points.iter().any(|(point, _)| {
-                at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
-            })
-    })
-}
-
 pub(super) async fn travel_to_named_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -236,7 +218,7 @@ pub(super) async fn travel_to_named_spawn(
     name: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = named_spawn_path(world, from, spawns, creature)
+    let path = authored_spawn_path(world, from, spawns, creature)
         .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk_town_actions(client, world, &path).await?;
     for _ in 0..32 {
@@ -429,7 +411,7 @@ mod tests {
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {
                 let (world, manifest, _) = compiled_town_bundle().map_err(|e| e.to_string())?;
-                let path = named_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
+                let path = authored_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
                     .ok_or("no ordinary route to a Rat")?;
                 assert!(
                     path.iter().any(|action| matches!(
