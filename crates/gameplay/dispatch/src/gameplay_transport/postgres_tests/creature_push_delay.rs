@@ -170,5 +170,4 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
-    .map_err(Into::into)
 }

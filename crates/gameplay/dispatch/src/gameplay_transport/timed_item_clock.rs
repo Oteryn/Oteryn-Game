@@ -288,7 +288,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if equipment {
                             self.root
                                 .with_periodic_lock_budget(async {
-                                    let _ = Box::pin(self.refresh_combat_loyalty(&permit, actor, session, None)).await;
+                                    let _ = Box::pin(
+                                        self.refresh_combat_loyalty(&permit, actor, session, None),
+                                    )
+                                    .await;
                                     self.checkpoint_timed_equipment(actor, session, false).await
                                 })
                                 .await;

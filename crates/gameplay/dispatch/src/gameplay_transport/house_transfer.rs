@@ -678,6 +678,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         if intent.exit {
+            // The commit budget was released with its foreground demand; the
+            // destination's post-placement owners get their own recovery window.
+            let budget = super::AdmissionRetryBudget::for_root(&next.game_session_id, self.root);
             self.initialize_transferred_channel(&budget, &next, &saved_position)
                 .await?;
             if let Some(fence) = next.item_fence

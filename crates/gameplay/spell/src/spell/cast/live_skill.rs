@@ -163,7 +163,8 @@ mod tests {
     }
 
     #[test]
-    fn loyalty_preserves_high_trained_sword_and_uses_its_committed_remainder() -> Result<(), String> {
+    fn loyalty_preserves_high_trained_sword_and_uses_its_committed_remainder() -> Result<(), String>
+    {
         use crate::durability::character_build::DurableBuildState;
 
         let formula = formula()?;
@@ -172,9 +173,14 @@ mod tests {
             let mut state = state(Vocation::Knight);
             let mut skills = [(10, 0); 7];
             skills[2] = (403, tries);
-            let build = DurableBuildState::new("knight", (0, 0), skills).map_err(|error| format!("{error:?}"))?;
-            state.load_owned_build(&build).map_err(|error| format!("{error:?}"))?;
-            state.enable_owned_training(&build, &formula).map_err(|error| format!("{error:?}"))?;
+            let build = DurableBuildState::new("knight", (0, 0), skills)
+                .map_err(|error| format!("{error:?}"))?;
+            state
+                .load_owned_build(&build)
+                .map_err(|error| format!("{error:?}"))?;
+            state
+                .enable_owned_training(&build, &formula)
+                .map_err(|error| format!("{error:?}"))?;
             assert_eq!(state.live_skill(2, 0), Some(403));
             state.set_combat_loyalty(
                 CombatLoyaltyProjection {
@@ -214,9 +220,14 @@ mod tests {
 
         let formula = formula()?;
         let mut state = state(Vocation::Paladin);
-        let build = DurableBuildState::new("paladin", (0, 0), [(100, 0); 7]).map_err(|error| format!("{error:?}"))?;
-        state.load_owned_build(&build).map_err(|error| format!("{error:?}"))?;
-        state.enable_owned_training(&build, &formula).map_err(|error| format!("{error:?}"))?;
+        let build = DurableBuildState::new("paladin", (0, 0), [(100, 0); 7])
+            .map_err(|error| format!("{error:?}"))?;
+        state
+            .load_owned_build(&build)
+            .map_err(|error| format!("{error:?}"))?;
+        state
+            .enable_owned_training(&build, &formula)
+            .map_err(|error| format!("{error:?}"))?;
         state.set_combat_loyalty(
             CombatLoyaltyProjection {
                 points: 3_600,
@@ -225,7 +236,10 @@ mod tests {
             &formula,
         );
 
-        let pending = formula.required("paladin", 3, 101).ok_or("sword threshold")? - 1;
+        let pending = formula
+            .required("paladin", 3, 101)
+            .ok_or("sword threshold")?
+            - 1;
         assert!(
             !state
                 .train_skill(SkillFamily::Sword, 0, &formula, |_| pending)
@@ -260,7 +274,14 @@ mod tests {
             .conditions
             .apply(&definition, None, ConditionSourceKind::SelfUse, &[], &facts)
             .map_err(|error| format!("{error:?}"))?;
-        assert_eq!(state.swing_skills(2, 0).flatten().ok_or("live swing")?.attack, 27);
+        assert_eq!(
+            state
+                .swing_skills(2, 0)
+                .flatten()
+                .ok_or("live swing")?
+                .attack,
+            27
+        );
         Ok(())
     }
 
@@ -272,9 +293,14 @@ mod tests {
         let mut state = state(Vocation::Monk);
         let mut skills = [(10, 0); 7];
         skills[0] = (110, 0);
-        let build = DurableBuildState::new("monk", (0, 0), skills).map_err(|error| format!("{error:?}"))?;
-        state.load_owned_build(&build).map_err(|error| format!("{error:?}"))?;
-        state.enable_owned_training(&build, &formula).map_err(|error| format!("{error:?}"))?;
+        let build =
+            DurableBuildState::new("monk", (0, 0), skills).map_err(|error| format!("{error:?}"))?;
+        state
+            .load_owned_build(&build)
+            .map_err(|error| format!("{error:?}"))?;
+        state
+            .enable_owned_training(&build, &formula)
+            .map_err(|error| format!("{error:?}"))?;
         state.set_combat_loyalty(
             CombatLoyaltyProjection {
                 points: 3_600,
@@ -285,19 +311,32 @@ mod tests {
         assert_eq!(state.live_skill(0, 0), Some(114));
 
         state.stance = Some(StandardStance::Justice);
-        assert_eq!(state.swing_skills(0, 0).flatten().ok_or("live swing")?.attack, 122);
+        assert_eq!(
+            state
+                .swing_skills(0, 0)
+                .flatten()
+                .ok_or("live swing")?
+                .attack,
+            122
+        );
         Ok(())
     }
 
     #[test]
-    fn a_newer_zero_revision_clears_loyalty_and_cannot_be_overwritten_by_a_stale_read() -> Result<(), String> {
+    fn a_newer_zero_revision_clears_loyalty_and_cannot_be_overwritten_by_a_stale_read()
+    -> Result<(), String> {
         use crate::durability::character_build::DurableBuildState;
 
         let formula = formula()?;
         let mut state = state(Vocation::Paladin);
-        let build = DurableBuildState::new("paladin", (0, 0), [(100, 0); 7]).map_err(|error| format!("{error:?}"))?;
-        state.load_owned_build(&build).map_err(|error| format!("{error:?}"))?;
-        state.enable_owned_training(&build, &formula).map_err(|error| format!("{error:?}"))?;
+        let build = DurableBuildState::new("paladin", (0, 0), [(100, 0); 7])
+            .map_err(|error| format!("{error:?}"))?;
+        state
+            .load_owned_build(&build)
+            .map_err(|error| format!("{error:?}"))?;
+        state
+            .enable_owned_training(&build, &formula)
+            .map_err(|error| format!("{error:?}"))?;
         let original = CombatLoyaltyProjection {
             points: 3_600,
             platform_revision: 1,

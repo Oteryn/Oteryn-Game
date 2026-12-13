@@ -186,10 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = item_fence_of(current) else {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         };
-        let combat_build = match self
-            .load_admission_combat_build(budget, fence, None)
-            .await
-        {
+        let combat_build = match self.load_admission_combat_build(budget, fence, None).await {
             Ok(snapshot) => snapshot,
             Err(AdmissionRefusal::Unavailable) => {
                 return (FirstEntryOutcome::RefusedUnavailable, None, None);

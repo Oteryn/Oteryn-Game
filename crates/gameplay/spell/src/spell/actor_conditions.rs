@@ -2163,7 +2163,8 @@ impl OwnedSkillAdjustments {
             }
         };
         u32::try_from(
-            (i128::from(loyalty_level) + i128::from(native) + i128::from(imbuement) + source).max(0),
+            (i128::from(loyalty_level) + i128::from(native) + i128::from(imbuement) + source)
+                .max(0),
         )
         .ok()
     }
@@ -2172,7 +2173,11 @@ impl OwnedSkillAdjustments {
     }
 
     /// Apply the condition delta from trained magic to the loyalty-adjusted level.
-    pub fn adjust_projected_magic_level(self, loyalty_level: u32, trained_level: u32) -> Option<u32> {
+    pub fn adjust_projected_magic_level(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+    ) -> Option<u32> {
         Self::adjust(
             loyalty_level,
             trained_level,
@@ -2190,7 +2195,12 @@ impl OwnedSkillAdjustments {
     }
 
     /// Apply condition and stance deltas from the trained skill to the loyalty-adjusted level.
-    pub fn adjust_projected_skill(self, loyalty_level: u32, trained_level: u32, index: usize) -> Option<u32> {
+    pub fn adjust_projected_skill(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+        index: usize,
+    ) -> Option<u32> {
         let (native, modifier) = match index {
             0 => (self.native.fist, None),
             1..=3 => (self.native.melee, self.source.melee),

@@ -169,12 +169,12 @@ fn cyclopedia_history_uses_separate_death_and_kill_windows_postgres() -> TestRes
             TabView::RecentPvpKills(vec![(
                 days_ago(69),
                 KillStatus::Unjustified,
-                format!("Killed {victim}.").into()
+                format!("Killed {victim}.")
             )])
         );
         // The Character Info summary ends with two little-endian u16 history counts.
         assert_eq!(
-            summary.get(1 + 8 * size_of::<i64>()..),
+            summary.get(1 + size_of::<[i64; 8]>()..),
             Some(&[1, 0, 1, 0][..])
         );
         let guard_rejected_early_delete = matches!(
