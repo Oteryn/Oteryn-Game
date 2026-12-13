@@ -103,8 +103,10 @@ pub(super) async fn exercise(
             lua: None,
             calendar_window: Some(CalendarRaidScheduleCandidate {
                 window: window.window(),
-                interval_ms,
-                repeat,
+                cadence: crate::durability::raid_schedule::CalendarRaidCadence::Interval {
+                    interval_ms,
+                    repeat,
+                },
             }),
         }],
     };
