@@ -101,7 +101,7 @@ async fn scenario_inner(
     h.seed_pvp_target().await?;
     let same_floor_fiend_case = matches!(case, 19 | 20);
     let find_fiend_case = (109..=128).contains(&case);
-    let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
+    let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE | PROTECTION_ZONE_CASE);
     let has_observer = !matches!(case, 1 | 5 | 6) && !same_floor_fiend_case && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
@@ -167,7 +167,13 @@ async fn scenario_inner(
         .ok_or("caster level threshold")?
         .minimum_experience;
     let formula = native.training_formula().ok_or("training")?;
-    let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+    let vocation = if case == PROTECTION_ZONE_CASE {
+        "sorcerer"
+    } else {
+        "druid"
+    };
+    let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
+    let cast_vocation = crate::spell::Vocation::from_key(vocation).ok_or("caster vocation")?;
     h.root
         .commit_character_build(
             &authority,
@@ -177,7 +183,7 @@ async fn scenario_inner(
                 occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                 cause: BuildCause::VocationChoice,
                 before: DurableBuildState::default(),
-                after: druid.clone(),
+                after: build.clone(),
                 pruned_stance: None,
             },
             formula,
@@ -265,6 +271,7 @@ async fn scenario_inner(
                     actor,
                     session,
                     crate::spell::cast::CharacterCastFacts {
+                        vocation: cast_vocation,
                         level,
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
@@ -273,11 +280,11 @@ async fn scenario_inner(
                 )
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &druid));
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("caster")?
-            .enable_owned_training(&druid, formula)
+            .enable_owned_training(&build, formula)
             .map_err(debug)?;
     }
     let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
@@ -417,18 +424,23 @@ async fn scenario_inner(
         return h.cleanup().await;
     }
     if cooldown_cast_replay_case {
-        cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE).await?;
+        let result = if case == PROTECTION_ZONE_CASE {
+            cooldown_cast_replay::check_protection_zone(&owner, admitted, native.spell_book()).await
+        } else {
+            cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE)
+                .await
+        };
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return result.and(h.cleanup().await);
     }
-    if (101..=108).contains(&case) {
-        cooldowns::exercise(&owner, admitted, native.spell_book(), case).await?;
+    if matches!(case, 101..=108 | LATE_COOLDOWN_PUBLICATION_CASE) {
+        let result = cooldowns::exercise(&owner, admitted, native.spell_book(), case).await;
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return result.and(h.cleanup().await);
     }
     if case == UNSAVED_PARTY_CASE {
         let result = exiva_settings::unsaved_party(&h, &owner, admitted).await;
@@ -553,6 +565,40 @@ async fn scenario_inner(
             owner.states.attack.lock().await
                 .in_fight_until(actor, session, owner.owner_now()).is_some(),
             "the committed aggressive spell must start the fight window without a melee hit"
+        );
+        use oteryn_protocol_oteryn::presentation::{
+            PresentationColor, PresentationEventKind, PresentationValue, PresentationValueKind,
+        };
+        let (_, events) = owner
+            .observe_sounds(actor, session, 0)
+            .await
+            .ok_or("cast presentation")?;
+        let damage: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind {
+                PresentationEventKind::ValueText {
+                    kind: PresentationValueKind::DamageDealt,
+                    target: victim,
+                    attacker: Some(source),
+                    primary,
+                    ..
+                } if victim.identity == target.placement_identity()
+                    && victim.generation == target.actor_local_generation()
+                    && source.identity == actor.placement_identity()
+                    && source.generation == actor.actor_local_generation() =>
+                {
+                    Some(primary)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            damage,
+            [PresentationValue {
+                value: u64::try_from(real)?,
+                color: PresentationColor::Purple
+            }],
+            "Energy Strike publishes the committed damage once in purple through cast dispatch"
         );
         if case == 6 {
             // Mana training checkpoints below its advance threshold; flush through the
@@ -1016,5 +1062,7 @@ mod cooldowns;
 #[path = "parameter_spell/find_fiend.rs"]
 mod find_fiend;
 
+pub(super) const LATE_COOLDOWN_PUBLICATION_CASE: u8 = 251;
+pub(super) const PROTECTION_ZONE_CASE: u8 = 252;
 pub(super) const COOLDOWN_WITHOUT_PRESENTATION_CASE: u8 = 253;
 pub(super) const COOLDOWN_CASE: u8 = 254;

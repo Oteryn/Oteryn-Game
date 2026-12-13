@@ -31,6 +31,7 @@ pub struct PlayerBatchPreflight {
     analyser_leech: u32,
     analyser_parts: Vec<DamageSplit>,
     dodged: Vec<u16>,
+    pub(super) publish_spell_damage: bool,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
     preprocessed_caster: Option<(usize, ExactActorRef, GameSessionId, PlayerSpellState)>,
@@ -1116,6 +1117,7 @@ fn stage_player_batch_inner(
         analyser_parts,
         analyser_leech: 0,
         dodged,
+        publish_spell_damage: false,
         batch: batch.clone(),
         replacements,
         wheel_shielding,
@@ -1225,10 +1227,18 @@ pub fn install_owner_batch(
         let element = preflight.analyser_element;
         let leech = preflight.analyser_leech;
         let split = std::mem::take(&mut preflight.analyser_parts);
+        let publish_spell_damage = preflight.publish_spell_damage;
         let batch = preflight.install(runtime, states);
         states.owner_wake.notify_one();
         // Advisory allocation follows both owner installations.
-        states.analyser_batch(runtime, &batch, &receipt, element, &split);
+        states.analyser_batch(
+            runtime,
+            &batch,
+            &receipt,
+            element,
+            &split,
+            publish_spell_damage,
+        );
         states
             .analyser
             .impact(batch.caster, batch.command.game_session_id(), leech, None);
