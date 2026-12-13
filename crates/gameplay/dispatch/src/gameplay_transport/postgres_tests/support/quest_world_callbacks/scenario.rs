@@ -12,6 +12,8 @@ macro_rules! pin_scenario_future {
         pin_scenario_future(|| $future)
     };
 }
+#[path = "demon_oak.rs"]
+mod demon_oak;
 
 async fn latch_premium(
     root: &crate::durability::DurabilityRoot,
@@ -133,6 +135,7 @@ fn scenario_case(
     let m07_repair = name.starts_with("m07/machinery-repair-");
     let m07_machinery = name.starts_with("m07/machinery-");
     let m07_machinery_level49 = m07_machinery && name.ends_with("-level49");
+    let demon_oak = matches!(name, demon_oak::NAME | demon_oak::REWARD);
     let m07_realm = name == super::super::m07_realm_trials_fixtures::NAME;
     let source_reward = matches!(
         name,
@@ -273,6 +276,7 @@ fn scenario_case(
         || elemental_pin
         || m07_machinery
         || m07_realm
+        || demon_oak
         || m07_lion
         || lion_trial
         || m07_dreamer
@@ -393,6 +397,8 @@ fn scenario_case(
         super::super::m07_machinery_repairs_fixtures::start()
     } else if m07_machinery {
         super::super::m07_machinery_burn_fixtures::start(name)
+    } else if demon_oak {
+        demon_oak::start(trigger)
     } else if m07_realm {
         super::super::m07_realm_trials_fixtures::start()
     } else if lion_trial {
@@ -1263,6 +1269,7 @@ fn scenario_case(
             || lantern_standard
             || shared_rewards
             || qengine_reward
+            || demon_oak
             || outfit_world
             || matches!(
                 name,
@@ -1734,6 +1741,8 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("Machinery policies")?,
                 name,
             )?
+        } else if demon_oak {
+            demon_oak::world(generation.native_gameplay().ok_or("Oak policies")?, trigger)?
         } else if m07_realm {
             super::super::m07_realm_trials_fixtures::world(
                 generation.native_gameplay().ok_or("Realm policies")?,
@@ -1940,6 +1949,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            demon_oak::NAME => Some(120),
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
@@ -2159,8 +2169,8 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer {
-                8 // Player, society contacts, captain and butterfly.
+            if explorer || demon_oak {
+                8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
             } else if name == "qengine-rewards-qnpcfx-m10-inquisition"
@@ -2870,6 +2880,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if name == demon_oak::REWARD {
+            Box::pin(demon_oak::reward(&mut owner, &mut admitted, &h, fence, &callback)).await?;
+        } else if demon_oak {
+            Box::pin(demon_oak::exercise(&mut owner, &mut admitted, &h, fence, &callback)).await?;
         } else if m07_realm {
             pin_scenario_future!(super::super::m07_realm_trials_fixtures::exercise(
                 &mut owner,

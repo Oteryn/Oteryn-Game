@@ -807,10 +807,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.demon_oak",
-        hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
-        &[hash(
-            b"057ad49a3c234eed32bb2eec994e78225d67424ba67796d099844eaa3d454a8e",
-        )],
+        // The authored Demon Oak waves succeed the staging definition.
+        hash(b"92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a"),
+        &[
+            hash(b"057ad49a3c234eed32bb2eec994e78225d67424ba67796d099844eaa3d454a8e"),
+            hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
+        ],
     ),
     (
         "oteryn:quest.steal_from_thieves_quest",

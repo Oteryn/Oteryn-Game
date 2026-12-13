@@ -1646,6 +1646,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let wave = match self.prepare_callback_wave(runtime, map, actor, session, callback, cause) {
+            Ok(wave) => wave,
+            Err(disposition) => return disposition,
+        };
         let mut fresh_effects = !durable;
         let mut success_message = if !durable {
             callback.success_message.clone()
@@ -2617,7 +2621,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::Rejected;
                     };
                     committed_teleport = Some(snapshot);
-                } else if !apply_scene() {
+                } else if !(if wave.monsters.is_empty() {
+                    apply_scene()
+                } else {
+                    runtime
+                        .commit_quest_creature_spawn_with_projection(&wave.monsters, apply_scene)
+                        .is_ok()
+                }) {
                     return UseDisposition::Rejected;
                 }
             }
@@ -2739,6 +2749,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 creature_removal::publish(runtime, removal);
             }
         }
+        if let Some(effect) = callback
+            .effects
+            .wave
+            .as_ref()
+            .and_then(|wave| wave.hit_effect)
+        {
+            map.facts.emit_movement_effect(pos, effect);
+        }
+        wave.hit(
+            runtime,
+            states,
+            actor,
+            session,
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
+        );
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);
         }

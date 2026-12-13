@@ -2623,7 +2623,16 @@
         "position": null,
         "unique": 1001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 32398,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1979
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2646,7 +2655,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua:2-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3784-3788"
       ]
     },
     {
@@ -2657,7 +2667,16 @@
         "position": null,
         "unique": 9001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32713,
+            "y": 32339,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2675,7 +2694,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2686,7 +2706,16 @@
         "position": null,
         "unique": 9002,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 32342,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2704,7 +2733,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2715,7 +2745,16 @@
         "position": null,
         "unique": 9003,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32702,
+            "y": 32350,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2733,7 +2772,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2744,7 +2784,16 @@
         "position": null,
         "unique": 9004,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32716,
+            "y": 32360,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2762,7 +2811,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2773,7 +2823,16 @@
         "position": null,
         "unique": 9005,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32344,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2791,7 +2850,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {

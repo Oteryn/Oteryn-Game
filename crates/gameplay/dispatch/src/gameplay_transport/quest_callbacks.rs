@@ -54,6 +54,7 @@ mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
 mod timed_passages;
+mod wave;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -708,6 +709,16 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                                     binding.appearance,
                                 )
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                                // The grave retains its epitaph as a sparse map attribute.
+                                || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                                    && !map.facts.base_hidden(key)
+                                    && !map.facts.quest_callback_source_bound(key)
+                                    && map.facts.quest_callback_matches(
+                                        key,
+                                        None,
+                                        None,
+                                        Some(binding.appearance),
+                                    ))
                         }
                     }
                 });
