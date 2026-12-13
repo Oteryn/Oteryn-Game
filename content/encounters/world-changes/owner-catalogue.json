@@ -1334,8 +1334,12 @@
       "key": "river_runs_deep",
       "title": "River Runs Deep Mini World Change",
       "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/world-changes/layers.json",
+          "locator": "river_runs_deep/dry;river_runs_deep/flowing"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
@@ -1371,10 +1375,15 @@
           "url": "https://tibia.fandom.com/index.php?curid=76260&oldid=887153"
         }
       ],
-      "reason": "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound.",
-      "missing_facts": [
-        "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound."
-      ],
+      "reason": "Committed resets select the Crystal North Zao fishing footprint or its dry sand replacement. A native Sandfish catch earns Desert Fisher and journal completion.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "variant_fishing",
+        "flowing_layer": "river_runs_deep/flowing",
+        "dry_layer": "river_runs_deep/dry",
+        "catch_item": "oteryn:item.tibia.i13992",
+        "achievement": "oteryn:achievement/desert_fisher"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 269,
