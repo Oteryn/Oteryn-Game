@@ -36,6 +36,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
         additional_items: Vec::new(),
         root_fluid_subtype: None,
         root_charges_remaining: None,
+        cooldown_hours: None,
         backpack_outputs: false,
         contents: Vec::new(),
         root_text: None,

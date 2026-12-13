@@ -1065,6 +1065,7 @@ async fn mint_with_source(
             .collect::<String>()
     );
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: !reward.backpack_outputs.is_empty(),
         additional_items: reward
             .additional

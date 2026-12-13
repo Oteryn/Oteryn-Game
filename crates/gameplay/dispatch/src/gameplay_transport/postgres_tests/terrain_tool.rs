@@ -6,6 +6,7 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPositi
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::view::MapFacts;
+use oteryn_gameplay_progression::achievement_granters::{SLIMER, TERRAIN_TOOL_SOURCE_KIND};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
@@ -21,7 +22,7 @@ fn dead_archer_terrain_receipt_recovery_advances_quest_once() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("dead-archer-terrain-recovery", || {
-        scenario_with_voice("oteryn:item.tibia.i3457", 867, 868, &[], None, true, None)
+        scenario_with_voice("oteryn:item.tibia.i3457", 867, 868, &[], None, true, false, None)
     })
 }
 
@@ -132,26 +133,35 @@ fn run_case_with_decay(tool: &'static str, before: u16, after: u16, decay: Vec<u
 }
 
 fn scenario(tool: &str, before: u16, after: u16, decay: &[u16]) -> TestResult {
-    scenario_with_voice(tool, before, after, decay, None, false, None)
+    scenario_with_voice(tool, before, after, decay, None, false, false, None)
 }
 
 #[test]
 fn worldchg_voice_active_gobbler_wire_and_replay() -> TestResult {
-    worldchg_voice_case(true, None)
+    worldchg_voice_case(true, false, None)
 }
 
 #[test]
 fn worldchg_voice_inactive_gobbler_refuses_without_writes() -> TestResult {
-    worldchg_voice_case(false, None)
+    worldchg_voice_case(false, false, None)
 }
 
 #[test]
 fn worldchg_voice_holder_fifo_at_inventory_and_cold_cursor() -> TestResult {
-    worldchg_voice_case(true, Some(false))?;
-    worldchg_voice_case(true, Some(true))
+    worldchg_voice_case(true, false, Some(false))?;
+    worldchg_voice_case(true, false, Some(true))
 }
 
-fn worldchg_voice_case(active: bool, busy_at_cursor: Option<bool>) -> TestResult {
+#[test]
+fn slimer_grants_at_lifetime_threshold_once_through_gobbler_use() -> TestResult {
+    worldchg_voice_case(true, true, None)
+}
+
+fn worldchg_voice_case(
+    active: bool,
+    near_slimer: bool,
+    busy_at_cursor: Option<bool>,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -166,6 +176,7 @@ fn worldchg_voice_case(active: bool, busy_at_cursor: Option<bool>) -> TestResult
                 &[],
                 Some(active),
                 false,
+                near_slimer,
                 busy_at_cursor,
             )
             .map_err(|e| e.to_string())
@@ -180,6 +191,8 @@ fn worldchg_voice_case(active: bool, busy_at_cursor: Option<bool>) -> TestResult
     Ok(())
 }
 
+// One scenario driver shared by the tool, voice, Slimer and cursor cases; each flag is a case axis.
+#[allow(clippy::too_many_arguments)]
 fn scenario_with_voice(
     tool: &str,
     before: u16,
@@ -187,6 +200,7 @@ fn scenario_with_voice(
     decay: &[u16],
     voice: Option<bool>,
     recover_quest: bool,
+    near_slimer: bool,
     busy_at_cursor: Option<bool>,
 ) -> TestResult {
     run(async |admin| {
@@ -426,6 +440,11 @@ fn scenario_with_voice(
         if let Some((key, total, _)) = award {
             super::achievement_granters::seed_progress(&harness, key, total - 1).await?;
         }
+        if near_slimer {
+            super::achievement_granters::seed_progress(
+                &harness, SLIMER.key, i64::from(SLIMER.total - 1),
+            ).await?;
+        }
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -519,6 +538,7 @@ fn scenario_with_voice(
                 "SELECT count(*) FROM game_world_change_credit_receipts",
                 "SELECT count(*) FROM game_world_change_personal_counters",
                 "SELECT count(*) FROM game_character_xp_receipts",
+                "SELECT count(*) FROM game_character_achievement_progress",
             ] {
                 let count: i64 = sqlx::query_scalar(query).fetch_one(&harness.pool).await?;
                 assert_eq!(count, 0);
@@ -663,6 +683,14 @@ fn scenario_with_voice(
             1
         );
         if voice == Some(true) {
+            let counts = if near_slimer { i64::from(SLIMER.total) } else { 1 };
+            let grant = super::achievement_granters::assert_progress(
+                &harness, SLIMER.key, counts, near_slimer, TERRAIN_TOOL_SOURCE_KIND,
+            ).await?;
+            if let Some((_, event_id, _)) = grant {
+                let expected = [fence.game_session_id.as_bytes().as_slice(), &1_u64.to_be_bytes()].concat();
+                assert_eq!(event_id, expected);
+            }
             assert_eq!(
                 restored_map
                     .facts()

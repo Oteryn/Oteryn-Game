@@ -62,6 +62,7 @@ pub(super) fn candidate(
         parsed.push(placement);
     }
     Ok(Ok(Candidate {
+        cooldown_hours: None,
         revision: revision.to_owned(),
         placements: parsed,
     }))

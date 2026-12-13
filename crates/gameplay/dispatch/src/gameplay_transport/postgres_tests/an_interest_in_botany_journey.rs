@@ -85,7 +85,7 @@ fn an_interest_in_botany_full_journey() -> TestResult {
         return Ok(());
     };
     let started = Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("an-interest-in-botany", || journey(false))?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("an-interest-in-botany", || journey(false, false))?;
     println!(
         "POSTGRES_CASE_COMPLETED an_interest_in_botany_full_journey duration={:?}",
         started.elapsed()
@@ -99,10 +99,21 @@ fn botany_sampling_accepts_a_web_already_burned_by_another_player() -> TestResul
         return Ok(());
     };
     drop(admin);
-    super::kill_reward_e2e_fixtures::scenario_thread::run("botany-open-web", || journey(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("botany-open-web", || journey(true, false))
 }
 
-fn journey(web_already_burned: bool) -> TestResult {
+#[test]
+fn botany_almanach_reopens_after_cooldown_and_preserves_receipts() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("botany-almanach-cooldown", || {
+        journey(false, true)
+    })
+}
+
+fn journey(web_already_burned: bool, replace_almanach: bool) -> TestResult {
     run(async move |admin| {
         let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
         let journal = load_embedded_quest_log(&lowered)?;
@@ -130,7 +141,9 @@ fn journey(web_already_burned: bool) -> TestResult {
             let claims = crate::content::world_reward_claims::bind_embedded_reward_claims(
                 world.base().as_ref(), &|_| true,
             )?;
-            assert!(claims.served.iter().any(|claim| claim.key.as_str() == CHEST_CLAIM));
+            let cooldown_hours = claims.served.iter().find(|claim| claim.key.as_str() == CHEST_CLAIM)
+                .and_then(|claim| claim.cooldown_hours).ok_or("Botany chest cooldown")?;
+            assert_eq!(cooldown_hours.get(), 7 * 24);
 
             let cells = world.movement_cells(activated_pin.qualified_room().movement_cells()).map_err(debug)?;
             let start = local(START);
@@ -241,6 +254,9 @@ fn journey(web_already_burned: bool) -> TestResult {
             assert_eq!(finish_receipts(&h).await?, 1);
             assert_eq!(quest_xp(&h).await?, (1, 3000), "reconnect preserves the single XP reward");
             assert_eq!(log(&owner, &mut admitted).await?, initial_log, "the completed quest stays hidden");
+            if replace_almanach {
+                almanach_replacement(&mut owner, &mut admitted, &h, cooldown_hours.get()).await?;
+            }
             Ok(())
         }.await;
         h.cleanup().await?;
@@ -489,6 +505,86 @@ async fn exercise(
         "terminal replay pays only once"
     );
     Ok(())
+}
+
+async fn almanach_replacement(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    cooldown_hours: u16,
+) -> TestResult {
+    let interval_ms = i64::from(cooldown_hours) * 3_600_000;
+    let stored_interval: i64 = sqlx::query_scalar(
+        "SELECT next_allowed_at - claimed_at FROM game_reward_claims WHERE claim_production_key=$1",
+    )
+    .bind(CHEST_CLAIM)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(stored_interval, interval_ms);
+    arrive(owner, admitted, Position { x: CHEST.x + 1, ..CHEST }).await?;
+    assert_eq!(
+        use_object(owner, admitted, CHEST, 1, None).await?,
+        UseDisposition::NothingToUse
+    );
+
+    // Model a pre-upgrade once-only marker at the same claimed_at. Only the
+    // test fixture can rewrite historical time, within a private schema.
+    let set_legacy_age = |elapsed_ms: i64| async move {
+        let mut tx = h.pool.begin().await?;
+        sqlx::raw_sql(
+            "ALTER TABLE game_reward_claims DISABLE TRIGGER game_reward_claim_immutable;
+             ALTER TABLE game_reward_claims DISABLE TRIGGER game_reward_claim_proven;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE game_reward_claims SET next_allowed_at=NULL, claimed_at=claimed_at-$2 WHERE claim_production_key=$1")
+            .bind(CHEST_CLAIM)
+            .bind(elapsed_ms)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(
+            "ALTER TABLE game_reward_claims ENABLE TRIGGER game_reward_claim_immutable;
+             ALTER TABLE game_reward_claims ENABLE TRIGGER game_reward_claim_proven;",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    };
+    set_legacy_age(0).await?;
+    assert_eq!(
+        use_object(owner, admitted, CHEST, 1, None).await?,
+        UseDisposition::NothingToUse,
+        "the pre-upgrade claim starts its window at the original mint"
+    );
+    set_legacy_age(interval_ms).await?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_object(owner, admitted, CHEST, 1, None).await?,
+        UseDisposition::Committed
+    );
+    let payload = encode_use_intent(&target(owner, CHEST, 1)?).map_err(debug)?;
+    assert_eq!(
+        decode_use_result(&wire(owner, admitted, command, 2, payload).await?).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_object(owner, admitted, CHEST, 1, None).await?,
+        UseDisposition::NothingToUse
+    );
+    let evidence: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT r.item_instance_id), count(DISTINCT r.root_text),
+                count(*) FILTER (WHERE c.claimed_transaction_id=r.transaction_id
+                                   AND c.next_allowed_at-r.committed_at=$2)
+           FROM game_reward_claim_mint_receipts r
+           JOIN game_reward_claims c USING (character_id, claim_family, claim_production_key)
+          WHERE r.claim_production_key=$1 AND r.root_text IS NOT NULL",
+    )
+    .bind(CHEST_CLAIM)
+    .bind(interval_ms)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(evidence, (2, 2, 1, 1));
+    checkpoint(h, Some(5), 1, 1, 1000).await
 }
 
 fn tile(pos: Position) -> TilePos {
