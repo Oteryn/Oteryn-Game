@@ -103,6 +103,7 @@ impl RoomFixture {
             },
             spectator_bounds: None,
             return_after_ms: None,
+            group_lease: None,
             timing: None,
             phase: None,
         };
@@ -158,6 +159,7 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                lease: None,
             },
         }
     }

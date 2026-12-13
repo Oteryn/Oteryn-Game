@@ -437,11 +437,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let tree_reset = oteryn_gameplay_quests::quest::dreamer_death_ring::shared_reset(callback);
-        let close = tree_reset
-            || callback.trigger == Trigger::StepOut
-            || callback
-                .lever
-                .is_some_and(|pair| after.appearance_id == pair[1]);
+        let group_lease = callback
+            .effects
+            .encounter
+            .as_ref()
+            .is_some_and(|encounter| encounter.group_lease.is_some());
+        let lever_on = callback
+            .lever
+            .is_some_and(|pair| after.appearance_id == pair[1]);
+        let close =
+            tree_reset || callback.trigger == Trigger::StepOut || (!group_lease && lever_on);
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -517,7 +522,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let before = after;
         if let Some(pair) = callback.lever {
-            after.appearance_id = pair[usize::from(!close)];
+            after.appearance_id = pair[usize::from(!close && !lever_on)];
         }
         if let Some(appearance) = callback.effects.transform {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {

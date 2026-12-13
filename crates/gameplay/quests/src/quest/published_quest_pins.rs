@@ -531,10 +531,12 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.oramond_quest",
-        hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
-        &[hash(
-            b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6",
-        )],
+        hash(b"96965c2403270af63e9f7d70cbdba21fd6309344c2ae43b6ca65f16968d066f0"),
+        &[
+            hash(b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6"),
+            // Origin/staging 4acfc377b, measured with quest_definition_hashes.
+            hash(b"14add68a6b9dea227e09d5890b113dde1e4e0598b5020cea0a1614ca1bd34792"),
+        ],
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
@@ -1160,10 +1162,11 @@ const REGIONAL_HUNT_PIN: DefinitionHash =
     hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
 const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
     hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
+// Payback Time added three transitions over existing tracks.
 const WRATH_PIN: DefinitionHash =
-    hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177");
+    hash(b"256a27adb0005f131a32656c35fe4f4fc5fb84fc24bf0480d122c6ea76edaa8d");
 const WRATH_NPC_PIN: DefinitionHash =
-    hash(b"589fe5d1018bdd7251f685421d079895615ac2f9b3db8426aafa90ad48fad457");
+    hash(b"23f754285625228422afc6e6465e7d68adde04fa1c91e2ab47037586e6719b8a");
 
 const SPIKE_MERGED_PIN: DefinitionHash =
     hash(b"4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193");
@@ -1643,6 +1646,8 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
                 hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
                 hash(b"2956758279011af614d2ef72d62625dfa7532a8788fdc04ac9d9bbbf46c48e86"),
                 hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
+                // Origin/staging 4acfc377b before Payback Time.
+                hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177"),
             ],
         ),
         (
