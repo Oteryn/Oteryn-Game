@@ -107,10 +107,6 @@ fn help(text: impl Into<String>) -> Result<Vec<u8>, String> {
 }
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
-    let now: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
-            .await?;
     let source =
         super::house_transfer_fixtures::RecoverySource::start_on(&h.root, &h.node, None).await?;
     let mut currents = Vec::new();
@@ -138,6 +134,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         if index == 0 && matches!(case, Case::LostAcknowledgement) {
             continue;
         }
+        // Fresh peers reuse the runtime guard published by the moderator fixture.
+        // Sample after that publication so its observation cannot be in the future.
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&h.pool)
+                .await?;
         let (current, _) =
             crate::world_party_runtime_postgres_cases::committed_fresh_player_from_source_owned(
                 &players,

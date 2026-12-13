@@ -98,15 +98,22 @@ fn removing_a_remembered_mark_updates_scoped_preferences_and_sidebar_quads() -> 
 }
 
 fn finish_marker_preferences(app: &mut App) -> TestResult {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(2);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    while owner.settings.preference_save_pending() {
-        if std::time::Instant::now() >= deadline {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        // The writer can finish while the test thread is waiting to run again.
+        if owner.settings.active_preference_write_finished() {
+            break;
+        }
+        if remaining.is_zero() {
             return Err("marker preferences write did not complete".into());
         }
-        owner.poll([320, 240]);
-        std::thread::yield_now();
+        std::thread::sleep(remaining.min(Duration::from_millis(1)));
     }
+    owner.poll([320, 240]);
     Ok(())
 }
 

@@ -144,3 +144,16 @@ fn a_root_task_inherits_the_trace_of_the_task_that_spawned_it() -> Result<(), Bo
         Ok(())
     })
 }
+
+#[test]
+fn retired_pass_schedules_bounded_root_recovery() {
+    let db = include_str!("db.rs");
+    let (_, cleanup) = db
+        .split_once("impl Drop for HolderCheckout")
+        .unwrap_or_default();
+    let (cleanup, _) = cleanup.split_once("type Site").unwrap_or_default();
+    assert!(cleanup.contains("root.pool.size() == 0"));
+    assert!(cleanup.contains("root.recover_retired_holder()"));
+    assert!(db.contains("outside_holder_deadline(root.maintain_ready_once_inner()).await"));
+    assert!(db.contains("self.retired_demand.compare_exchange("));
+}

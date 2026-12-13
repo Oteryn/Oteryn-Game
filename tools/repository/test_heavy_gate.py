@@ -635,6 +635,82 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             if api_exit == 0:
                 self.assertIn("still running", result.stdout)
 
+    PHYSICAL = "PR heavy / Node boot and Server Seam"
+    PHYSICAL_STEP = "Require selected physical server qualifications"
+
+    def physical_run(self, run_id, created, *, qualified=True, verdict="success"):
+        """A run's latest attempt: its physical qualification jobs, then heavy-gate with its physical step."""
+        if qualified:
+            jobs = [self.jobrec(self.PHYSICAL + " / Server Seam", job_id=run_id * 10)]
+        else:
+            jobs = [self.jobrec(self.PHYSICAL, conclusion="skipped", job_id=run_id * 10)]
+        gate = self.jobrec("heavy-gate", job_id=run_id * 10 + 1,
+                           status="completed" if verdict else "in_progress", conclusion=verdict)
+        gate["steps"] = [{"name": self.PHYSICAL_STEP, "status": "completed" if verdict else "in_progress",
+                          "conclusion": verdict}] if verdict else []
+        return {"id": run_id, "created_at": f"2026-11-23T{created:02d}:00:00Z", "run_attempt": 1,
+                "status": "completed" if verdict else "in_progress", "jobs": jobs + [gate]}
+
+    def run_physical(self, *, real, required="true", qualification="skipped", scope="success", worlds=None):
+        script = step_script(WORKFLOW, self.PHYSICAL_STEP)
+        self.assertNotIn("${{", script)
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            env = self.gh_env(directory, worlds=worlds)
+            output = Path(directory) / "output"
+            result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={
+                **env, "IS_REAL_RUN": real, "SCOPE_RESULT": scope, "REQUIRED": required,
+                "QUALIFICATION": qualification, "GITHUB_OUTPUT": str(output),
+            }, text=True, capture_output=True)
+            self.assertEqual(output.exists(), result.returncode == 0)
+            return result
+
+    def test_physical_qualification_runs_only_on_real_events(self):
+        # A title/body edit or an unrelated label must not start a second physical
+        # qualification of the same head: the real run's reconcile would time out on it.
+        job = indented_yaml_mapping_block(self.text, "physical_qualification", 2)
+        self.assertIsNotNone(job)
+        expression = job.split("    if: >-\n", 1)[1].split("    uses:", 1)[0]
+        expression = " ".join(expression.split()).replace("needs.physical_scope.outputs.required", "needs.required")
+        for action, label, base, required, expected in (
+            ("synchronize", "", None, "true", True), ("opened", "", None, "true", True),
+            ("labeled", "heavy-tests", None, "true", True), ("edited", "", {"ref": {"from": "staging"}}, "true", True),
+            ("synchronize", "", None, "false", False), ("labeled", "bug", None, "true", False),
+            ("labeled", "node-boot", None, "true", False), ("edited", "", None, "true", False),
+        ):
+            with self.subTest(action=action, label=label, base=base, required=required):
+                context = {"event": {"action": action, "label": {"name": label}, "changes": {"base": base}}}
+                script = ("const github=JSON.parse(process.argv[1]);const needs={required:process.argv[2]};"
+                          "process.stdout.write(JSON.stringify(" + expression + "));")
+                actual = subprocess.check_output(["node", "-e", script, json.dumps(context), required], text=True)
+                self.assertEqual(json.loads(actual), expected)
+        # heavy-gate classifies the same events as real.
+        step_block = self.job.split(f"      - name: {self.PHYSICAL_STEP}\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("          IS_REAL_RUN: ${{ (github.event.action != 'labeled' || github.event.label.name == "
+                      "'heavy-tests') && (github.event.action != 'edited' || github.event.changes.base != null) }}\n",
+                      step_block)
+        self.assertIn("          HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n", step_block)
+
+    def test_physical_mirror_reuses_the_exact_head_verdict(self):
+        older_real = self.physical_run(80, 1)
+        own_mirror = self.physical_run(82, 3, qualified=False, verdict=None)
+        result = self.run_physical(real="false", worlds=[[older_real, own_mirror]])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, worlds in {
+            "newest real failed": [[older_real, self.physical_run(81, 2, verdict="failure"), own_mirror]],
+            "newest real running": [[older_real, self.physical_run(81, 2, verdict=None), own_mirror]],
+            "no real run": [[own_mirror]],
+        }.items():
+            with self.subTest(name):
+                self.assertNotEqual(self.run_physical(real="false", worlds=worlds).returncode, 0)
+        # A real run never reuses: it needs its own qualification.
+        self.assertNotEqual(self.run_physical(real="true", worlds=[[older_real]]).returncode, 0)
+        self.assertEqual(self.run_physical(real="true", qualification="success").returncode, 0)
+        for real in ("true", "false"):
+            self.assertEqual(self.run_physical(real=real, required="false").returncode, 0)
+            self.assertNotEqual(self.run_physical(real=real, required="false", qualification="success").returncode, 0)
+            self.assertNotEqual(self.run_physical(real=real, scope="failure", worlds=[[older_real]]).returncode, 0)
+        self.assertNotEqual(self.run_physical(real="false", qualification="failure", worlds=[[older_real]]).returncode, 0)
+
     def run_reconcile(self, *, worlds, gate_result="success", is_real="true", eligible="true",
                       labels=("heavy-tests",), labels_exit=0):
         script = step_script(WORKFLOW, "Republish heavy-gate after in-flight mirrors")
@@ -712,7 +788,8 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def test_job_contract_and_event_classification(self):
         self.assertIsNotNone(self.job)
-        for fragment in ("    name: heavy-gate\n", "    needs: [prepare, archive_lanes, legacy_harness]\n",
+        for fragment in ("    name: heavy-gate\n",
+                         "    needs: [prepare, archive_lanes, legacy_harness, physical_scope, physical_qualification]\n",
                          "    if: always()\n", "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
                          "      checks: read\n", "      pull-requests: read\n",
                          "          PR_NUMBER: ${{ github.event.pull_request.number }}\n", "          GH_TOKEN: ${{ github.token }}\n"):
@@ -792,25 +869,26 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     self.assert_main_node_worker_eligibility(shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0])
                     self.assertIn(f"    if: always() && {guard}\n", aggregate)
                 else:
-                    self.assertNotIn("    needs:", plan)
+                    self.assertIn("    needs: physical_scope\n", plan)
                     self.assertIn("    needs: [node_boot_plan, node_boot_build, node_boot_platform_build]\n", shard)
                     self.assertIn("    needs: [node_boot_plan, node_boot_build, node_boot_platform_build, node_boot_shard]\n", aggregate)
                     self.assertIn("      artifact_mode: ${{ steps.artifact_support.outputs.mode }}\n", plan)
                     self.assertIn(f"    if: needs.node_boot_plan.result == 'success' && {shared}\n", build)
-                    # PR node boot is opt-in through its own `node-boot` label (owner 2026-11-18).
+                    # On out-of-scope PRs, node boot is still opt-in via its label.
                     node_boot_if = heavy_if.replace("'heavy-tests'", "'node-boot'")
                     self.assertEqual(heavy_if.count("'heavy-tests'"), 2)
-                    self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0], node_boot_if)
+                    self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
+                                     node_boot_if + "      && needs.physical_scope.outputs.required == 'false'\n")
                     eligibility = shard.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
                     self.assertTrue(eligibility.endswith("      && " + node_boot_if.lstrip()))
                     self.assert_node_worker_eligibility(eligibility)
                     self.assertEqual(aggregate.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
-                                     "      always()\n      && " + node_boot_if.lstrip())
+                                        "      always()\n      && needs.node_boot_plan.result != 'skipped'\n"
+                                     "      && " + node_boot_if.lstrip())
                 # Shard steps are the qualification workflow's, pinned to this gate's candidate.
                 expected = reference_steps.replace(
-                    "        with:\n          persist-credentials: false\n",
-                    f"        with:\n          ref: ${{{{ {ref} }}}}\n          persist-credentials: false\n", 1,
-                ).replace("${{ github.sha }}", f"${{{{ {ref} }}}}")
+                    "${{ inputs.revision || github.sha }}", f"${{{{ {ref} }}}}",
+                )
                 if not needs:
                     expected = expected.replace(
                         f"        if: {qualified}\n", f"        if: {shared} && ({qualified})\n",

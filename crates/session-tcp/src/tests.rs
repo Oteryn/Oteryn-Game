@@ -134,3 +134,18 @@ fn connection_optimisation_configures_real_tls_socket() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn refusal_info_keeps_refusals_and_leaves_join_failures_to_the_caller() {
+    let refused =
+        connection::refusal_info(&oteryn_session::SessionError::AdmissionRefused { code: 1101 });
+    assert_eq!(refused.map(|refusal| refusal.code), Some(1101));
+    let full = connection::refusal_info(&oteryn_session::SessionError::ChannelFull { code: 1130 });
+    assert!(full.is_some_and(|refusal| refusal.channel_full));
+    // A join the server refuses after ServerAccepted (E1051) is not an admission refusal.
+    let join = oteryn_session::SessionError::ServerProtocolError {
+        code: 1051,
+        connection_trace: Some([7; 16]),
+    };
+    assert!(connection::refusal_info(&join).is_none());
+}

@@ -1,0 +1,236 @@
+//! Qualification scenario format and state machine. This module requires no renderer.
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+mod tests;
+#[cfg(bevy_shell)]
+pub(crate) mod trace;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum StepKind {
+    Login,
+    SelectCharacter,
+    AwaitAdmitted,
+    AwaitSnapshot,
+    Logout,
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Step {
+    pub kind: StepKind,
+    pub timeout_seconds: u32,
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Scenario {
+    steps: Vec<Step>,
+}
+
+impl Scenario {
+    pub fn parse(source: &str, extension: &str) -> Result<Self, &'static str> {
+        let scenario = match extension {
+            "json" => serde_json::from_str(source).map_err(|_| "invalid JSON scenario")?,
+            "toml" => Self::parse_toml(source)?,
+            _ => return Err("scenario must have a .toml or .json extension"),
+        };
+        // A scenario may stop at any milestone. An empty scenario opens the login dialog.
+        let order = [
+            StepKind::Login,
+            StepKind::SelectCharacter,
+            StepKind::AwaitAdmitted,
+            StepKind::AwaitSnapshot,
+            StepKind::Logout,
+        ];
+        if !order.starts_with(
+            &scenario
+                .steps
+                .iter()
+                .map(|step| step.kind)
+                .collect::<Vec<_>>(),
+        ) {
+            return Err("scenario steps must follow the login-to-logout order");
+        }
+        if scenario.steps.iter().any(|step| step.timeout_seconds == 0) {
+            return Err("every step needs a positive timeout_seconds");
+        }
+        Ok(scenario)
+    }
+
+    // The scenario TOML format consists of [[steps]] tables with two scalar fields.
+    // It also accepts steps = [] for a login-screen smoke run.
+    fn parse_toml(source: &str) -> Result<Self, &'static str> {
+        let mut tables = Vec::new();
+        let mut empty = false;
+        for line in source.lines() {
+            // Step names contain no '#' or escapes in the scenario format.
+            let line = line
+                .split_once('#')
+                .map_or(line, |(prefix, _)| prefix)
+                .trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line == "[[steps]]" && !empty {
+                tables.push(serde_json::Map::new());
+                continue;
+            }
+            let (key, value) = line.split_once('=').ok_or("expected a scenario field")?;
+            let (key, value) = (key.trim(), value.trim());
+            if key == "steps" && value == "[]" && tables.is_empty() && !empty {
+                empty = true;
+                continue;
+            }
+            let table = tables.last_mut().ok_or("expected a [[steps]] table")?;
+            let value = match key {
+                "kind" => serde_json::from_str::<StepKind>(value)
+                    .and_then(serde_json::to_value)
+                    .map_err(|_| "unknown scenario step")?,
+                "timeout_seconds" if value.bytes().all(|byte| byte.is_ascii_digit()) => {
+                    let seconds = value
+                        .parse::<u32>()
+                        .map_err(|_| "invalid timeout_seconds")?;
+                    if seconds.to_string() != value {
+                        return Err("invalid timeout_seconds");
+                    }
+                    serde_json::Value::from(seconds)
+                }
+                _ => return Err("unknown or invalid scenario field"),
+            };
+            if table.insert(key.into(), value).is_some() {
+                return Err("duplicate scenario field");
+            }
+        }
+        if empty {
+            return Ok(Self { steps: Vec::new() });
+        }
+        if tables.is_empty() {
+            return Err("scenario must declare steps");
+        }
+        let steps = tables
+            .into_iter()
+            .map(|table| serde_json::from_value(serde_json::Value::Object(table)))
+            .collect::<Result<_, _>>()
+            .map_err(|_| "each step needs kind and timeout_seconds")?;
+        Ok(Self { steps })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Input {
+    OpenLogin,
+    SubmitLogin,
+    ChooseRoute,
+    PlayCharacter,
+    RequestLogout,
+    ConfirmLogout,
+}
+
+impl Input {
+    pub const ALL: [Self; 6] = [
+        Self::OpenLogin,
+        Self::SubmitLogin,
+        Self::ChooseRoute,
+        Self::PlayCharacter,
+        Self::RequestLogout,
+        Self::ConfirmLogout,
+    ];
+}
+
+#[derive(Default)]
+pub(super) struct Observation {
+    pub available: [bool; Input::ALL.len()],
+    pub oauth_received: bool,
+    pub character_selected: bool,
+    pub admitted: bool,
+    pub snapshot_committed: bool,
+    pub logged_out: bool,
+    pub failure: Option<&'static str>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Transition {
+    Wait,
+    Activate(Input),
+    StepOk {
+        index: usize,
+        kind: StepKind,
+    },
+    Failed {
+        index: usize,
+        kind: Option<StepKind>,
+        reason: &'static str,
+    },
+    Finished,
+}
+
+pub(super) struct Driver {
+    scenario: Scenario,
+    next: usize,
+    start: Instant,
+    sent: [bool; Input::ALL.len()],
+}
+
+impl Driver {
+    pub fn new(scenario: Scenario, now: Instant) -> Self {
+        Self {
+            scenario,
+            next: 0,
+            start: now,
+            sent: [false; Input::ALL.len()],
+        }
+    }
+
+    pub fn advance(&mut self, now: Instant, observation: &Observation) -> Transition {
+        let step = self.scenario.steps.get(self.next);
+        let kind = step.map(|step| step.kind);
+        let index = self.next + 1;
+        if kind.is_none() && self.next > 0 {
+            return Transition::Finished;
+        }
+        let budget = Duration::from_secs(step.map_or(30, |step| u64::from(step.timeout_seconds)));
+        let failure = observation
+            .failure
+            .or_else(|| (now.saturating_duration_since(self.start) >= budget).then_some("timeout"));
+        if let Some(reason) = failure {
+            return Transition::Failed {
+                index,
+                kind,
+                reason,
+            };
+        }
+        let ready = |input: Input| observation.available[input as usize];
+        let complete = match kind {
+            None => ready(Input::SubmitLogin),
+            Some(StepKind::Login) => observation.oauth_received && ready(Input::PlayCharacter),
+            Some(StepKind::SelectCharacter) => observation.character_selected,
+            Some(StepKind::AwaitAdmitted) => observation.admitted,
+            Some(StepKind::AwaitSnapshot) => observation.snapshot_committed,
+            Some(StepKind::Logout) => observation.logged_out,
+        };
+        if complete {
+            let Some(kind) = kind else {
+                return Transition::Finished;
+            };
+            self.next += 1;
+            self.start = now;
+            return Transition::StepOk { index, kind };
+        }
+        let inputs: &[Input] = match kind {
+            None => &[Input::OpenLogin],
+            Some(StepKind::Login) => &[Input::ChooseRoute, Input::SubmitLogin, Input::OpenLogin],
+            Some(StepKind::SelectCharacter) => &[Input::PlayCharacter],
+            Some(StepKind::Logout) => &[Input::ConfirmLogout, Input::RequestLogout],
+            Some(StepKind::AwaitAdmitted | StepKind::AwaitSnapshot) => return Transition::Wait,
+        };
+        for &input in inputs {
+            if ready(input) && !std::mem::replace(&mut self.sent[input as usize], true) {
+                return Transition::Activate(input);
+            }
+        }
+        Transition::Wait
+    }
+}

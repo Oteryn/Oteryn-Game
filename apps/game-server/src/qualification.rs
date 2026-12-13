@@ -3295,6 +3295,43 @@ impl<'a> OwnedGrant<'a> {
 }
 
 #[test]
+fn node_boot_codec_player_trade_update_decodes_negotiated_contents() -> TestResult {
+    use client_player_trade::decode_trade_update;
+    use oteryn_protocol_oteryn::{player_trade as wire, trade_details};
+    let item = wire::Offer {
+        definition: 1,
+        count: 1,
+        sub_type: 0,
+        appearance_id: None,
+    };
+    let state = wire::State {
+        phase: 1,
+        reason: 0,
+        partner: Some(oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        }),
+        own: Some(item),
+        contents: [
+            vec![wire::ContentsItem {
+                item,
+                parent: None,
+                name: "Backpack".into(),
+            }],
+            vec![],
+        ],
+        ..Default::default()
+    };
+    let payload = wire::encode_state_for(&state, true).map_err(|error| format!("{error:?}"))?;
+    assert!(decode_trade_update(&payload, &[]).is_err());
+    assert_eq!(
+        decode_trade_update(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1]),
+        Ok(state)
+    );
+    Ok(())
+}
+
+#[test]
 fn seam_qualification_uses_the_node_boot_platform_pin() {
     let expected = format!("readonly PLATFORM_SHA={PLATFORM_SOURCE}");
     assert!(

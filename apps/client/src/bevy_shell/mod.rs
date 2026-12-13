@@ -2,6 +2,8 @@
 mod account_services;
 mod audio;
 mod audit;
+#[cfg(feature = "e2e-automation")]
+mod automation;
 mod controls;
 mod creature_bars;
 mod diagnostics;
@@ -105,7 +107,30 @@ impl Options {
 
 /// Called only by the executable. Headless tests never install WinitPlugin or run this loop.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "e2e-automation")]
+    {
+        let automation = automation::Run::from_env()?;
+        let result = run_host(args, automation.as_ref());
+        match automation {
+            Some(run) => run.verify_exit(result),
+            None => result,
+        }
+    }
+    #[cfg(not(feature = "e2e-automation"))]
+    {
+        run_host(args)
+    }
+}
+
+fn run_host(
+    args: impl IntoIterator<Item = OsString>,
+    #[cfg(feature = "e2e-automation")] automation: Option<&automation::Run>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse(args)?;
+    #[cfg(feature = "e2e-automation")]
+    if automation.is_some() && options.smoke {
+        return Err("a scenario cannot run with --smoke".into());
+    }
     crate::desktop_startup::prepare(options.preferences.clone(), options.smoke);
     let mut owner = HostOwner::new(options.preferences.clone())?;
     owner.settings.use_background_preferences();
@@ -115,6 +140,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn std::
     let plugins =
         render_settings::plugins(options.smoke, owner.settings.preferences.graphics.engine);
     let mut app = build_app(options, owner, plugins);
+    #[cfg(feature = "e2e-automation")]
+    if let Some(automation) = automation {
+        automation.install(&mut app);
+    }
     // App::run transfers the app into its runner. HostOwner::drop owns shutdown there.
     match app.run() {
         AppExit::Success => Ok(()),
