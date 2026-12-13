@@ -185,9 +185,9 @@ fn run_drag(ground: bool) -> TestResult {
             assert_eq!(view.equipped_slot(&item), Some(EquipmentSlot::Ring));
 
             let tile = WorldTilePosition {
-                x: start.0.into(),
-                y: start.1.into(),
-                floor: start.2.into(),
+                x: start.0,
+                y: start.1,
+                floor: start.2,
             };
             let (invalid, refused, destination) = if ground {
                 (
