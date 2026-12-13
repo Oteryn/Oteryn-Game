@@ -90,6 +90,7 @@ mod furniture_catalog;
 mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
+mod gem_atelier_drops;
 mod grizzly_boss;
 mod grizzly_kills;
 mod grizzly_rewards;
