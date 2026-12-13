@@ -1177,7 +1177,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
-                presentations.install_preflighted(attempt.presentation,&receipt);
+                presentations.install_preflighted(
+                    attempt.presentation,
+                    &receipt,
+                    oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                );
             }
             if receipt.applied && key=="conjure"
                 && let (Some(started),Some(anchor))=(attempt.batch.now_us,attempt.batch.anchor){

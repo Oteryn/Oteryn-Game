@@ -19,7 +19,12 @@ use crate::movement::interest::{
     InterestIndex, VisibilityPosition, VisibilitySettings, tibia_floor,
 };
 use oteryn_protocol_oteryn::{
-    damage_element::DamageElement, spell_presentation_candidate as wire,
+    damage_element::DamageElement,
+    presentation::{
+        PresentationColor, PresentationEvent, PresentationEventKind, PresentationSource,
+        PresentationValue, PresentationValueKind,
+    },
+    spell_presentation_candidate as wire,
     world_spatial::ActorPosition,
 };
 use sqlx::{Postgres, Transaction};
@@ -231,6 +236,7 @@ fn selected_events(
                 source,
                 secondary: None,
             },
+            Cue::SpellWords(_) | Cue::Damage { .. } => continue,
         };
         // D87's projected plane distance, then actual owner decision/emission order. Tile events
         // have no entity identity, so no invented identity or container iteration tie-break is used.
@@ -575,22 +581,28 @@ struct SoundEntry {
     revision: u64,
     actor: ExactActorRef,
     position: MovementLocalPosition,
-    kind: SoundEntryKind,
+    kind: JournalCue,
     creature: bool,
     private: bool,
     house_scope: Option<(crate::foundation::RuntimeScopeRefV1, u64)>,
 }
-#[derive(Debug, Clone, Copy)]
-enum SoundEntryKind {
+
+#[derive(Debug)]
+enum JournalCue {
     Sound {
         cue: u16,
         secondary: u16,
     },
-    Effect(u16),
+    ItemEffect(u16),
     SpellDamage {
         target: ExactActorRef,
         value: std::num::NonZeroU64,
         element: DamageElement,
+    },
+    Cast {
+        cue: Cue,
+        target: ExactActorRef,
+        emission: u32,
     },
 }
 impl SoundPublisher {
@@ -608,7 +620,7 @@ impl SoundPublisher {
             runtime,
             actor,
             position,
-            SoundEntryKind::Sound { cue, secondary },
+            JournalCue::Sound { cue, secondary },
         );
     }
 
@@ -617,7 +629,7 @@ impl SoundPublisher {
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         position: MovementLocalPosition,
-        kind: SoundEntryKind,
+        kind: JournalCue,
     ) {
         let Ok(binding) = context(runtime) else {
             return;
@@ -628,11 +640,11 @@ impl SoundPublisher {
             self.binding = Some(binding);
         }
         let kind = match kind {
-            SoundEntryKind::Sound {
+            JournalCue::Sound {
                 cue: 0,
                 secondary: 0,
             } => return,
-            SoundEntryKind::Sound { cue: 0, secondary } => SoundEntryKind::Sound {
+            JournalCue::Sound { cue: 0, secondary } => JournalCue::Sound {
                 cue: secondary,
                 secondary: 0,
             },
@@ -642,10 +654,7 @@ impl SoundPublisher {
             return;
         };
         self.revision = revision;
-        if self.sounds.len() == oteryn_protocol_oteryn::presentation::MAX_PRESENTATION_EVENTS {
-            self.sounds.pop_front();
-        }
-        self.sounds.push_back(SoundEntry {
+        self.push_entry(SoundEntry {
             revision,
             actor,
             position,
@@ -667,7 +676,7 @@ impl SoundPublisher {
             return;
         }
         let before = self.revision;
-        self.append(runtime, actor, position, SoundEntryKind::Effect(cue));
+        self.append(runtime, actor, position, JournalCue::ItemEffect(cue));
         if self.revision != before
             && let Some(entry) = self.sounds.back_mut()
         {
@@ -688,7 +697,7 @@ impl SoundPublisher {
                 runtime,
                 attacker,
                 position.position(),
-                SoundEntryKind::SpellDamage {
+                JournalCue::SpellDamage {
                     target,
                     value,
                     element,
@@ -728,19 +737,58 @@ impl SoundPublisher {
         owner: &mut SpellPresentationOwner,
         runtime: &ChannelRuntimeV1,
     ) -> Result<(), Error> {
-        for event in owner
+        let binding = context(runtime)?;
+        if self.binding.as_ref() != Some(&binding) {
+            self.sounds.clear();
+            self.ambient.clear();
+            self.binding = Some(binding);
+        }
+        let mut last_decision = None;
+        for committed in owner
             .take_for_current_publisher(runtime)
             .map_err(|_| Error::Stale)?
         {
-            let actor = event.cause.actor();
-            let position = event.event.position;
-            match event.event.cue {
-                Cue::Sound(cue) => self.record(runtime, actor, position, cue, 0),
-                Cue::Effect(cue) => self.record_item_effect(runtime, actor, position, cue, false),
-                Cue::Projectile(_) => {}
+            let event = committed.event;
+            let actor = committed.cause.actor();
+            let cue = event.cue;
+            if matches!(cue, Cue::Projectile(_) | Cue::Effect(0) | Cue::Sound(0)) {
+                continue;
             }
+            if last_decision != Some(committed.decision_ordinal) {
+                self.revision = self.revision.checked_add(1).ok_or(Error::Bound)?;
+                last_decision = Some(committed.decision_ordinal);
+            }
+            self.push_entry(SoundEntry {
+                revision: self.revision,
+                actor,
+                position: event.position,
+                kind: JournalCue::Cast {
+                    cue,
+                    target: event.actor.unwrap_or(actor),
+                    emission: u32::from(committed.emission_ordinal) + 1,
+                },
+                creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
+                private: false,
+                house_scope: None,
+            });
         }
         Ok(())
+    }
+
+    fn push_entry(&mut self, entry: SoundEntry) {
+        if self.sounds.len() == oteryn_protocol_oteryn::presentation::MAX_PRESENTATION_EVENTS
+            && let Some(oldest) = self.sounds.front()
+        {
+            let revision = oldest.revision;
+            while self
+                .sounds
+                .front()
+                .is_some_and(|item| item.revision == revision)
+            {
+                self.sounds.pop_front();
+            }
+        }
+        self.sounds.push_back(entry);
     }
     /// The two independently negotiated domains retain their own bounds: at most
     /// MAX_PRESENTATION_EVENTS positional sounds plus one private ambient replacement.
@@ -755,10 +803,6 @@ impl SoundPublisher {
         u64,
         Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
     )> {
-        use oteryn_protocol_oteryn::presentation::{
-            PresentationColor, PresentationEvent, PresentationEventKind, PresentationSource,
-            PresentationValue, PresentationValueKind,
-        };
         if !selected {
             return Some((after, Vec::new()));
         }
@@ -785,6 +829,7 @@ impl SoundPublisher {
             (runtime.read_actor_position(actor).ok()?.position(), None)
         };
         let observer = view(position).ok()?;
+        let observer_position = wire_position(position)?;
         let mut events = Vec::new();
         // The current private loop survives overflow of the transient journal.
         if let Some((subject, _, cue, revision)) = self.ambient.get(&session)
@@ -800,6 +845,8 @@ impl SoundPublisher {
                 },
             });
         }
+        let mut decision = u32::from(!events.is_empty());
+        let mut last_revision = None;
         for sound in self.sounds.iter().filter(|sound| sound.revision > after) {
             if sound.house_scope != house_scope || (sound.private && sound.actor != actor) {
                 continue;
@@ -818,19 +865,90 @@ impl SoundPublisher {
                 PresentationSource::Others
             };
             let position = wire_position(sound.position)?;
-            let kind = match sound.kind {
-                SoundEntryKind::Sound { cue, secondary } => PresentationEventKind::Sound {
-                    position,
-                    cue_id: u32::from(cue),
-                    source,
-                    secondary_cue_id: u32::from(secondary),
-                },
-                SoundEntryKind::Effect(cue) => PresentationEventKind::MagicEffect {
-                    position,
-                    effect_id: u32::from(cue),
-                    source,
-                },
-                SoundEntryKind::SpellDamage {
+            let (emission_ordinal, kind) = match sound.kind {
+                JournalCue::ItemEffect(cue) => (
+                    1,
+                    PresentationEventKind::MagicEffect {
+                        position,
+                        effect_id: u32::from(cue),
+                        source,
+                    },
+                ),
+                JournalCue::Sound { cue, secondary } => (
+                    1,
+                    PresentationEventKind::Sound {
+                        position,
+                        cue_id: u32::from(cue),
+                        source,
+                        secondary_cue_id: u32::from(secondary),
+                    },
+                ),
+                JournalCue::Cast {
+                    cue,
+                    target,
+                    emission,
+                } => {
+                    let kind = match cue {
+                        Cue::Sound(cue) => PresentationEventKind::Sound {
+                            position,
+                            cue_id: u32::from(cue),
+                            source,
+                            secondary_cue_id: 0,
+                        },
+                        Cue::SpellWords(spell) => {
+                            use oteryn_gameplay_foundation::foundation::speech::{
+                                ChatPosition, SpeechMode, hears,
+                            };
+                            let speaker = ChatPosition {
+                                x: position.x,
+                                y: position.y,
+                                floor: u8::try_from(position.floor).ok()?,
+                            };
+                            let listener = ChatPosition {
+                                x: observer_position.x,
+                                y: observer_position.y,
+                                floor: u8::try_from(observer_position.floor).ok()?,
+                            };
+                            if hears(SpeechMode::Say, speaker, listener).is_none() {
+                                continue;
+                            }
+                            PresentationEventKind::SpellWords {
+                                caster: super::analyser::entity_ref(sound.actor),
+                                position,
+                                spell: spell.get(),
+                            }
+                        }
+                        Cue::Damage { value, element }
+                            if position.floor == observer_position.floor =>
+                        {
+                            PresentationEventKind::ValueText {
+                                kind: if actor == sound.actor {
+                                    PresentationValueKind::DamageDealt
+                                } else if actor == target {
+                                    PresentationValueKind::DamageReceived
+                                } else {
+                                    PresentationValueKind::DamageOthers
+                                },
+                                position,
+                                target: super::analyser::entity_ref(target),
+                                attacker: Some(super::analyser::entity_ref(sound.actor)),
+                                primary: PresentationValue {
+                                    value: value.get(),
+                                    color: damage_color(element),
+                                },
+                                secondary: None,
+                            }
+                        }
+                        Cue::Effect(cue) => PresentationEventKind::MagicEffect {
+                            position,
+                            effect_id: u32::from(cue),
+                            source,
+                        },
+                        Cue::Projectile(_) | Cue::Damage { .. } => continue,
+                    };
+                    (emission, kind)
+                }
+                JournalCue::SpellDamage {
                     target,
                     value,
                     element: DamageElement::Energy,
@@ -842,30 +960,55 @@ impl SoundPublisher {
                         }
                     };
                     let attacker = (sound.actor == actor).then(|| reference(sound.actor));
-                    PresentationEventKind::ValueText {
-                        kind: if sound.actor == actor {
-                            PresentationValueKind::DamageDealt
-                        } else {
-                            PresentationValueKind::DamageReceived
+                    (
+                        1,
+                        PresentationEventKind::ValueText {
+                            kind: if sound.actor == actor {
+                                PresentationValueKind::DamageDealt
+                            } else {
+                                PresentationValueKind::DamageReceived
+                            },
+                            position,
+                            target: reference(target),
+                            attacker,
+                            primary: PresentationValue {
+                                value: value.get(),
+                                color: PresentationColor::Purple,
+                            },
+                            secondary: None,
                         },
-                        position,
-                        target: reference(target),
-                        attacker,
-                        primary: PresentationValue {
-                            value: value.get(),
-                            color: PresentationColor::Purple,
-                        },
-                        secondary: None,
-                    }
+                    )
                 }
-                SoundEntryKind::SpellDamage { .. } => continue,
+                JournalCue::SpellDamage { .. } => continue,
             };
+            if last_revision != Some(sound.revision) {
+                decision += 1;
+                last_revision = Some(sound.revision);
+            }
             events.push(PresentationEvent {
-                decision_ordinal: u32::try_from(events.len() + 1).ok()?,
-                emission_ordinal: 1,
+                decision_ordinal: decision,
+                emission_ordinal,
                 kind,
             });
         }
         Some((self.revision, events))
+    }
+}
+
+// Tibia Fandom archive, Damage § Damage Colors, revision 2026-04-29.
+// The protocol uses the existing palette names for ice, earth and drowning.
+fn damage_color(element: DamageElement) -> PresentationColor {
+    match element {
+        DamageElement::Physical | DamageElement::LifeDrain | DamageElement::Untyped => {
+            PresentationColor::Red
+        }
+        DamageElement::Energy => PresentationColor::Purple,
+        DamageElement::Fire => PresentationColor::Orange,
+        DamageElement::Earth => PresentationColor::LightGreen,
+        DamageElement::Ice => PresentationColor::SkyBlue,
+        DamageElement::Holy => PresentationColor::Yellow,
+        DamageElement::Death => PresentationColor::DarkRed,
+        DamageElement::ManaDrain => PresentationColor::Blue,
+        DamageElement::Drowning => PresentationColor::LightBlue,
     }
 }

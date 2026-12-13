@@ -651,6 +651,19 @@
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
     },
     {
+      "event": "quest_teleport_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "callback",
+        "source",
+        "destination",
+        "error"
+      ],
+      "codes": [],
+      "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
+    },
+    {
       "event": "release_deferred",
       "level": "warn",
       "span": false,
@@ -935,6 +948,14 @@
       ],
       "codes": [],
       "note": "The first definite frame or I/O failure on a published gameplay transport."
+    },
+    {
+      "event": "use_relocation_published",
+      "level": "info",
+      "span": false,
+      "fields": ["command_id", "relocation_seq", "use_result_seq"],
+      "codes": [],
+      "note": "Successful relocating USE writes. relocation_seq is the last sequence in the relocation publication, including negotiated map updates. use_result_seq is the following command result."
     },
     {
       "event": "vip_premium_gate_refused",
