@@ -619,7 +619,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if config.source_digest() != content.source_digest() {
             return Err(FamiliarLoginError::Refused("config"));
         }
-        let owned = self
+        let (fence, owned) = self
             .read_familiar_lifecycle_inputs_with_budget(
                 actor,
                 session,
@@ -633,7 +633,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = self.active_familiar_index(base_familiar_vocation(vocation)) else {
             return Ok(None);
         };
-        let fence = self.familiar_lifecycle_fence(session, Some(budget)).await?;
+        // Group initialization validates the same fence in its transaction.
         let group = familiar_login_checkout(
             Some(budget),
             async || {
@@ -703,6 +703,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<OwnedCastFacts, ()> {
         self.read_familiar_lifecycle_inputs_with_budget(actor, session, content, access, None)
             .await
+            .map(|(_, facts)| facts)
             .map_err(|_| ())
     }
 
@@ -713,7 +714,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         access: &impl super::super::spell_access_facts::CurrentSpellAccessOwner,
         login_budget: Option<&AdmissionRetryBudget<'_>>,
-    ) -> Result<OwnedCastFacts, FamiliarLoginError> {
+    ) -> Result<(CurrentCharacterGameplayFence, OwnedCastFacts), FamiliarLoginError> {
         let fence = self.familiar_lifecycle_fence(session, login_budget).await?;
         let raw = familiar_login_checkout(
             login_budget,
@@ -785,6 +786,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })?;
         OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
+            .map(|facts| (fence, facts))
             .map_err(|_| FamiliarLoginError::Refused("owned_facts"))
     }
     async fn familiar_lifecycle_fence(
