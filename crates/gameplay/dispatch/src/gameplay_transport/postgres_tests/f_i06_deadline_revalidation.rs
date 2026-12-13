@@ -383,8 +383,17 @@ async fn connected_client(
 
         let item = corpse.item.item_instance_id;
         make_due(h, owner, item).await?;
-        owner.drain_corpse_deadline_batch(1).await;
-        assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
+        // The connected peer competes for the holder; a busy pass defers to the next one.
+        let expected = i64::try_from(children.len())? + 1;
+        let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        loop {
+            owner.drain_corpse_deadline_batch(1).await;
+            if retirements(h).await? == expected || tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(retirements(h).await?, expected);
         assert!(
             owner
                 .root
