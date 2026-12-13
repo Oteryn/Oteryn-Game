@@ -197,6 +197,23 @@ pub fn is_spawn_day_at_utc(now: Option<u64>) -> Option<bool> {
         .map(|minute| is_day(minute) || minute == SUNSET_START + 30)
 }
 
+/// The dusk-to-dawn occurrence on the World clock, keyed by the UTC hour
+/// containing its dawn. A skipped sunrise still changes the occurrence.
+pub fn dusk_night_occurrence_at_utc(utc_ms: u64) -> Option<u64> {
+    // The World clock's epochs are whole real hours. Dusk and the following midnight
+    // share an occurrence even though their UTC hour changes.
+    const DAY_MS: u64 = TIBIAN_MINUTES_PER_DAY as u64 * TIBIAN_MINUTE_MS;
+    let minute = utc_ms % DAY_MS / TIBIAN_MINUTE_MS;
+    let hour = utc_ms / DAY_MS;
+    if minute >= u64::from(SUNSET_START) {
+        Some(hour + 1)
+    } else if minute < u64::from(SUNRISE_START) {
+        Some(hour)
+    } else {
+        None
+    }
+}
+
 /// §11.5: the `world_time {from_minute, to_minute}` predicate on a Tibian minute; the range is
 /// inclusive of `from`, exclusive of `to`, and wraps over midnight when `from > to`. An empty
 /// range (`from == to`) never holds.
@@ -283,6 +300,19 @@ impl WorldClockDeltaPacer {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn q115_night_cycle_keys_dusk_and_midnight_to_one_occurrence_and_ends_at_dawn() {
+        let day_ms = u64::from(TIBIAN_MINUTES_PER_DAY) * TIBIAN_MINUTE_MS;
+        let dusk = u64::from(SUNSET_START) * TIBIAN_MINUTE_MS;
+        let dawn = u64::from(SUNRISE_START) * TIBIAN_MINUTE_MS;
+        assert_eq!(dusk_night_occurrence_at_utc(dusk - 1), None);
+        assert_eq!(dusk_night_occurrence_at_utc(dusk), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dawn - 1), Some(1));
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dawn), None);
+        assert_eq!(dusk_night_occurrence_at_utc(day_ms + dusk), Some(2));
+    }
 
     const HOUR_MS: u64 = 3_600_000;
 

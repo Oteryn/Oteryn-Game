@@ -88,6 +88,16 @@ pub(super) fn prepare(
                     });
                 }
             }
+            if matches!(
+                text.as_str(),
+                "outfit" | "addon" | "war experience" | "war exp"
+            ) {
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec!["When the western tower opens, take an active scent to the insectoid remains. Your missions earn War Experience. The outfit and its addons require totals of 300, 500 and 1,000 points.".into()],
+                });
+            }
             let labels = [
                 "antenna",
                 "digestion",

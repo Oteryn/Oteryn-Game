@@ -326,7 +326,7 @@ pub(in crate::gameplay_transport) async fn resume_npc_talk(
     if let Some(outcome) = super::seasonal::resume(admission, actor, command).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::cake::resume(admission, actor, command).await {
+    if let Some(outcome) = super::world_contributions::resume(admission, actor, command).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::grizzly::resume(admission, actor, command).await {

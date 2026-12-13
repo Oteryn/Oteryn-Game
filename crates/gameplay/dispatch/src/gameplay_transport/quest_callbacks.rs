@@ -52,6 +52,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod temporary_portal;
 mod timed_encounter;
 mod timed_passages;
 
