@@ -72,6 +72,7 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+pub mod event_minigames;
 mod feaster_routes;
 pub mod ground;
 mod ground_stack;
@@ -102,6 +103,7 @@ pub use remove_item::remove_item_transform;
 mod scripted_teleport_tests;
 #[cfg(test)]
 mod selected_tool_tests;
+pub mod shared_offerings;
 pub(super) mod shared_ritual;
 pub use shared_ritual::{RitualWave, SharedRitual};
 #[cfg(test)]
@@ -1062,8 +1064,12 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"
     ))?);
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
+    callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/orcsoberfest.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
@@ -1427,8 +1433,14 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 let separate_mounds = spike_mound::chances(peer)
                     .zip(spike_mound::chances(callback))
                     .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
+                let distinct_live_appearances = peer
+                    .effects
+                    .source_appearance
+                    .zip(callback.effects.source_appearance)
+                    .is_some_and(|(first, second)| first != second);
                 !coffin_pair
                     && !separate_mounds
+                    && !distinct_live_appearances
                     && !phase::exclusive(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)
@@ -1609,6 +1621,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .iter()
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
+            || !shared_offerings::valid(callback)
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
@@ -1654,7 +1667,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && ((!callback.has_state_writes() && callback.effects.shared_ritual.is_none())
+                && ((!callback.has_state_writes()
+                    && callback.effects.shared_ritual.is_none()
+                    && callback.shared_encounter_offering().is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
@@ -1684,7 +1699,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         && !(r.ground_stack.is_some()
                             && ((callback.has_personal_state()
                                 && callback.requires_world_admission
-                                && callback.trigger != Trigger::Use)
+                                && (callback.trigger != Trigger::Use
+                                        || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)))
                                 || nomads_window::exact(callback))))
                     || r.ground_stack.as_ref().is_some_and(|stack| {
                         callback.actor_kind != ActorKind::Player || !ground_stack::valid(stack)
@@ -2290,6 +2306,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
 
 /// New physical bindings omit display/citation fields and leave every legacy hash unchanged.
 pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
+    let minigame = event_minigames::policy(callback)?;
     // Mutable custody evidence always belongs to the physical writer, even
     // when an author omitted the optional flag. Keep legacy map-only hashes.
     if callback.admission.is_none()
@@ -2316,6 +2333,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         fields.insert(
             "journal_completes".into(),
             super::world_change_journals::completes(&callback.key).into(),
+        );
+    }
+    if let Some(policy) = minigame {
+        fields.insert(
+            "event_minigame".into(),
+            serde_json::to_value(policy).map_err(|error| error.to_string())?,
         );
     }
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {

@@ -548,6 +548,7 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
+        encounters: 0,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -559,6 +560,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         down_the_drain: None,
         stampede: false,
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
         swamp_fever: None,
         lumberjack: false,

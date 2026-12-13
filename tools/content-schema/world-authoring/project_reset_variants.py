@@ -39,7 +39,7 @@ def render_layers(document):
     for index, layer in enumerate(document["layers"]):
         lines.append("    {" + ", ".join(
             json.dumps(key) + ": " + json.dumps(layer[key])
-            for key in ("key", "source", "blob") if key in layer
+            for key in ("key", "source", "blob", "successor_appearances") if key in layer
         ) + ', "tiles": [')
         lines.extend(
             "      " + json.dumps(tile, separators=(",", ":")) + ("," if i + 1 < len(layer["tiles"]) else "")
@@ -80,6 +80,20 @@ def catalogue():
     CATALOGUE.write_text(text[:start] + "\n".join("    " + line for line in encoded.splitlines()) + ",\n" + text[end+1:])
 
 
+def refresh(text):
+    # The Spider Nest recipe appends its compact layers and encounter after the rendered body.
+    from build_spider_nest import append_layers, recipe
+
+    nest = recipe(ROOT)
+    document = json.loads(text)
+    document.pop("encounters", None)
+    document["layers"] = [
+        layer for layer in document["layers"]
+        if layer["key"] not in (nest["open_layer"], nest["sealed_layer"])
+    ]
+    return append_layers(render_layers(project(document)).encode(), nest)
+
+
 if __name__ == "__main__":
-    LAYERS.write_text(render_layers(project(json.loads(LAYERS.read_text()))))
+    LAYERS.write_bytes(refresh(LAYERS.read_text()))
     catalogue()

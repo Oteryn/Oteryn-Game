@@ -1356,8 +1356,12 @@
       "key": "river_runs_deep",
       "title": "River Runs Deep Mini World Change",
       "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/world-changes/layers.json",
+          "locator": "river_runs_deep/dry;river_runs_deep/flowing"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
@@ -1393,10 +1397,15 @@
           "url": "https://tibia.fandom.com/index.php?curid=76260&oldid=887153"
         }
       ],
-      "reason": "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound.",
-      "missing_facts": [
-        "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound."
-      ],
+      "reason": "Committed resets select the Crystal North Zao fishing footprint or its dry sand replacement. A native Sandfish catch earns Desert Fisher and journal completion.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "variant_fishing",
+        "flowing_layer": "river_runs_deep/flowing",
+        "dry_layer": "river_runs_deep/dry",
+        "catch_item": "oteryn:item.tibia.i13992",
+        "achievement": "oteryn:achievement/desert_fisher"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 269,
@@ -1407,7 +1416,7 @@
       "key": "spider_nest",
       "title": "Spider Nest Mini World Change",
       "quest": "oteryn:quest.authored.spider_nest_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1440,10 +1449,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=76262&oldid=887154"
         }
       ],
-      "reason": "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound.",
-      "missing_facts": [
-        "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound."
-      ]
+      "reason": "The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
+      "binding": {
+        "kind": "daily_encounter",
+        "recipe": "content/encounters/world-changes/layers.json"
+      }
     },
     {
       "key": "spirit_grounds",

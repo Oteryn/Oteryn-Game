@@ -3,6 +3,8 @@ use crate::daily::DailyWorldChanges;
 use serde::Deserialize;
 use std::sync::OnceLock;
 
+pub mod encounters;
+
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
     include_str!("../../../../content/encounters/world-changes/owner-catalogue.json");
@@ -262,12 +264,19 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             _ => (1..=3).contains(&day.counter_stages[kind.index()]),
         };
     }
+    if let Some(encounter) = encounters::definitions()
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        return encounter.is_open(day.encounters);
+    }
     match key {
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        "river_runs_deep" => day.river_flowing == Some(true),
         "down_the_drain" => day.down_the_drain == Some(true),
         "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
         // Preserve main's independently admitted, epoch-bound static layers.
@@ -322,4 +331,19 @@ mod imported_layer_tests {
         day.reset_epoch = 0;
         assert!(!is_active(&day, "fury_gates/thais"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn spider_nest_reset_opens_and_closes_with_its_own_draw() {
+    let open = DailyWorldChanges::roll(1, 1, 1, |_| 0);
+    let sealed = DailyWorldChanges::roll(2, 1, 1, |purpose| {
+        if purpose == "spider_nest" {
+            u64::MAX
+        } else {
+            0
+        }
+    });
+    assert!(is_active(&open, "spider_nest"));
+    assert!(!is_active(&sealed, "spider_nest"));
 }

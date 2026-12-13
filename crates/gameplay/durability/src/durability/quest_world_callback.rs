@@ -598,6 +598,17 @@ pub(super) async fn consume(
     if !context_is_current(tx, permit, fence, context).await? {
         return Ok(false);
     }
+    if !super::world_event::minigame::apply_callback(
+        tx,
+        (world_id, channel_id),
+        context.reset_epoch,
+        fence.character_id,
+        callback,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
@@ -1049,8 +1060,12 @@ async fn consume_inputs(
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
         spatial.extend_from_slice(&i16::from(floor).to_be_bytes());
-        let row = sqlx::query(
-            "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
+        // The conversion already owns the Ground readset. Refuse a busy
+        // offering instead of waiting behind a mover waiting for that owner.
+        macro_rules! offering_query {
+            ($lock:literal) => {
+                concat!(
+                    "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
              JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
@@ -1063,7 +1078,20 @@ async fn consume_inputs(
                  SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
                  AND f.fluid_subtype=$10))) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
-        )
+                    $lock
+                )
+            };
+        }
+        let ground_conversion = callback
+            .effects
+            .scene
+            .as_ref()
+            .is_some_and(|s| s.ground_conversion);
+        let row = sqlx::query(if ground_conversion {
+            offering_query!(" NOWAIT")
+        } else {
+            offering_query!("")
+        })
         .bind(world_id.as_bytes().as_slice())
         .bind(channel_id.as_bytes().as_slice())
         .bind(spatial)
@@ -1107,7 +1135,10 @@ async fn consume_inputs(
             return Ok(false);
         };
         let item: String = row.try_get("item")?;
-        if inputs.iter().any(|input| input.item == item) {
+        let quantity: i64 = row.try_get("quantity")?;
+        if (ground_conversion && quantity != i64::from(offering.count))
+            || inputs.iter().any(|input| input.item == item)
+        {
             return Ok(false);
         }
         // Ground's runtime grant permits deleting custody. The item lock
@@ -1127,9 +1158,8 @@ async fn consume_inputs(
             before: row.try_get("before_item")?,
             location,
             kind: "ground".into(),
-            quantity: row.try_get("quantity")?,
+            quantity,
             count: if callback.effects.party_transfer.is_some() {
-                let quantity: i64 = row.try_get("quantity")?;
                 let Ok(count) = u16::try_from(quantity) else {
                     return Ok(false);
                 };

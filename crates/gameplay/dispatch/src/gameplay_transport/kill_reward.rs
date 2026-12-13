@@ -120,6 +120,8 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    pub(super) world_encounter:
+        Option<crate::durability::world_event::changes::encounters::EncounterDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -332,6 +334,7 @@ impl PendingKillSettlement {
             boss_achievements: None,
             death_outfit: None,
             world_change: None,
+            world_encounter: None,
             prey_checkpoint: None,
             forge: None,
             fiendish_sliver: None,
@@ -2290,6 +2293,17 @@ pub fn record_creature_kill(
             receipts.kill = true;
         }
     }
+    let world_encounter = if wild && top.present().is_some() {
+        crate::durability::world_event::changes::encounters::EncounterDeath::capture(
+            runtime,
+            target,
+            &creature,
+            principal.actor,
+            principal.session,
+        )
+    } else {
+        None
+    };
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
@@ -2422,7 +2436,11 @@ pub fn record_creature_kill(
                 // donor. Missing a native corpse row must not lose these points.
                 // A missing native corpse cannot erase the independently frozen
                 // Prey kill counter. Its actual settled loot value remains zero.
-                if echo.is_some() || prey_checkpoint.is_some() || world_change.is_some() {
+                if echo.is_some()
+                    || prey_checkpoint.is_some()
+                    || world_change.is_some()
+                    || world_encounter.is_some()
+                {
                     accept_encounter_kill(
                         runtime,
                         sink.queue,
@@ -2447,6 +2465,7 @@ pub fn record_creature_kill(
                             boss_achievements: None,
                             death_outfit: None,
                             world_change,
+                            world_encounter,
                             prey_checkpoint,
                             forge: None,
                             fiendish_sliver: None,
@@ -2845,6 +2864,7 @@ pub fn record_creature_kill(
     };
     let entry = PendingKillSettlement {
         world_change,
+        world_encounter,
         boss_reward,
         activity_death,
         forge,
@@ -4182,6 +4202,23 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         inflight_before: usize,
     ) -> Result<SettleReport, DurabilityError> {
         let admission = self.admission;
+        if let Some(source) = entry.world_encounter
+            && admission
+                .root
+                .credit_world_encounter_death(
+                    admission.character,
+                    admission.holder,
+                    self.fence.item_fence(),
+                    source,
+                )
+                .await
+                .is_err()
+        {
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            });
+        }
         if let Some((epoch, event)) = &entry.world_change {
             let current = {
                 let runtime = admission.runtime.lock().await;

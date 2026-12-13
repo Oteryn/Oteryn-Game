@@ -698,7 +698,7 @@ mod main_native_contract {
             })
         );
         // Q03 adds the Insectoid costume claims track.
-        assert_eq!(before.tracks.len(), 2_451);
+        assert_eq!(before.tracks.len(), 2_455);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

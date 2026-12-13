@@ -23,6 +23,8 @@ pub(super) struct TimedEncounter {
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
     reset_at: u64,
+    offering_count: Option<u16>,
+    despawn_at: Option<u64>,
     spawned: Vec<ExactActorRef>,
     merchant_loot: Option<Vec<(TilePos, u64)>>,
     ritual_waves: VecDeque<(u64, Vec<EncounterMonster>)>,
@@ -64,7 +66,8 @@ impl TimedEncounter {
         position: MovementLocalPosition,
         now: u64,
     ) -> bool {
-        now < self.reset_at
+        self.callback.shared_encounter_offering().is_none()
+            && now < self.reset_at
             && self.scope == runtime.encounter_owner_scope()
             && self.content == runtime.content_pin().server_artifact_digest()
             && self.map == map.overlay.base().digest()
@@ -79,9 +82,133 @@ impl TimedEncounter {
                 .as_ref()
                 .is_some_and(|room| super::encounter::room_contains(room, position))
     }
+
+    /// Count one committed shared offering. The threshold arms the spawn and
+    /// returns its deadline for the owner scheduler.
+    fn contribute(&mut self, now: u64) -> Option<u64> {
+        let (count, timing) = self.offering_count.as_mut().zip(
+            self.callback
+                .effects
+                .encounter
+                .as_ref()
+                .and_then(|encounter| encounter.timing),
+        )?;
+        let rule = timing.shared_offerings?;
+        *count += 1;
+        if *count != rule.threshold {
+            return None;
+        }
+        self.offering_count = None;
+        let spawn_at = now.saturating_add(u64::from(timing.spawn_after_ms) * 1_000);
+        self.despawn_at = Some(spawn_at.saturating_add(u64::from(rule.despawn_after_ms) * 1_000));
+        self.reset_at = now.saturating_add(u64::from(timing.reset_after_ms) * 1_000);
+        Some(spawn_at)
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn prepare_encounter_offering(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        session: GameSessionId,
+    ) -> UseDisposition {
+        let Ok(records) = self.states.quest_callbacks.records.lock() else {
+            return UseDisposition::Rejected;
+        };
+        if records
+            .values()
+            .any(|record| record.key == key && record.session != session)
+        {
+            return UseDisposition::Occupied;
+        }
+        drop(records);
+        let Some((encounter, native)) = callback.effects.encounter.as_ref().zip(
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+        ) else {
+            return UseDisposition::Rejected;
+        };
+        if runtime.owner_fence().is_err()
+            || native.install_companion_policies(runtime).is_err()
+            || encounter
+                .monsters
+                .iter()
+                .any(|m| runtime.companion_policy(&m.creature).is_err())
+        {
+            return UseDisposition::Rejected;
+        }
+        let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
+            return UseDisposition::Rejected;
+        };
+        if let Some(memo) = pending.iter().find(|memo| memo.key == key) {
+            return if memo.offering_count.is_some()
+                && memo.revision == revision
+                && memo.scope == runtime.encounter_owner_scope()
+                && memo.map == map.overlay.base().digest()
+                && memo.content == runtime.content_pin().server_artifact_digest()
+            {
+                UseDisposition::Committed
+            } else {
+                if let Some(message) = &callback.failure_message {
+                    self.states.chat.push_quest_feedback(session, message);
+                }
+                UseDisposition::Occupied
+            };
+        }
+        if pending.len() >= MAX_TIMED_ENCOUNTERS || pending.try_reserve_one().is_err() {
+            return UseDisposition::Exhausted;
+        }
+        // Collecting offerings is not due until the threshold arms the spawn.
+        pending.enqueue_parked(TimedEncounter {
+            callback: callback.clone(),
+            key,
+            revision,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            reset_at: u64::MAX,
+            offering_count: Some(0),
+            despawn_at: None,
+            spawned: Vec::new(),
+            merchant_loot: None,
+        });
+        UseDisposition::Committed
+    }
+
+    pub(super) fn publish_encounter_offering(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        key: u64,
+        revision: u64,
+        wake: &tokio::sync::Notify,
+    ) {
+        let now = self.owner_now().get();
+        if let Ok(mut pending) = self.states.quest_callbacks.timed.lock()
+            && pending.reschedule_first(
+                |memo| {
+                    memo.key == key
+                        && memo.revision == revision
+                        && memo.offering_count.is_some()
+                        && memo.scope == runtime.encounter_owner_scope()
+                        && memo.map == map.overlay.base().digest()
+                        && memo.content == runtime.content_pin().server_artifact_digest()
+                },
+                |memo| memo.contribute(now),
+            )
+        {
+            if let Some((pos, _)) = crate::map::view::placement_of(key) {
+                map.facts.emit_movement_effect(pos, 14);
+            }
+            wake.notify_one();
+        }
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "bind the ritual to its USE and Channel owner"
@@ -373,6 +500,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope: runtime.encounter_owner_scope(),
                 participant: personal.then_some((actor, session)),
                 reset_at,
+                offering_count: None,
+                despawn_at: None,
                 spawned: Vec::new(),
                 merchant_loot: None,
                 ritual_waves: VecDeque::new(),
@@ -506,6 +635,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 memo.merchant_loot = Some(loot);
                 return Some(due);
             }
+            if memo.callback.shared_encounter_offering().is_some() {
+                if now >= memo.reset_at {
+                    super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
+                    return None;
+                }
+                if memo.despawn_at.is_some_and(|due| now >= due) {
+                    super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
+                    memo.despawn_at = None;
+                    return Some(memo.reset_at);
+                }
+            }
             let Ok(census) = runtime.current_live_creature_census() else {
                 return Some(deadline);
             };
@@ -602,7 +742,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 memo.spawned = spawned;
             }
-            Some(memo.reset_at)
+            Some(memo.despawn_at.unwrap_or(memo.reset_at))
         });
         // Death/despawn and source cleanup release only their source-owned ladder.
         super::monsters::settle_authored_monster_puzzles(&runtime, map);

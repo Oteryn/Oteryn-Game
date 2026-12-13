@@ -194,8 +194,10 @@ mod tests {
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach, plus Q03's
         // three Insectoid costume claims. Quest train Q02 adds the Calassa dive,
-        // Erayo's entrance and the Monk shrine reset; q05 adds its quests' callbacks.
-        assert_eq!(base.len(), 1_766);
+        // Erayo's entrance and the Monk shrine reset; q05 adds its quests' callbacks;
+        // q06 adds the Outlaw Camp power switches, NRWicked offerings, Orcsoberfest
+        // ferry, the Lions Rock fountain and ritual and the three Demon Helmet access callbacks.
+        assert_eq!(base.len(), 1_778);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -207,7 +209,7 @@ mod tests {
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_900);
+        assert_eq!(callbacks.len(), 1_912);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

@@ -18,6 +18,7 @@ use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
 mod board;
+pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;

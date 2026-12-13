@@ -46,15 +46,15 @@ mod source_containers;
 pub use source_containers::CapturedMapItem;
 
 mod creature_visuals;
-mod empty_amphora;
 mod feroxa_map_phases;
+mod flat_ground_push;
 pub use creature_visuals::{CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
-    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedPlacement,
+    ArenaPillarProjection, ElementalArrivalReservation, PreparedScene, PreparedTimedPlacement,
     PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestPortalStep,
     QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
     TemporaryQuestPortal,
@@ -436,6 +436,7 @@ impl BundleFacts {
         // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
+        // 6389: the Lions Rock ritual fountain need not be placed in the loaded bundle.
         // 5658, 5687: the two Griffinclaw states can be absent from a selected region palette.
         // 6473, 6474: the timed Rottin wall repairs.
         // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
@@ -453,7 +454,7 @@ impl BundleFacts {
         // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
-            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5658, 5687, 5858, 6473, 6474, 7175, 7177, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362, 50244,
+            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5658, 5687, 5858, 6389, 6473, 6474, 7175, 7177, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362, 50244,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -1473,7 +1474,7 @@ impl MapFacts for BundleFacts {
         depths: &[u8],
         definition: NonZeroU32,
     ) -> bool {
-        self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
+        self.flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
@@ -1571,7 +1572,7 @@ impl MapFacts for PinnedFacts<'_> {
         definition: NonZeroU32,
     ) -> bool {
         self.facts
-            .empty_amphora_pushable(pos, ordinal, id, depths, definition)
+            .flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {

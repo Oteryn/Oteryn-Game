@@ -163,6 +163,12 @@ pub struct CallbackEffects {
     pub mount_reward: Option<MountReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
+    /// Draw one item after proving which mount pool the character can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_filtered_rewards: Option<super::super::reward_callbacks::MountFilteredRewards>,
+    /// Live appearance on the exact native placement, which can differ from its base shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_appearance: Option<u16>,
     /// An existing, preserved local quest epoch; commands never create reward cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward_cycle: Option<String>,
@@ -486,6 +492,15 @@ pub enum EncounterPhase {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_offerings: Option<SharedOfferings>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SharedOfferings {
+    pub threshold: u16,
+    pub despawn_after_ms: u32,
 }
 
 /// A source rite transports the exact players on bounded stations. The initiator
@@ -694,6 +709,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .as_ref()
         .is_some_and(|scene| !super::scene::valid_scene(callback, scene))
     {
+        return false;
+    }
+    if effects.source_appearance.is_some_and(|appearance| {
+        appearance == 0
+            || callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || callback.selector.native.is_none()
+            || callback.selector.position.is_some()
+            || callback.selector.action.is_some()
+            || callback.selector.unique.is_some()
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || !callback.passages.is_empty()
+            || effects
+                .transform
+                .is_none_or(|replacement| replacement == appearance)
+            || effects.reset_after_ms.is_some()
+            || effects.target_transform.is_some()
+            || effects.encounter.is_some()
+            || effects.scene.is_some()
+            || effects.item_presence.is_some()
+            || effects.portals.is_some()
+            || effects.item_cycle.is_some()
+    }) || effects.mount_filtered_rewards.as_ref().is_some_and(|pool| {
+        callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || effects.source_appearance.is_none()
+            || effects.item_reward_cycle.is_some()
+            || effects.item_reward_per_use
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback
+                .state_operations
+                .iter()
+                .any(|operation| callback.clock_reward_epoch(&operation.track))
+            || effects
+                .item_reward
+                .as_ref()
+                .is_none_or(|reward| !pool.valid(reward))
+    }) {
         return false;
     }
     let paid_craft = effects
@@ -1255,6 +1311,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let shared_offering = callback.shared_encounter_offering().is_some();
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1283,10 +1340,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !callback.starts_merchant_wave()
-                && (!lever
-                    || (effects.scene.is_none()
-                        && effects.party_transfer.is_none()
-                        && callback.has_state())))
+                && !shared_offering
+                && effects.scene.is_none()
+                && (!lever || (effects.party_transfer.is_none() && callback.has_state())))
                 || !callback.passages.is_empty()
                 || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
@@ -1363,13 +1419,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || callback.personal_room_entry().is_none()
         }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
-            || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
+            || (encounter.minimum_level == 0
+                && !source_party
+                && !callback.starts_merchant_wave()
+                && !shared_offering)
             || if let Some(timing) = encounter.timing {
                 !encounter.players.is_empty()
                     || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
-                        && super::spike_mound::chances(callback).is_none())
+                        && super::spike_mound::chances(callback).is_none()
+                        && !shared_offering)
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
                     || callback.native_rule.is_some()
