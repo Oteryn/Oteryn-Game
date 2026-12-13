@@ -45,8 +45,10 @@ fn journey(quest: &'static str, claim: &'static str, uid: u16, item: u16) -> Tes
         let completed = quest_data_journey_fixtures::run_chests(
             &catalogue,
             &[(key, chest, premium)],
+            usize::MAX,
             Some(level),
-        )?;
+        )?
+        .0;
         assert_eq!(completed, 1, "{quest} must reach its selected claim");
         Ok(())
     })
