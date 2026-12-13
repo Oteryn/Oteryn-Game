@@ -48,6 +48,7 @@ struct NativeCounterCapture {
     death_area: Option<oteryn_gameplay_quests::quest::authored_bindings::kills::DeathArea>,
     encounter_source: Option<String>,
     creditable: bool,
+    raid_required: bool,
 }
 
 fn capture_native(
@@ -101,6 +102,10 @@ fn capture_native(
             } else {
                 Some(catalogue.definition_hash(counter.quest)?)
             };
+            let raid_required = catalogue
+                .transition(&key)
+                .and_then(|transition| transition.world_change.as_deref())
+                .is_some_and(|key| key.starts_with("raid:"));
             Some(NativeCounterCapture {
                 transition: key,
                 creature: counter.creature.into(),
@@ -108,6 +113,7 @@ fn capture_native(
                 death_area: counter.death_area,
                 encounter_source: counter.encounter_source.map(str::to_owned),
                 creditable,
+                raid_required,
             })
         })
         .collect()
@@ -207,6 +213,7 @@ fn freeze_at(
     creature: &str,
     corpse: Option<crate::foundation::MovementLocalPosition>,
     hunt_at: Option<i64>,
+    raid: Option<oteryn_gameplay_entities::RaidSpawnIdentity>,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
     let death_position = corpse.map(|position| [position.x, position.y, i32::from(position.floor)]);
@@ -298,6 +305,18 @@ fn freeze_at(
                         hunt_at: hunt_at.filter(|_| spike.is_some()),
                     };
                 }
+                if counter.raid_required {
+                    let Some(raid) = raid else { continue };
+                    death_source = NativeDeathSource::RaidParty {
+                        party: Arc::clone(&native_source),
+                        firing: raid.firing_id,
+                        creature: crate::durability::raid_runner::RaidCreatureIdentity {
+                            wave: raid.wave,
+                            entry: raid.entry,
+                            index: raid.index,
+                        },
+                    };
+                }
                 native.push(super::quest_kills::Recipient {
                     actor: snapshot.actor,
                     session: snapshot.session,
@@ -384,7 +403,9 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, None, snapshots)
+    freeze_at(
+        source, principal, present, creature, None, None, None, snapshots,
+    )
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -493,6 +514,7 @@ pub(super) fn capture(
                 &entry.creature,
                 Some(entry.facts.corpse),
                 lethal_unix_micros,
+                runtime.raid_identity_for_actor_including_dead(entry.target).ok().flatten(),
                 &live,
             );
             frozen.source_party_at_death = frozen.source.as_ref().and_then(|party| {

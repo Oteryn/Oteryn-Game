@@ -3,6 +3,12 @@ pub(super) fn valid(key: &str) -> bool {
     if key.is_empty() || key.len() > 100 {
         return false;
     }
+    if let Some(raid) = key.strip_prefix("raid:") {
+        return !raid.is_empty()
+            && raid
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    }
     if let Some((family, city)) = key.split_once('/') {
         return family == "fury_gates"
             && !city.is_empty()
@@ -18,6 +24,7 @@ mod tests {
     fn legacy_names_and_exact_fury_cities_have_bounded_syntax() {
         for key in [
             "grimvale",
+            "raid:porthope.chakoya_iceberg",
             "deeplings",
             "fury_gates",
             "fury_gates/thais",
@@ -31,6 +38,8 @@ mod tests {
     fn malformed_or_cross_family_paths_are_rejected() {
         for key in [
             "",
+            "raid:",
+            "raid:porthope/iceberg",
             "fury_gates/",
             "/thais",
             "fury_gates/Thais",
