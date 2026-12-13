@@ -4,9 +4,8 @@
 Git calls it as `oteryn_regen_driver.py %O %A %B %P` (base, ours, theirs, path). A clean three-way
 merge is kept. On a conflict the file is a derived registry, so neither side is a decision: take
 theirs (the incoming `origin/main` side) and exit 0. That content may be stale; run
-`tools/merge-driver/regen.sh` after the merge, which regenerates it. Fail-closed by design: nothing
-here proves freshness, so a merge that skips the regeneration is still stopped by the freshness
-checks in CI. GitHub's server-side merge ignores custom drivers; this is a local-merge aid only.
+`tools/merge-driver/regen.sh` after the merge, which regenerates it. The path-selected PR integration tests check freshness before merge.
+Main runs its own checks after merge. GitHub's server-side merge ignores custom drivers; this is a local-merge aid only.
 """
 
 from __future__ import annotations

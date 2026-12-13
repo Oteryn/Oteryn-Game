@@ -1,9 +1,12 @@
 name: Integration shards (manual)
 
-# Runs the two integration-test legs of the merge-group gate (integration-heavy and
-# integration-rest) on a chosen branch or commit before it reaches main. The merge-group gate
-# itself stays push/merge_group only; this workflow is read-only and qualifies nothing.
+# Run the same integration target inventory on a manual ref or a selected PR head.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       ref:
@@ -14,8 +17,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: integration-shards-dispatch-${{ inputs.ref }}
-  cancel-in-progress: true
+  group: integration-shards-${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ inputs.ref }}${{ (github.event.action == 'edited' && github.event.changes.base == null) && '-edits' || '' }}
+  cancel-in-progress: ${{ !(github.event.action == 'edited' && github.event.changes.base == null) }}
 
 jobs:
   resolve:
@@ -49,7 +52,8 @@ jobs:
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           from pathlib import Path
-          available = Path('tools/content-migration/world_compiler_artifact.py').is_file()
+          import os
+          available = os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch' and Path('tools/content-migration/world_compiler_artifact.py').is_file()
           if available:
               source = Path('apps/game-server/tests/world_bundle_artifact_boot.rs').read_text()
               assert 'std::env::var_os("OTERYN_WORLD_COMPILER_BIN")' in source
@@ -207,6 +211,7 @@ jobs:
             --workflow integration-shards-dispatch.yml "$RUNNER_TEMP/integration-world-compiler")"
           printf 'OTERYN_WORLD_COMPILER_BIN=%s\n' "$compiler" >> "$GITHUB_ENV"
 
+      # PRs use the local release compiler fallback.
       # Heads predating the source-bound compiler helper retain this original
       # full invocation, including the test's local compiler fallback.
       - name: Test workspace integration targets
