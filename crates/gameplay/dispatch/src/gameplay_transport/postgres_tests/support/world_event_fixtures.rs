@@ -228,7 +228,11 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             owner.states.spell_states.lock().await.replace_cooldown_transport(
                 actor, admitted.game_session_id, admitted.continuity.connection_generation,
             );
-            super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            if creature == "spider_nest" {
+                super::spider_nest_fixtures::exercise(&h, &owner, &mut admitted, active).await?;
+            } else {
+                super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            }
         }
         owner
             .runtime

@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from build_spider_nest import ROOT, append_layers, recipe
 from otbm_reader import read_tiles
 
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
@@ -102,7 +103,7 @@ def main():
         )
         lines.append("    ]}" + ("," if index + 1 < len(result["layers"]) else ""))
     lines.extend(["  ]", "}", ""])
-    args.out.write_text("\n".join(lines))
+    args.out.write_bytes(append_layers("\n".join(lines).encode(), recipe(ROOT)))
 
 
 if __name__ == "__main__":

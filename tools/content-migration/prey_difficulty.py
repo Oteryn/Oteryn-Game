@@ -212,9 +212,23 @@ def model_input(root, profiles=None):
         inventory_extension(root, profiles["records"])
         profiles = {**profiles, "records": [row for row in profiles["records"]
                                           if row["profile"]["target"]["key"] not in phase_keys]}
+    # Spider Nest's dedicated reset-managed boss never enters the model's
+    # source-spawn or eligible Prey sets. Verify the exact admitted body.
+    from spider_nest_profile import CREATURE as NEST_BOSS, profile as nest_boss_profile
+    nest = [row for row in profiles["records"] if row["profile"]["target"]["key"] == NEST_BOSS]
+    if nest:
+        original = next(row for row in profiles["records"]
+                        if row["profile"]["target"]["key"] == "oteryn:creature.giant_spider")
+        if nest != [nest_boss_profile(root, original)]:
+            raise ValueError("Spider Nest boss affects the Prey model input")
+        profiles = {**profiles, "records": [row for row in profiles["records"]
+                                          if row["profile"]["target"]["key"] != NEST_BOSS]}
     loot_bytes = (root / LOOT).read_bytes()
     loot = json.loads(loot_bytes)
     isolated_loot = [row for row in loot["creature_loot"] if row["creature"]["key"] in phase_keys]
+    nest_loot = [row for row in loot["creature_loot"] if row["creature"]["key"] == NEST_BOSS]
+    if nest_loot and (len(nest_loot) != 1 or nest_loot[0]["loot"] is not None):
+        raise ValueError("Spider Nest loot affects the Prey model input")
     if isolated_loot:
         hard_loot = {"family": "Loot", "key": HARD_LOOT, "revision": "definition-r1"}
         if (len(isolated_loot) != len(phase_keys)
@@ -225,9 +239,10 @@ def model_input(root, profiles=None):
             raise ValueError("Arbaziloth phase loot affects the Prey model input")
         # The full loot closure remains pinned. Neither phase creature takes
         # part in Prey, even when its native binding carries hard-mode loot.
+    if isolated_loot or nest_loot:
         from import_spell_families import canonical_bytes
         loot["creature_loot"] = [row for row in loot["creature_loot"]
-                                 if row["creature"]["key"] not in phase_keys]
+                                 if row["creature"]["key"] not in phase_keys | {NEST_BOSS}]
         loot_bytes = canonical_bytes(loot)
     tiers = classify(profiles, config)
     points, bosses = source_points(root)
