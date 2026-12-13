@@ -17,7 +17,7 @@ from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
 from event_item_identity import SOURCES as IDENTITY_SOURCES
 from event_item_identity import source_evidence
 sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
-from build_spider_nest import donor_bytes, project_layers, recipe
+from build_spider_nest import project_layers, recipe
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
@@ -69,8 +69,14 @@ def world_layers(root):
     river = [layer for layer in layers if layer['key'].startswith('river_runs_deep/')]
     if any(layer['source'] != 'data-global/world/world.otbm' for layer in river):
         raise ValueError('EVENT_WORLD_RIVER_LAYER_SOURCE')
+    # Down the Drain reset variants are generated from their committed source witness.
+    drain = [layer for layer in layers if layer['key'].startswith('down_the_drain/')]
+    if any(layer['source'] != 'content/encounters/world-changes/down-the-drain-source.json'
+           for layer in drain):
+        raise ValueError('EVENT_WORLD_DRAIN_LAYER_SOURCE')
     authored = [layer for layer in layers
-                if layer['key'] not in WORLD_LAYER_BLOBS and layer not in river]
+                if layer['key'] not in WORLD_LAYER_BLOBS and layer not in river
+                and layer not in drain]
     encounter = recipe(root)
     if document.get('encounters') != [encounter] or authored != project_layers(encounter):
         raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
@@ -90,10 +96,21 @@ def world_layers(root):
 
 
 def world_donor_bytes(root):
-    # The spider nest and the River Runs Deep base-map layers follow the donor layers.
-    raw = donor_bytes((root / WORLD_LAYERS).read_bytes(), recipe(root)).decode()
-    original, separator, _ = raw.partition(',\n    {"key": "river_runs_deep/')
-    return (original + '\n  ]\n}\n').encode() if separator else raw.encode()
+    # Only the Crystal donor layers are pinned; the generated reset, river and spider
+    # nest layers and the spawn gates are rendered out in the donor builder's format.
+    document = json.loads((root / WORLD_LAYERS).read_bytes())
+    donor = [layer for layer in document['layers'] if layer['key'] in WORLD_LAYER_BLOBS]
+    lines = ['{', '  "schema": ' + json.dumps(document['schema']) + ',',
+             '  "source_revision": ' + json.dumps(document['source_revision']) + ',',
+             '  "layers": [']
+    for index, layer in enumerate(donor):
+        lines.append('    {' + ', '.join(json.dumps(key) + ': ' + json.dumps(layer[key])
+                                         for key in ('key', 'source', 'blob')) + ', "tiles": [')
+        lines.extend('      ' + json.dumps(tile, separators=(',', ':'))
+                     + (',' if i + 1 < len(layer['tiles']) else '')
+                     for i, tile in enumerate(layer['tiles']))
+        lines.append('    ]}' + (',' if index + 1 < len(donor) else ''))
+    return '\n'.join([*lines, '  ]', '}', '']).encode()
 
 
 def world_layer_item_ids(root):

@@ -313,8 +313,13 @@ def validate_effects(callback, context):
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
     allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'scene', 'teleport_effect', 'failure_teleport_effect',
-               'source_appearance', 'item_reward', 'mount_filtered_rewards'}
+               'source_appearance', 'item_reward', 'mount_filtered_rewards',
+               'item_reward_per_use', 'item_reward_cooldown', 'requires_boss_ready'}
     fields(effects, set(), allowed, context + ': effects')
+    require(type(effects.get('item_reward_per_use', False)) is bool,
+            context + ': invalid item_reward_per_use')
+    require(effects.get('requires_boss_ready') is None or valid_key(effects['requires_boss_ready']),
+            context + ': invalid requires_boss_ready')
     for effect in ('teleport_effect', 'failure_teleport_effect'):
         if effect in effects:
             require(integer(effects[effect], 1, 255) and callback.get('teleport') is not None,
@@ -374,13 +379,19 @@ def validate_effects(callback, context):
         fields(item_reward, {'item', 'count', 'contents'}, {'item', 'count', 'contents'},
                context + ': item reward')
         require(valid_key(item_reward['item']) and item_reward['item'].startswith('oteryn:item.')
-                and item_reward['count'] == 1 and item_reward['contents'] == [],
+                and item_reward['count'] == 1 and isinstance(item_reward['contents'], list),
                 context + ': expected a single fixed item')
+        # A fixed container reward (Galthen's tree) may carry fixed contents.
+        for entry in item_reward['contents']:
+            fields(entry, {'item', 'count'}, {'item', 'count'}, context + ': item reward contents')
+            require(valid_key(entry['item']) and entry['item'].startswith('oteryn:item.')
+                    and integer(entry['count'], 1, 100), context + ': invalid item reward contents')
     pool = effects.get('mount_filtered_rewards')
     if pool is not None:
         fields(pool, {'mount', 'alternatives'}, {'mount', 'alternatives'}, context + ': reward pool')
         require(valid_key(pool['mount']) and pool['mount'].startswith('oteryn:content.mount.')
-                and item_reward is not None and effects.get('source_appearance') is not None
+                and item_reward is not None and item_reward['contents'] == []
+                and effects.get('source_appearance') is not None
                 and effects.get('transform') is not None
                 and isinstance(pool['alternatives'], list) and 1 <= len(pool['alternatives']) <= 8,
                 context + ': invalid mount-filtered pool')
