@@ -411,27 +411,33 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT character_revision::text, level, total_experience, \
-                                profile_revision, ruleset_revision, content_revision, \
-                                simulation_revision, evidence_revision, declaration_revision, \
-                                policy_revision, reward_revision \
-                           FROM game_character_progression_state \
-                          WHERE character_id = encode($1,'hex')::uuid",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let state = row
-                        .as_ref()
-                        .map(|row| decode_state(row, character_id))
-                        .transpose()?;
+                    let state = read_current_progression(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
             })
             .await?
     }
+}
+
+pub(super) async fn read_current_progression(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<Option<CharacterProgressionState>, DurabilityError> {
+    let row = sqlx::query(
+        "SELECT character_revision::text, level, total_experience, \
+                profile_revision, ruleset_revision, content_revision, \
+                simulation_revision, evidence_revision, declaration_revision, \
+                policy_revision, reward_revision \
+           FROM game_character_progression_state \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.as_ref()
+        .map(|row| decode_state(row, character_id))
+        .transpose()
 }
 
 /// Current Character root facts proven under the gameplay fence.
