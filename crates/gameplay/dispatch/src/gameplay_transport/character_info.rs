@@ -103,12 +103,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         character: crate::domain::CharacterId,
         item_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) {
-        let refreshed = super::connection::join_optional_stage(async {
-            match item_fence {
-                Some(fence) => self.refresh_titles_for_fence(fence).await,
-                None => false,
-            }
-        })
+        // A cancelled SQL future can leave the server waiting on a lock while
+        // the join needs the same holder to publish its reconnect proof.
+        let refreshed = super::connection::join_optional_stage(
+            self.root.with_periodic_lock_budget(async {
+                match item_fence {
+                    Some(fence) => self.refresh_titles_for_fence(fence).await,
+                    None => false,
+                }
+            }),
+        )
         .await;
         if refreshed != Some(true) {
             self.states.title_refresh.mark([character]);

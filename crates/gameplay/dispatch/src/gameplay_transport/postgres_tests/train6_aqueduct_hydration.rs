@@ -157,8 +157,8 @@ async fn exercise(h: &Harness, unsupported_phase: &str, expected_phase: Option<u
         .await?;
     sqlx::query(
         "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-         VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp()-interval '205 seconds','2026-11')
-         ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at",
+         VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp()-interval '205 seconds',to_char(((statement_timestamp()-interval '205 seconds') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))
+         ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at,reset_month=EXCLUDED.reset_month",
     )
     .bind(world)
     .bind(digest.as_slice())

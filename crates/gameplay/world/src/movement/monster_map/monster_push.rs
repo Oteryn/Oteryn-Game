@@ -190,6 +190,7 @@ impl CurrentMonsterMap<'_, '_> {
     ) -> Result<MonsterPushPreparation, SpellItemError> {
         // A push can transfer several blockers. Keep all tentative receipts
         // and custody writes together until every landing read is complete.
+        self.ground_scope_empty = None;
         sqlx::query("SAVEPOINT monster_item_push_step")
             .execute(&mut **self.tx)
             .await?;

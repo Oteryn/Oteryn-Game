@@ -207,6 +207,30 @@ impl RevisionSlot {
         self.load_cursor(root_revision(root, authority)).await
     }
 
+    /// The expected revision for a write the caller runs itself and settles with an
+    /// `observe_*` reload. The slot keeps no cursor while that write is awaited: an owner
+    /// deadline can drop it after its COMMIT, and only the next load sees what it committed.
+    pub async fn write_cursor(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+    ) -> Result<CharacterRevision, CharacterAuthorityError> {
+        self.raw_write_cursor(root_revision(root, authority)).await
+    }
+
+    async fn raw_write_cursor<L, LFut>(
+        &mut self,
+        load: L,
+    ) -> Result<CharacterRevision, CharacterAuthorityError>
+    where
+        L: FnMut(CharacterId) -> LFut,
+        LFut: Future<Output = Result<CharacterRevision, CharacterAuthorityError>>,
+    {
+        let revision = self.load_cursor(load).await?;
+        *self.cursor = None;
+        Ok(revision)
+    }
+
     pub async fn checkout_cursor(
         &mut self,
         root: &DurabilityRoot,
@@ -537,11 +561,15 @@ impl RevisionSlot {
                     .map_err(E::from_authority)?,
                 Expect::Replay(original) => original,
             };
+            // A write dropped while it is awaited may already have committed: the cursor
+            // stays unknown until its outcome is settled here.
+            let held = self.cursor.take();
             let result = write(CurrentCharacterGameplayFence {
                 expected_character_revision: expected,
                 ..fence
             })
             .await;
+            *self.cursor = held;
             self.settle(&result);
             if retry && result.as_ref().is_err_and(SequencedError::is_mismatch) {
                 retry = false;

@@ -92,6 +92,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         actor: ExactActorRef,
     ) -> GraceExpiryResult {
+        self.retire_with_offline_ack(session, actor, false).await
+    }
+
+    pub(super) async fn retire_with_offline_ack(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        committed_logout: bool,
+    ) -> GraceExpiryResult {
         // The caller already proved TERMINAL. Complete refusal-cache cleanup
         // before removing the actor, so cancellation still leaves the existing
         // release owner able to retry; never drop an unknown physical token.
@@ -145,10 +154,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.vip_presence_publish_target(target, false).await;
                 }
                 self.states.forget_session(session);
+                #[cfg(test)]
+                super::super::logout::pause_durability_retry("retired_before_offline_ack").await;
                 // The exact retirement establishes which runtime owned the actor.
                 // The durable acknowledgement independently checks scope, ownership
                 // generation and terminal claims against the session row.
-                if AdmissionRetryBudget::for_command(self.root)
+                // A committed Channel logout can leave a busy acknowledgement
+                // to the node's offline reconciliation after exact retirement.
+                let defer_busy = committed_logout
+                    && matches!(scope, crate::foundation::RuntimeScopeRefV1::Channel { .. });
+                let budget = if defer_busy {
+                    AdmissionRetryBudget::for_optional_read(self.root)
+                } else {
+                    AdmissionRetryBudget::for_command(self.root)
+                };
+                let acknowledgment = budget
                     .retry_durability("account_closure", async || {
                         let absent = {
                             let runtime = self.runtime.lock().await;
@@ -166,8 +186,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                     })
-                    .await
-                    .is_err()
+                    .await;
+                if let Err(error) = acknowledgment
+                    && !(defer_busy && error.is_holder_unavailable())
                 {
                     return GraceExpiryResult::Unknown;
                 }

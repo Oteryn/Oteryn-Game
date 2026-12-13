@@ -15,7 +15,9 @@ use oteryn_protocol_oteryn::{
     world_spatial_entities::*,
 };
 use oteryn_renderer::TileCoord;
-use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session, read_frame, write_frame};
+use oteryn_session::{
+    Admission, CLIENT_SUPPORTED_CAPABILITIES, Session, SessionError, read_frame, write_frame,
+};
 use std::time::Duration;
 use tokio::{
     io::{AsyncRead, DuplexStream, ReadBuf},
@@ -273,8 +275,6 @@ fn context_runtime_send_decodes_real_action_results_and_survives_unknown_payload
                 (31, CommandStatus::Accepted, bed_result),
                 (30, CommandStatus::Rejected, vec![]),
                 (30, CommandStatus::Accepted, vec![255]),
-                (2, CommandStatus::Accepted, vec![255]),
-                (2, CommandStatus::Accepted, vec![255]),
                 (31, CommandStatus::Accepted, vec![255]),
                 (2, CommandStatus::Accepted, use_result),
                 (2, CommandStatus::Rejected, vec![]),
@@ -325,8 +325,6 @@ fn context_runtime_send_decodes_real_action_results_and_survives_unknown_payload
             (Action::Bed(6), "Bed: this bed is occupied"),
             (Action::Look, "Look refused"),
             (Action::Look, "Look: unknown result"),
-            (Action::Use, "Use: unknown result"),
-            (Action::Open, "Open: unknown result"),
             (Action::Bed(6), "Bed: unknown result"),
             (Action::Use, "Use: completed"),
             (Action::Use, "Use refused"),
@@ -346,6 +344,38 @@ fn context_runtime_send_decodes_real_action_results_and_survives_unknown_payload
                 .await
                 .is_err()
         );
+        // A malformed Use receipt now fails the session before UI decoding.
+        for action in [Action::Use, Action::Open] {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let peer = tokio::spawn(async move {
+                join(&mut server).await?;
+                let frame = read_frame(&mut server).await?;
+                let request = decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!((request.command_id, request.command_type), (7, 2));
+                assert_eq!(
+                    request.payload,
+                    world_object::encode_use_item_intent(std::num::NonZeroU64::MIN)
+                );
+                write_frame(
+                    &mut server,
+                    &encode_command_result(1, 41, 7, CommandStatus::Accepted, &[255])?,
+                )
+                .await?;
+                Ok::<_, Error>(())
+            });
+            let mut session = admit(client).await?;
+            assert!(matches!(
+                context::send(&mut session, &command(action)).await,
+                Err(SessionError::WorldObject(
+                    world_object::WorldObjectError::Malformed
+                ))
+            ));
+            assert!(matches!(
+                context::send(&mut session, &command(Action::Use)).await,
+                Err(SessionError::SessionUnusable)
+            ));
+            peer.await??;
+        }
         Ok(())
     })
 }

@@ -3455,15 +3455,11 @@ async fn drive_player_field(
             client.shutdown().await?;
             return Ok(());
         }
-        for (id, direction, replay) in [
-            (1, StepDirection::West, false),
-            (1, StepDirection::West, true),
-            (2, StepDirection::North, false),
-        ] {
+        let step = async |client: &mut tokio::io::DuplexStream, id, direction, replay| -> TestResult {
             eprintln!(
                 "FIELD-RUNES victim scenario={scenario:?} stage=step command={id} replay={replay}"
             );
-            if id == 2 {
+            if id > 1 {
                 // Drive the actor-owned pacing clock instead of guessing its deadline. If the
                 // fixed sleep wakes just before the deadline, the connection buffers this step
                 // and its cadence can race the field owner for the next semantic pass.
@@ -3479,7 +3475,7 @@ async fn drive_player_field(
             client.write_u32(u32::try_from(frame.len())?).await?;
             client.write_all(&frame).await?;
             loop {
-                let frame = read_frame(&mut client).await?;
+                let frame = read_frame(client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
@@ -3494,6 +3490,14 @@ async fn drive_player_field(
                     break;
                 }
             }
+            Ok(())
+        };
+        for (id, direction, replay) in [
+            (1, StepDirection::West, false),
+            (1, StepDirection::West, true),
+            (2, StepDirection::North, false),
+        ] {
+            step(&mut client, id, direction, replay).await?;
             eprintln!(
                 "FIELD-RUNES victim scenario={scenario:?} stage=reconciliation command={id} replay={replay}"
             );
@@ -3520,10 +3524,8 @@ async fn drive_player_field(
             }
         );
         if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
-            let (outcome, _) = owner
-                .ordinary_paced_step(target, session, StepDirection::North, None, None)
-                .await;
-            assert_eq!(outcome.disposition, StepDisposition::Moved);
+            // Route the final move through the same connection as its periodic turns.
+            step(&mut client, 3, StepDirection::North, false).await?;
             assert_eq!(
                 owner
                     .runtime

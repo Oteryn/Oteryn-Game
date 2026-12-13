@@ -540,7 +540,15 @@ fn scenario(
                 .ok_or("lost reward-bag acknowledgement must retain a pending USE receipt")?;
             assert_eq!(retained.command_id().get(), command_id);
             // The unknown COMMIT outcome retires the holder used by the write.
-            assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
+            let readiness = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &disconnected.game_session_id,
+                owner.root,
+            );
+            crate::durability::with_holder_deadline(
+                readiness.deadline,
+                readiness.retry_command_guard(async || owner.root.await_ready().await),
+            )
+            .await?;
             owner
                 .recover_pending_use_receipt(&disconnected)
                 .await
