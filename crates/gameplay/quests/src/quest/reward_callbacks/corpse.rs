@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub struct CorpseTarget {
     pub appearance: u32,
     pub maximum_age_ms: u32,
+    /// Advance the exact body through its existing Item decay schedule. The tool is retained.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub advance_decay: bool,
 }
 
 impl CorpseTarget {
@@ -15,5 +18,15 @@ impl CorpseTarget {
             && callback.creature_target.is_some()
             && callback.carried_item.is_some()
             && !callback.capture_creature
+            && (!self.advance_decay
+                || (!callback.fresh_corpse
+                    && callback.take.is_empty()
+                    && callback.give.is_none()
+                    && callback.carried_item.as_ref().is_some_and(|tool| {
+                        callback
+                            .present
+                            .iter()
+                            .any(|input| input.item == *tool && input.count == 1)
+                    })))
     }
 }

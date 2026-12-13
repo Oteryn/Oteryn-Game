@@ -69,6 +69,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
+    include_str!("../../../../content/quests/npc-callbacks/spirithunters.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
 ];

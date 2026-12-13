@@ -1871,6 +1871,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             }
         }
+        if selected
+            .iter()
+            .any(|callback| callback.effects.actor_relative_spawn.is_some())
+        {
+            if let (Some(definition), Some(_)) = (tool_definition, &selected_tool) {
+                selected.retain(|callback| {
+                    callback.item_on_target.as_ref().is_some_and(|tool| {
+                        super::mount_taming::quest_objects::is_required_tool(tool, definition)
+                    })
+                });
+            } else if selected_tool.is_none() {
+                selected.retain(|callback| {
+                    callback.effects.actor_relative_spawn.is_none()
+                        || callback.item_on_target.is_none()
+                });
+            }
+        }
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());

@@ -75,6 +75,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let spirithunters = name == super::super::spirithunters_fixtures::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -255,6 +256,7 @@ fn scenario_case(
         || cursed_crystal_stairs
         || tibia_tales_hallowed
         || explorer
+        || spirithunters
         || koshei
         || frontier
         || city_story
@@ -1436,6 +1438,11 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("Koshei native content")?,
             )?
+        } else if spirithunters {
+            super::super::spirithunters_fixtures::world(
+                generation.native_gameplay().ok_or("Spirithunters native policies")?,
+                &callback,
+            )?
         } else if explorer {
             super::super::explorer_society_journey_fixtures::world(
                 generation
@@ -2128,7 +2135,9 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer {
+            if spirithunters {
+                16
+            } else if explorer {
                 8 // Player, society contacts, captain and butterfly.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -2630,6 +2639,14 @@ fn scenario_case(
                     name,
                 ),
             )
+            .await?;
+        } else if spirithunters {
+            pin_scenario_future!(super::super::spirithunters_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            ))
             .await?;
         } else if explorer {
             pin_scenario_future!(super::super::explorer_society_journey_fixtures::exercise(

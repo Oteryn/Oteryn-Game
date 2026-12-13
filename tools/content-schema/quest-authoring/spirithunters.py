@@ -1,0 +1,150 @@
+"""Compile Crystal's Spirithunters actions and dialogue into fenced callbacks."""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+QUEST = "oteryn:quest.spirithunters_quest"
+TRACK = "oteryn:quest-progress/quest/u8_7/spirit_hunters/"
+CRYSTAL = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/"
+ACTION = CRYSTAL + "scripts/quests/spirit_hunters/actions_magical_device.lua"
+# Item 1979 positions/stack ordinals in the retained Edron graveyard. The
+# device uses any matching gravestone here and does not consume the meter.
+GRAVES = (
+    (33188, 31688, -6, 2), (33190, 31691, -6, 1), (33192, 31688, -6, 1),
+    (33196, 31691, -6, 1), (33197, 31687, -6, 1), (33202, 31689, -6, 1),
+    (33203, 31677, -6, 1), (33203, 31682, -6, 1), (33203, 31687, -6, 1),
+    (33204, 31688, -6, 1), (33205, 31680, -6, 2), (33210, 31670, -7, 1),
+    (33215, 31667, -7, 2), (33217, 31661, -7, 2), (33219, 31671, -7, 2),
+    (33223, 31665, -7, 1),
+)
+
+
+def item(appearance):
+    return f"oteryn:item.tibia.i{appearance}"
+
+
+def guard(track, minimum, maximum=None):
+    return dict(track=TRACK + track, minimum=minimum, maximum=minimum if maximum is None else maximum)
+
+
+def state(track, minimum, maximum=None, *, after=None):
+    return {**guard(track, minimum, maximum), "set": minimum if after is None else after,
+            **({"preserve": True} if after is None else {})}
+
+
+def reply_row(npc, word, topic, next_topic, mission, reply):
+    return dict(npc="oteryn:npc." + npc, keywords=[word], topic=topic, next_topic=next_topic,
+                storage=[state("mission01", mission)], reply=[reply])
+
+
+def reward(npc, name, topic, before, after, reply, source, *, give=None, experience=None, **terms):
+    row = reply_row(npc, "yes", topic, 0, before, reply)
+    row.update(key="oteryn:quest-reward/spirithunters/" + name, quest=QUEST,
+               storage=[state("mission01", before, after=after)], take=[],
+               give=None if give is None else dict(item=item(give[0]), count=give[1], contents=[]),
+               outfit=None, achievement=None, sources=[source])
+    if experience is not None:
+        row["experience"] = experience
+    return {**row, **terms}
+
+
+def offer(npc, word, topic, next_topic, mission, reply, *, requires=()):
+    return {**reply_row(npc, word, topic, next_topic, mission, reply),
+            **({"requires": list(requires)} if requires else {})}
+
+
+def outputs():
+    spectulus = CRYSTAL + "npc/spectulus.lua"
+    sinclair = CRYSTAL + "npc/sinclair.lua"
+    # Donor counters start at -1. The retained journal starts at zero.
+    progress, samples = 3, 5
+    final_requires = [guard(species + "_use", samples, 2147483647)
+                      for species in ("ghost", "nightstalker", "souleater")]
+    # The donor's Jack Future story has no executable predecessor here.
+    # Keep the donor interview as the entry gate until that story is playable.
+    offers = [
+        offer("spectulus", "research", 0, 12, 0, "Are you ready to try out our new research equipment?"),
+        offer("spectulus", "yes", 12, 13, 0, "Can you keep your nerve around ghosts?"),
+        offer("spectulus", "yes", 13, 14, 0, "Have you encountered a ghost before?"),
+        offer("spectulus", "yes", 14, 15, 0, "What do you know about collective apparitions?"),
+        offer("spectulus", "collective apparitions", 15, 16, 0, "Shall I explain the task?"),
+        offer("spectulus", "yes", 16, 17, 0, "Sinclair and I are studying ghosts. Ask me about our research when you're ready."),
+        offer("spectulus", "research", 17, 18, 0, "Will you gather readings for our spirit cage?"),
+        offer("spectulus", "research", 0, 19, 1, "Do you have the graveyard measurements?",
+              requires=[guard("tomb_use", progress, 4)]),
+        offer("sinclair", "mission", 0, 1, 2, "Spectulus sent you. Would you like to test the spirit cage?"),
+        offer("sinclair", "yes", 1, 2, 2, "Use the cage immediately after defeating a ghost. Are you ready?"),
+        offer("sinclair", "mission", 0, 3, 3, "Did you capture a ghost?",
+              requires=[guard("charm_use", 1)]),
+        offer("sinclair", "research", 0, 4, 4, "Will you collect five more ghosts, five nightstalkers and five souleaters?"),
+        offer("sinclair", "research", 0, 5, 5, "Are you ready to hand in your specimens?",
+              requires=final_requires),
+        offer("sinclair", "yes", 5, 6, 5, "I can pay you for the samples. Shall we finish?",
+              requires=final_requires),
+    ]
+    rewards = [
+        reward("spectulus", "issue-meter", 18, 0, 1,
+               "Use this meter on the gravestones north of Edron and bring back three readings.",
+               spectulus + ":271-275", give=(4049, 1)),
+        reward("spectulus", "report-measurements", 19, 1, 2,
+               "These readings will help us calibrate the cage. Sinclair is ready for the next test.",
+               spectulus + ":276-281", give=(3035, 5), experience=500, requires=[guard("tomb_use", progress, 4)]),
+        reward("sinclair", "issue-cage", 2, 2, 3,
+               "Take this spirit cage and bring me a ghost sample.",
+               sinclair + ":93-97", give=(4050, 1)),
+        reward("sinclair", "report-ghost", 3, 3, 4,
+               "The chamber held the ghost. Come back when you are ready to help with more research.",
+               sinclair + ":98-114", experience=500, requires=[guard("charm_use", 1)]),
+        reward("sinclair", "accept-fieldwork", 4, 4, 5,
+               "Return when you have five additional ghosts, five nightstalkers, and five souleaters.",
+               sinclair + ":115-127"),
+        reward("sinclair", "report-fieldwork", 6, 5, 6,
+               "We have enough of every specimen. Thank you for the fieldwork.",
+               sinclair + ":131-143", give=(3035, 60), experience=10000,
+               requires=final_requires, completes=True),
+    ]
+    for species, appearances in (("ghost", (5993,)), ("nightstalker", (9001, 9002)), ("souleater", (11675, 11676))):
+        for appearance in appearances:
+            base = dict(carried_item=item(4050), creature_target="oteryn:creature." + species,
+                        corpse_target=dict(appearance=appearance, maximum_age_ms=10000 if species == "ghost" else 310000,
+                                           advance_decay=True),
+                        present=[dict(item=item(4050), count=1)])
+            if species == "ghost":
+                first = reward("sinclair", "first-ghost", 0, 3, 3, "The cage holds a ghost sample.", ACTION + ":17-26", **base)
+                first["storage"] = [state("charm_use", 0, after=1), state("mission01", 3)]
+                rewards.append(first)
+            row = reward("sinclair", f"sample-{species}-{appearance}", 0, 3, 3,
+                         f"The cage holds a {species} sample.", ACTION + ":17-40", **base,
+                         counter=dict(track=TRACK + species + "_use", maximum=2147483647))
+            # Preserve the original source counter range, and bind its advance
+            # through the preserved mission gate.
+            row["storage"] = [state("mission01", 3, 6)]
+            if species == "ghost":
+                row["requires"] = [guard("charm_use", 1)]
+            rewards.append(row)
+
+    callbacks = []
+    for x, y, floor, ordinal in GRAVES:
+        position = dict(x=x, y=y, floor=floor)
+        selector = dict(position=position, ordinal=ordinal, appearance=1979, unique=None, action=None)
+        storage = [{**state("tomb_use", 0, 3, after=1), "increment": True}, state("mission01", 1)]
+        callbacks.append(dict(
+            key=f"oteryn:quest-callback/spirithunters/measure-{x}-{y}", quest=QUEST, trigger="use",
+            selector=selector, lever=None, reversible=False, passages=[], teleport=None, storage=storage,
+            offerings=[], item_on_target=dict(item=item(4049), count=1, replacement=None,
+                                             target_replacement=None, reusable=True, selected_instance=True),
+            return_on_failure=False, failure_message=None, requires_world_admission=True,
+            effects=dict(actor_relative_spawn=dict(creature="oteryn:creature.squidgy_slime", dx=1, dy=0),
+                         player_speech="Slime seeps out of the gravestone."),
+            sources=[ACTION + ":4-15", "content/world/placements/index.json"],
+        ))
+    return {
+        "content/quests/npc-callbacks/spirithunters.json": dict(schema=1, tracks=[], callbacks=rewards),
+        "content/quests/npc-offers/spirithunters.json": dict(schema=1, offers=offers),
+        "content/quests/world-callbacks/spirithunters.json": dict(schema=1, callbacks=callbacks),
+    }
+
+
+if __name__ == "__main__":
+    for path, data in outputs().items():
+        (ROOT / path).write_text(json.dumps(data, indent=2) + "\n")
