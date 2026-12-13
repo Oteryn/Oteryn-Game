@@ -1352,7 +1352,8 @@ stage() { # name prerequisite... -- function
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
         if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
-          STATUS[$name]="FAIL(rows)"
+          # Keep an earlier row batch or replay failure as the stage's cause.
+          [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(rows)"
           echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
         fi
       done
