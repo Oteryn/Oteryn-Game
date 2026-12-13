@@ -530,6 +530,13 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
+        "oteryn:quest.oramond_quest",
+        hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
+        &[hash(
+            b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6",
+        )],
+    ),
+    (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
         &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],

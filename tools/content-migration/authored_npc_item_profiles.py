@@ -10,6 +10,7 @@ from native_profile_composition import encode_native_profile
 INTENT = "tools/content-schema/native-gameplay/authored-npc-item-custody.json"
 XML = "imports/canary/items-xml/items.xml"
 HAIRYCLES_SHOPS = "content/quests/authoring/ape-city-and-beginning-shops.json"
+ORAMOND_SURVEY = "content/quests/world-callbacks/oramond-survey.json"
 
 
 def admit(root, generated, profile_path, manifest_path, order, canonical):
@@ -40,6 +41,10 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     shops = json.loads((root / HAIRYCLES_SHOPS).read_bytes())["shops"]
     (hairycles,) = (shop for shop in shops if shop["npc"] == "oteryn:npc.hairycles")
     keys.update(offer["item"]["key"] for offer in hairycles["offers"])
+    # Doubleday mints the paired tools. The same portable probe must be
+    # movable from the backpack to Ground before its survey callback can run.
+    survey = json.loads((root / ORAMOND_SURVEY).read_bytes())
+    keys.update(callback["effects"]["survey"]["item"] for callback in survey["callbacks"])
     if not 1 <= len(keys) <= 128:
         raise ValueError("AUTHORED_NPC_CUSTODY_BOUNDS")
     definitions = {}
