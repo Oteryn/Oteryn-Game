@@ -18,6 +18,8 @@
 //!   backpack, through the equipment owner in one transaction. Into an occupied slot the owner
 //!   swaps the whole items atomically (ITEM-MOVE-2a) or refuses. A slot-to-slot move and any other
 //!   source answer `NOT_SUPPORTED`; the main backpack itself is a container (`SLOT_MISMATCH`).
+//! - **Direct equipment drag.** The item-loop transaction detaches a whole equipped item
+//!   and places it in the selected container or reachable Ground cell.
 //! - **Deltas.** After `MOVED` the open corpse's domain 11 delta and then the domain 9 delta
 //!   follow the result; under capability 12 domain 9 carries the equipment.
 //! - **Outcome recovery.** An uncertain write keeps its CommandId for receipt recovery. A failed
@@ -499,7 +501,9 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
     };
-    let source_parent = if let Some(views) = house_views {
+    let source_parent = if view.equipped_slot(&source).is_none()
+        && let Some(views) = house_views
+    {
         let Ok(parent) = views.observed_item_parent(source) else {
             return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
         };
@@ -624,8 +628,8 @@ fn admitted(outcome: ItemMoveOutcome, selection: ItemMoveSelection) -> ItemMoveO
 }
 
 /// ITEM-LOOP-1 / MAP-PICKUP-1: a durable item or eligible base-map entry into the carried
-/// tree or Ground through the loop owner. The map owner rechecks each base source;
-/// equipped sources and the main backpack itself remain unsupported.
+/// tree or Ground through the loop owner. Equipped sources name their exact slot
+/// so the owner can detach them in the destination transaction.
 #[allow(clippy::too_many_arguments)]
 async fn loop_move<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -661,9 +665,16 @@ async fn loop_move<A: FreshAdmissionAuthority>(
                     | LoopTarget::Ground(_)
             )
         );
-    if !supported || view.is_main_backpack(&source) || view.equipped_slot(&source).is_some() {
+    if !supported || view.is_main_backpack(&source) {
         return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
     }
+    let equipped_slot = match view.equipped_slot(&source) {
+        Some(slot) => match oteryn_protocol_oteryn::item_view::durable_slot(slot) {
+            Some(slot) => Some(slot),
+            None => return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new()),
+        },
+        None => None,
+    };
     let request = LoopMove {
         item: source,
         count,
@@ -671,7 +682,14 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         slot,
     };
     match authority
-        .move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
+        .move_loop_item_with_source_from_wire(
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            binding,
+            equipped_slot,
+        )
         .await
     {
         LoopMoveResult::Committed => committed(authority, actor, command, view).await,

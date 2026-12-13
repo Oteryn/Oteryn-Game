@@ -131,6 +131,7 @@ const KIND_CORPSE: i16 = 5;
 const KIND_INBOX: i16 = 6;
 /// A depot-search retrieval of an entry nested under a depot or Inbox root.
 const KIND_CUSTODY_NESTED: i16 = 7;
+const KIND_EQUIPMENT: i16 = 8;
 #[path = "item_quick_loot.rs"]
 mod quick_loot;
 pub(super) use quick_loot::read_quick_loot_receipt;
@@ -468,19 +469,21 @@ fn move_intent(
     request: &LoopMoveRequest,
     slot: Option<u32>,
     hops: &[Vec<u8>],
+    equipped_slot: Option<u8>,
 ) -> LoopResult<Vec<u8>> {
-    let intent = if !hops.is_empty() {
-        json!({
-            "character": character.as_bytes(),
-            "request": request,
-            "slot": slot,
-            "teleport_route_sha256": teleport_route_digest(hops),
-        })
-    } else if let Some(slot) = slot {
-        json!({"character": character.as_bytes(), "request": request, "slot": slot})
-    } else {
+    if hops.is_empty() && slot.is_none() && equipped_slot.is_none() {
         return intent_bytes(character, request);
-    };
+    }
+    let mut intent = json!({"character": character.as_bytes(), "request": request});
+    if slot.is_some() || !hops.is_empty() {
+        intent["slot"] = json!(slot);
+    }
+    if !hops.is_empty() {
+        intent["teleport_route_sha256"] = json!(teleport_route_digest(hops));
+    }
+    if let Some(from) = equipped_slot {
+        intent["equipped_slot"] = json!(from);
+    }
     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState.into())
 }
 
@@ -521,8 +524,8 @@ fn teleport_move_intent_fits_the_receipt_limit() -> std::result::Result<(), Stri
         }),
     };
     let hops: Vec<_> = (9..=208).map(cell).collect();
-    let intent =
-        move_intent(character, &request, None, &hops).map_err(|error| format!("{error:?}"))?;
+    let intent = move_intent(character, &request, None, &hops, None)
+        .map_err(|error| format!("{error:?}"))?;
     assert!(
         intent.len() <= 4096,
         "0128 receipt intent is {} bytes",
@@ -537,17 +540,17 @@ fn teleport_move_intent_fits_the_receipt_limit() -> std::result::Result<(), Stri
         "teleport_hops": short_route,
     }))
     .map_err(|error| error.to_string())?;
-    let current = move_intent(character, &request, None, short_route)
+    let current = move_intent(character, &request, None, short_route, None)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         legacy_teleport_intent(&legacy).as_deref(),
         Some(current.as_slice())
     );
     let reverse = [short_route[1].clone(), short_route[0].clone()];
-    let reordered =
-        move_intent(character, &request, None, &reverse).map_err(|error| format!("{error:?}"))?;
+    let reordered = move_intent(character, &request, None, &reverse, None)
+        .map_err(|error| format!("{error:?}"))?;
     assert_ne!(current, reordered);
-    let different_slot = move_intent(character, &request, Some(1), short_route)
+    let different_slot = move_intent(character, &request, Some(1), short_route, None)
         .map_err(|error| format!("{error:?}"))?;
     assert_ne!(current, different_slot);
     Ok(())
@@ -769,6 +772,7 @@ async fn lock_live_item(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceKind {
+    Equipment,
     Main,
     Nested { parent: [u8; 16] },
     Ground,
@@ -781,6 +785,7 @@ enum SourceKind {
 impl SourceKind {
     const fn code(self) -> i16 {
         match self {
+            Self::Equipment => KIND_EQUIPMENT,
             Self::Main => KIND_MAIN,
             Self::Nested { .. } => KIND_NESTED,
             Self::Ground => KIND_GROUND,
@@ -1143,9 +1148,11 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     .is_some_and(|slot| *parent == slot.item_instance_id),
                 SourceKind::Nested { parent: from }
                 | SourceKind::CustodyNested { parent: from } => from == *parent,
-                SourceKind::Ground | SourceKind::Depot | SourceKind::Corpse | SourceKind::Inbox => {
-                    false
-                }
+                SourceKind::Ground
+                | SourceKind::Depot
+                | SourceKind::Corpse
+                | SourceKind::Inbox
+                | SourceKind::Equipment => false,
             },
             Target::Ground(_) | Target::Depot { .. } => false,
         };
@@ -1153,6 +1160,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
     let mut receiver = None;
     if let Target::Container { entries, .. } = &target
         && stackable
+        && source != SourceKind::Equipment
         && !split_in_place
         && let Some(entry) = entries.iter().find(|entry| {
             Some(entry.item.item_instance_id) != item
@@ -1190,9 +1198,11 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     .is_some_and(|slot| *parent == slot.item_instance_id),
                 SourceKind::Nested { parent: from }
                 | SourceKind::CustodyNested { parent: from } => from == *parent,
-                SourceKind::Ground | SourceKind::Depot | SourceKind::Corpse | SourceKind::Inbox => {
-                    false
-                }
+                SourceKind::Ground
+                | SourceKind::Depot
+                | SourceKind::Corpse
+                | SourceKind::Inbox
+                | SourceKind::Equipment => false,
             };
         let occupied = entries.len() - usize::from(already_here);
         if placed && *capacity != 0 && occupied + 1 > *capacity as usize {
@@ -1210,6 +1220,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     | SourceKind::Corpse
                     | SourceKind::Inbox
                     | SourceKind::CustodyNested { .. }
+                    | SourceKind::Equipment
             ) {
                 size
             } else {
@@ -1332,6 +1343,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         false,
         &[],
         None,
+        None,
     )
     .await
 }
@@ -1356,6 +1368,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     house: Option<&house::HouseLoopContext>,
     source_scene: bool,
     hops: &[Vec<u8>],
+    equipped_slot: Option<u8>,
     exact_ground: Option<&TypedDefinitionRef>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
@@ -1395,6 +1408,20 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     if request.pickup_cell.is_none() && matches!(request.destination, LoopDestination::Ground(_)) {
         super::item_mint::lock_corpse_cap(tx, scope).await?;
     }
+
+    let equipment = if let Some(slot) = equipped_slot {
+        if request.count.is_some() || request.pickup_cell.is_some() {
+            return refuse(LoopMoveRefusal::NotSupported);
+        }
+        let Some(revision) =
+            super::character_equipment::lock_drag_source(tx, fence, request.item, slot).await?
+        else {
+            return refuse(LoopMoveRefusal::Stale);
+        };
+        Some((slot, revision))
+    } else {
+        None
+    };
 
     // The source: locked first, then read in its own statement so the location is current.
     let Some((definition, quantity, revision)) = lock_live_item(tx, request.item, world).await?
@@ -1467,7 +1494,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let native_corpse: bool = row.try_get("native_corpse")?;
     let rat_stage = rat_drag_stage(&definition.production_key);
     let rat_corpse = native_corpse && rat_stage;
-    let source = if let Some(quick_loot::MoveSource::Corpse {
+    let source = if equipment.is_some() {
+        SourceKind::Equipment
+    } else if let Some(quick_loot::MoveSource::Corpse {
         id,
         cell,
         stack_ordinal,
@@ -1980,9 +2009,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             "INSERT INTO game_item_loop_move_lines (transaction_id, line_ordinal, item_instance_id, \
                     definition_family, definition_production_key, definition_revision_ref, \
                     from_kind, to_kind, to_parent_item_instance_id, to_capacity, \
-                    to_spatial_position, quantity_before, quantity_after, state_revision_before) \
+                    to_spatial_position, quantity_before, quantity_after, state_revision_before, \
+                    equipment_slot, equipment_revision_before) \
              VALUES (encode($1,'hex')::uuid, $2, encode($3,'hex')::uuid, $4, $5, $6, $7, $8, \
-                     encode($9,'hex')::uuid, $10, $11, $12, $13, $14::text::numeric(20,0))",
+                     encode($9,'hex')::uuid, $10, $11, $12, $13, $14::text::numeric(20,0), \
+                     $15, $16::text::numeric(20,0))",
         )
         .bind(transaction_id.as_slice())
         .bind(i16::try_from(index + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
@@ -1998,6 +2029,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         .bind(i64::from(line.before))
         .bind(i64::from(line.after))
         .bind(line.revision.map(|revision| revision.to_string()))
+        .bind(equipment.as_ref().map(|(slot, _)| i16::from(*slot)))
+        .bind(equipment.as_ref().map(|(_, revision)| revision.as_str()))
         .execute(&mut **tx)
         .await?;
     }
@@ -2017,8 +2050,19 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     // Custody: the source leaves its location when it moves whole.
-    if !partial {
+    if let Some((slot, revision)) = equipment {
+        super::character_equipment::detach_drag_source(
+            tx,
+            character,
+            request.item,
+            slot,
+            transaction_id,
+            &revision,
+        )
+        .await?;
+    } else if !partial {
         let delete: &'static str = match source {
+            SourceKind::Equipment => return Err(DurabilityError::InvalidStoredState.into()),
             SourceKind::Main => {
                 "DELETE FROM game_item_container_entries \
                   WHERE item_instance_id = encode($1,'hex')::uuid"
@@ -2504,7 +2548,7 @@ impl DurabilityRoot {
                         sqlx::query("SET CONSTRAINTS ALL DEFERRED")
                             .execute(&mut **tx)
                             .await?;
-                        let intent = move_intent(fence.character_id, &request, slot, hops)?;
+                        let intent = move_intent(fence.character_id, &request, slot, hops, None)?;
                         lock_loop_command(&mut tx, command).await?;
                         if let Some(replay) =
                             committed_loop_move(&mut tx, command, fence.character_id, &intent)
@@ -2528,6 +2572,7 @@ impl DurabilityRoot {
                             None,
                             false,
                             hops,
+                            None,
                             None,
                         )
                         .await
@@ -2568,6 +2613,43 @@ impl DurabilityRoot {
             Err(error) if commit_possible => Err(MapItemLoopDropError::CommitUncertain(error)),
             Err(error) => Err(not_committed(error)),
         }
+    }
+
+    /// Detach the exact equipped source in the same transaction as its loop destination.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds both custody locations and current authority"
+    )]
+    pub async fn commit_equipped_item_loop_move<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        (equipped_slot, slot): (u8, Option<u32>),
+        hops: &[Vec<u8>],
+        current: Option<&GroundMoveCommitCheck<'_>>,
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
+        self.commit_loop_with_source(
+            Some(permit),
+            recovery,
+            node,
+            fence,
+            command,
+            content,
+            request,
+            None,
+            None,
+            slot,
+            hops,
+            current,
+            None,
+            Some(equipped_slot),
+        )
+        .await
     }
 
     /// Commit a qualified Ground route and its last admissible position in one transaction.
@@ -2661,6 +2743,31 @@ impl DurabilityRoot {
         reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
+        self.commit_loop_with_source(
+            permit, recovery, node, fence, command, content, request, depot, house,
+            slot, hops, current, reprove, None,
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn commit_loop_with_source<C: ItemLoopContent>(
+        &self,
+        permit: Option<&SpellLanePermit>,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        depot: Option<DepotMove>,
+        house: Option<house::HouseLoopContext>,
+        slot: Option<u32>,
+        hops: &[Vec<u8>],
+        current: Option<&GroundMoveCommitCheck<'_>>,
+        reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
+        equipped_slot: Option<u8>,
+    ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
+    {
         if house.is_none()
             && let Some(permit) = permit
         {
@@ -2703,6 +2810,9 @@ impl DurabilityRoot {
                                     if let Some(slot) = slot {
                                         intent["slot"]=json!(slot);
                                     }
+                                    if let Some(from) = equipped_slot {
+                                        intent["equipped_slot"] = json!(from);
+                                    }
                                     serde_json::to_vec(&intent)
                                 }
                                     .map_err(|_| DurabilityError::InvalidStoredState)?
@@ -2714,7 +2824,7 @@ impl DurabilityRoot {
                                     }
                                     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState)?
                                 }
-                                None => move_intent(fence.character_id, &request, slot, hops)?,
+                                None => move_intent(fence.character_id, &request, slot, hops, equipped_slot)?,
                             }};
                             lock_loop_command(&mut tx, command).await?;
                             if let Some(replay) =
@@ -2725,7 +2835,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, None,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {

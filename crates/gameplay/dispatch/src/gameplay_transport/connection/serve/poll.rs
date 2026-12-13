@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 6;
+const PERIODIC_REFRESHES: u8 = 7;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -11,6 +11,7 @@ pub(super) enum Next {
     StepDue(ParkWake),
     Probe,
     ServerMessage,
+    PartyIcons,
     Serene,
     QuestLog,
     Chat,
@@ -31,6 +32,7 @@ impl Next {
             Self::StepDue(_) => "step_due",
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
+            Self::PartyIcons => "party_icons",
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
@@ -85,6 +87,21 @@ pub(super) async fn next_with_held<
         let mut tick = std::pin::pin!(session.cadence.tick());
         let mut server_message =
             std::pin::pin!(authority.server_messages_changed(session.admitted));
+        let mut party_icons_changed = std::pin::pin!(async {
+            if let Some(updates) = session.party_icon_updates.as_mut()
+                && updates.changed().await.is_ok()
+            {
+                return;
+            }
+            std::future::pending::<()>().await;
+        });
+        let party_icons_retry_at = session.party_icons_retry_at;
+        let mut party_icons_retry = std::pin::pin!(async {
+            match party_icons_retry_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        });
         let mut serene_tick = std::pin::pin!(async {
             match session.serene.as_mut() {
                 Some(timer) => timer.tick().await,
@@ -173,19 +190,30 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within six refresh selections, even when Serene is always overdue.
+            // a turn within seven refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
                 let (next, ready) = match refresh {
-                    0 => (Next::Serene, serene_tick.as_mut().poll(context)),
-                    1 => (Next::QuestLog, quest_log_tick.as_mut().poll(context)),
-                    2 => (Next::Chat, chat_tick.as_mut().poll(context)),
-                    3 => (Next::Visibility, visibility_tick.as_mut().poll(context)),
-                    4 => (Next::Combat, combat_tick.as_mut().poll(context)),
-                    _ => (Next::Npc, npc_tick.as_mut().poll(context)),
+                    0 => (Next::Serene, serene_tick.as_mut().poll(context).is_ready()),
+                    1 => (
+                        Next::QuestLog,
+                        quest_log_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    2 => (Next::Chat, chat_tick.as_mut().poll(context).is_ready()),
+                    3 => (
+                        Next::Visibility,
+                        visibility_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
+                    5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
+                    _ => (
+                        Next::PartyIcons,
+                        party_icons_changed.as_mut().poll(context).is_ready()
+                            || party_icons_retry.as_mut().poll(context).is_ready(),
+                    ),
                 };
-                if ready.is_ready() {
+                if ready {
                     session.next_periodic_refresh = (refresh + 1) % PERIODIC_REFRESHES;
                     return std::task::Poll::Ready(next);
                 }
@@ -200,6 +228,7 @@ pub(super) async fn next_with_held<
             next,
             Next::Probe
                 | Next::ServerMessage
+                | Next::PartyIcons
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat

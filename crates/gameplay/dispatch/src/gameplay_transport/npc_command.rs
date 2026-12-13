@@ -53,6 +53,7 @@ mod endgame;
 mod fire_feathered;
 mod grizzly;
 mod grizzly_shop;
+mod guild_bank;
 mod healing;
 mod hero_of_bounac;
 #[path = "hireling_services.rs"]
@@ -125,6 +126,7 @@ struct SessionNpc {
     // D1103: confirmation and retained receipt intent use this existing session owner.
     vocation: Option<super::vocation_choice::NpcVocationConversation>,
     bank: Option<PendingBank>,
+    guild_bank: Option<guild_bank::Pending>,
     bank_amount: Option<bank_dialogue::AmountPrompt>,
     robbery: Option<crate::durability::world_event::bank_robbery::RecognizedBag>,
     #[cfg(test)]
@@ -271,6 +273,7 @@ impl NpcConversations {
             && let Some(state) = sessions.get_mut(&session)
         {
             state.bank = None;
+            state.guild_bank = None;
             state.bank_amount = None;
             state.exchange = None;
         }
@@ -1534,6 +1537,28 @@ pub(super) async fn npc_bank_talk(
     let (Some(fence), Some(reference)) = (command.item_fence, reference) else {
         return rejected();
     };
+    let guild_conversation = guild_bank::Conversation {
+        intent: &intent,
+        command: reference,
+        fence,
+        catalogue_revision,
+        conversation_generation,
+        npc_key: &npc_key,
+    };
+    if let Some(step) = guild_bank::prepare(admission, guild_conversation) {
+        return match step {
+            guild_bank::TalkStep::Reply(outcome) => outcome,
+            guild_bank::TalkStep::Confirm { amount, recipient } => {
+                if _trade_permit.is_none()
+                    || !admission.states.player_trades.physical_service(session)
+                {
+                    return rejected();
+                }
+                drop(runtime);
+                guild_bank::commit(admission, guild_conversation, amount, recipient).await
+            }
+        };
+    }
     let world_id = fence.runtime_scope.world_id();
     let Ok(world) = crate::domain::WorldId::from_bytes(*world_id.as_bytes()) else {
         return rejected();
@@ -1946,7 +1971,9 @@ async fn settle_bank_talk(
         )
         .await
     {
-        Ok(None) => original_npc.map(|_| NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+        Ok(None) => guild_bank::resume(admission, fence, reference, original_npc)
+            .await
+            .or_else(|| original_npc.map(|_| NpcTalkOutcome::only(NpcIntentDisposition::Rejected))),
         Ok(Some(completion)) => {
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {

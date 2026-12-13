@@ -85,6 +85,7 @@ struct PendingDelivery {
     proven_native: Option<ProvenNativeReply>,
     committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
+    bed_use: bool,
     buffered_guard: Option<BufferedGuard>,
     chat: bool,
     binding: RetainedCommand,
@@ -431,6 +432,59 @@ impl SessionCommands {
         let (rejected, payload) =
             ProvenNativeReply::ItemUse(disposition).payload(state.pending_delivery?.selected)?;
         state.complete_reconciled(command.command_id(), rejected, &payload)
+    }
+
+    /// Remember the family of the native operation before it can write a receipt.
+    pub(super) fn mark_bed_use(&self, command: crate::foundation::CommandRef) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command.command_id().get()
+        {
+            pending.bed_use = true;
+        }
+    }
+
+    /// A parked checkout reuses the admission of its original bed USE.
+    pub(super) fn bed_use_admitted(&self, admitted: &AdmittedSession, ordinal: u64) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&admitted.game_session_id)
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.active
+                            && state.pending_delivery.is_some_and(|pending| {
+                                pending.bed_use
+                                    && pending.command == ordinal
+                                    && pending.generation
+                                        == admitted.continuity.connection_generation
+                            })
+                    })
+                })
+        })
+    }
+
+    /// Recover the exact inactive reservation from the lost transport.
+    pub(super) fn pending_bed_use(
+        &self,
+        lost: &AdmittedSession,
+    ) -> Option<crate::foundation::CommandRef> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        let pending = state.pending_delivery?;
+        if state.active
+            || !pending.bed_use
+            || pending.generation != lost.continuity.connection_generation
+            || state.ingress.outstanding() != 1
+        {
+            return None;
+        }
+        Some(crate::foundation::CommandRef::new(
+            lost.game_session_id,
+            CommandId::new(pending.command).ok()?,
+        ))
     }
 
     /// A native USE without a gate message has a proven durable outcome. The
@@ -1103,6 +1157,7 @@ impl SessionCommandStream {
                     proven_native: None,
                     committed_receipt: None,
                     buffered_step: false,
+                    bed_use: false,
                     buffered_guard: None,
                     chat: false,
                     binding: binding(),

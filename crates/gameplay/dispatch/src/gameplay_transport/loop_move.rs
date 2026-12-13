@@ -1379,7 +1379,7 @@ pub(super) async fn move_loop_item(
     let probe = super::quest_collections::collect_probe(admission, &command);
     crate::durability::quest_state::collect_outcome::with_collect_probe(
         probe,
-        move_loop_item_with_receipt_owner(admission, actor, command, request, false, None),
+        move_loop_item_with_receipt_owner(admission, actor, command, request, false, None, None),
     )
     .await
     .0
@@ -1392,6 +1392,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+    equipped_slot: Option<u8>,
 ) -> LoopMoveResult {
     let probe = super::quest_collections::collect_probe(admission, &command);
     let (result, receipt_owner) =
@@ -1404,6 +1405,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 request,
                 house_capacity_v2,
                 binding,
+                equipped_slot,
             ),
         )
         .await;
@@ -1430,6 +1432,7 @@ async fn move_loop_item_with_receipt_owner(
     request: LoopMove,
     house_capacity_v2: bool,
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+    equipped_slot: Option<u8>,
 ) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     loop {
@@ -1441,6 +1444,7 @@ async fn move_loop_item_with_receipt_owner(
             request,
             house_capacity_v2,
             binding,
+            equipped_slot,
             &budget,
             &mut receipt_owner,
         ))
@@ -1481,21 +1485,16 @@ async fn move_loop_item_attempt(
     request: LoopMove,
     house_capacity_v2: bool,
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+    equipped_slot: Option<u8>,
     budget: &super::AdmissionRetryBudget<'_>,
     receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
-    let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
-        crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-        crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
-            return LoopMoveResult::HolderBusy(busy);
-        }
-        crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
-            crate::gameplay_transport::report_checkout_failure(&error);
-            return refused(LoopMoveRefusal::Stale);
-        }
+    let permit = match move_lane(admission, None).await {
+        Ok(permit) => permit,
+        Err(result) => return result,
     };
     if admission.source_boss_publishing(command.game_session_id) {
         return LoopMoveResult::Busy;
@@ -1522,7 +1521,21 @@ async fn move_loop_item_attempt(
         .is_ok();
     if named_house {
         *receipt_owner = LoopMoveReceiptOwner::House;
-        return house_container::move_item(
+        let permit = if equipped_slot == Some(10) {
+            drop(permit);
+            match move_lane(admission, equipped_slot).await {
+                Ok(permit) => permit,
+                Err(result) => return result,
+            }
+        } else {
+            permit
+        };
+        if equipped_slot.is_some()
+            && let Err(result) = checkpoint_drag_equipment(admission, actor, command, budget).await
+        {
+            return result;
+        }
+        let result = house_container::move_item(
             admission,
             actor,
             command,
@@ -1530,8 +1543,11 @@ async fn move_loop_item_attempt(
             &permit,
             house_capacity_v2,
             binding,
+            equipped_slot,
         )
         .await;
+        return finish_drag_equipment(admission, actor, command, budget, equipped_slot, result)
+            .await;
     }
     if let ItemKey::MapAdded(key) = request.item
         && admission
@@ -1679,6 +1695,7 @@ async fn move_loop_item_attempt(
     }
     let pickup = ground
         .as_ref()
+        .filter(|_| equipped_slot.is_none())
         .and_then(|ground| ground.ground_entry(&item))
         .map(|(pos, _)| (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)));
     let floor_only_corpse = ground.as_ref().is_some_and(|ground| {
@@ -1701,16 +1718,13 @@ async fn move_loop_item_attempt(
             if physical.movable == Known(true) && physical.pickupable == Known(false))
             })
     });
-    let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
-        let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
-            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
-            crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
-                return LoopMoveResult::HolderBusy(busy);
-            }
-            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                return refused(LoopMoveRefusal::Stale);
-            }
+    let mut permit = if equipped_slot.is_some()
+        || pickup.is_some()
+        || matches!(request.target, LoopTarget::Ground(_))
+    {
+        let permit = match move_lane(admission, equipped_slot).await {
+            Ok(permit) => permit,
+            Err(result) => return result,
         };
         let (runtime, states) = ground_teleport::move_guards(admission).await;
         if admission.source_boss_publishing(command.game_session_id)
@@ -1745,24 +1759,23 @@ async fn move_loop_item_attempt(
     let mut teleport_hops = None;
     // Terrain transforms share the lane. Resolve every destination mechanic
     // against the live map after reacquiring it.
-    let (mailbox, ring_target, seed_target, assembly_target) =
-        if let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
+    let (mailbox, ring_target, seed_target, assembly_target) = if equipped_slot.is_none()
+        && let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
             (request.target, index, admission.bundle_map(), &pins)
-            && let (Ok(x), Ok(y), Ok(floor)) = (
-                u16::try_from(to.x),
-                u16::try_from(to.y),
-                i8::try_from(to.floor),
-            )
-        {
-            (
-                super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
-                dreamer_ring::target(map, to, *digest, admission.reset_epoch),
-                seed_drop::target(map, to, *digest, admission.reset_epoch),
-                floor_assembly::target(map, to, *digest, admission.reset_epoch),
-            )
-        } else {
-            (None, None, None, None)
-        };
+        && let (Ok(x), Ok(y), Ok(floor)) = (
+            u16::try_from(to.x),
+            u16::try_from(to.y),
+            i8::try_from(to.floor),
+        ) {
+        (
+            super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
+            dreamer_ring::target(map, to, *digest, admission.reset_epoch),
+            seed_drop::target(map, to, *digest, admission.reset_epoch),
+            floor_assembly::target(map, to, *digest, admission.reset_epoch),
+        )
+    } else {
+        (None, None, None, None)
+    };
     let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
@@ -1914,7 +1927,7 @@ async fn move_loop_item_attempt(
         None
     };
     let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
-    let elemental_result = if teleport_hops.is_none() {
+    let elemental_result = if equipped_slot.is_none() && teleport_hops.is_none() {
         admission
             .commit_elemental_arrival(
                 &mut permit,
@@ -1978,8 +1991,57 @@ async fn move_loop_item_attempt(
         },
     };
     let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+    if equipped_slot.is_some()
+        && let Err(result) = checkpoint_drag_equipment(admission, actor, command, budget).await
+    {
+        ground_change.0 = None;
+        return result;
+    }
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
+        Ok(None) if let Some(from) = equipped_slot => {
+            let proof = match (teleport_hops.as_deref(), request.target, &pins) {
+                (Some(hops), LoopTarget::Ground(entry), Some((base, origin, frame, _))) => {
+                    Some(ground_teleport::GroundDropProof {
+                        actor,
+                        fence,
+                        origin: *origin,
+                        entry,
+                        hops: Some(hops),
+                        script: None,
+                        control_lost: None,
+                        corpse_source: None,
+                        bundle: base.digest(),
+                        frame: *frame,
+                    })
+                }
+                _ => None,
+            };
+            let current = proof.as_ref().map(|proof| move || proof.current(admission));
+            let hops: Vec<_> = teleport_hops
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .map(|at| ground_cell(at.x, at.y, at.floor))
+                .collect();
+            admission
+                .root
+                .commit_equipped_item_loop_move(
+                    &permit,
+                    admission.character,
+                    admission.holder,
+                    &fence,
+                    command_ref,
+                    &weights,
+                    loop_request,
+                    (from, request.slot),
+                    &hops,
+                    current.as_ref().map(|check| {
+                        check as &crate::durability::item_loop_move::GroundMoveCommitCheck<'_>
+                    }),
+                )
+                .await
+        }
         Ok(None) if assembly_target.is_some() => {
             let Some(target) = assembly_target else {
                 return refused(LoopMoveRefusal::Rejected);
@@ -2168,6 +2230,16 @@ async fn move_loop_item_attempt(
         ground_change.0 = None;
     }
     drop(ground_change);
+    let refresh_terrain = touches_ground && matches!(committed, Ok(Ok(_)));
+    let result = finish_drag_equipment(
+        admission,
+        actor,
+        command,
+        budget,
+        equipped_slot,
+        loop_move_commit_result(committed),
+    )
+    .await;
     drop(permit);
     // Only reconcile the projection after commit. If the holder budget expires,
     // keep the original command outstanding so replay reads the committed receipt.
@@ -2209,7 +2281,7 @@ async fn move_loop_item_attempt(
             return LoopMoveResult::Unknown;
         }
     }
-    if touches_ground && matches!(committed, Ok(Ok(_))) {
+    if refresh_terrain {
         admission.refresh_terrain_tools().await;
     }
     // ATTACK-2: a moved item may have been the swing weapon's container; the next swing reads
@@ -2220,7 +2292,181 @@ async fn move_loop_item_attempt(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
-    loop_move_commit_result(committed)
+    result
+}
+
+async fn move_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    equipped_slot: Option<u8>,
+) -> Result<crate::durability::spell_owner_commit::SpellLanePermit, LoopMoveResult> {
+    use super::CheckoutOutcome;
+    // EXTRA can qualify a death's talisman reward. Drain earlier kills before detach.
+    let lane = if equipped_slot == Some(10) {
+        admission.task_board_lane_after_kills().await
+    } else {
+        match admission.try_spell_lane_permit().await.checkout_outcome() {
+            CheckoutOutcome::Acquired(permit) => CheckoutOutcome::Acquired(Some(permit)),
+            CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+        }
+    };
+    match lane {
+        CheckoutOutcome::Acquired(Some(permit)) => Ok(permit),
+        CheckoutOutcome::Acquired(None) => Err(LoopMoveResult::Busy),
+        CheckoutOutcome::Busy(busy) => Err(LoopMoveResult::HolderBusy(busy)),
+        CheckoutOutcome::Failed(error) => {
+            super::report_checkout_failure(&error);
+            Err(LoopMoveResult::Refused(LoopMoveRefusal::Stale))
+        }
+    }
+}
+
+async fn checkpoint_drag_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<(), LoopMoveResult> {
+    run_drag_clock_step(budget, async || {
+        admission
+            .checkpoint_equipment_clock(actor, command.game_session_id, true)
+            .await
+    })
+    .await
+}
+
+async fn run_drag_clock_step(
+    budget: &super::AdmissionRetryBudget<'_>,
+    mut step: impl AsyncFnMut() -> Result<(), super::timed_item_clock::ClockCheckpointError>,
+) -> Result<(), LoopMoveResult> {
+    use super::{CheckoutOutcome, timed_item_clock::ClockCheckpointError};
+    loop {
+        match ClockCheckpointError::classify(step().await) {
+            CheckoutOutcome::Acquired(()) => return Ok(()),
+            CheckoutOutcome::Busy(busy) => {
+                if !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return Err(LoopMoveResult::HolderBusy(busy));
+                }
+            }
+            CheckoutOutcome::Failed(error) => {
+                let unknown = error.commit_unknown();
+                error.report();
+                return Err(if unknown {
+                    LoopMoveResult::Unknown
+                } else {
+                    LoopMoveResult::Refused(LoopMoveRefusal::Stale)
+                });
+            }
+        }
+    }
+}
+
+async fn mark_drag_equipment_pending(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+) {
+    admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .entry(command.game_session_id)
+        .or_default()
+        .equipment_move_refresh_pending = true;
+}
+
+async fn refresh_drag_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<(), LoopMoveResult> {
+    let Some(fence) = command.item_fence else {
+        return Err(LoopMoveResult::Refused(LoopMoveRefusal::Stale));
+    };
+    checkpoint_drag_equipment(admission, actor, command, budget).await?;
+    if matches!(
+        fence.runtime_scope,
+        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+    ) {
+        // The periodic checkpoint installs only part of the Channel's equipment projection.
+        let refreshed = run_drag_clock_step(budget, async || {
+            if admission
+                .refresh_clock_equipment_effects(actor, command.game_session_id, fence, false)
+                .await?
+            {
+                Ok(())
+            } else {
+                Err(super::timed_item_clock::ClockCheckpointError::rejected(
+                    "drag equipment effects",
+                ))
+            }
+        })
+        .await;
+        if refreshed.is_err() {
+            mark_drag_equipment_pending(admission, command).await;
+        }
+        return refreshed;
+    }
+    Ok(())
+}
+
+async fn finish_drag_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    budget: &super::AdmissionRetryBudget<'_>,
+    equipped_slot: Option<u8>,
+    result: LoopMoveResult,
+) -> LoopMoveResult {
+    if equipped_slot.is_none()
+        || !matches!(result, LoopMoveResult::Committed | LoopMoveResult::Unknown)
+    {
+        return result;
+    }
+    mark_drag_equipment_pending(admission, command).await;
+    if result == LoopMoveResult::Committed
+        && let Err(failure) = refresh_drag_equipment(admission, actor, command, budget).await
+    {
+        if let LoopMoveResult::HolderBusy(busy) = failure {
+            super::park_command(busy);
+        }
+        return LoopMoveResult::Unknown;
+    }
+    result
+}
+
+pub(super) async fn reconcile_drag_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> Result<bool, super::HolderBusy> {
+    if !admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .get(&command.game_session_id)
+        .is_some_and(|clock| clock.equipment_move_refresh_pending)
+    {
+        return Ok(true);
+    }
+    let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
+    let _permit = match move_lane(admission, None).await {
+        Ok(permit) => permit,
+        Err(LoopMoveResult::HolderBusy(busy)) => return Err(busy),
+        Err(_) => return Ok(false),
+    };
+    match refresh_drag_equipment(admission, actor, command, &budget).await {
+        Ok(()) => Ok(true),
+        Err(LoopMoveResult::HolderBusy(busy)) => Err(busy),
+        Err(_) => Ok(false),
+    }
 }
 
 fn loop_move_commit_result(

@@ -1,12 +1,9 @@
 //! Composition for MAIL_V1 through the same admitted command dispatch boundary.
 
-pub(super) mod royal_placements;
 #[path = "mail_text.rs"]
 mod text;
 #[cfg(test)]
 pub(super) use text::MAIL_TEXT_CHECKOUT_BARRIER;
-
-use royal_placements::ROYAL_MAILBOX_PLACEMENTS;
 
 use super::item_move::{LoopMoveRefusal, LoopMoveResult};
 use super::session_ingress::ItemMutationReceipt;
@@ -16,7 +13,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_durability::durability::mail::{
-    MailPostOutcome, MailPostRefusal, MailPostReplay, MailPostTarget, MailQuestRequirement,
+    MailPostOutcome, MailPostRefusal, MailPostReplay, MailPostTarget,
 };
 use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, decode_intent};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -160,7 +157,7 @@ pub(super) async fn execute(
     else {
         return Some(MailOutcome::Rejected);
     };
-    let Some(target) = mailbox_reach(owner, actor, admitted.game_session_id, placement_key).await
+    let Some(target) = mailbox_target(owner, actor, admitted.game_session_id, placement_key).await
     else {
         return Some(MailOutcome::Rejected);
     };
@@ -206,6 +203,29 @@ const MAILBOX_KEYS: [&str; 6] = [
     "oteryn:item.tibia.i23402",
 ];
 
+// Tibia Fandom /wiki/Mailbox, Royal Mailboxes (locked). The World placement
+// regions identify the mailbox tiles at the listed pins and landmarks.
+// Ordinary boxes share the same appearances, so access is a placement property.
+const ROYAL_MAILBOX_TILES: [(u16, u16, i8); 17] = [
+    (31921, 32651, -8),  // Talahu teleportation hub
+    (32008, 32862, -5),  // Nargor
+    (32386, 32950, -7),  // Laguna Islands
+    (32423, 32095, -15), // Mintwallin
+    (32448, 31964, -10), // Kazordoon Mine Hub
+    (32454, 31975, -10), // Kazordoon Mine Hub
+    (32459, 31964, -10), // Kazordoon Mine Hub
+    (32524, 32025, -13), // Robson's Isle
+    (32535, 31969, -7),  // Kazordoon surface
+    (32615, 31434, -7),  // Mistrock
+    (32970, 31778, -7),  // Orc Fortress
+    (32995, 32446, -7),  // Drefia north beach
+    (33075, 31212, -7),  // Razachai magistracy
+    (33083, 32184, -8),  // Shadowthorn, north of the floor descent
+    (33200, 31064, -9),  // Zao Rebel Camp
+    (33271, 31656, -8),  // Cyclopolis
+    (33307, 32292, -7),  // Minotaur Pyramid
+];
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static MAILBOX_MOVE_RESPONSE_WITHHELD: std::cell::Cell<bool>;
@@ -226,7 +246,7 @@ pub(super) async fn post_moved(
         command,
         ItemMutationReceipt::MailboxPost {
             item,
-            mailbox: target_key(mailbox),
+            mailbox: mailbox.placement_key(),
         },
     );
     let post = owner.root.post_admitted_mail_with_target(
@@ -263,19 +283,11 @@ pub(super) async fn post_moved(
     }
 }
 
-fn target_key(target: MailPostTarget) -> u64 {
-    match target {
-        MailPostTarget::Reachable(key)
-        | MailPostTarget::QuestRestricted(key, _)
-        | MailPostTarget::ReplayOnly(key) => key,
-    }
-}
-
 /// The posted-to map entry must be an unhidden authored mailbox next to the living actor, on
 /// its floor: the reach every other map destination of an item move has (`loop_move` in_reach).
 /// Canary posts on any move into a mailbox (`mailbox.cpp:18`), so its throw range of 15 and line
 /// of sight (`game.cpp:2221`) would also admit a farther mailbox; Oteryn keeps its move reach.
-async fn mailbox_reach(
+async fn mailbox_target(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -294,59 +306,55 @@ async fn mailbox_reach(
         owner.movement_cells(),
         actor,
     )?;
-    let reachable = i64::from(at.at.floor) == i64::from(pos.floor)
+    if i64::from(at.at.floor) == i64::from(pos.floor)
         && (i64::from(at.at.x) - i64::from(pos.x)).abs() <= 1
-        && (i64::from(at.at.y) - i64::from(pos.y)).abs() <= 1;
-    if reachable
-        && let Some((_, definition)) =
-            mailboxes(at.map, index, pos).find(|(entry, _)| *entry == ordinal)
+        && (i64::from(at.at.y) - i64::from(pos.y)).abs() <= 1
+        && mailbox_ordinals(at.map, index, pos).contains(&ordinal)
     {
-        return Some(mailbox_target(placement_key, definition));
+        Some(reachable_mailbox(pos, placement_key))
+    } else {
+        Some(MailPostTarget::ReplayOnly(placement_key))
     }
-    Some(MailPostTarget::ReplayOnly(placement_key))
 }
 
-pub(super) const ARCHPOSTMAN: MailQuestRequirement = MailQuestRequirement {
-    quest: "oteryn:quest.the_postman_missions_quest",
-    track: "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
-    minimum: 5,
-};
-
-fn mailbox_target(key: u64, definition: &str) -> MailPostTarget {
-    if let Some((pos, ordinal)) = crate::map::view::placement_of(key)
-        && ROYAL_MAILBOX_PLACEMENTS.contains(&(pos.x, pos.y, pos.floor, ordinal, definition))
-    {
-        return MailPostTarget::QuestRestricted(key, ARCHPOSTMAN);
+fn reachable_mailbox(pos: TilePos, key: u64) -> MailPostTarget {
+    if ROYAL_MAILBOX_TILES.contains(&(pos.x, pos.y, pos.floor)) {
+        MailPostTarget::Royal(key)
+    } else {
+        MailPostTarget::Reachable(key)
     }
-    MailPostTarget::Reachable(key)
 }
 
-/// The placement key of the mailbox a move onto `pos` posts into: the topmost unhidden one,
+/// The mailbox a move onto `pos` posts into: the topmost unhidden one,
 /// as Canary `Tile::getMailbox` (`tile.cpp:298`) takes the last mailbox of the tile.
 pub(super) fn mailbox_at(
     map: &crate::map::boot::BundleMap,
     index: &ItemDefinitionIndex,
     pos: TilePos,
 ) -> Option<MailPostTarget> {
-    let (ordinal, definition) = mailboxes(map, index, pos).last()?;
+    let ordinal = mailbox_ordinals(map, index, pos).pop()?;
     let key = crate::map::view::placement_key(pos, ordinal)?;
-    Some(mailbox_target(key, definition))
+    Some(reachable_mailbox(pos, key))
 }
 
-/// Unhidden top-level mailbox ordinals and their admitted definitions, in stack order.
-fn mailboxes<'a>(
-    map: &'a crate::map::boot::BundleMap,
-    index: &'a ItemDefinitionIndex,
+/// The ordinals of `pos`'s unhidden top-level base entries whose admitted definition is a
+/// mailbox, ascending.
+fn mailbox_ordinals(
+    map: &crate::map::boot::BundleMap,
+    index: &ItemDefinitionIndex,
     pos: TilePos,
-) -> impl Iterator<Item = (u8, &'a str)> {
+) -> Vec<u8> {
     use crate::map::view::MapFacts;
-    let tile = map.overlay.base().tile(pos.x, pos.y, pos.floor);
+    let Some(tile) = map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
+        return Vec::new();
+    };
     let overlay = map.overlay.tile(pos);
-    tile.into_iter()
-        .flat_map(|tile| tile.ids().iter().zip(tile.depths()))
+    tile.ids()
+        .iter()
+        .zip(tile.depths())
         .filter(|(_, depth)| **depth == 0)
         .enumerate()
-        .filter_map(move |(ordinal, (id, _))| {
+        .filter_map(|(ordinal, (id, _))| {
             let ordinal = u8::try_from(ordinal).ok()?;
             if overlay
                 .as_ref()
@@ -359,11 +367,12 @@ fn mailboxes<'a>(
             else {
                 return None;
             };
-            let (definition, _) = index.definition_at(reference)?;
+            let definition = super::item_look::typed_definition(index, reference)?;
             MAILBOX_KEYS
-                .contains(&definition)
-                .then_some((ordinal, definition))
+                .contains(&definition.production_key.as_str())
+                .then_some(ordinal)
         })
+        .collect()
 }
 
 /// The transport owns decoding only. The implementation owns handle reach,
@@ -393,7 +402,7 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
             MailPostRefusal::RecipientInboxFull => MailOutcome::RecipientInboxFull,
             MailPostRefusal::Exhausted => MailOutcome::Exhausted,
             MailPostRefusal::MailboxOutOfReach
-            | MailPostRefusal::MailboxQuestRequired
+            | MailPostRefusal::PostmanRequired
             | MailPostRefusal::ReplayConflict => MailOutcome::Rejected,
         },
     }
@@ -403,60 +412,6 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::mail::{MailWireError, encode_intent};
-
-    #[test]
-    fn royal_mailbox_rule_is_placement_specific() -> Result<(), &'static str> {
-        let (x, y, floor, ordinal, definition) = ROYAL_MAILBOX_PLACEMENTS[0];
-        let pos = TilePos { x, y, floor };
-        let key = crate::map::view::placement_key(pos, ordinal).ok_or("placement")?;
-        let neighbor = crate::map::view::placement_key(TilePos { x: x - 1, ..pos }, ordinal)
-            .ok_or("neighbor")?;
-        let other_entry = crate::map::view::placement_key(pos, ordinal + 1).ok_or("other entry")?;
-        assert_eq!(
-            mailbox_target(key, definition),
-            MailPostTarget::QuestRestricted(key, ARCHPOSTMAN)
-        );
-        assert_eq!(
-            mailbox_target(neighbor, definition),
-            MailPostTarget::Reachable(neighbor)
-        );
-        assert_eq!(
-            mailbox_target(other_entry, definition),
-            MailPostTarget::Reachable(other_entry)
-        );
-        assert_eq!(
-            mailbox_target(key, "oteryn:item.tibia.i23400"),
-            MailPostTarget::Reachable(key)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn royal_mailbox_rule_matches_kevin_promotion() -> Result<(), Box<dyn std::error::Error>> {
-        let program: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../content/dialogues/quest-rules-supplemental/postman.json"
-        ))?;
-        let promotion = program["rules"]
-            .as_array()
-            .ok_or("postman rules")?
-            .iter()
-            .find(|rule| rule["key"] == "oteryn:quest-npc/postman/kevin/rank_5")
-            .ok_or("Archpostman promotion")?;
-        assert_eq!(promotion["quest"], ARCHPOSTMAN.quest);
-        assert_eq!(promotion["completes"], true);
-        assert!(
-            promotion["effects"]
-                .as_array()
-                .ok_or("promotion effects")?
-                .iter()
-                .any(|effect| {
-                    effect["kind"] == "set"
-                        && effect["track"] == ARCHPOSTMAN.track
-                        && effect["value"] == ARCHPOSTMAN.minimum
-                })
-        );
-        Ok(())
-    }
 
     struct Owner(Vec<String>);
     impl MailCommandOwner for Owner {
@@ -487,10 +442,6 @@ mod tests {
         for (outcome, expected) in [
             (MailPostOutcome::Posted, MailOutcome::Posted),
             (MailPostOutcome::AlreadyPosted, MailOutcome::Posted),
-            (
-                MailPostOutcome::Refused(MailPostRefusal::MailboxQuestRequired),
-                MailOutcome::Rejected,
-            ),
             (
                 MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient),
                 MailOutcome::UnknownRecipient,

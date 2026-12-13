@@ -74,7 +74,6 @@
 //! [`GrantNotice::Unknown`], never truncated. `AlreadyHeld`, `Retired` and a
 //! replayed CommandRef return [`GrantNotice::None`].
 
-use crate::durability::db::commit_semantic_read;
 use super::account_achievement::{
     AchievementCatalogueLookup, AchievementGrantError, AchievementGrantOutcome,
     AchievementGrantRequest, AchievementSourceEvent, FencedGrantingCharacter,
@@ -109,6 +108,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_quests::quest::{QUESTSTATE0_RL_07, valid_quest_key};
 use sha2::{Digest, Sha256};
@@ -118,12 +118,11 @@ mod additional;
 mod arena;
 mod backpack_outputs;
 pub mod boss_reward;
+mod cake;
 mod charges;
 mod claimed;
-mod cake;
 mod contents;
 pub mod corpse_use;
-mod whisper_moss;
 pub mod falcon;
 pub(in crate::durability) mod fathers_burden;
 mod fluid;
@@ -131,10 +130,11 @@ mod grizzly;
 mod monk;
 pub(crate) mod quest;
 mod quest_actor_conditions;
-mod quest_participants;
-pub mod quest_creature;
 mod quest_corpse;
+pub mod quest_creature;
+mod quest_participants;
 pub mod quest_peer;
+mod whisper_moss;
 pub use quest::{QuestCarriedUse, QuestRewardAdmission, QuestRewardFeePayment};
 pub use quest_actor_conditions::QuestActorConditionProof;
 mod santa;
@@ -591,21 +591,25 @@ impl DurabilityRoot {
                     let stored_row = load_reservation(&mut tx, request.command).await?;
                     let mut request = request;
                     if whisper_moss::is_original(&request) {
-                        let stored = stored_row.as_ref()
+                        let stored = stored_row
+                            .as_ref()
                             .map(|row| row.try_get::<String, _>("claim_production_key"))
                             .transpose()?;
-                        if let Some(key) = whisper_moss::resolve(&mut tx, fence.character_id, stored).await? {
+                        if let Some(key) =
+                            whisper_moss::resolve(&mut tx, fence.character_id, stored).await?
+                        {
                             request.claim.production_key = key;
                         }
                     }
-                    let intent_binding = if whisper_moss::is_replacement(&request.claim.production_key) {
-                        match intent_binding(&request, fence.character_id) {
-                            Ok(binding) => binding,
-                            Err(error) => return Ok(Err(error)),
-                        }
-                    } else {
-                        original_binding
-                    };
+                    let intent_binding =
+                        if whisper_moss::is_replacement(&request.claim.production_key) {
+                            match intent_binding(&request, fence.character_id) {
+                                Ok(binding) => binding,
+                                Err(error) => return Ok(Err(error)),
+                            }
+                        } else {
+                            original_binding
+                        };
                     if let Some(row) = stored_row {
                         let stored: Vec<u8> = row.try_get("intent_binding")?;
                         if stored != intent_binding {
@@ -819,7 +823,6 @@ impl DurabilityRoot {
         )
         .await
     }
-
 }
 
 async fn reward_claim_pass_with<T, F: std::future::Future<Output = ()>>(
@@ -827,32 +830,33 @@ async fn reward_claim_pass_with<T, F: std::future::Future<Output = ()>>(
     mut issue: impl FnMut() -> std::result::Result<T, DurabilityError>,
     mut wait: impl FnMut(tokio::time::Instant, tokio::time::Instant) -> F,
 ) -> std::result::Result<T, DurabilityError> {
-        loop {
-            let result = issue();
-            let Some(deadline) = retry_until else {
-                return result;
-            };
-            if !result.as_ref().is_err_and(|error| error.is_holder_unavailable())
-                || tokio::time::Instant::now() >= deadline
-                || super::db::holder_wait_forbidden()
-            {
-                return result;
-            }
-            let now = tokio::time::Instant::now();
-            let latest = (now + std::time::Duration::from_millis(250)).min(deadline);
-            wait(
-                (now + std::time::Duration::from_millis(50)).min(latest),
-                latest,
-            )
-            .await;
-            if tokio::time::Instant::now() >= deadline {
-                return result;
-            }
+    loop {
+        let result = issue();
+        let Some(deadline) = retry_until else {
+            return result;
+        };
+        if !result
+            .as_ref()
+            .is_err_and(|error| error.is_holder_unavailable())
+            || tokio::time::Instant::now() >= deadline
+            || super::db::holder_wait_forbidden()
+        {
+            return result;
         }
+        let now = tokio::time::Instant::now();
+        let latest = (now + std::time::Duration::from_millis(250)).min(deadline);
+        wait(
+            (now + std::time::Duration::from_millis(50)).min(latest),
+            latest,
+        )
+        .await;
+        if tokio::time::Instant::now() >= deadline {
+            return result;
+        }
+    }
 }
 
 impl DurabilityRoot {
-
     /// [`Self::commit_reward_claim_mint`], with the notice of the grant this
     /// commit made. `catalogue_len` is the size of the loaded Achievement
     /// catalogue, which bounds the account's fact keys; `None` reads nothing
@@ -1088,7 +1092,9 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         // The unknown COMMIT can retire the only holder before recovery starts.
         self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1114,14 +1120,36 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         candidate: &mut RewardClaimMintCandidate,
     ) -> Result<Option<CommittedRewardClaimMint>> {
+        self.reconcile_reward_claim_mint_with_deadline(authority, candidate, None)
+            .await
+    }
+
+    /// Qualification recovery can wait for the holder without repeating the work-unit charge.
+    pub async fn reconcile_reward_claim_mint_waiting(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        candidate: &mut RewardClaimMintCandidate,
+        deadline: tokio::time::Instant,
+    ) -> Result<Option<CommittedRewardClaimMint>> {
+        self.reconcile_reward_claim_mint_with_deadline(authority, candidate, Some(deadline))
+            .await
+    }
+
+    async fn reconcile_reward_claim_mint_with_deadline(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        candidate: &mut RewardClaimMintCandidate,
+        deadline: Option<tokio::time::Instant>,
+    ) -> Result<Option<CommittedRewardClaimMint>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
-        self.charge_reward_claim_mint_work_unit(recovery.clone(), candidate, None)
+        self.charge_reward_claim_mint_work_unit(recovery.clone(), candidate, deadline)
             .await?;
         let command = candidate.request.command;
         let binding = candidate.intent_binding;
-        self.try_issue_semantic_pass()?
+        self.reward_claim_pass(deadline)
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1208,7 +1236,9 @@ async fn admit(
     if whisper_moss::is_replacement(&request.claim.production_key)
         && !whisper_moss::permits(tx, fence.character_id, &reservation.world_id, request).await?
     {
-        return Ok(Err(RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed)));
+        return Ok(Err(RewardClaimMintError::Refused(
+            RewardClaimRefusal::AlreadyClaimed,
+        )));
     }
     // A once marker predating the cooldown policy derives its first window
     // from the original mint time. Subsequent claims use the stored deadline.
@@ -2238,19 +2268,19 @@ mod tests {
             key(Some(0)),
             RewardClaimMintRequest {
                 backpack_outputs: false,
-            additional_items: Vec::new(),
+                additional_items: Vec::new(),
                 quantity: 2,
                 ..key(Some(10))
             },
             RewardClaimMintRequest {
                 backpack_outputs: false,
-            additional_items: Vec::new(),
+                additional_items: Vec::new(),
                 item: facts("fixture:b3.coin", COIN),
                 ..key(Some(10))
             },
             RewardClaimMintRequest {
                 backpack_outputs: false,
-            additional_items: Vec::new(),
+                additional_items: Vec::new(),
                 item: backpack_facts(8),
                 ..key(Some(10))
             },

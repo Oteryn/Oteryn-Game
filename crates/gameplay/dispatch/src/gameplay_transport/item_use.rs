@@ -1,7 +1,7 @@
 //! ITEM-USE-1c (ITEM-USE-0 §5, §6): the Channel owner's use of food and potions from the main
-//! backpack tree. PREPARE checks the requirements, the gate (one use in flight, `ITEMUSE0-RL-01`, the
-//! cooldowns) and `FULL` in the owner lane and starts the cooldown; then the one-item DUR-03
-//! transaction commits, and only a known commit applies the effect.
+//! backpack tree or from equipment through a definition hotkey. PREPARE checks the requirements,
+//! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
+//! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
@@ -41,8 +41,7 @@ use crate::content::{
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::consume_transform::ConsumeTransformFences;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::BackpackEntry;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::{BackpackEntry, CurrentCharacterItemFence, InventoryItem};
 use crate::durability::item_use::fluid::{
     ItemFluidChange, ItemFluidOutcome, ItemFluidRequest, ItemFluidSplash,
 };
@@ -450,7 +449,7 @@ pub(super) enum ConsumableReceipt {
     Fluid(ItemFluidRequest, Option<DrinkEffect>),
     WealthDuplex(ItemUseRequest),
     KooldownAid,
-    ItemUse(ItemUseRequest, Option<Effect>),
+    ItemUse(ItemUseRequest, Option<Effect>, bool),
     ConditionPotion,
     RottenEssence(
         crate::durability::character_progression::CurrentCharacterGameplayFence,
@@ -575,7 +574,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let _condition_permit = if matches!(
             receipt,
-            ConsumableReceipt::ConditionPotion | ConsumableReceipt::ItemUse(_, Some(_))
+            ConsumableReceipt::ConditionPotion | ConsumableReceipt::ItemUse(_, Some(_), _)
         ) {
             Some(self.optional_spell_lane_permit().await?)
         } else {
@@ -590,9 +589,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                     || input.already_held()
             }
-            ConsumableReceipt::ItemUse(request, _) => self
+            ConsumableReceipt::ItemUse(request, _, equipped) => self
                 .root
-                .read_item_use_receipt(self.character, fence, request.clone())
+                .read_item_use_receipt_from(self.character, fence, request.clone(), *equipped)
                 .await
                 .ok()?,
             ConsumableReceipt::ConditionPotion => self
@@ -657,7 +656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .gate(&runtime, actor, command.game_session_id)
         {
             match receipt {
-                ConsumableReceipt::ItemUse(request, _) => {
+                ConsumableReceipt::ItemUse(request, _, _) => {
                     gate.settle_consumable(
                         command.command_id,
                         disposition,
@@ -1054,8 +1053,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::command_write::record_read_failed();
                 UseDisposition::Rejected
             })?;
-        let source = match source {
-            UseSource::Handle(ItemKey::Instance(id)) => id,
+        let (source, equipped) = match source {
+            UseSource::Handle(ItemKey::Instance(id)) => (id, false),
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),
             UseSource::Definition(wanted) => {
                 let runtime = self.runtime.lock().await;
@@ -1076,7 +1075,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     revision_ref: revision.to_owned(),
                 };
                 inventory
-                    .first_unreserved(&definition, &gate.unspendable)
+                    .first_use_source(&definition, &gate.unspendable)
+                    .map(|(item, equipped)| (item.item_instance_id, equipped))
                     .map_err(|refusal| match refusal {
                         HotkeyRefusal::NothingFound | HotkeyRefusal::EquipmentSource => {
                             UseDisposition::NothingToUse
@@ -1089,6 +1089,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(UseDisposition::Rejected);
         }
         if let Some(mut request) = crystal_request {
+            if equipped {
+                return Err(UseDisposition::NothingToUse);
+            }
             request.source = source;
             self.mark_use_receipt(
                 command,
@@ -1117,26 +1120,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.record_crystal_outcome(command, disposition);
             return Ok(disposition);
         }
-        let backpack = inventory
+        let entry = inventory
             .backpack
-            .as_ref()
-            .ok_or(UseDisposition::StaleState)?;
-        let entry = backpack
-            .entries
             .iter()
+            .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find(|entry| entry.item.item_instance_id == source)
-            .ok_or(UseDisposition::StaleState)?;
-        if entry.item.definition.production_key
+            .find(|entry| entry.item.item_instance_id == source);
+        let item = if equipped {
+            inventory
+                .equipment
+                .iter()
+                .find(|item| item.item_instance_id == source)
+        } else {
+            entry.map(|entry| &entry.item)
+        }
+        .ok_or(UseDisposition::StaleState)?;
+        if item.definition.production_key
             == crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY
         {
+            let entry = entry.ok_or(UseDisposition::NothingToUse)?;
             return self
                 .use_temple_scroll(actor, command, fence, &inventory, entry)
                 .await;
         }
         if let Some(rule) = super::quest_callbacks::temporary_portal::CARRIED_PORTALS
             .iter()
-            .find(|rule| rule.item == entry.item.definition.production_key)
+            .find(|rule| rule.item == item.definition.production_key)
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -1168,7 +1177,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| UseDisposition::Rejected)?;
             let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)
                 .ok_or(UseDisposition::Rejected)?;
-            let definition = &entry.item.definition;
+            let definition = &item.definition;
             if index
                 .definition_ref(
                     &definition.family,
@@ -1198,10 +1207,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(disposition);
         }
-        let record = record(native, &entry.item.definition);
+        let record = record(native, &item.definition);
         if let Some(potion) =
             oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(
-                &entry.item.definition.production_key,
+                &item.definition.production_key,
             )
         {
             let result = self
@@ -1212,7 +1221,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     native,
                     &inventory,
-                    entry,
+                    item,
+                    equipped,
                     record.ok_or(UseDisposition::NothingToUse)?,
                     potion,
                 )
@@ -1225,9 +1235,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
         {
+            if equipped {
+                return Err(UseDisposition::NothingToUse);
+            }
             let change = ItemFluidChange {
                 item_instance_id: source,
-                definition: entry.item.definition.clone(),
+                definition: item.definition.clone(),
                 fluid_before: inventory.fluids.get(&source).copied().unwrap_or(0),
                 fluid_after: 0,
             };
@@ -1235,14 +1248,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (kind, effect, flask) = match record.map(|record| &record.semantics.consumption) {
             _ if promotion_scroll::points(
-                &entry.item.definition.family,
-                &entry.item.definition.production_key,
+                &item.definition.family,
+                &item.definition.production_key,
             )
             .is_some() =>
             {
                 (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
             }
-            _ if entry.item.definition.production_key
+            _ if item.definition.production_key
                 == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
             {
                 (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
@@ -1256,13 +1269,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
                 }
                 ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
-                    let flask = flask_plan(native, &inventory, entry, &potion.empty_flask)?;
+                    let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
                     let effect = Some(Effect::Potion(potion.restores.clone()));
                     (ItemUseKind::Potion, effect, flask)
                 }
                 _ => return Err(UseDisposition::NothingToUse),
             },
         };
+        if equipped && !matches!(kind, ItemUseKind::Food | ItemUseKind::Potion) {
+            return Err(UseDisposition::NothingToUse);
+        }
         let reserved: Vec<[u8; 16]> = std::iter::once(source)
             .chain(match &flask {
                 ItemUseFlaskPlan::Stack {
@@ -1290,8 +1306,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             occurred_at_unix_ms,
             server_build_id: SERVER_BUILD_ID.to_owned(),
             source_item_instance_id: source,
-            source_definition: entry.item.definition.clone(),
-            source_quantity_before: entry.item.quantity,
+            source_definition: item.definition.clone(),
+            source_quantity_before: item.quantity,
             flask,
         };
         // PREPARE (§5): requirements before any reservation, then FULL, then the cooldown.
@@ -1343,7 +1359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.retain_consumable(
                 command,
                 fence,
-                ConsumableReceipt::ItemUse(request.clone(), effect.clone()),
+                ConsumableReceipt::ItemUse(request.clone(), effect.clone(), equipped),
             );
         }
         let reconcile_wire = wire.clone();
@@ -1407,7 +1423,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
             self.root
-                .commit_item_use_with_wire(self.character, self.holder, fence, request, wire)
+                .commit_item_use_from(self.character, self.holder, fence, request, wire, equipped)
                 .await
                 .map(|outcome| {
                     (
@@ -2260,7 +2276,7 @@ fn production_ref(record: &ItemProfileRecord) -> TypedDefinitionRef {
 fn flask_plan(
     native: &NativeGameplayState,
     inventory: &ItemUseInventory,
-    source: &BackpackEntry,
+    source: &InventoryItem,
     flask: &ReferenceItemField<ReferenceItemTarget>,
 ) -> Result<ItemUseFlaskPlan, UseDisposition> {
     let target = match flask {
@@ -2273,7 +2289,7 @@ fn flask_plan(
         .map(|policy| production_ref(policy.record()))
         .ok_or(UseDisposition::NothingToUse)?;
     inventory
-        .plan_flask(source, definition, || crate::operator_files::uuid_v7().ok())
+        .plan_flask_for_item(source, definition, || crate::operator_files::uuid_v7().ok())
         .map_err(|_| UseDisposition::Rejected)
 }
 

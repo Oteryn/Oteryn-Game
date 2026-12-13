@@ -2253,6 +2253,9 @@ def _outputs(
     itemcap_portable_profiles.admit(
         root, generated, item_path, provider_order, spell_import.canonical_bytes
     )
+    import guild_bank_receipt_profiles
+
+    guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates

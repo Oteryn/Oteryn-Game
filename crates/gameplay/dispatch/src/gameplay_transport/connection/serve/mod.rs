@@ -24,6 +24,10 @@ mod idle;
 mod inbound;
 pub(in crate::gameplay_transport::connection) mod integrity;
 mod inventory_capacity;
+#[cfg(test)]
+mod inventory_capacity_tests;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use inventory_capacity_tests::regression_grizzly_step_capacity;
 mod party_membership;
 mod party_skull;
 mod player_trade;
@@ -242,6 +246,8 @@ struct ServeState {
     stash_container_pending: Option<routing::stash_container::Pending>,
     stash_revision: u64,
     party_icons: Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+    party_icon_updates: Option<tokio::sync::watch::Receiver<()>>,
+    party_icons_retry_at: Option<tokio::time::Instant>,
     /// GUILD-EMBLEM-1: the emblems last sent on this connection under capability 509.
     guild_emblems: Vec<oteryn_protocol_oteryn::guild_emblem::GuildEmblem>,
     /// INVCAP-1: the capacity last sent on this connection under capability 508.
@@ -447,6 +453,22 @@ async fn write_join_snapshot<S: AsyncWrite + Unpin>(
             crate::gameplay_transport::tcp_tls::record_write_timeout(),
         ))
     };
+    if let Some(acceptance) = fresh_acceptance_frame() {
+        let result = super::join_leaf_wait(
+            stall_bound,
+            fence.publish(write_frame_with_progress(stream, &acceptance, started)),
+        )
+        .await;
+        if *started {
+            take_fresh_acceptance();
+        }
+        match result {
+            Some(Some(Ok(()))) => (),
+            Some(Some(Err(error))) => return Some(Err(error)),
+            Some(None) => return None,
+            None => return timed_out(),
+        }
+    }
     // Decision A: each frame is one peer-write leaf with its own stall bound, taken
     // again per frame; the timer stays outside the generation fence. The last frame
     // records publication in the same fenced future, so no pause can land between.
@@ -549,6 +571,16 @@ where
         if !authority.remember_activity_connection(admitted) {
             return ServeEnd::Disconnected.finish(admitted);
         }
+        if admitted.runtime_actor.is_some()
+            && matches!(
+                admitted.first_entry,
+                FirstEntryOutcome::Positioned
+                    | FirstEntryOutcome::Reconciled
+                    | FirstEntryOutcome::AwaitingSpellRepair
+            )
+        {
+            Box::pin(authority.await_admitted_premium(admitted)).await;
+        }
         let Some(callbacks_ready) = join_stage(
             join_deadline,
             Box::pin(authority.prepare_quest_callback_resume(&mut admitted)),
@@ -565,6 +597,22 @@ where
             };
         }
         let mut repaired_io = if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
+            && admitted.runtime_actor.is_some()
+            && fresh_acceptance_pending()
+        {
+            if super::bounded_leaf_wait(
+                join_deadline,
+                policy.interval.saturating_mul(policy.missed_limit),
+                Box::pin(authority.repair_pending_spells(admitted)),
+            )
+            .await
+                != Some(true)
+            {
+                return ServeEnd::Disconnected.finish(admitted);
+            }
+            admitted.first_entry = FirstEntryOutcome::Reconciled;
+            None
+        } else if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
             && admitted.runtime_actor.is_some()
         {
             match Box::pin(spell_repair::wait(
@@ -622,7 +670,7 @@ where
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
-            record_join_progress("held_unplayable", admitted.first_entry);
+            setup::record_unplayable(admitted);
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
