@@ -265,6 +265,8 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
@@ -1347,6 +1349,7 @@ mod tests {
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!(
