@@ -1,5 +1,5 @@
-//! Durable consumption of one unit of a stack in the carried backpack tree (BAGS-USE-1, migration
-//! 0083; decision `ITEM-USE-0` §4-§5, DUR-03 item-use amendment).
+//! Durable consumption of one unit of a carried stack (BAGS-USE-1, migration 0083; decision
+//! `ITEM-USE-0` §4-§5, DUR-03 item-use amendment). Migration 3770 admits equipped food and potions.
 //!
 //! [`DurabilityRoot::commit_item_use`] is one item-only one-item transaction under the holder's
 //! current item fence (composition rule 2: recovery fence, admission relation locks, the
@@ -12,9 +12,8 @@
 //! and for a potion the flask output (a compatible stack `E` and its quantity, or a fresh item
 //! `F` with its identity and ordinal, or the missing flask). This writer checks only those same
 //! rows and answers [`ItemUseError::StaleState`] when any of them moved; it never searches
-//! again. Nothing is minted: the unit leaves `S` and a flask unit is added elsewhere in the same
-//! backpack. The record, the item changes, the entry changes and the one audit event (type 2,
-//! `item_use`) commit together; the database guards of 0083 admit each change only with them.
+//! again. The unit leaves `S` and any flask is returned to the main backpack. The receipt,
+//! item and custody changes, and audit event (type 2, `item_use`) commit together.
 
 use super::account_achievement::add_progress;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
@@ -341,6 +340,10 @@ impl ItemUseRequest {
 
     /// SHA-256 over the semantic request: a changed request for the same CommandRef conflicts.
     pub(super) fn binding(&self) -> [u8; 32] {
+        self.binding_for(false)
+    }
+
+    fn binding_for(&self, equipped: bool) -> [u8; 32] {
         fn text(hasher: &mut Sha256, value: &str) {
             hasher.update((value.len() as u64).to_be_bytes());
             hasher.update(value.as_bytes());
@@ -405,6 +408,9 @@ impl ItemUseRequest {
                 hasher.update(placement_ordinal.to_be_bytes());
             }
         }
+        if equipped {
+            hasher.update(b"equipment");
+        }
         hasher.finalize().into()
     }
 
@@ -439,6 +445,7 @@ fn shape_from_code(code: i16) -> std::result::Result<ItemUseShape, DurabilityErr
 
 enum ItemUseContext<'a> {
     Plain,
+    Equipped,
     Weighted(&'a dyn super::item_loop_move::ItemLoopContent),
     Wire(Vec<u8>),
 }
@@ -451,11 +458,26 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
     ) -> Result<bool> {
+        self.read_item_use_receipt_from(authority, fence, request, false)
+            .await
+    }
+
+    pub async fn read_item_use_receipt_from(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+        equipped: bool,
+    ) -> Result<bool> {
         request.validate()?;
         read_fenced_use(self, authority, None, fence, move |connection| {
             Box::pin(async move {
-                Ok(tibiadrome::replay(connection, &fence, &request).await?.is_some()
-                    || replay(connection, &fence, &request).await?.is_some())
+                Ok(tibiadrome::replay(connection, &fence, &request, equipped)
+                    .await?
+                    .is_some()
+                    || replay_from(connection, &fence, &request, equipped)
+                        .await?
+                        .is_some())
             })
         })
         .await
@@ -483,6 +505,20 @@ impl DurabilityRoot {
         request: ItemUseRequest,
         wire: Vec<u8>,
     ) -> Result<ItemUseOutcome> {
+        self.commit_item_use_from(authority, node, fence, request, wire, false)
+            .await
+    }
+
+    /// Commit the exact item from its selected carried custody.
+    pub async fn commit_item_use_from(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+        wire: Vec<u8>,
+        equipped: bool,
+    ) -> Result<ItemUseOutcome> {
         if matches!(
             request.kind,
             ItemUseKind::PickRefine { .. }
@@ -503,12 +539,15 @@ impl DurabilityRoot {
         {
             return Err(ItemUseError::InvalidInput);
         }
-        let context = if request.kind == ItemUseKind::Concoction {
+        let context = if equipped {
+            ItemUseContext::Equipped
+        } else if request.kind == ItemUseKind::Concoction {
             ItemUseContext::Wire(wire)
         } else {
             ItemUseContext::Plain
         };
-        self.commit_use(authority, node, fence, request, context).await
+        self.commit_use(authority, node, fence, request, context)
+            .await
     }
 
     async fn commit_use(
@@ -541,13 +580,17 @@ impl DurabilityRoot {
         source_target: Option<soul_war_source::QualifiedSoulWarUseTarget>,
     ) -> drome_cube::Result<ItemUseOutcome> {
         request.validate()?;
-        // Only Sorrow is Item-only. Maw and Sanity must use the existing fused
-        // Quest writer, and a raw cause5 request cannot grant source authority.
+        let equipped = matches!(context, ItemUseContext::Equipped);
+        if equipped && !matches!(request.kind, ItemUseKind::Food | ItemUseKind::Potion) {
+            return Err(ItemUseError::InvalidInput.into());
+        }
         let (mut weights, wire) = match context {
-            ItemUseContext::Plain => (None, Vec::new()),
+            ItemUseContext::Plain | ItemUseContext::Equipped => (None, Vec::new()),
             ItemUseContext::Weighted(weights) => (Some(weights), Vec::new()),
             ItemUseContext::Wire(wire) => (None, wire),
         };
+        // Only Sorrow is Item-only. Maw and Sanity must use the existing fused
+        // Quest writer, and a raw cause5 request cannot grant source authority.
         match (&request.kind, source_target.as_ref()) {
             (ItemUseKind::SoulWarSourceUse { .. }, Some(target))
                 if target.source_use() == soul_war_source::SourceUse::Sorrow
@@ -568,7 +611,7 @@ impl DurabilityRoot {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Some(outcome) = tibiadrome::replay(&mut tx, &fence, &request)
+                    if let Some(outcome) = tibiadrome::replay(&mut tx, &fence, &request, equipped)
                         .await
                         .map_err(|_| DurabilityError::InvalidStoredState)?
                     {
@@ -582,7 +625,7 @@ impl DurabilityRoot {
                             Err(error) => return Ok(Err(error.into())),
                         }
                     }
-                    match replay(&mut tx, &fence, &request).await {
+                    match replay_from(&mut tx, &fence, &request, equipped).await {
                         Ok(Some(outcome)) => {
                             tx.commit(deadline).await?;
                             return Ok(Ok(outcome));
@@ -629,7 +672,7 @@ impl DurabilityRoot {
                         Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                         Err(_) => return Ok(Err(ItemUseError::AuthorityRejected.into())),
                     }
-                    if let Some(outcome) = tibiadrome::preserve(&mut tx, &fence, &request)
+                    if let Some(outcome) = tibiadrome::preserve(&mut tx, &fence, &request, equipped)
                         .await
                         .map_err(|_| DurabilityError::InvalidStoredState)?
                     {
@@ -671,7 +714,8 @@ impl DurabilityRoot {
                             Err(error) => return Ok(Err(error.into())),
                         }
                     }
-                    let written = match write(&mut tx, &fence, &request, tuple).await {
+                    let written = match write_from(&mut tx, &fence, &request, tuple, equipped).await
+                    {
                         Ok(outcome @ ItemUseOutcome::Written { .. })
                             if request.kind == ItemUseKind::Concoction =>
                         {
@@ -777,6 +821,15 @@ async fn replay(
     fence: &CurrentCharacterItemFence,
     request: &ItemUseRequest,
 ) -> Result<Option<ItemUseOutcome>> {
+    replay_from(connection, fence, request, false).await
+}
+
+async fn replay_from(
+    connection: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    request: &ItemUseRequest,
+    equipped: bool,
+) -> Result<Option<ItemUseOutcome>> {
     let rows = sqlx::query(
         "SELECT transaction_id::text AS transaction_id, event_id::text AS event_id, \
                 request_binding, shape, occurred_at, \
@@ -822,7 +875,7 @@ async fn replay(
         && transaction_id == request.transaction_id
         && event_id == request.event_id
         && row.try_get::<i64, _>("occurred_at")? == request.occurred_at_unix_ms
-        && binding.as_slice() == request.binding().as_slice()
+        && binding.as_slice() == request.binding_for(equipped).as_slice()
     {
         Ok(Some(ItemUseOutcome::AlreadyCommitted {
             shape: shape_from_code(row.try_get("shape")?)?,
@@ -890,13 +943,82 @@ async fn lock_stack(
     })
 }
 
-/// The use body, after the fence locked the holder's root in this transaction.
-#[allow(clippy::too_many_lines)]
+struct LockedEquipment {
+    slot: i16,
+    revision: u64,
+}
+
+/// The Character root is already fenced and locked. Lock the equipment epoch first
+/// and then the source, main backpack and any existing flask in UUID order.
+async fn lock_equipped_stack(
+    connection: &mut PgConnection,
+    holder: &[u8; 16],
+    world: &[u8; 16],
+    request: &ItemUseRequest,
+    backpack: Option<&[u8; 16]>,
+) -> Result<LockedEquipment> {
+    let state = sqlx::query(
+        "SELECT revision::text FROM game_character_equipment_state \
+          WHERE character_id = encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(holder.as_slice())
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(ItemUseError::StaleState)?;
+    let revision = numeric_u64(&state, "revision")?;
+    let flask = match &request.flask {
+        ItemUseFlaskPlan::Stack {
+            item_instance_id, ..
+        } if backpack.is_some() => Some(item_instance_id.as_slice()),
+        _ => None,
+    };
+    sqlx::query(
+        "SELECT item_instance_id FROM game_item_instances \
+          WHERE item_instance_id IN (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid) \
+          ORDER BY item_instance_id FOR UPDATE",
+    )
+    .bind(request.source_item_instance_id.as_slice())
+    .bind(backpack.map(|id| id.as_slice()))
+    .bind(flask)
+    .fetch_all(&mut *connection)
+    .await?;
+    let slot: i16 = sqlx::query_scalar(
+        "SELECT s.slot FROM game_character_equipment_slots s JOIN game_item_instances i USING (item_instance_id) \
+          WHERE s.item_instance_id = encode($1,'hex')::uuid AND s.character_id = encode($2,'hex')::uuid \
+            AND s.world_id = encode($3,'hex')::uuid AND i.world_id = s.world_id AND i.lifecycle = 1 \
+            AND i.quantity = $4 AND (i.definition_family, i.definition_production_key, i.definition_revision_ref) = ($5,$6,$7)",
+    )
+    .bind(request.source_item_instance_id.as_slice())
+    .bind(holder.as_slice())
+    .bind(world.as_slice())
+    .bind(i64::from(request.source_quantity_before))
+    .bind(&request.source_definition.family)
+    .bind(&request.source_definition.production_key)
+    .bind(&request.source_definition.revision_ref)
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(ItemUseError::StaleState)?;
+    Ok(LockedEquipment { slot, revision })
+}
+
+/// Write from carried container custody after the fence locked the holder's root.
 pub(super) async fn write(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemUseRequest,
     tuple: SelectedType2Tuple,
+) -> Result<ItemUseOutcome> {
+    write_from(connection, fence, request, tuple, false).await
+}
+
+// The common shape owns the receipt, physical changes and outbox in one transaction.
+#[allow(clippy::too_many_lines)]
+async fn write_from(
+    connection: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    request: &ItemUseRequest,
+    tuple: SelectedType2Tuple,
+    equipped: bool,
 ) -> Result<ItemUseOutcome> {
     // A named House keeps its explicit origin provenance. Source essence
     // consumption carries an actual Activity Instance, never a Channel alias.
@@ -948,7 +1070,7 @@ pub(super) async fn write(
         None
     };
     let holder = *fence.character_id.as_bytes();
-    if let Some(outcome) = replay(connection, fence, request).await? {
+    if let Some(outcome) = replay_from(connection, fence, request, equipped).await? {
         return Ok(outcome);
     }
     if matches!(request.kind, ItemUseKind::HirelingLamp { .. })
@@ -965,21 +1087,39 @@ pub(super) async fn write(
     .fetch_optional(&mut *connection)
     .await?
     .map(|row| uuid_text(&row.try_get::<String, _>("item_instance_id")?))
-    .transpose()?
-    .ok_or(ItemUseError::StaleState)?;
+    .transpose()?;
 
-    // Root fence first, then source, ancestors and existing flask in UUID order (§4.2).
-    lock_use_path(connection, &holder, &backpack, &world, request).await?;
-    let source = lock_stack(
-        connection,
-        &holder,
-        &world,
-        &request.source_item_instance_id,
-        &request.source_definition,
-        request.source_quantity_before,
-    )
-    .await?;
-    let source_retires = source.quantity == 1;
+    // Root fence first, then the exact source and any existing flask.
+    let (source_entry, equipment) = if equipped {
+        (
+            None,
+            Some(
+                lock_equipped_stack(connection, &holder, &world, request, backpack.as_ref())
+                    .await?,
+            ),
+        )
+    } else {
+        let backpack = backpack.as_ref().ok_or(ItemUseError::StaleState)?;
+        lock_use_path(connection, &holder, backpack, &world, request).await?;
+        (
+            Some(
+                lock_stack(
+                    connection,
+                    &holder,
+                    &world,
+                    &request.source_item_instance_id,
+                    &request.source_definition,
+                    request.source_quantity_before,
+                )
+                .await?,
+            ),
+            None,
+        )
+    };
+    let source_quantity = source_entry
+        .as_ref()
+        .map_or(request.source_quantity_before, |source| source.quantity);
+    let source_retires = source_quantity == 1;
 
     let flask_entry = match &request.flask {
         ItemUseFlaskPlan::Stack {
@@ -996,7 +1136,7 @@ pub(super) async fn write(
                 *quantity_before,
             )
             .await?;
-            if stack.parent != backpack {
+            if Some(stack.parent) != backpack {
                 return Err(ItemUseError::StaleState);
             }
             Some(stack.ordinal)
@@ -1008,6 +1148,7 @@ pub(super) async fn write(
         } => {
             // The planned ordinal is above every ordinal of the backpack, the backpack keeps
             // room for the entry (ceiling 20), and the planned item does not exist yet.
+            let backpack = backpack.as_ref().ok_or(ItemUseError::StaleState)?;
             let state = sqlx::query(
                 "SELECT COALESCE(max(placement_ordinal), 0)::text AS highest, count(*) AS entries, \
                         EXISTS (SELECT 1 FROM game_item_instances \
@@ -1022,7 +1163,14 @@ pub(super) async fn write(
             let entries: i64 = state.try_get("entries")?;
             if state.try_get::<bool, _>("taken")?
                 || *placement_ordinal <= numeric_u64(&state, "highest")?
-                || entries + 1 - i64::from(source_retires && source.parent == backpack) > 20
+                || entries + 1
+                    - i64::from(
+                        source_retires
+                            && source_entry
+                                .as_ref()
+                                .is_some_and(|entry| entry.parent == *backpack),
+                    )
+                    > 20
             {
                 return Err(ItemUseError::StaleState);
             }
@@ -1042,11 +1190,13 @@ pub(super) async fn write(
                 key_number: 0,
             }
         };
-    let entry = |ordinal: u64| OneItemContainerEntryV1 {
-        parent_item_instance_id: backpack.to_vec(),
-        placement_ordinal: ordinal,
+    let entry = |ordinal: u64| {
+        backpack.map(|id| OneItemContainerEntryV1 {
+            parent_item_instance_id: id.to_vec(),
+            placement_ordinal: ordinal,
+        })
     };
-    let source_after = source.quantity - 1;
+    let source_after = source_quantity - 1;
     let flask = match &request.flask {
         ItemUseFlaskPlan::Stack {
             item_instance_id,
@@ -1065,7 +1215,7 @@ pub(super) async fn write(
                 quantity_before + 1,
                 ITEM_LIFECYCLE_LIVE,
             )),
-            entry: flask_entry.map(entry),
+            entry: flask_entry.and_then(entry),
         }),
         ItemUseFlaskPlan::New {
             item_instance_id,
@@ -1074,7 +1224,7 @@ pub(super) async fn write(
         } => Some(OneItemUseFlaskV1 {
             before: None,
             after: Some(state(item_instance_id, definition, 1, ITEM_LIFECYCLE_LIVE)),
-            entry: Some(entry(*placement_ordinal)),
+            entry: entry(*placement_ordinal),
         }),
         ItemUseFlaskPlan::None | ItemUseFlaskPlan::Missing => None,
     };
@@ -1094,7 +1244,7 @@ pub(super) async fn write(
         source_before: Some(state(
             &request.source_item_instance_id,
             &request.source_definition,
-            source.quantity,
+            request.source_quantity_before,
             ITEM_LIFECYCLE_LIVE,
         )),
         source_after: Some(state(
@@ -1107,10 +1257,16 @@ pub(super) async fn write(
                 ITEM_LIFECYCLE_LIVE
             },
         )),
-        source_entry: Some(OneItemContainerEntryV1 {
+        source_entry: source_entry.as_ref().map(|source| OneItemContainerEntryV1 {
             parent_item_instance_id: source.parent.to_vec(),
             placement_ordinal: source.ordinal,
         }),
+        source_equipment_slot: equipment
+            .as_ref()
+            .map(|source| {
+                u32::try_from(source.slot).map_err(|_| DurabilityError::InvalidStoredState)
+            })
+            .transpose()?,
         cause: Some(OneItemUseCauseV1 {
             kind: request.kind.code(),
             content_revision: request.content_revision.clone(),
@@ -1158,14 +1314,15 @@ pub(super) async fn write(
            source_placement_ordinal, source_quantity_before, source_quantity_after, \
            flask_item_instance_id, flask_definition_family, flask_definition_production_key, \
            flask_definition_revision_ref, flask_placement_ordinal, flask_quantity_before, \
-           flask_quantity_after, occurred_at, envelope_sha256, source_house_key, activity_instance_id) \
+           flask_quantity_after, occurred_at, envelope_sha256, source_house_key, activity_instance_id, \
+           source_kind, source_equipment_slot, source_equipment_revision) \
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid, \
            $5::text::numeric(20,0), $6, $7, $8, $9, encode($10,'hex')::uuid, \
            encode($11,'hex')::uuid, encode($12,'hex')::uuid, $13::text::numeric(20,0), \
            $14::text::numeric(20,0), $15, encode($16,'hex')::uuid, $17, $18, $19, \
            encode($20,'hex')::uuid, $21::text::numeric(20,0), $22, $23, \
            encode($24,'hex')::uuid, $25, $26, $27, $28::text::numeric(20,0), ($29::bigint[])[1], ($29::bigint[])[2], $30, \
-           sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid)",
+           sha256($31), ($32::text[])[1], ($32::text[])[2]::uuid, $33, $34, $35::text::numeric(20,0))",
     )
     .bind(request.transaction_id.as_slice())
     .bind(request.event_id.as_slice())
@@ -1175,7 +1332,7 @@ pub(super) async fn write(
     .bind(&request.content_revision)
     .bind(&request.ruleset_revision)
     .bind(&request.sim_revision)
-    .bind(request.binding().as_slice())
+    .bind(request.binding_for(equipped).as_slice())
     .bind(holder.as_slice())
     .bind(world.as_slice())
     .bind(channel.as_ref().map(|value| value.as_slice()))
@@ -1186,9 +1343,9 @@ pub(super) async fn write(
     .bind(&request.source_definition.family)
     .bind(&request.source_definition.production_key)
     .bind(&request.source_definition.revision_ref)
-    .bind(source.parent.as_slice())
-    .bind(source.ordinal.to_string())
-    .bind(i64::from(source.quantity))
+    .bind(source_entry.as_ref().map(|source| source.parent.as_slice()))
+    .bind(source_entry.as_ref().map(|source| source.ordinal.to_string()))
+    .bind(i64::from(request.source_quantity_before))
     .bind(i64::from(source_after))
     .bind(match &request.flask {
         ItemUseFlaskPlan::Stack {
@@ -1224,6 +1381,9 @@ pub(super) async fn write(
         source_house,
         activity_instance.map(|value| sqlx::types::Uuid::from_bytes(value).to_string()),
     ])
+    .bind(if equipped { 3_i16 } else { 1_i16 })
+    .bind(equipment.as_ref().map(|source| source.slot))
+    .bind(equipment.as_ref().map(|source| source.revision.to_string()))
     .execute(&mut *connection)
     .await?;
 
@@ -1244,8 +1404,37 @@ pub(super) async fn write(
     if !changed {
         return Err(DurabilityError::InvalidStoredState.into());
     }
-    if source_retires {
-        let removed = sqlx::query(if source.parent == backpack {
+    if let Some(source) = equipment {
+        if source_retires {
+            let removed = sqlx::query(
+                "DELETE FROM game_character_equipment_slots \
+                  WHERE item_instance_id = encode($1,'hex')::uuid \
+                    AND character_id = encode($2,'hex')::uuid AND slot = $3",
+            )
+            .bind(request.source_item_instance_id.as_slice())
+            .bind(holder.as_slice())
+            .bind(source.slot)
+            .execute(&mut *connection)
+            .await?;
+            if removed.rows_affected() != 1 {
+                return Err(DurabilityError::InvalidStoredState.into());
+            }
+        }
+        let advanced = sqlx::query(
+            "UPDATE game_character_equipment_state \
+                SET revision = revision + 1, last_transaction_id = encode($2,'hex')::uuid \
+              WHERE character_id = encode($1,'hex')::uuid AND revision = $3::text::numeric(20,0)",
+        )
+        .bind(holder.as_slice())
+        .bind(request.transaction_id.as_slice())
+        .bind(source.revision.to_string())
+        .execute(&mut *connection)
+        .await?;
+        if advanced.rows_affected() != 1 {
+            return Err(DurabilityError::InvalidStoredState.into());
+        }
+    } else if source_retires && let Some(source) = &source_entry {
+        let removed = sqlx::query(if Some(source.parent) == backpack {
             "DELETE FROM game_item_container_entries \
                   WHERE item_instance_id = encode($1,'hex')::uuid \
                     AND character_id = encode($2,'hex')::uuid"
@@ -1256,7 +1445,7 @@ pub(super) async fn write(
         })
         .bind(request.source_item_instance_id.as_slice())
         .bind(
-            if source.parent == backpack {
+            if Some(source.parent) == backpack {
                 &holder
             } else {
                 &source.parent
@@ -1325,7 +1514,12 @@ pub(super) async fn write(
             .bind(item_instance_id.as_slice())
             .bind(world.as_slice())
             .bind(holder.as_slice())
-            .bind(backpack.as_slice())
+            .bind(
+                backpack
+                    .as_ref()
+                    .ok_or(ItemUseError::StaleState)?
+                    .as_slice(),
+            )
             .bind(placement_ordinal.to_string())
             .bind(request.transaction_id.as_slice())
             .execute(&mut *connection)

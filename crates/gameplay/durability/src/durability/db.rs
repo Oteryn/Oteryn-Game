@@ -1475,6 +1475,8 @@ impl RootRuntime {
 pub struct DurabilityRoot {
     pool: PgPool,
     runtime: RootRuntime,
+    #[cfg(any(test, feature = "test-support"))]
+    premium_checkout_probe: Arc<StdMutex<Option<Arc<Notify>>>>,
     ready_demand: Arc<AtomicBool>,
     retired_demand: Arc<AtomicU64>,
     /// Signalled each time the holder is observed back in the idle pool (NODEBOOT-1).
@@ -1650,6 +1652,8 @@ impl DurabilityRoot {
         Ok(Self {
             pool,
             runtime,
+            #[cfg(any(test, feature = "test-support"))]
+            premium_checkout_probe: Arc::new(StdMutex::new(None)),
             ready_demand: Arc::new(AtomicBool::new(true)),
             retired_demand: Arc::default(),
             holder_owner: Arc::new(StdMutex::new(None)),
@@ -1727,6 +1731,8 @@ impl DurabilityRoot {
             runtime: RootRuntime::AmbientTestFixture {
                 quest_clock: quest_clock::new(),
             },
+            #[cfg(any(test, feature = "test-support"))]
+            premium_checkout_probe: Arc::new(StdMutex::new(None)),
             ready_demand: Arc::new(AtomicBool::new(true)),
             retired_demand: Arc::default(),
             holder_owner: Arc::new(StdMutex::new(None)),
@@ -2022,6 +2028,25 @@ impl DurabilityRoot {
     /// holds the place.
     pub fn holder_waiter(&self) -> Option<HolderWaiter> {
         self.holder_waiter_by(TokioInstant::now() + ROOT_RECOVERY_WINDOW)
+    }
+
+    /// Observe the next refused Premium checkout from a test producer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn probe_premium_checkout_for_test(&self) -> Arc<Notify> {
+        let probe = Arc::new(Notify::new());
+        if let Ok(mut slot) = self.premium_checkout_probe.lock() {
+            *slot = Some(Arc::clone(&probe));
+        }
+        probe
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn notify_premium_checkout_wait(&self) {
+        if let Ok(mut slot) = self.premium_checkout_probe.lock()
+            && let Some(probe) = slot.take()
+        {
+            probe.notify_one();
+        }
     }
 
     /// Reserve the holder only through this operation's remaining budget.

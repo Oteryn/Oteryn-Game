@@ -28,7 +28,7 @@
 //! only from that view (fence before authorize, §6.3); this module holds no Premium policy.
 
 use crate::durability::db::commit_semantic_read;
-use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::db::{IssuedSemanticPass, begin_semantic_transaction, commit_semantic_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -193,6 +193,19 @@ pub enum PremiumFenceOutcome {
 }
 
 impl DurabilityRoot {
+    /// Keep the validated response while waiting for an unissued holder checkout.
+    async fn checkout_premium_snapshot(&self) -> Result<IssuedSemanticPass, DurabilityError> {
+        match self.try_issue_semantic_pass() {
+            Err(error) if error.is_holder_unavailable() => {
+                #[cfg(any(test, feature = "test-support"))]
+                self.notify_premium_checkout_wait();
+                self.issue_ready_semantic_pass().await
+            }
+            outcome => outcome,
+        }
+    }
+
+
     /// Fence one validated snapshot (module docs). Nothing is written unless the transaction
     /// commits; an error leaves the fence as it was or with an unknown commit outcome, and the
     /// caller must not authorize benefit from the evidence.
@@ -216,7 +229,8 @@ impl DurabilityRoot {
     /// Premium keeps its own authority sequence; Profile-B contributes only a durable deny floor.
     pub async fn accept_premium_with_profile_b_hint(&self,evidence:&PremiumEvidence)->Result<(PremiumFenceOutcome,u64),DurabilityError>{
         let evidence=evidence.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        // Keep the validated snapshot through holder admission, then issue exactly once.
+        self.checkout_premium_snapshot().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let outcome=accept(&mut tx,&evidence).await?;
             let hint=profile_b_hint(&mut tx,evidence.account_id).await?;
@@ -243,7 +257,7 @@ impl DurabilityRoot {
         failure: &PremiumSemanticFailure,
     ) -> Result<(), DurabilityError> {
         let failure = failure.clone();
-        self.try_issue_semantic_pass()?
+        self.checkout_premium_snapshot().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

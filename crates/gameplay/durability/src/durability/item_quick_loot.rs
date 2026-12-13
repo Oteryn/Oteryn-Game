@@ -44,6 +44,20 @@ const _: () = {
     }
 };
 
+fn wire_refusal(refusal: LoopMoveRefusal) -> wire::QuickLootRefusal {
+    use wire::QuickLootRefusal as Wire;
+    match refusal {
+        LoopMoveRefusal::Stale => Wire::Stale,
+        LoopMoveRefusal::NoBackpack => Wire::NoBackpack,
+        LoopMoveRefusal::NoRoom => Wire::NoRoom,
+        LoopMoveRefusal::Blocked => Wire::Blocked,
+        LoopMoveRefusal::NotSupported | LoopMoveRefusal::NotPickupable => Wire::NotSupported,
+        LoopMoveRefusal::Overweight => Wire::Overweight,
+        LoopMoveRefusal::WeightUnknown => Wire::WeightUnknown,
+        LoopMoveRefusal::Rejected | LoopMoveRefusal::HouseAccess => Wire::Rejected,
+    }
+}
+
 fn category(value: QuickLootCategory) -> LootCategory {
     LootCategory::ALL[(value as usize) - 1]
 }
@@ -125,6 +139,31 @@ pub enum QuickLootInput<'a> {
     Legacy(QuickLootRequest),
     LegacyWire(QuickLootRequest, std::borrow::Cow<'a, [u8]>),
     Managed { command_type: u32, payload: &'a [u8], request: Option<QuickLootRequest> },
+}
+
+impl QuickLootInput<'_> {
+    pub fn needs_premium_decision(&self) -> bool {
+        let request = match self {
+            Self::Legacy(request) | Self::LegacyWire(request, _) => Some(*request),
+            Self::Managed { request, .. } => *request,
+        };
+        request.is_some_and(|request| {
+            requires_premium(request)
+                || matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll)
+        })
+    }
+}
+
+fn requires_premium(request: QuickLootRequest) -> bool {
+    match request.action {
+        QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::UnassignLoot => {
+            request.category.is_some()
+        }
+        QuickLootAction::AssignAllLoot | QuickLootAction::AssignObtain
+        | QuickLootAction::AssignAllObtain | QuickLootAction::UnassignObtain
+        | QuickLootAction::Distribute => true,
+        _ => false,
+    }
 }
 
 /// One manual command, retaining the input bytes' identity separately from Channel resolution.
@@ -223,7 +262,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         input: QuickLootCommand<'_>,
-    ) -> std::result::Result<std::result::Result<Vec<u8>, LoopMoveRefusal>, DurabilityError> {
+    ) -> std::result::Result<std::result::Result<Vec<u8>, wire::QuickLootRefusal>, DurabilityError> {
         let QuickLootCommand {
             command,
             cell,
@@ -233,7 +272,7 @@ impl DurabilityRoot {
             selected_corpse,
         } = input;
         if command.game_session_id() != fence.game_session_id {
-            return Ok(Err(LoopMoveRefusal::Rejected));
+            return Ok(Err(wire::QuickLootRefusal::Rejected));
         }
         let record = recovery
             .record_for(self)
@@ -262,12 +301,12 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let mut context = (permit, content);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_ready_semantic_pass().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, command_type).await? {
                 super::super::command_replay::finish_receipt_read(tx, deadline).await?;
-                return Ok(result);
+                return Ok(result.map_err(wire_refusal));
             }
             permit.check_scope(fence.runtime_scope)?;
             assert_recovery_fence(&mut tx, &record).await?;
@@ -276,16 +315,23 @@ impl DurabilityRoot {
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
             ).await {
                 tx.rollback().await?;
-                return loop_error(error.into()).map(Err);
+                return match error {
+                    EquipmentError::Rejected(_) => Ok(Err(wire::QuickLootRefusal::Stale)),
+                    error => loop_error(error.into()).map(|reason| Err(wire_refusal(reason))),
+                };
             }
             if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, command_type).await? {
                 super::super::command_replay::finish_receipt_read(tx, deadline).await?;
-                return Ok(result);
+                return Ok(result.map_err(wire_refusal));
             }
             let Some(request) = request else {
                 tx.rollback().await?;
-                return Ok(Err(LoopMoveRefusal::Stale));
+                return Ok(Err(wire::QuickLootRefusal::Stale));
             };
+            if requires_premium(request) && !premium {
+                tx.rollback().await?;
+                return Ok(Err(wire::QuickLootRefusal::PremiumRequired));
+            }
             let attempt: LoopResult<Vec<u8>> = async {
                 let (world, channel) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 let world = *world.as_bytes();
@@ -329,9 +375,6 @@ impl DurabilityRoot {
                                 .map_err(|_| DurabilityError::InvalidStoredState.into());
                         }
                         QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::AssignAllLoot | QuickLootAction::UnassignLoot => {
-                            if (request.category.is_some() || request.action == QuickLootAction::AssignAllLoot) && !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let target = if request.action == QuickLootAction::UnassignLoot {
                                 None
                             } else {
@@ -364,9 +407,6 @@ impl DurabilityRoot {
                             return Ok(Vec::new());
                         }
                         QuickLootAction::AssignObtain | QuickLootAction::AssignAllObtain | QuickLootAction::UnassignObtain => {
-                            if !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let target = if request.action == QuickLootAction::UnassignObtain {
                                 None
                             } else {
@@ -385,9 +425,6 @@ impl DurabilityRoot {
                             return Ok(Vec::new());
                         }
                         QuickLootAction::Distribute => {
-                            if !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let source = request.corpse.ok_or(LoopError::Refused(LoopMoveRefusal::Stale))?;
                             let mut context = (&mut tx, permit, &record, &node, &fence, command, content);
                             let result = distribute(&mut context, source).await?;
@@ -489,7 +526,7 @@ impl DurabilityRoot {
                     super::super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(result))
                 }
-                Err(error) => { tx.rollback().await?; loop_error(error).map(Err) },
+                Err(error) => { tx.rollback().await?; loop_error(error).map(|reason| Err(wire_refusal(reason))) },
             }
         })).await
     }

@@ -1127,6 +1127,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
         1,
     ),
+    // The equipped-hotkey USE fixture supplies the pinned Bundle combat room only.
+    (
+        "gameplay_transport/postgres_tests/equipped_hotkey_use.rs",
+        1,
+    ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",

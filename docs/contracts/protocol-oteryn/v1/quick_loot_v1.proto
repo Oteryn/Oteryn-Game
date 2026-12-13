@@ -10,6 +10,12 @@ message QuickLootRequestV1 { uint32 action = 1; bytes corpse = 2; uint32 categor
 message QuickLootItemResultV1 { bytes item = 1; bool accepted = 2; }
 message QuickLootResultV1 { repeated QuickLootItemResultV1 items = 1; }
 
+// On Rejected for a selected Quick Loot command (114, 6376 or 6377).
+// Reason: 1 Stale, 2 NoBackpack, 3 NoRoom, 4 Blocked, 5 NotSupported,
+// 6 Overweight, 7 WeightUnknown, 8 Rejected, 9 Busy, 10 Unavailable,
+// 11 InvalidRequest, 12 PremiumRequired.
+message QuickLootRefusalV1 { uint32 reason = 1; }
+
 // Domain 63, snapshot type 1. Sent at join only when capability 747 is selected.
 // Each list contains at most 2048 ascending, nonzero refs in the admitted Item index.
 // The snapshot replaces both client lists. The active mode uses the request's mode values.
