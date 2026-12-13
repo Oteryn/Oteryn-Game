@@ -78,7 +78,16 @@ async fn first_entry(client: &mut DevClientSession) -> TestResult<Option<wire::E
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    Ok(())
+}
+
+/// The relog before the durability read observes the first logout result.
+async fn durable_logout(client: &mut DevClientSession) -> TestResult {
+    let (result, detail, _, _) = logout_once(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -229,7 +238,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=rotate observed=revision:{before}->{after};needed=advance").into(),
         );
     }
-    logout(&mut client).await?;
+    durable_logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
     // Fresh admission may restore the saved House scope. Enter from the
