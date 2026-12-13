@@ -411,6 +411,17 @@
       "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
+      "event": "hotkey_equip_cooldown_started",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command_id",
+        "cooldown_started_at_us"
+      ],
+      "codes": [],
+      "note": "Successful hotkey equipment commit. Cooldown start is the action gate's monotonic time in microseconds from the Channel owner's clock origin. Command_id is the client command id."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -649,6 +660,14 @@
       ],
       "codes": [],
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+    },
+    {
+      "event": "quick_loot_refused",
+      "level": "warn",
+      "span": false,
+      "fields": ["reason", "command_id", "server_sequence"],
+      "codes": [],
+      "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
     },
     {
       "event": "release_deferred",

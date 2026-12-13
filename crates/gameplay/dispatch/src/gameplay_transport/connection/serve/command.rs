@@ -881,7 +881,7 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let dispatch = if woken {
-            wake_exit::resolve(
+            resolve_input_unavailable(
                 &session.admitted,
                 command,
                 write,
@@ -1128,7 +1128,7 @@ where
     } else if guard_deferred
         || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
     {
-        wake_exit::resolve(
+        resolve_input_unavailable(
             &session.admitted,
             command,
             crate::gameplay_transport::current_write(),
@@ -1145,7 +1145,7 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
-        wake_exit::resolve(
+        resolve_input_unavailable(
             &session.admitted,
             command,
             crate::gameplay_transport::current_write(),
@@ -1559,6 +1559,31 @@ fn retain_walk_failure(
     session.admitted.continuity.server_sequence = sequence;
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     Ok(())
+}
+
+fn resolve_input_unavailable(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    channel_step_expiry: bool,
+    item_view: Option<&mut SessionItemView>,
+) -> Result<Dispatch, ServeEnd> {
+    use oteryn_protocol_oteryn::charm_progression::{
+        COMMAND_TYPE_CHARM_PROGRESSION, catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
+    };
+
+    if write.is_not_issued()
+        && matches!(
+            command.command_type,
+            COMMAND_TYPE_CHARM_PROGRESSION | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+        )
+    {
+        return Ok(Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        ));
+    }
+    wake_exit::resolve(admitted, command, write, channel_step_expiry, item_view)
 }
 
 pub(super) async fn finish_unavailable(

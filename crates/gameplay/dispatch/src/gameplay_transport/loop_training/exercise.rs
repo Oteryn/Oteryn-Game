@@ -511,11 +511,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Crystal 201189f exercise_training_weapons.lua:159-164.
                 return Some(TrainingResult::REFUSED);
             }
-            if matches!(
-                self.save_spell_training(actor, admitted.game_session_id, true)
-                    .await,
-                super::super::actor_spell::TrainingSave::Unknown
-            ) {
+            let saved = match self
+                .save_spell_training_checked(actor, admitted.game_session_id, true)
+                .await
+            {
+                Ok(saved) => saved,
+                Err(error) if error.is_holder_unavailable() => {
+                    return Some(TrainingResult::REFUSED);
+                }
+                Err(_) => return None,
+            };
+            if saved == super::super::actor_spell::TrainingSave::Unknown {
                 return None;
             }
             let (Some(ItemKey::Instance(weapon)), Some(dummy)) = (weapon, dummy) else {

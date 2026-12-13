@@ -134,6 +134,7 @@ impl CoinOwner {
                     "WITH attempt AS (SELECT CASE WHEN $2 THEN game_character_uuid_v7() END AS token)
                      UPDATE game_coin_operations
                         SET next_attempt=clock_timestamp()+interval '10 seconds',
+                            attempts=attempts+CASE WHEN phase=0 THEN 1 ELSE 0 END,
                             reservation_attempts=CASE
                                 WHEN token IS NULL THEN reservation_attempts
                                 WHEN reservation_attempts IS NOT NULL THEN array_append(reservation_attempts, token) END

@@ -2,14 +2,8 @@
 use super::*;
 use crate::gameplay_transport::connection::LogoutReply;
 use oteryn_protocol_oteryn::logout::LogoutResult;
-
 // Exercise the exact helper used by the node's root-only qualification socket.
-#[allow(
-    dead_code,
-    reason = "this mount uses the served-policy provisioning entry point"
-)]
-#[path = "../../../../../../apps/game-server/src/qualification_spell_character.rs"]
-pub(super) mod provision;
+use super::qualification_provision::provision;
 
 #[test]
 fn qualification_fixture_accepts_native_admission_logout_and_relog() -> TestResult {

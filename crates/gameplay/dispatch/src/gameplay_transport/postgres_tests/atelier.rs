@@ -1,8 +1,8 @@
 //! GEM2: real composed admission -> Character sequencer -> PostgreSQL -> restart/replay.
 #![allow(clippy::expect_used)]
+use super::atelier_fixtures::fixture;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::atelier_fixtures::{fixture};
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -195,7 +195,7 @@ fn scenario() -> TestResult {
                 .fetch_one(&h.pool)
                 .await?,
             0,
-            "query does not own initialization"
+            "an ineligible refresh does not initialize Atelier"
         );
         fixture::eligible(&h.pool).await?;
         let request = fixture::prepare(&h).await?;

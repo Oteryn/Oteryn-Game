@@ -15,6 +15,44 @@ pub use oteryn_gameplay_progression::atelier::{
     AtelierAction, AtelierCommit, AtelierRefusal, AtelierState,
 };
 
+#[cfg(test)]
+pub(super) mod checkout_probe {
+    use crate::durability::{DurabilityRoot, IssuedSemanticPass};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(in crate::gameplay_transport) enum Read {
+        Fence,
+        Projection,
+    }
+
+    tokio::task_local! {
+        pub(in crate::gameplay_transport) static BUSY: (Read, std::cell::Cell<bool>);
+    }
+
+    pub(super) fn hold(root: &DurabilityRoot, read: Read) -> Option<IssuedSemanticPass> {
+        BUSY.try_with(|(selected, fired)| {
+            if *selected != read || fired.get() {
+                return None;
+            }
+            let crate::durability::CheckoutOutcome::Acquired(pass) =
+                root.checkout_semantic_pass().checkout_outcome()
+            else {
+                return None;
+            };
+            fired.set(true);
+            Some(pass)
+        })
+        .ok()
+        .flatten()
+    }
+
+    pub(super) async fn release(pass: Option<IssuedSemanticPass>) {
+        if let Some(pass) = pass {
+            let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
+        }
+    }
+}
+
 /// Pure state-transition boundary; the wire path below adds the admitted Character fence,
 /// ordinary item/fee custody and immutable durable receipts.
 pub fn dispatch_atelier(
@@ -78,7 +116,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 reply => reply,
             }
         } else {
-            match self.atelier_v1_wire(admitted, kind, payload).await {
+            match self
+                .atelier_v1_wire(
+                    admitted,
+                    kind,
+                    payload,
+                    kind == oteryn_protocol_oteryn::atelier::COMMAND_TYPE_ATELIER_QUERY,
+                )
+                .await
+            {
                 AtelierWireReply::RejectedWithDetail(_) => AtelierWireReply::Rejected,
                 AtelierWireReply::RefusedPayload(bytes, _) => AtelierWireReply::Payload(bytes),
                 AtelierWireReply::RecordedRefusal(reply) => AtelierWireReply::Payload(reply.legacy),
@@ -92,6 +138,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         admitted: super::connection::AdmittedSession,
         kind: u32,
         payload: &[u8],
+        refresh: bool,
     ) -> AtelierWireReply {
         use oteryn_protocol_oteryn::atelier as wire;
         if !admitted
@@ -159,7 +206,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return AtelierWireReply::Rejected,
         };
-        self.atelier_v1_apply(admitted, expected, kind, request, refusal)
+        self.atelier_v1_apply(admitted, expected, kind, request, refusal, refresh)
             .await
     }
 
@@ -196,6 +243,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
         request: Option<crate::durability::character_atelier::AtelierRequest<'static>>,
         mut refusal: Option<RefusalDetail>,
+        refresh: bool,
     ) -> AtelierWireReply {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         use oteryn_protocol_oteryn::atelier as wire;
@@ -421,6 +469,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .read_character_atelier(self.character, expected.character_id)
                 .await
             {
+                Ok(None) if refresh => match self.initialize_atelier_session(expected).await {
+                    Ok(state) => state,
+                    Err(Error::AuthorityRejected) => {
+                        return AtelierWireReply::RejectedWithDetail(
+                            RefusalDetail::AuthorityChanged,
+                        );
+                    }
+                    Err(_) => return AtelierWireReply::Unavailable,
+                },
                 Ok(state) => state,
                 Err(_) => return AtelierWireReply::Unavailable,
             },
@@ -438,6 +495,42 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         wire::encode_reply(&reply).map_or(AtelierWireReply::Unavailable, |bytes| {
             AtelierWireReply::payload(bytes, refusal)
         })
+    }
+
+    /// Admission and refresh use the same fenced GEM_INIT occurrence.
+    pub(super) async fn initialize_atelier_session(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Result<
+        Option<AtelierState>,
+        crate::durability::character_progression::CharacterProgressionError,
+    > {
+        use crate::durability::character_atelier::{AtelierOutcome, AtelierRequest};
+        use crate::durability::character_progression::CharacterProgressionError as Error;
+
+        match self
+            .commit_wheel_client(
+                fence.game_session_id,
+                GemBuildCommand::Atelier(AtelierRequest::initialize(fence.character_id)),
+                false,
+                Some(fence),
+                None,
+            )
+            .await
+        {
+            Ok(GemBuildOutcome::Atelier(AtelierOutcome::Committed { state, .. })) => {
+                Ok(Some(state))
+            }
+            Ok(GemBuildOutcome::Atelier(AtelierOutcome::AlreadyCommitted { .. })) => {
+                self.root
+                    .read_character_atelier(self.character, fence.character_id)
+                    .await
+            }
+            Ok(GemBuildOutcome::Atelier(AtelierOutcome::Refused(_)))
+            | Err(Error::MissingProgressionState) => Ok(None),
+            Ok(_) => Err(Error::InvalidInput),
+            Err(error) => Err(error),
+        }
     }
 
     /// Runtime Gem Atelier entry point.
@@ -476,10 +569,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         let ruleset = self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?;
         let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
-        let fence = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| Error::AuthorityRejected)?
+        let initializing = matches!(
+            &command,
+            GemBuildCommand::Atelier(request) if matches!(
+                request.mutation, crate::durability::character_atelier::AtelierMutation::Initialize
+            )
+        );
+        #[cfg(test)]
+        let checkout = initializing
+            .then(|| checkout_probe::hold(self.root, checkout_probe::Read::Fence))
+            .flatten();
+        let fence = self.current_quest_fence_durable(session).await;
+        #[cfg(test)]
+        checkout_probe::release(checkout).await;
+        let fence = fence
+            .map_err(|error| match error {
+                crate::durability::DurabilityError::CommitRejected => Error::AuthorityRejected,
+                error if initializing => Error::Unavailable(error),
+                _ => Error::AuthorityRejected,
+            })?
             .ok_or(Error::AuthorityRejected)?;
         if expected.is_some_and(|expected| {
             expected.character_id != fence.character_id

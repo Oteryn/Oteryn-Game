@@ -5,6 +5,7 @@ pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
 mod multi_statue;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
+use super::connection::join_recovery::retain_entry_refusal;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -127,11 +128,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let Some(item) = admitted.item_fence else {
+            retain_entry_refusal("loop_training", "item_fence_missing");
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         };
         let mut slot = self.revision_sequencer.acquire(item.character_id).await;
         let Some(settled) = self.settle_training_admission(item, context).await else {
+            retain_entry_refusal("loop_training", "training_fence_unavailable");
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         };
@@ -140,21 +143,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         }
-        let Ok(build) = self
+        let build = match self
             .root
             .read_character_build_state(self.character, item.character_id)
             .await
-        else {
-            admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-            return;
+        {
+            Ok(value) => value,
+            Err(error) => {
+                retain_entry_refusal("loop_training_build", format_args!("{error:?}"));
+                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+                return;
+            }
         };
-        let Ok(stamina) = self
+        let stamina = match self
             .root
             .read_hunting_stamina(self.character, item.character_id)
             .await
-        else {
-            admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-            return;
+        {
+            Ok(value) => value,
+            Err(error) => {
+                retain_entry_refusal("loop_training_stamina", format_args!("{error:?}"));
+                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+                return;
+            }
         };
         if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -201,6 +212,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         if let Err(error) = &result {
             eprintln!("LOOP-TRAIN-1 admission: {error:?}");
+        }
+        if let Err(error) = &result {
+            retain_entry_refusal("settle_training", format_args!("{error:?}"));
         }
         Some(result.is_ok())
     }

@@ -1128,7 +1128,17 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
         1,
     ),
+    // The equipped-hotkey USE fixture supplies the pinned Bundle combat room only.
+    (
+        "gameplay_transport/postgres_tests/equipped_hotkey_use.rs",
+        1,
+    ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
+    // FSBOOT-1a: the cold bundle-boot Spite case supplies the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,
@@ -1239,6 +1249,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Quest journey readmission fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/w15dq_quest_journey_readmission.rs",
+        2,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
