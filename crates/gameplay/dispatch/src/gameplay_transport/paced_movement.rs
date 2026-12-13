@@ -400,6 +400,14 @@ impl PendingStepPublication {
                 underwater_drown::underwater(map, self.at.position()),
             );
         }
+        if self
+            .origin
+            .is_some_and(|origin| origin.position() != self.at.position())
+        {
+            states
+                .encounter_phases
+                .step_timed(runtime, self.actor, self.session, self.now / 1_000);
+        }
         self.phase = StepCallback::RottenMovement;
     }
 }

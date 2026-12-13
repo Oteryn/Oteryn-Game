@@ -686,7 +686,7 @@ impl ChannelActorCarrier {
         if self
             .encounter_hooks
             .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
+            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
         {
             return Err(CarrierError::PositionContextMismatch);
         }
@@ -882,6 +882,15 @@ impl ChannelActorCarrier {
                 (damage, shields)
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = self
+            .encounter_hooks
+            .as_ref()
+            .map_or(0, |hooks| hooks.minimum_health(ExactActorRef(actor_ref)));
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;

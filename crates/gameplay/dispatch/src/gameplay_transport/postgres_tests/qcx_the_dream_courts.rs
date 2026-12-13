@@ -9,7 +9,7 @@ use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 // Compile the retained repository regions without injecting chest UIDs or appearances.
-fn retained_world(
+pub(super) fn retained_world(
     chest: (u16, u16, i8),
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {

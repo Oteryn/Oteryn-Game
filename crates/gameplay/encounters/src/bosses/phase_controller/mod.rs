@@ -12,6 +12,7 @@ pub mod cults;
 pub mod gates;
 #[cfg(test)]
 mod tests;
+pub mod timed;
 
 pub const MAX_ROLES: usize = 64;
 
