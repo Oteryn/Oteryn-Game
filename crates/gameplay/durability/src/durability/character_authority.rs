@@ -114,7 +114,8 @@ async fn gameplay_fence_from_current_session(
     };
     Ok(super::character_progression::CurrentCharacterGameplayFence {
         character_id,
-        game_session_id: current.commit().game_session_id(),
+        // An activity replacement can retain the immutable source receipt.
+        game_session_id: current.current_game_session_id(),
         connection_generation: current.current_connection_generation(),
         character_lease_generation: current.current_character_lease().generation(),
         runtime_scope: current.current_runtime_scope(),
