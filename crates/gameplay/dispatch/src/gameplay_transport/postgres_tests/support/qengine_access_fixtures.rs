@@ -736,6 +736,7 @@ async fn wardrobe(
         state_ops: vec![],
         requires_premium: false,
         addon_only: false,
+        progress_requirements: None,
         requires_outfits: vec![],
         requires_actor_conditions: vec![],
         forbids_addons: vec![],
