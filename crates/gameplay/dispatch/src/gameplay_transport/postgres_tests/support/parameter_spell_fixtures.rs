@@ -37,6 +37,8 @@ use oteryn_protocol_oteryn::{
 
 use std::time::Duration;
 
+pub(super) const NAMED_SUMMON: u8 = 254;
+
 pub(super) const UNSAVED_PARTY_CASE: u8 = 18;
 
 pub(super) fn scenario(case: u8) -> TestResult {
@@ -101,8 +103,11 @@ async fn scenario_inner(
     h.seed_pvp_target().await?;
     let same_floor_fiend_case = matches!(case, 19 | 20);
     let find_fiend_case = (109..=128).contains(&case);
-    let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
-    let has_observer = !matches!(case, 1 | 5 | 6) && !same_floor_fiend_case && !cooldown_cast_replay_case;
+    let cooldown_cast_replay_case =
+        matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
+    let has_observer = !matches!(case, 1 | 5 | 6 | NAMED_SUMMON)
+        && !same_floor_fiend_case
+        && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
     }
@@ -145,7 +150,11 @@ async fn scenario_inner(
         cp,
         room.clone(),
         native.spell_book().clone(),
-        if matches!(case, 5 | 6) || find_fiend_case || same_floor_fiend_case { 4 } else { 2 },
+        if matches!(case, 5 | 6 | NAMED_SUMMON) || find_fiend_case || same_floor_fiend_case {
+            4
+        } else {
+            2
+        },
     )?;
     deps.combat_room = Some(room);
     let mut owner = deps.owner(&h, &authority);
@@ -158,7 +167,13 @@ async fn scenario_inner(
     let session = admitted.game_session_id;
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
-    let level = if find_fiend_case || same_floor_fiend_case { 25 } else { 20 };
+    let level = if case == NAMED_SUMMON {
+        35
+    } else if find_fiend_case || same_floor_fiend_case {
+        25
+    } else {
+        20
+    };
     let experience = progression
         .policy
         .thresholds
@@ -217,6 +232,11 @@ async fn scenario_inner(
                 .map_err(debug)?,
             )
             .map_err(debug)?;
+        if case == NAMED_SUMMON {
+            runtime
+                .install_companion_policies(native.policies().clone())
+                .map_err(debug)?;
+        }
         if matches!(case, 5 | 6) {
             // This equipment-projection case remains nonlethal, so actual HP
             // delta equals the admitted damage. Separate owner regressions
@@ -266,6 +286,11 @@ async fn scenario_inner(
                     session,
                     crate::spell::cast::CharacterCastFacts {
                         level,
+                        max_mana: if case == NAMED_SUMMON {
+                            500
+                        } else {
+                            crate::gameplay_transport::actor_spell::tests::FACTS.max_mana
+                        },
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
                     (0, 0),
@@ -354,6 +379,82 @@ async fn scenario_inner(
     }
     if find_fiend_case {
         find_fiend::exercise(&h, &owner, admitted, target_actor.ok_or("observer")?, case).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
+    if case == NAMED_SUMMON {
+        let expected_key = "oteryn:creature.rat";
+        let cost = {
+            let runtime = deps.runtime.lock().await;
+            assert!(
+                runtime
+                    .owned_companions(actor, session)
+                    .map_err(debug)?
+                    .is_empty()
+            );
+            let canonical = runtime.companion_policy(expected_key).map_err(debug)?;
+            let alias = runtime
+                .companion_policy("canary:creature/rat")
+                .map_err(debug)?;
+            assert_eq!(canonical.display_name, alias.display_name);
+            assert!(
+                runtime.companion_policy("rat").is_err(),
+                "unqualified lookup must remain ambiguous"
+            );
+            canonical.mana_cost.ok_or("Rat mana cost")?
+        };
+        let before = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("before vitals")?
+            .1
+            .mana;
+        assert!(before >= cost, "summon fixture must afford the Rat");
+        let command = chat::encode_chat_intent(&chat::ChatIntent::Say {
+            mode: chat::ChatSpeechMode::Say,
+            text: "utevo res \"rat\"".into(),
+        })
+        .map_err(debug)?;
+        let (results, _) = exchange(
+            &owner,
+            &mut admitted,
+            &[(chat::COMMAND_TYPE_CHAT_INTENT, command)],
+            false,
+            false,
+        )
+        .await?;
+        let [(status, payload)] = results.as_slice() else {
+            return Err("expected one summon result".into());
+        };
+        let result = chat::decode_chat_intent_result(payload).map_err(debug)?;
+        assert_eq!(
+            (*status, result.disposition),
+            (CommandStatus::Accepted, chat::ChatDisposition::Ok)
+        );
+        let owned = deps
+            .runtime
+            .lock()
+            .await
+            .owned_companions(actor, session)
+            .map_err(debug)?;
+        let [summon] = owned.as_slice() else {
+            return Err("expected one owned summon".into());
+        };
+        assert_eq!(summon.state.policy.definition_key, expected_key);
+        assert_eq!(
+            owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("after vitals")?
+                .1
+                .mana,
+            before - cost
+        );
+        println!(
+            "POSTGRES_CASE_COMPLETED named_summon_uses_canonical_rat_when_donor_alias_is_also_admitted"
+        );
         drop(owner);
         drop(authority);
         drop(seal);

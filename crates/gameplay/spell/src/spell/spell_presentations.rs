@@ -823,3 +823,19 @@ pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests;
+
+#[cfg(test)]
+#[test]
+fn named_summon_resolves_the_pinned_teleport_cue() -> Result<(), Box<dyn std::error::Error>> {
+    let bindings: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../../content/presentations/bindings/client-ids.json"
+    ))?;
+    let key = "canary.appearance:effect/teleport";
+    let record = bindings["records"]
+        .as_array()
+        .and_then(|records| records.iter().find(|record| record["key"] == key))
+        .ok_or("pinned teleport binding")?;
+    let id = u16::try_from(record["client_id"].as_u64().ok_or("teleport client ID")?)?;
+    assert_eq!(resolve_source_cue(key), Some(Cue::Effect(id)));
+    Ok(())
+}
