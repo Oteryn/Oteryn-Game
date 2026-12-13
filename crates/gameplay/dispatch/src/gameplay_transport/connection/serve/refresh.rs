@@ -789,7 +789,7 @@ where
             session.revision = to_revision;
             session.admitted.continuity.spatial_revision = session.revision;
             *step = "party_skull";
-            party_skull::refresh(stream, authority, session).await?;
+            party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
             // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
@@ -823,15 +823,15 @@ where
                 }
             }
         }
-        // The discarded candidate consumed no appearance, visibility or item
-        // cursor. Independent clock/weather deltas below still get their turn.
+        Err(ObservationError::HolderBusy) => {
+            // The last published interest set still identifies the client's visible peers.
+            *step = "party_skull";
+            party_skull::refresh(stream, authority, session, false).await?;
+        }
+        // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(
-            ObservationError::HolderBusy
-            | ObservationError::Changed { .. }
-            | ObservationError::RespawnPending,
-        ) => {}
+        Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
