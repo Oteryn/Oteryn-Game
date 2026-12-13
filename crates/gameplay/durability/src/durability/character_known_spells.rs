@@ -85,7 +85,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let eligible = eligible.clone();
+        let eligible = eligible.iter().cloned().collect::<Vec<_>>();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -95,19 +95,22 @@ impl DurabilityRoot {
                     if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
                         return Ok(Err(error));
                     }
-                    for key in eligible {
+                    if !eligible.is_empty() {
                         let inserted = sqlx::query(
                             "INSERT INTO game_character_known_spells(character_id, spell_key) \
-                             SELECT encode($1, 'hex')::uuid, $2 \
+                             SELECT encode($1, 'hex')::uuid, spell_key \
+                             FROM unnest($2::text[]) AS eligible(spell_key) \
                              WHERE EXISTS (SELECT 1 FROM game_character_roots \
                                            WHERE character_id=encode($1, 'hex')::uuid) \
                              ON CONFLICT DO NOTHING",
                         )
                         .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(key)
+                        .bind(&eligible)
                         .execute(&mut *tx)
                         .await?;
-                        if inserted.rows_affected() > 1 {
+                        if usize::try_from(inserted.rows_affected())
+                            .map_or(true, |inserted| inserted > eligible.len())
+                        {
                             return Err(DurabilityError::InvalidStoredState);
                         }
                     }
@@ -134,13 +137,26 @@ mod tests {
             let h = Harness::create(admin, "known_spell_ledger", true).await?;
             let result: TestResult = async {
                 let seal = h.recovery.seal_current().map_err(debug)?;
-                let keys = BTreeSet::from(["oteryn:spell.light".to_owned()]);
+                sqlx::raw_sql(
+                    "CREATE FUNCTION test_known_spell_batch() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN
+                         IF (SELECT count(*) FROM granted) = 1 THEN
+                             RAISE EXCEPTION 'automatic spell acquisition split its grant batch';
+                         END IF;
+                         RETURN NULL;
+                     END $$;
+                     CREATE TRIGGER test_known_spell_batch AFTER INSERT ON game_character_known_spells
+                     REFERENCING NEW TABLE AS granted FOR EACH STATEMENT
+                     EXECUTE FUNCTION test_known_spell_batch()",
+                ).execute(&h.pool).await?;
+                let keys = BTreeSet::from(["oteryn:spell.light".to_owned(), "oteryn:spell.heal".to_owned()]);
                 let fence = harness::fence(1)?;
                 {
                     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
                     h.root.acquire_automatic_spells(&authority, &h.node, fence, &keys).await.map_err(debug)?;
                 }
                 let before: Vec<(String, String)> = sqlx::query_as("SELECT spell_key, learned_at::text FROM game_character_known_spells ORDER BY spell_key").fetch_all(&h.pool).await?;
+                assert_eq!(before.iter().map(|(key, _)| key).collect::<BTreeSet<_>>(), keys.iter().collect());
                 let reopened = DurabilityRoot::connect_test_runtime(&h.database.url)?;
                 assert!(reopened.maintain_ready_once().await?);
                 let authority = reopened.open_character_authority(&seal).await.map_err(debug)?;

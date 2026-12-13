@@ -1,7 +1,28 @@
 //! Qualification-only GeneralStats boundary; the production panel owns decoding.
 //! GeneralStats uses capability 487; capability 488 extends history tabs only.
 use super::*;
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::{DevClientSession, client_runtime, client_ui};
+
+pub(super) fn decode_live(
+    reply: &GatedCommandResult,
+    selected_capabilities: &[u32],
+) -> Option<(
+    oteryn_protocol_oteryn::cyclopedia_character::GeneralStats,
+    Option<u8>,
+)> {
+    use client_ui::cyclopedia_character::{TabExtensions, decode_statistics_reply};
+    use oteryn_protocol_oteryn::cyclopedia_character as wire;
+
+    let extensions = TabExtensions {
+        vocation: selected_capabilities
+            .contains(&wire::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
+        death_details: false,
+    };
+    let movement_speed =
+        selected_capabilities.contains(&wire::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1);
+    decode_statistics_reply(reply, extensions, movement_speed)
+}
 
 pub(super) fn selected(client: &DevClientSession) -> bool {
     client.selected_capabilities().contains(

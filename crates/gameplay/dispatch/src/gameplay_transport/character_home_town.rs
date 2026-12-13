@@ -319,7 +319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         fence.expected_character_revision = slot
-            .cursor(self.root, self.character)
+            .write_cursor(self.root, self.character)
             .await
             .map_err(|error| format!("{error:?}"))?;
         let outcome = self

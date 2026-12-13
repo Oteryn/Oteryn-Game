@@ -154,6 +154,11 @@ impl PreferenceStore {
         self.save_task.is_some() || self.retry_impact_at.is_some()
     }
 
+    #[cfg(test)]
+    pub(in super::super) fn background_write_finished(&self) -> bool {
+        self.save_task.as_ref().is_none_or(bevy_tasks::Task::is_finished)
+    }
+
     pub(in super::super) fn at_path(&self, path: &Path) -> bool {
         self.path == path
     }
