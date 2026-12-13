@@ -207,7 +207,7 @@ fn scenario_case(
     let native_room = name.starts_with("l6-native-room-");
     let native_altar = name.starts_with("l6-floor-assembly-native");
     let native_gate = name.starts_with("l6-tomb-gate-native-");
-    let last_creep = name == "qengine-rewards-m23-last-creep";
+    let last_creep = name.starts_with("qengine-rewards-m23-last-creep");
     let twenty_miles = super::super::qc_twenty_miles_fixtures::matches(name);
     let pinned_qc_world = twenty_miles
         || classic_access.is_some()
