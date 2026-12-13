@@ -1042,6 +1042,10 @@ pub(super) async fn qualify_liveness(
         },
         async || {
             super::maintain_ready(owner.root).await?;
+            // The aged corpses reach their terminal stage before retirement, as in
+            // `retire_hunted_corpses`.
+            owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+            owner.drain_source_item_deadlines().await;
             if tick == 0 {
                 let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope).await?;
                 assert_eq!(

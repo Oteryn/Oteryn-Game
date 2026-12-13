@@ -55,6 +55,10 @@ async fn exercise(h: &Harness) -> TestResult {
     let session = deps.admitted.game_session_id;
     let fence = current_fence(&owner, session).await?;
     deps.bind_lease(fence.item_fence()).await?;
+    // Without the admitted progression binding a reward settles as `no_progression_binding`.
+    let mut admitted = deps.admitted;
+    owner.admit_progression_session(&mut admitted).await;
+    assert!(owner.progression_binding(session).is_some());
     let generation = fence.character_lease_generation;
     let queue = owner.states.attack.lock().await.kills().clone();
 

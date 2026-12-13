@@ -33,6 +33,13 @@ async fn exercise(h: &Harness) -> TestResult {
     let fence = current_fence(&owner, valid).await?;
     deps.bind_lease(fence.item_fence()).await?;
     deps.initialize(&owner).await;
+    // A capture reads the live cell; an unplaced actor is `Gone` and never written.
+    owner
+        .runtime
+        .lock()
+        .await
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
 
     let result = worker_liveness::exercise(
         4,
