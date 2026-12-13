@@ -594,8 +594,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.troll_sabotage_quest",
-        hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51"),
+        // Troll Sabotage movement adds transitions and preserves the existing track defaults.
+        hash(b"65f7eb49763f25213fa73b3b7ae82981a70ceceb7b1394058dcb2f2cb499baef"),
         &[
+            hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51"),
             hash(b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f"),
             TROLL_SABOTAGE_PRE_NPC,
         ],
@@ -748,10 +750,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.nightmare_outfits_quest",
-        hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+        // Portable scene outputs succeed the staging Nightmare train definition.
+        hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
         &[
             hash(b"34b34208aeb0321bb2a60bb20de7521a3485153d0338c1e8b71269c22e836d9d"),
             hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+            hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+            hash(b"63d6c648bcbc087f4277361c686926870b2df2c73d6570d3dd8ea13fbe7cabc1"),
         ],
     ),
     (
@@ -1584,6 +1589,23 @@ pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
             .chain([&NEW_FRONTIER_NATIVE_PREDECESSORS]),
     );
     retain_npc_snapshot_predecessors(catalogue);
+    retain_troll_sabotage_pre_npc_defaults(catalogue);
+}
+
+// Troll Sabotage world callbacks extend the definition before its NPC programme is
+// lowered, so the published pre-NPC save keeps that programme's absent-track defaults.
+fn retain_troll_sabotage_pre_npc_defaults(catalogue: &mut QuestStateCatalogue) {
+    const QUEST: &str = "oteryn:quest.troll_sabotage_quest";
+    let Some((_, defaults)) = catalogue.npc_legacy.get(QUEST).cloned() else {
+        return;
+    };
+    if let Some(entry) = catalogue.predecessors.get_mut(QUEST).and_then(|entries| {
+        entries
+            .iter_mut()
+            .find(|entry| entry.hash == TROLL_SABOTAGE_PRE_NPC)
+    }) {
+        entry.defaults = defaults;
+    }
 }
 
 pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) {
@@ -2420,5 +2442,21 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
         catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
         Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_accepts_staging_character_progress() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("troll-sabotage-predecessor")
+        .map_err(|error| format!("{error:?}"))?;
+    let saved = hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51");
+    let defaults = super::npc_rules::legacy_defaults(
+        loaded.catalogue(),
+        "oteryn:quest.troll_sabotage_quest",
+        &saved,
+    )
+    .ok_or("Troll Sabotage staging predecessor")?;
+    assert!(defaults.is_empty());
     Ok(())
 }
