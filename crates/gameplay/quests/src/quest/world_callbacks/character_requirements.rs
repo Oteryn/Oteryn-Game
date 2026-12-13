@@ -16,9 +16,57 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_any: Option<StepAny>,
     /// Accepted native item appearances in the currently equipped head slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equipped_head_any_of: Option<Vec<u16>>,
+}
+
+/// A read-only StepIn gate. Either current fact is sufficient for passage.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StepAny {
+    pub carried_items: Vec<String>,
+    pub active_condition: ActiveCondition,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveCondition {
+    Invisible,
+}
+
+impl StepAny {
+    pub fn allows(&self, carries_item: bool, condition_active: bool) -> bool {
+        carries_item || condition_active
+    }
+}
+
+impl super::Callback {
+    pub fn step_any(&self) -> Option<&StepAny> {
+        self.character_requirements.as_ref()?.step_any.as_ref()
+    }
+}
+
+pub(super) fn step_any_admitted(callback: &super::Callback) -> bool {
+    use super::{ActorKind, CallbackEffects, Trigger};
+    callback.trigger == Trigger::StepIn
+        && callback.actor_kind == ActorKind::Player
+        && callback.return_on_failure
+        && !callback.requires_world_admission
+        && !callback.requires_durable_commit()
+        && !callback.requires_live_premium()
+        && callback.remote_teleport.is_none()
+        && (callback.teleport.is_none() || callback.selector.native.is_some())
+        && callback.lever.is_none()
+        && callback.passages.is_empty()
+        && callback.world_requirements.is_empty()
+        && *callback.effects
+            == CallbackEffects {
+                teleport_effect: callback.effects.teleport_effect,
+                ..Default::default()
+            }
 }
 
 impl CharacterRequirements {
@@ -27,6 +75,9 @@ impl CharacterRequirements {
     }
 
     pub(super) fn admits(&self, callback: &super::Callback) -> bool {
+        if self.step_any.is_some() {
+            return self.valid() && step_any_admitted(callback);
+        }
         self.valid()
             && callback.actor_kind == super::ActorKind::Player
             && if self.has_equipped_head() {
@@ -43,6 +94,18 @@ impl CharacterRequirements {
     }
 
     pub(super) fn valid(&self) -> bool {
+        if let Some(gate) = &self.step_any {
+            return !self.premium
+                && !self.promoted
+                && self.blessings.is_empty()
+                && self.equipped_head_any_of.is_none()
+                && (1..=4).contains(&gate.carried_items.len())
+                && gate.carried_items.iter().collect::<BTreeSet<_>>().len()
+                    == gate.carried_items.len()
+                && gate.carried_items.iter().all(|key| {
+                    key.starts_with("oteryn:item.") && crate::quest::valid_quest_key(key)
+                });
+        }
         (self.premium || self.promoted || !self.blessings.is_empty() || self.has_equipped_head())
             && self.equipped_head_any_of.as_ref().is_none_or(|items| {
                 (1..=8).contains(&items.len())
@@ -191,6 +254,43 @@ pub(super) fn entry_initial(callback: &super::Callback, storage: &super::Storage
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn step_any_erayo_entry_is_registered() -> Result<(), String> {
+        let callbacks = super::super::embedded_callbacks()?;
+        let gate = callbacks
+            .iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/assassin-erayo-house")
+            .ok_or("Erayo entrance missing")?;
+        assert_eq!(gate.trigger, super::super::Trigger::StepIn);
+        assert!(gate.failure_teleport.is_some());
+        let rule = gate
+            .step_any()
+            .ok_or("Erayo entrance requirements missing")?;
+        for (item, condition, expected) in [
+            (false, false, false),
+            (true, false, true),
+            (false, true, true),
+            (true, true, true),
+        ] {
+            assert_eq!(rule.allows(item, condition), expected);
+        }
+        for (field, value) in [
+            ("trigger", serde_json::json!("use")),
+            ("return_on_failure", serde_json::json!(false)),
+            ("requires_world_admission", serde_json::json!(true)),
+        ] {
+            let mut invalid = serde_json::to_value(gate).map_err(|err| err.to_string())?;
+            invalid[field] = value;
+            assert!(
+                super::super::parse(
+                    &serde_json::json!({"schema": 1, "callbacks": [invalid]}).to_string()
+                )
+                .is_err()
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn calassa_dive_is_a_read_only_equipped_head_step() -> Result<(), String> {
         let dive = super::super::load()?
