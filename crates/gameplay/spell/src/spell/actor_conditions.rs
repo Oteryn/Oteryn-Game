@@ -847,7 +847,7 @@ pub fn ruse_dodges_at(
         "forge.ruse",
         ordinal,
     )
-    .is_ok_and(|entropy| gear.ruse_succeeds(super::uniform_draw(entropy, 0, 10_000) as u64))
+    .is_ok_and(|entropy| gear.ruse_succeeds(entropy))
 }
 
 /// Read-only staging reports the admitted post-mitigation health component before shield/Gift.

@@ -133,13 +133,17 @@ impl EquippedOffence {
                 < amplified.saturating_add(wheel_momentum_milli.saturating_mul(1_000))
     }
 
-    /// Crystal player.cpp truncates the fully amplified Ruse chance to permyriad.
+    /// Compare the documented Ruse rate, including worn boots, with a uniform
+    /// decision over the full u64 range. Keep fractional basis points after amplification.
     #[must_use]
-    pub fn ruse_succeeds(&self, roll: u64) -> bool {
-        let t = u64::from(self.armor_tier.min(10));
-        let base = 307_576 * t * t + 4_406_970 * t + 260_000;
-        let chance = base * (10_000 + self.tier_amplification_bps()) / 1_000_000_000;
-        t != 0 && roll < chance
+    pub fn ruse_succeeds(&self, draw: u64) -> bool {
+        const RUSE_BPS: [u64; 11] = [0, 50, 103, 162, 228, 300, 378, 462, 552, 648, 751];
+        let base = RUSE_BPS
+            .get(usize::from(self.armor_tier))
+            .copied()
+            .unwrap_or(0);
+        let amplified = base * (10_000 + self.tier_amplification_bps());
+        u128::from(draw) * 100_000_000 < (u128::from(amplified) << 64)
     }
 
     /// Crystal uses the unrounded Transcendence chance for its permyriad draw.
@@ -251,11 +255,14 @@ mod tests {
             armor_tier: 6,
             ..EquippedOffence::default()
         };
-        assert!(offence.ruse_succeeds(376));
-        assert!(!offence.ruse_succeeds(377));
+        let boundary = |scaled_bps: u128| ((scaled_bps << 64).div_ceil(100_000_000)) as u64;
+        let base = boundary(378 * 10_000);
+        assert!(offence.ruse_succeeds(base - 1));
+        assert!(!offence.ruse_succeeds(base));
         offence.boots_tier = 3;
-        assert!(offence.ruse_succeeds(411));
-        assert!(!offence.ruse_succeeds(412));
+        let amplified = boundary(378 * 10_910);
+        assert!(offence.ruse_succeeds(amplified - 1));
+        assert!(!offence.ruse_succeeds(amplified));
         offence.armor_tier = 0;
         assert!(!offence.ruse_succeeds(0));
     }
