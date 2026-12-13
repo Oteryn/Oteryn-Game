@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.a_pirates_tail",
+  "runtime_enabled": true,
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.ratmiral_blackwhiskers",
+      "transition": "oteryn:quest-transition/crystalserver/quest/u12_60/apirates_tail/ratmiral_killed/creature_event_1",
+      "room": null,
+      "define_transition": false,
+      "refine_computed": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_60/apirates_tail/ratmiral_killed",
+          "default": 0,
+          "from": { "kind": "le", "value": 1 },
+          "set": 1
+        }
+      ],
+      "outfit_reward": {
+        "outfit": "oteryn:outfit.rascoohan",
+        "addons": 0
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/a_pirates_tail_quest/creaturescripts_ratmiral_death.lua:9-20",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/a_pirates_tail/creaturescripts_ratmiral_death.lua:9-16"
+      ]
+    }
+  ]
+}

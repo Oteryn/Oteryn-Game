@@ -409,6 +409,8 @@ pub(super) fn lower_embedded_quest_state(
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
+    super::source_deaths::retain_computed_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -1714,7 +1716,11 @@ mod tests {
                 let effects = document["quests"][quest]["transitions"][index]["effects"]
                     .as_array()
                     .expect("effects");
-                effects.iter().any(|effect| effect["from_exact"] == false)
+                // Source death rules refine their inexact guards to exact ones.
+                document["quests"][quest]["transitions"][index]["key"]
+                    .as_str()
+                    .is_some_and(|key| super::super::source_deaths::rule(key).is_none())
+                    && effects.iter().any(|effect| effect["from_exact"] == false)
                     && effects
                         .iter()
                         .all(|effect| effect["effect"]["kind"] != "COMPUTED")

@@ -714,7 +714,7 @@ impl DurabilityRoot {
         grizzly_policy: Option<&FiniteProgressionPolicy<String, N>>,
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
-        native: Option<super::native_observation::NativeQuestObservation>,
+        native: Option<super::native_observation::NativeQuestObservation<'_>>,
         benevola: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
             super::super::world_event::changes::counters::benevola::BenevolaHandover,
@@ -779,7 +779,7 @@ impl DurabilityRoot {
         grizzly_policy: Option<&FiniteProgressionPolicy<String, N>>,
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
-        native: Option<super::native_observation::NativeQuestObservation>,
+        native: Option<super::native_observation::NativeQuestObservation<'_>>,
         benevola: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
             super::super::world_event::changes::counters::benevola::BenevolaHandover,
@@ -792,7 +792,7 @@ impl DurabilityRoot {
     ) -> Result<QuestTransitionOutcome> {
         use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
         use super::native_observation::NativeQuestObservation::Death;
-        let arbaziloth_counter = matches!(&native, Some(Death(death))
+        let arbaziloth_counter = matches!(&native, Some(Death(death, _))
             if matches!(&death.source, super::native_kills::NativeDeathSource::ArbazilothHard { .. })
                 && matches!(request.transition_key.as_str(), HARD_INCREMENT | HARD_UNLOCK));
         let required_mint = oteryn_gameplay_quests::quest::completion_sets::required_mint_claim(
@@ -1404,7 +1404,7 @@ impl DurabilityRoot {
                         for candidate in &candidates {
                             if let Some(row) = load_receipt(&mut tx, character, candidate).await? {
                                 let mut expected = request_binding(character, candidate);
-                                let Some(Death(death)) = &native else {
+                                let Some(Death(death, _)) = &native else {
                                     return Err(DurabilityError::InvalidStoredState);
                                 };
                                 if let Err(error) = death.bind(&mut expected) {
@@ -1485,7 +1485,7 @@ impl DurabilityRoot {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if !personal_event_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
-                        matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(_)))) {
+                        matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(..)))) {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::NotSupported)));
                     }
                     let arena = if transition.quest == oteryn_gameplay_quests::quest::arena_completion::QUEST && transition.completes {
@@ -1527,7 +1527,7 @@ impl DurabilityRoot {
                         let Some(key) = super::native_kills::current_arbaziloth_counter(&mut tx, character, &catalogue).await? else {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         };
-                        let Some(Death(death)) = &mut native else {
+                        let Some(Death(death, _)) = &mut native else {
                             return Err(DurabilityError::InvalidStoredState);
                         };
                         request.transition_key = key.into();
@@ -2062,7 +2062,7 @@ impl DurabilityRoot {
                     // A pre-flag Spike run was admitted against its persisted main counter.
                     // Materialize its start flag with this first credited kill and receipt.
                     let legacy_spike = native.as_ref().and_then(|event| {
-                        let Death(death) = event else { return None; };
+                        let Death(death, _) = event else { return None; };
                         use oteryn_gameplay_quests::quest::native_kills;
                         native_kills::spike_task(&death.transition)?;
                         let counter = native_kills::counter(&death.transition)?;
@@ -2077,7 +2077,7 @@ impl DurabilityRoot {
                     let transition = legacy_spike.as_ref().unwrap_or(transition);
                     // The principal settles first. Its immutable receipt fixes the value
                     // shared by this death, even if a peer settles on a later retry.
-                    let shared_organisms = if let Some(Death(death)) = &native
+                    let shared_organisms = if let Some(Death(death, _)) = &native
                         && oteryn_gameplay_quests::quest::native_kills::organisms_task(&death.transition)
                         && let super::native_kills::NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } = &death.source
                         && party.character != *character.as_bytes()
@@ -2333,7 +2333,24 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if matches!(&native, Some(super::native_events::NativeQuestEvent::Death(death))
+                    if let Some(Death(death, content)) = &native
+                        && let Some(reward) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.outfit_reward.as_ref())
+                    {
+                        let Some(content) = content.filter(|content|
+                            super::super::reward_claim_mint::quest::outfit_compatible(content, reward))
+                        else {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let QuestCause::CreatureDeath(occurrence) = request.cause else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        super::super::character_appearance::grant_content_outfit(
+                            &mut tx, fence.character_id, occurrence.as_bytes(), reward, content,
+                        ).await?;
+                    }
+                    if matches!(&native, Some(Death(death, _))
                         if oteryn_gameplay_quests::quest::source_deaths::is_arbaziloth_first_clear(&death.transition))
                     {
                         use super::super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
