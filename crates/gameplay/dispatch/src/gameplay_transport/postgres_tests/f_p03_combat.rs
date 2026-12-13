@@ -441,8 +441,8 @@ fn scenario(bonus: Bonus, grade: u8, rowless: bool) -> TestResult {
                             };
                             let entry = taken.entry().ok_or("rowless settlement")?;
                             assert_eq!(entry.facts.occurrence, facts.occurrence);
-                            assert_eq!(entry.row.is_none(), true);
-                            assert_eq!(entry.prey_checkpoint.is_some(), true);
+                            assert!(entry.row.is_none());
+                            assert!(entry.prey_checkpoint.is_some());
                             taken.requeue();
                         }
                         drain(&owner, session).await?;
