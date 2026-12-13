@@ -1163,6 +1163,14 @@ pub fn accepts_parcel(site: &str, tracks: &BTreeMap<String, i64>) -> bool {
     ) && tracks.get(site).copied().unwrap_or(0) == 0
 }
 
+pub use colours_peer::ColoursFaction;
+
+/// The event vote belongs to a successful native pairing callback.
+pub fn colours_competition_entrant(key: &str) -> Option<ColoursFaction> {
+    colours_peer::entrant(key)
+}
+
+/// Authored reward callbacks and their retained source owners.
 pub fn load() -> Result<Vec<RewardCallback>, String> {
     Ok(embedded_callbacks()?.to_vec())
 }
@@ -2296,6 +2304,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
     let document = load_document()?;
     // Keep published quest snapshots readable after the dialogue and selector changes.
     for (quest, hash) in [
+        (colours_peer::QUEST, colours_peer::OPENING_PIN),
         (
             "oteryn:quest.citizen_outfits_quest_on_rook",
             ROOK_CITIZEN_BEFORE_NORMA_RESTART,

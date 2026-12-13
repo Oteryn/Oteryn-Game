@@ -762,6 +762,13 @@ pub(crate) async fn apply(
             return Ok(Err(QuestRefusal::StageMismatch));
         }
     }
+    if let Some(entrant) =
+        oteryn_gameplay_quests::quest::reward_callbacks::colours_competition_entrant(&callback.key)
+    {
+        super::super::world_event::competition::credit_colours(
+            tx, fence.runtime_scope.world_id(), entrant,
+        ).await?;
+    }
     Ok(Ok(()))
 }
 
