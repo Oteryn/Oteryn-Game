@@ -99,6 +99,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),
         key if crate::daily::FURY_LAYERS.contains(&key) => {

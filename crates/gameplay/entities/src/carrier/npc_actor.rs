@@ -150,13 +150,52 @@ impl NpcPlacementTable {
 }
 
 impl ChannelRuntimeV1 {
+    /// Current positioned holder of a Character, for non-authoritative NPC follow projection.
+    /// A fenced, disconnected, stale or absent player is not a follow destination.
+    pub fn bound_character_position(
+        &self,
+        character: &[u8; 16],
+    ) -> Option<super::MovementLocalPosition> {
+        self.owner_fence().ok()?;
+        let context = self.pinned_position_context();
+        for entry in &self.carrier.attackers {
+            let Some(lease) = entry.authority.lease else {
+                continue;
+            };
+            if entry.authority.fence.is_some() || lease.character_id().as_bytes() != character {
+                continue;
+            }
+            let Some(Slot::Occupied {
+                generation,
+                game_session_id: Some(_),
+                committed: true,
+                position: Some(position),
+                lifecycle,
+                ..
+            }) = self.carrier.slots.get(entry.index)
+            else {
+                continue;
+            };
+            if *generation == entry.generation
+                && lifecycle.control_loss.is_none()
+                && position.context == context
+            {
+                return Some(super::MovementLocalPosition {
+                    x: position.position.x,
+                    y: position.position.y,
+                    floor: position.position.floor,
+                });
+            }
+        }
+        None
+    }
+
     /// Move an already admitted Rashid actor when the UTC weekday destination changes.
     /// The pinned donor schedule teleports his existing actor and resets masterPos.
     /// Preserve the actor identity while advancing the ordinary visibility position revision.
     pub fn rotate_rashid_at(&mut self, unix_ms: i64) -> Result<bool, NpcPlacementError> {
         self.owner_fence().map_err(NpcPlacementError::Carrier)?;
         let expected = crate::rashid_schedule::destination_at(unix_ms).placement;
-        let next = cell(expected)?;
         let Some(index) = self.carrier.slots.iter().position(|slot| matches!(slot,
             Slot::NpcOccupied { key, hireling: None, .. } if key.as_ref() == crate::rashid_schedule::RASHID_NPC_KEY))
         else { return Ok(false); };
@@ -173,6 +212,43 @@ impl ChannelRuntimeV1 {
             at,
             unix_ms,
         ) {
+            return Ok(false);
+        }
+        self.relocate_service_npc_slot(index, expected)
+    }
+
+    /// Move an existing, non-hireling NPC without invalidating its entity handle.
+    pub fn relocate_service_npc(
+        &mut self,
+        actor: ExactActorRef,
+        next: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        self.owner_fence().map_err(NpcPlacementError::Carrier)?;
+        if self.npc_key(actor).is_none() {
+            return Ok(false);
+        }
+        let index = self
+            .carrier
+            .validate_ref(&self.continuity, actor.0)
+            .map_err(NpcPlacementError::Carrier)?;
+        self.relocate_service_npc_slot(index, next)
+    }
+
+    fn relocate_service_npc_slot(
+        &mut self,
+        index: usize,
+        expected: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        let next = cell(expected)?;
+        let Slot::NpcOccupied {
+            position,
+            hireling: None,
+            ..
+        } = &self.carrier.slots[index]
+        else {
+            return Ok(false);
+        };
+        if position.position == next {
             return Ok(false);
         }
         let revision = position

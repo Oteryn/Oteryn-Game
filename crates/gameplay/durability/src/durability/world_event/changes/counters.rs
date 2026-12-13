@@ -474,9 +474,15 @@ impl DurabilityRoot {
                             store(&mut tx, scope.world_id(), kind, after).await?;
                         }
                     }
-                    let Some(day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
+                    let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
+                    if day.noodles_anchor.is_some() {
+                        day.noodles_state = Some(super::escort::state(
+                            &mut tx, scope.world_id(), epoch,
+                            oteryn_gameplay_world_change::escort::NOODLES_CHANGE,
+                        ).await?);
+                    }
                     project(context, &day)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)

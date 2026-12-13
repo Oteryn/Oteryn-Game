@@ -313,7 +313,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !world_machine {
             if world_object
                 && let Some(result) = self
-                    .use_carried_quest_item(actor, command, &intent, source, None, None)
+                    .use_carried_quest_item(actor, command, &intent, source, None, None, false)
                     .await?
             {
                 return Ok(Some(result));
