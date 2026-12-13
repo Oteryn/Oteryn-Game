@@ -981,6 +981,31 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_registered_client_replays_resolve_to_their_named_test(self):
+        # capture_replays.txt names each client row's replay; C04 is not named after its file.
+        spec = importlib.util.spec_from_file_location('client_replay_under_test', HERE / 'client_replay.py')
+        replay = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(replay)
+        targets = replay.replay_targets()
+        registered = [
+            line.split()
+            for line in (HERE.parent / 'e2e_all/capture_replays.txt').read_text().splitlines()
+            if line.strip() and not line.startswith('#')
+        ]
+        rows = {}
+        for row, test in registered:
+            if row.endswith('.client'):
+                rows.setdefault(row, []).append(test)
+        self.assertEqual(rows['C04.client'], ['replays_c04_server_cooldowns_and_refusals'])
+        self.assertEqual(len(rows['N02.client']), 2)
+        for row, tests in rows.items():
+            with self.subTest(row=row):
+                resolved = targets.get(row, [])
+                self.assertEqual([test for test, _ in resolved], tests)
+                for test, found in resolved:
+                    self.assertEqual(len(found), 1, test)
+                    self.assertTrue(found[0][0].startswith('oteryn-'))
+
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'

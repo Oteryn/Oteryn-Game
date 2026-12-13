@@ -96,27 +96,35 @@ def capture_names(row, source):
 
 
 def replay_targets():
-    targets = {}
+    """Map each client row to the replays that capture_replays.txt names for it.
+
+    A row maps to one entry per named test, each with every definition found; a
+    name defined more than once resolves to no single replay.
+    """
+    registry = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
+    named = {}
+    for line in registry.read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            row, test = line.split()
+            if row.endswith(".client"):
+                named.setdefault(row, []).append(test)
+    wanted = {test for tests in named.values() for test in tests}
+    definitions = {}
     for package in PACKAGES:
-        for path in (ROOT / package / "src").rglob("e2e_*.rs"):
-            module = path.stem
+        for path in sorted((ROOT / package / "src").rglob("*.rs")):
             source = path.read_text()
-            if "E2E_ALL_CAPTURE_DIR" not in source:
-                continue
-            tests = re.findall(r"#\[test\]\s*fn (\w+)\(", source)
-            if len(tests) != 1:
-                tests = [test for test in tests if test.startswith(f"{module}_")]
-            names = capture_names(module.removeprefix("e2e_"), source)
-            targets.setdefault(module, []).extend(
-                (f"oteryn-{Path(package).name}", test, names) for test in tests
-            )
-    # The mail replay lives alongside the existing panel tests in play.rs.
-    mail = ROOT / "apps/client/src/features/0115-mail/tests/play.rs"
-    targets["e2e_e09"] = [(
-        "oteryn-client", "e2e_e09_real_mail_outcomes_replay_into_mail_panel",
-        capture_names("e09", mail.read_text()),
-    )]
-    return targets
+            for test in set(re.findall(r"\bfn (\w+)\(", source)) & wanted:
+                definitions.setdefault(test, []).append((f"oteryn-{Path(package).name}", source))
+    return {
+        row: [
+            (test, [
+                (package, capture_names(row.removesuffix(".client").lower(), source))
+                for package, source in definitions.get(test, [])
+            ])
+            for test in tests
+        ]
+        for row, tests in named.items()
+    }
 
 
 def replay_cause(row, package, test, names, captures, server, log):
@@ -184,13 +192,12 @@ def main(log, batch, validate=False):
     failed = False
     for scenario in rows:
         row = scenario.removesuffix(".client")
-        module = f"e2e_{row.lower()}"
-        matches = targets.get(module, [])
-        package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
-        verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
-        failed |= cause is not None
+        for test, found in targets.get(scenario) or [(f"e2e_{row.lower()}", [])]:
+            package, names = found[0] if len(found) == 1 else (None, set())
+            cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
+            verdict = f"FAIL cause={cause}" if cause else "PASS"
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+            failed |= cause is not None
     return int(failed)
 
 

@@ -142,9 +142,10 @@ and inherits `OTERYN_E2E_CREATURE_BATCH` for `creature_sweep`. It prints a
 summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
 at the path reported on stderr. It exits nonzero if any group fails. For a
 `rows` batch, the wrapper gives the server a fresh capture directory and runs
-each selected client row's named replay against that directory. A client row
-requires successful server evidence and exactly one passing replay test. Its
-`SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
+each selected client row's named replays against that directory; the names come
+from `tools/qualification/e2e_all/capture_replays.txt`. A client row requires
+successful server evidence and exactly one passing run of each named replay test.
+Each `SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
 rejects a malformed or empty row batch and requires exactly one
 server verdict for every selected scenario.
 
