@@ -471,6 +471,44 @@ impl FamiliarUnixTime {
     }
 }
 impl DurabilityRoot {
+    /// Read the lifecycle preparation data in one holder pass. The writer
+    /// still proves the current session and predecessor when committing.
+    pub async fn read_familiar_lifecycle_snapshot(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<Option<(
+        super::character_progression::CharacterProgressionState,
+        DurableFamiliarProjection,
+        FamiliarUnixTime,
+    )>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let snapshot = if let Some(progression) =
+                        super::character_progression::read_current_progression(&mut tx, character_id).await?
+                    {
+                        let familiar = read_familiar_projection(&mut tx, character_id).await?;
+                        let seconds = read_familiar_unix_seconds_in_transaction(&mut tx).await?;
+                        if seconds < 0 {
+                            return Err(DurabilityError::InvalidStoredState);
+                        }
+                        Some((progression, familiar, FamiliarUnixTime(seconds)))
+                    } else {
+                        None
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(snapshot))
+                })
+            })
+            .await?
+    }
+
     pub async fn read_familiar_unix_time(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

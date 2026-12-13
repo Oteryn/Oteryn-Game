@@ -165,6 +165,44 @@ fn trade_open_retains_foreground_demand_until_its_name_reads_complete_postgres()
 }
 
 #[test]
+fn trade_join_uses_retained_name_when_holder_is_busy_postgres() -> TestResult {
+    use crate::gameplay_transport::connection::join_recovery::{
+        JOIN_RECOVERY, JoinRecovery, retain_join_name,
+    };
+    use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("trade-join-retained-name", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "trade_join_name", true, false).await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            dependencies.initialize(&owner).await;
+            owner.runtime.lock().await.initialize_first_entry_position(dependencies.actor).map_err(debug)?;
+            let admitted = dependencies.admitted;
+            let (name, _, _) = owner.chat_speaker_name(admitted.game_session_id).await.ok_or("durable join name")?;
+            let name = EntityDisplayName::new(&name).map_err(debug)?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
+            let deadline = tokio::time::Instant::now();
+            JOIN_RECOVERY.scope(JoinRecovery::by(deadline), async {
+                retain_join_name(dependencies.actor, name);
+                assert_eq!(
+                    crate::durability::with_holder_deadline(deadline, owner.trade_open(admitted)).await,
+                    Some(()),
+                    "trade preparation can use the same verified name as the join snapshot"
+                );
+            }).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            drop(owner);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn busy_cyclopedia_tracker_rejects_missing_or_replaced_item_fence_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());

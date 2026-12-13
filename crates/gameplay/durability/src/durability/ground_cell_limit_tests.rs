@@ -1353,6 +1353,45 @@ mod postgres {
     }
 
     #[test]
+    fn corpse_contents_waits_for_the_busy_holder() -> TestResult {
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run("corpse_contents_busy_holder", async |h| {
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h
+                        .root
+                        .open_character_authority(&seal)
+                        .await
+                        .map_err(debug)?;
+                    let held = h.root.issue_ready_semantic_pass().await?;
+                    let lane = crate::durability::DurabilityRoot::with_holder_owner(
+                        SpellLanePermit::of_fresh_scope(harness::scope()?),
+                    )
+                    .await?;
+                    let mut contents =
+                        std::pin::pin!(h.root.read_corpse_contents(&authority, id(100)));
+                    let first_poll = poll_fn(|cx| Poll::Ready(contents.as_mut().poll(cx))).await;
+                    drop(lane);
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    if let Poll::Ready(result) = first_poll {
+                        result?;
+                        return Err("corpse read completed while its holder was checked out".into());
+                    }
+                    assert!(contents.await?.is_none());
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "corpse contents scenario panicked")?
+            .map_err(Into::into)
+    }
+
+    #[test]
     fn concurrent_native_mints_serialize_the_last_physical_root() -> TestResult {
         run("ground_race", async |h| {
             use crate::durability::item_mint::ItemMintError;

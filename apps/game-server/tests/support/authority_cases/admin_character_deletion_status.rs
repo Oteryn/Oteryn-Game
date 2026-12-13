@@ -107,6 +107,8 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
     sqlx::raw_sql(
         "GRANT SELECT ON deletion_test_clock TO oteryn_game_runtime;
         CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS bigint LANGUAGE sql STABLE
+        SET search_path=pg_catalog,public AS 'SELECT value FROM deletion_test_clock';
+        CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS bigint LANGUAGE sql VOLATILE
         SET search_path=pg_catalog,public AS 'SELECT value FROM deletion_test_clock';",
     )
     .execute(&pool)

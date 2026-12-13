@@ -4,16 +4,17 @@ use oteryn_client::{
     play::{Stepper, play_channel, run_session},
 };
 use oteryn_client_ui::inventory::movement::DragItem;
+use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 use oteryn_session::{
-    AppliedDelta, CharacterInventory, ItemEntry, ItemMoveDestination, ItemMoveOutcome,
-    LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
+    AppliedDelta, CharacterInventory, ExchangeProgress, ItemEntry, ItemMoveDestination,
+    ItemMoveOutcome, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
     item_movement::{MoveRequest, MoveResponse, RefusalDetail},
 };
 use std::time::{Duration, Instant};
 struct Items {
     inventory: CharacterInventory,
     events: Vec<SessionEvent>,
-    moves: usize,
+    moves: u64,
 }
 impl Stepper for Items {
     fn inventory(&self) -> Option<CharacterInventory> {
@@ -38,11 +39,16 @@ impl Stepper for Items {
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(Some(LogoutResult::Accepted))
     }
-    async fn move_item(
+    async fn move_item_exchange(
         &mut self,
         request: MoveRequest,
-    ) -> Result<Option<MoveResponse>, SessionError> {
-        self.moves += 1;
+        progress: &ExchangeProgress,
+    ) -> Result<(u64, MoveResponse), SessionError> {
+        let command_id = self.moves + 1;
+        if !progress.fixture_first_write(COMMAND_TYPE_ITEM_MOVE_INTENT, command_id) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
+        self.moves = command_id;
         assert_eq!(request.source, self.inventory.entries[0].handle);
         if self.moves == 1 {
             assert_eq!(request.count, Some(7));
@@ -58,19 +64,25 @@ impl Stepper for Items {
                 new_revision: 2,
                 value: self.inventory.clone(),
             }));
-            Ok(Some(MoveResponse {
-                outcome: ItemMoveOutcome::Moved,
-                detail: None,
-            }))
+            Ok((
+                command_id,
+                MoveResponse {
+                    outcome: ItemMoveOutcome::Moved,
+                    detail: None,
+                },
+            ))
         } else {
             assert!(matches!(
                 request.destination,
                 ItemMoveDestination::Ground(_)
             ));
-            Ok(Some(MoveResponse {
-                outcome: ItemMoveOutcome::NoRoom,
-                detail: Some(RefusalDetail::NotEnoughCapacity),
-            }))
+            Ok((
+                command_id,
+                MoveResponse {
+                    outcome: ItemMoveOutcome::NoRoom,
+                    detail: Some(RefusalDetail::NotEnoughCapacity),
+                },
+            ))
         }
     }
 }

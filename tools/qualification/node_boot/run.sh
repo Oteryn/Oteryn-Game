@@ -884,20 +884,8 @@ authorization_file = "$BASE/state/$1"
 s2_authorization_file = "$BASE/state/s2-fresh-store.json"
 TOML
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    python3 - "$PIN" "$BASE/world/world.otbundle" >> "$WORK/node.toml" <<'PY_WORLD'
-import json, sys
-pin = json.load(open(sys.argv[1]))
-print(f'''[world_bundle]
-path = "{sys.argv[2]}"
-digest = "{pin['digest']}"
-project_format_version = "{pin['project_format_version']}"
-world_schema_version = "{pin['world_schema_version']}"
-content_revision = "{pin['content_revision']}"
-production = false
-start_x = 32369
-start_y = 32238
-start_floor = 7''')
-PY_WORLD
+    python3 "$GAME_SOURCE/tools/qualification/node_boot/world_config.py" \
+      "$PIN" "$BASE/world/world.otbundle" 32369 32238 7 >> "$WORK/node.toml"
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"

@@ -126,10 +126,11 @@ found"). It needs an existing `codex login` and the environment variable
 coordinator if it is missing). It reads the login file itself; never open that
 file. Commands: `node .claude/skills/oteryn-waves/scripts/codex-cloud.mjs`
 `check` (environment ready), `submit --prompt-file <packet> --branch <ref>
---title <tag> --model <model> --effort <high|medium>` (prints the thread id;
+--title <tag> --model <model> --effort <high|medium|low>` (prints the thread id;
 always pass the model and effort explicitly), `poll <thread>`, `status <thread>`,
 `send <thread> --prompt-file <follow-up> --model <thread's model> --effort
-<high|medium>` (without `--model` a follow-up runs on `gpt-6.2-sol`), `list`. It calls the desktop
+<high|medium|low>` (without `--model` or `--effort` a run defaults to `gpt-6.3-astra` at
+effort `low`, owner 2026-12-12; reviews pass `--effort high` explicitly), `list`. It calls the desktop
 client's internal RPC, not an official API: if it fails, report the error
 verbatim and do not retry a submit blindly.
 

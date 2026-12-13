@@ -14,11 +14,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
         };
-        // A player waiting to enter keeps the scheduled monster passes from retaking the
-        // returned holder ahead of it, as logout does.
-        let Ok(_foreground) = self.root.foreground_demand() else {
-            return Err(Unavailable);
-        };
         let malformed = Classified(N8::AdmissionGrantMalformed);
         let token = std::str::from_utf8(attempt.admission_material).map_err(|_| malformed)?;
         // Untrusted selector only; verification below checks the same token.
@@ -30,10 +25,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // pass at once with nothing written. Such a busy holder is retried within the
         // root recovery window, with a per-attempt backoff so concurrent attempts do not
         // stay in lockstep.
-        // Keep the attempt's holder preference across every read and wait,
-        // including the existing post-commit budget handoff below. A retry
-        // never creates a new preference window; cancellation drops this guard.
-        let _foreground = self.root.foreground_demand().map_err(|_| Unavailable)?;
+        let foreground = self.root.foreground_demand().map_err(|_| Unavailable)?;
         let mut budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
         let record = loop {
             match self
@@ -526,7 +518,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             Ok(admitted)
         };
-        finish.await
+        let admitted = finish.await?;
+        connection::join_recovery::retain_holder_preference(foreground);
+        Ok(admitted)
     }
 
     pub(in crate::gameplay_transport) async fn finish_channel_entry(

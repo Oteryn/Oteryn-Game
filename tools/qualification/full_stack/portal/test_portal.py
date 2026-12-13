@@ -1,12 +1,15 @@
 """Exercise real browser forms, cookies, and the Platform verification worker."""
+import base64
+import hashlib
 import json
 import os
 import re
+import secrets
 import ssl
 import subprocess
 import time
 from http.client import HTTPSConnection
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 from playwright.sync_api import expect
@@ -151,6 +154,54 @@ def test_store_off(page, account_a, origin, work):
         assert refused.read() == b""
     finally:
         connection.close()
+
+
+def test_native_game_ticket(page, origin, work):
+    identity = json.loads((work / "identity.json").read_text())
+    account = identity["accounts"][1]
+    sign_in(page, account["email"], account["password"])
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = secrets.token_urlsafe(32)
+    callback = f"http://127.0.0.1:{urlsplit(origin).port}/callback"
+    query = urlencode({
+        "response_type": "code", "client_id": identity["client"], "redirect_uri": callback,
+        "scope": "game:ticket", "state": state, "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+    authorize_path = "/oauth/authorize"
+    request_path = authorize_path + "?" + query
+    authorized = page.request.get(request_path, max_redirects=0)
+    if authorized.status == 200:
+        page.goto(request_path)
+        with page.expect_response(
+            lambda reply: urlsplit(reply.url).path == authorize_path and reply.request.method == "POST",
+        ) as approved:
+            page.locator('button[name="decision"][value="approve"], input[name="decision"][value="approve"]').click()
+        authorized = approved.value
+    assert authorized.status in (302, 303)
+    target = authorized.headers.get("location", "")
+    if not target.startswith(callback + "?"):
+        pytest.fail("Portal did not redirect to the registered loopback client")
+    fields = parse_qs(urlsplit(target).query)
+    if fields.get("state") != [state] or len(fields.get("code", [])) != 1:
+        pytest.fail("Portal callback did not contain the expected OAuth state and code")
+    token = page.request.post("/oauth/token", form={
+        "grant_type": "authorization_code", "client_id": identity["client"], "redirect_uri": callback,
+        "code": fields["code"][0], "code_verifier": verifier,
+    })
+    assert token.ok, f"Portal OAuth exchange returned {token.status}"
+    access_token = token.json().get("access_token")
+    if not isinstance(access_token, str) or not access_token:
+        pytest.fail("Portal OAuth exchange did not issue an access token")
+    request = page.request.post("/api/v1/game-auth/tickets",
+                                headers={"Authorization": f"Bearer {access_token}"},
+                                data={"protocol_version": 1})
+    assert request.ok, f"Portal ticket issuance returned {request.status}"
+    reply = request.json()
+    if (reply.get("protocol_version") != 1 or not reply.get("ticket")
+            or not isinstance(reply.get("expires_in"), int) or reply["expires_in"] <= 0):
+        pytest.fail("Portal did not return a usable Game ticket")
 
 
 def wait_for_page(page, path, ready, description):

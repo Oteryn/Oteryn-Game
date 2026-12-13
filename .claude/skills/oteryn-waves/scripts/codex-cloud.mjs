@@ -84,7 +84,7 @@ try {
       sandbox:'SANDBOX_MODE_WORKSPACE_WRITE',
       runtimeWorkspaceRoots:{values:['/workspace']},
       threadSource:'oteryn-modern-adapter',
-      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.2-sol',
+      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.3-astra',
       deferredEnvironment:true
     });
     const threadId=started.thread?.id;
@@ -98,7 +98,7 @@ try {
       threadId,clientUserMessageId:state.clientUserMessageId,
       sandboxPolicy:{workspaceWrite:{writableRoots:{values:['/workspace']},networkAccess:true}},
       input:{values:[{text:{text:prompt}}]},
-      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.2-sol',effort:opt('--effort')??process.env.OTERYN_CODEX_EFFORT??'high',
+      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.3-astra',effort:opt('--effort')??process.env.OTERYN_CODEX_EFFORT??'low',
       deferredEnvironment:true
     });
     state.admitted=true;
@@ -124,7 +124,7 @@ try {
       threadId,clientUserMessageId:crypto.randomUUID(),
       sandboxPolicy:{workspaceWrite:{writableRoots:{values:['/workspace']},networkAccess:true}},
       input:{values:[{text:{text:prompt}}]},
-      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.2-sol',effort:opt('--effort')??process.env.OTERYN_CODEX_EFFORT??'high',
+      model:opt('--model')??process.env.OTERYN_CODEX_MODEL??'gpt-6.3-astra',effort:opt('--effort')??process.env.OTERYN_CODEX_EFFORT??'low',
       deferredEnvironment:true
     });
     print({threadId,admitted:true,admissionOutcome:result.admissionOutcome});
