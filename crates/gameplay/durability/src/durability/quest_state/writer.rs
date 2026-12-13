@@ -2298,8 +2298,10 @@ impl DurabilityRoot {
                         return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
                     }
                     if let Some(world) = &callback
-                        && world.item_reward.is_none() && world.state_operations.is_empty()
+                        && world.item_reward.is_none()
+                        && (world.state_operations.is_empty() || world.effects.item_reward_cooldown.is_some())
                         && !world.storage.iter().any(|storage| storage.add.is_some())
+                        && world.world_reward_due(&changes)
                         && let Some(reward) = &world.effects.item_reward
                     {
                         let (Some(admission), Some(tuple)) = (*reward_admission, reward_tuple) else { return Err(DurabilityError::InvalidStoredState); };
@@ -2371,6 +2373,7 @@ impl DurabilityRoot {
                             context.as_ref().and_then(|(_, _, native)| *native).ok_or(DurabilityError::InvalidStoredState)?).await?;
                     }
                     if let Some(world) = &callback
+                        && world.effects.item_reward_cooldown.is_none()
                         && (world.item_reward.is_some() || !world.state_operations.is_empty()
                             || world.storage.iter().any(|storage| storage.add.is_some()))
                         && world.item_reward().is_some() {

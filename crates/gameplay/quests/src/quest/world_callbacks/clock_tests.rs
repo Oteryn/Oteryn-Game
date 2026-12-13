@@ -100,3 +100,82 @@ fn elapsed_clock_can_own_a_repeatable_world_reward_epoch() -> Result<(), String>
     }
     Ok(())
 }
+
+#[test]
+fn clocked_transfer_evaluates_both_reward_branches() -> Result<(), String> {
+    use std::collections::BTreeMap;
+    let track = "oteryn:quest-progress/clock-test/last-mint";
+    let document = serde_json::json!({"schema":1,"callbacks":[{
+        "key":"oteryn:quest-callback/clocked-transfer-test","quest":"oteryn:quest.clock_test",
+        "trigger":"use","selector":{"native":{"position":{"x":100,"y":100,"floor":-7},
+            "appearance":2772,"ordinal":1}},
+        "teleport":{"x":101,"y":100,"floor":-7},
+        "reversible":false,"passages":[],"storage":[],"offerings":[],
+        "return_on_failure":false,"requires_world_admission":true,
+        "state_operations":[{"track":track,"from":{"kind":"elapsed_at_least","seconds":61},
+            "effect":{"kind":"set_now"}}],
+        "success_message":"Found it.",
+        "effects":{"item_reward":{"item":"oteryn:item.tibia.i36813","count":1,
+            "contents":[{"item":"oteryn:item.tibia.i36810","count":1}]},
+            "item_reward_per_use":true,
+            "item_reward_cooldown":{"track":track,"empty_message":"Empty."}},
+        "sources":["crystal:201189f871d23597b82caf88fd611454a2ddefb8:test"]
+    }]});
+    let callbacks = parse(&document.to_string())?;
+    let callback = callbacks.first().ok_or("callback")?;
+    let empty = QuestStateCatalogue::new("clock-test", vec![], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = extend_callbacks(empty, &callbacks)?;
+    let transition = primary_transition(callback)?;
+    for (stored, now, expected) in [
+        (BTreeMap::new(), 100, 100),
+        (BTreeMap::from([(track.to_owned(), 100)]), 160, 100),
+        (BTreeMap::from([(track.to_owned(), 100)]), 161, 161),
+        (BTreeMap::from([(track.to_owned(), 200)]), 161, 200),
+    ] {
+        let changes = catalogue
+            .evaluate(&transition, &stored, now)
+            .map_err(|error| format!("{error:?}"))?;
+        let change = changes.first().ok_or("clock change")?;
+        assert_eq!(change.after, expected);
+        assert_eq!(
+            callback.committed_message(&changes),
+            Some(if change.before == expected {
+                "Empty."
+            } else {
+                "Found it."
+            })
+        );
+    }
+    for field in ["teleport", "state_operations", "requires_world_admission"] {
+        let mut invalid = document.clone();
+        invalid["callbacks"][0]
+            .as_object_mut()
+            .ok_or("callback object")?
+            .remove(field);
+        assert!(parse(&invalid.to_string()).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
+fn galthen_tree_uses_the_registered_clocked_transfer() -> Result<(), String> {
+    let callbacks = load()?;
+    let tree = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/galthen-tree")
+        .ok_or("tree callback")?;
+    assert!(super::per_use_reward::admitted_cooldown(tree));
+    let reward = tree.item_reward().as_ref().ok_or("tree reward")?;
+    assert_eq!(reward.item, "oteryn:item.tibia.i36813");
+    assert!(matches!(reward.contents.as_slice(), [child]
+        if child.item == "oteryn:item.tibia.i36810" && child.count == 1));
+    assert!(matches!(tree.state_operations.as_slice(), [clock]
+    if clock.from == crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast {
+        seconds: 30 * 24 * 60 * 60 + 1
+    }));
+    let transition = primary_transition(tree)?;
+    assert!(crate::quest::admission_binding::validate(&transition, true).is_ok());
+    assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
+    Ok(())
+}

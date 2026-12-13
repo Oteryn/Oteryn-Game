@@ -638,10 +638,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.adventures_of_galthen_quest",
-        hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
-        &[hash(
-            b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf",
-        )],
+        // Q115 adds the satchel clock and the fenced Iksupan/Yselda route tracks.
+        hash(b"664dda1992adecc12904f9ec94773b4803b8bfb8a39f1b04e44a13b9c1d95b5c"),
+        &[
+            hash(b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf"),
+            hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
+        ],
     ),
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
