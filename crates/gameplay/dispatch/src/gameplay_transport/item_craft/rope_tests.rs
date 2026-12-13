@@ -598,12 +598,16 @@ fn tools_rope_spot_wire_dispatch_moves_and_emits_spatial_delta() -> TestResult {
                                 UseDisposition::Rejected
                             }
                         );
+                        assert_eq!(
+                            spatial, selected_tool_capability,
+                            "the landing must already be visible when USE completes"
+                        );
                         committed = true;
                     }
                     if frame.message_type() == crate::foundation::MessageType::StateDelta {
                         let delta = oteryn_protocol_oteryn::decode_state_delta(frame.payload())?;
-                        if delta.domain_id == 1 {
-                            assert!(committed, "result precedes relocation");
+                        // The landing is published before the USE result (C12 order).
+                        if delta.domain_id == 1 && !committed {
                             spatial = true;
                         }
                     }
