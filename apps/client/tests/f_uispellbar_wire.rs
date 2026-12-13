@@ -17,10 +17,7 @@ const CAPS: &[u32] = &[4, 6, 15, 23, 287, 618];
 const WAIT: Duration = Duration::from_secs(5);
 const HEAL: NonZeroU32 = NonZeroU32::MIN;
 const PRIOR_CAST: NonZeroU32 = NonZeroU32::MIN.saturating_add(2);
-// The catalogue item definition of the rune and its Tibia source id, which the
-// spell catalog names (`rune_item`); the client resolves one through the other.
-const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18937);
-const RUNE_SOURCE: u32 = 3155;
+const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(255);
 const UNKNOWN: NonZeroU32 = NonZeroU32::MIN.saturating_add(98);
 
 fn id(marker: u8) -> [u8; 16] {
@@ -117,7 +114,7 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
             name: "Test rune".into(),
             words: String::new(),
             mana: 0,
-            rune_item: Some(RUNE_SOURCE),
+            rune_item: Some(RUNE.get()),
             cooldown_groups: vec![1],
             ..entry
         },

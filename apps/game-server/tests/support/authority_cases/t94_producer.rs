@@ -4,9 +4,6 @@ use crate::durability::world_event_outcomes::{Disposition, EventBinding};
 use crate::native_admission_source::world_event_outcomes::{Snapshot, digest};
 use sqlx::Row;
 
-/// The stored receipts of the refused and the valid correction.
-type ReceiptPair = (Option<Vec<u8>>, Option<Vec<u8>>);
-
 #[test]
 fn t94_postgres_persistence_replay_fencing_and_commit_boundaries() -> TestResult {
     let Some(admin) = configured_admin() else {
