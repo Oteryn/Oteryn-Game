@@ -230,6 +230,264 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/nightmare-document-follower",
+      "quest": "oteryn:quest.nightmare_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32837,
+            "y": 32221,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_follower_claim",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_follower_claim": 0
+      },
+      "offerings": [
+        {
+          "position": {
+            "x": 32836,
+            "y": 32221,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i3028",
+          "count": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "reset_after_ms": 4000,
+        "magic": {
+          "position": {
+            "x": 32836,
+            "y": 32221,
+            "floor": -14
+          },
+          "effect": 11
+        },
+        "scene": {
+          "portable_output": true,
+          "open": [
+            {
+              "position": {
+                "x": 32836,
+                "y": 32221,
+                "floor": -14
+              },
+              "create": 768,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:17-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:17-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=408832"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-document-officer",
+      "quest": "oteryn:quest.nightmare_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32836,
+            "y": 32229,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_officer_claim",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_officer_claim": 0
+      },
+      "offerings": [
+        {
+          "position": {
+            "x": 32837,
+            "y": 32229,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i3028",
+          "count": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "reset_after_ms": 4000,
+        "magic": {
+          "position": {
+            "x": 32837,
+            "y": 32229,
+            "floor": -14
+          },
+          "effect": 11
+        },
+        "scene": {
+          "portable_output": true,
+          "open": [
+            {
+              "position": {
+                "x": 32837,
+                "y": 32229,
+                "floor": -14
+              },
+              "create": 769,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:32-47",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:32-47",
+        "https://www.tibiawiki.com.br/index.php?oldid=408832"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-document-leader",
+      "quest": "oteryn:quest.nightmare_outfits_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32833,
+            "y": 32224,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_leader_claim",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u7_9/nightmare_outfits/document_leader_claim": 0
+      },
+      "offerings": [
+        {
+          "position": {
+            "x": 32833,
+            "y": 32225,
+            "floor": -14
+          },
+          "item": "oteryn:item.tibia.i3028",
+          "count": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "reset_after_ms": 4000,
+        "magic": {
+          "position": {
+            "x": 32833,
+            "y": 32225,
+            "floor": -14
+          },
+          "effect": 11
+        },
+        "scene": {
+          "portable_output": true,
+          "open": [
+            {
+              "position": {
+                "x": 32833,
+                "y": 32225,
+                "floor": -14
+              },
+              "create": 770,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:48-69",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua:48-69",
+        "https://www.tibiawiki.com.br/index.php?oldid=408832"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/serpentine-tower-lever",
       "quest": "oteryn:quest.serpentine_tower_quest",
       "trigger": "use",

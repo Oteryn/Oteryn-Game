@@ -38,6 +38,9 @@ pub struct SceneEdits {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
+    /// Mint a portable output in the offering transaction instead of the map overlay.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub portable_output: bool,
     pub close: Vec<SceneEdit>,
     #[serde(default)]
     pub remove_self: bool,
@@ -118,7 +121,13 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    callback.trigger == Trigger::Use
+    (!scene.portable_output
+        || (offering_scene
+            && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
+            && callback.selector.native.is_some()
+            && scene.relocations.is_empty()
+            && scene.evacuate_open.is_empty()))
+        && callback.trigger == Trigger::Use
         && callback.lever.is_some()
         && callback.passages.is_empty()
         && callback.teleport.is_none()
