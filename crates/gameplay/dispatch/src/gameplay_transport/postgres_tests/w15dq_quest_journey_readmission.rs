@@ -310,8 +310,7 @@ async fn journey(h: &Harness, cohort: Cohort) -> TestResult {
                 h,
                 &authority,
                 &world,
-                false,
-                false,
+                "",
             ))
             .await?
         }

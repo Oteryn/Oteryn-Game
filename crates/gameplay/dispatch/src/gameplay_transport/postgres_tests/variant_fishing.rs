@@ -101,6 +101,7 @@ fn scenario() -> TestResult {
                         reset_epoch: i64::try_from(wet)?,
                     },
                     mutation: TerrainMutation {
+                        quest_catalogue: None,
                         tool: id(72),
                         tool_key: FISHING_ROD.into(),
                         tool_revision: "definition-r1".into(),

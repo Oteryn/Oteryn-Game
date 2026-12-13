@@ -159,10 +159,10 @@ fn scenario() -> TestResult {
             deps.actor, command, intent, Some(ItemKey::Instance(*item.as_bytes())), true,
         );
         let wrong = use_item(command(3), UseIntent { use_with: Some(king), ..intent.clone() })
-            .await.map_err(|()| "wrong target")?.ok_or("selected tool")?;
+            .await.map_err(|_| "wrong target")?.ok_or("selected tool")?;
         assert_eq!(wrong.disposition, UseDisposition::Rejected);
         for _ in 0..2 {
-            let claim = use_item(command(4), intent.clone()).await.map_err(|()| "escort")?
+            let claim = use_item(command(4), intent.clone()).await.map_err(|_| "escort")?
                 .ok_or("selected collar")?;
             assert_eq!(claim.disposition, UseDisposition::Committed);
         }
@@ -173,7 +173,7 @@ fn scenario() -> TestResult {
             }),
             ..command(20)
         };
-        if let Some(result) = use_item(stale, intent.clone()).await.map_err(|()| "stale collar")? {
+        if let Some(result) = use_item(stale, intent.clone()).await.map_err(|_| "stale collar")? {
             assert_ne!(result.disposition, UseDisposition::Committed);
         }
         let returned = owner.npc_talk(deps.actor, command(5), talk("noodles")).await;

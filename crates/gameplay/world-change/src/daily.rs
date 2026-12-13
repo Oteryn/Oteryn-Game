@@ -284,16 +284,17 @@ impl DailyWorldChanges {
         let river_flowing = choice(draw(river), 1000) < u64::from(candidates.river_permille);
         let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
             < u128::from(candidates.down_the_drain_permille);
+        let noodles_anchor = crate::escort::pick_anchor(
+            draw(noodles),
+            draw(noodles_location),
+            candidates.noodles_permille,
+        );
         Self {
             encounters: crate::owner::encounters::select(reset_epoch, draw),
             river_flowing: (reset_epoch != 0).then_some(river_flowing),
             down_the_drain: Some(down_the_drain),
             stampede,
-            noodles_anchor: crate::escort::pick_anchor(
-                draw(noodles),
-                draw(noodles_location),
-                candidates.noodles_permille,
-            ),
+            noodles_anchor,
             dog_lady: false,
             noodles_state: None,
             fire_from_the_earth,

@@ -538,7 +538,7 @@ async fn power_switches(
     position_actor(owner, admitted, adjacent).await?;
     let map = owner.bundle_map().ok_or("native World")?;
     let actor = admitted.runtime_actor.ok_or("journey actor")?;
-    let permit = owner.spell_lane_permit().await.ok_or("Ground owner lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("Ground owner lane")?;
     let command = |command_id| UseCommand {
         game_session_id: admitted.game_session_id,
         command_id,
@@ -554,7 +554,12 @@ async fn power_switches(
             placement_key: placement_key(origin, 1).ok_or("barrel placement")?,
             reset_epoch: owner.reset_epoch,
         },
-        SourceItemOrigin::Door(origin),
+        // The barrel tile has no door state, so its door revision reads as zero.
+        SourceItemOrigin::Door {
+            tile: origin,
+            key: placement_key(origin, 1).ok_or("barrel placement")?,
+            revision: 0,
+        },
         adjacent,
     )
     .await

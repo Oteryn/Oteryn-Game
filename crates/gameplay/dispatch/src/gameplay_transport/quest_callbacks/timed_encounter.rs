@@ -176,6 +176,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             despawn_at: None,
             spawned: Vec::new(),
             merchant_loot: None,
+            ritual_waves: VecDeque::new(),
         });
         UseDisposition::Committed
     }
@@ -297,6 +298,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             scope: runtime.encounter_owner_scope(),
             participant: None,
             reset_at: u64::from(ritual.cooldown_ms) * 1000,
+            offering_count: None,
+            despawn_at: None,
             spawned: Vec::new(),
             merchant_loot: None,
             ritual_waves: waves,

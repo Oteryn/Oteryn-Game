@@ -3580,6 +3580,8 @@ fn project_scene(
                             entry: Some(entry),
                             owner_revision: None,
                             expires: None,
+                            action: None,
+                            arrival_effect: None,
                         },
                     );
                 }

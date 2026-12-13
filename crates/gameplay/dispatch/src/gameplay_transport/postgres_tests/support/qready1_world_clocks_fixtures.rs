@@ -62,10 +62,6 @@ pub(super) async fn exercise(
     let position = callback.selector.position.ok_or("source position")?;
     use oteryn_gameplay_world::world_clock::{WorldClockSource, SUNRISE_START, TIBIAN_MINUTE_MS};
     let map = owner.bundle_map().ok_or("map")?;
-    let clock = WorldClockSource::new(0);
-    let tick = |minute| {
-        clock.project_light_period(map.overlay.base(), &map.facts, u64::from(minute) * TIBIAN_MINUTE_MS)
-    };
     let light_period = oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(callback);
     let key = if light_period {
         oteryn_gameplay_items::event_planting::world_change_item_key(
@@ -117,7 +113,13 @@ pub(super) async fn exercise(
                 .await?;
         }
     }
-    let offset = if light_period {
+    if light_period {
+        // Re-borrow the map after the Captain branch resets the chest world.
+        let map = owner.bundle_map().ok_or("map")?;
+        let clock = WorldClockSource::new(0);
+        let tick = |minute| {
+            clock.project_light_period(map.overlay.base(), &map.facts, u64::from(minute) * TIBIAN_MINUTE_MS)
+        };
         tick(0)?;
         assert!(map.facts.movement_item(key).is_some());
         target.expected_revision = map.facts.object_revision(key);
@@ -128,10 +130,7 @@ pub(super) async fn exercise(
         tick(oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY)?;
         assert!(map.facts.movement_item(key).is_some());
         target.expected_revision = map.facts.object_revision(key);
-        0
-    } else {
-        offset
-    };
+    }
     assert_eq!(
         use_command(owner, admitted, &target, first_use).await?,
         UseDisposition::Committed
