@@ -42,6 +42,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    AddItem,
 }
 
 #[cfg(test)]
@@ -1370,7 +1371,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         {
             return Err("invalid startup transform".into());
         }
-        if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
+        if !effects::valid_ground_item_triggers(callback)
+            || (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
             callback.quest != "oteryn:quest.dangerous_depths_quest"
@@ -2220,6 +2222,8 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(Sha256::digest(bytes).into()))
 }
 
+#[cfg(test)]
+mod ground_item_trigger_tests;
 #[cfg(test)]
 mod ground_requirement_tests;
 

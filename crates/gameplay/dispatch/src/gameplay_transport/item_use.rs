@@ -1816,6 +1816,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             gate.start_drink(self.owner_ms())?;
             gate.unspendable.extend_from_slice(&reserved);
         }
+        let splash_cue = splash.as_ref().and_then(|splash| {
+            let (digest, key) = splash.placement.split_at_checked(32)?;
+            let map = self.bundle_map()?;
+            if digest != map.overlay.base().digest() {
+                return None;
+            }
+            let (at, _) = crate::map::view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+            Some((map, at, splash.fluid_subtype))
+        });
         let (effect, mut permit) = match drink {
             Some((effect, permit)) => (Some(effect), Some(permit)),
             None => (None, None),
@@ -1890,6 +1899,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (UseDisposition::Rejected, false)
             }
         };
+        if apply_drink && let Some((map, at, subtype)) = splash_cue {
+            self.publish_quest_ground_add(map, at, None, subtype);
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if apply_drink && let Some(effect) = effect {
