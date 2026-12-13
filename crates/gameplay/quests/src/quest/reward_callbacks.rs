@@ -763,6 +763,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
@@ -2782,6 +2783,16 @@ fn published_reward_predecessors() -> &'static [DefinitionPin] {
                 0x87, 0xb8, 0xf1, 0x83, 0x13, 0x02, 0xeb, 0xe9, 0x8f, 0xf5, 0xa9, 0x92, 0xae, 0x8a,
                 0x55, 0x06, 0x53, 0x05, 0x4b, 0x15, 0xcf, 0x80, 0xa9, 0x39, 0x60, 0x46, 0x66, 0xbc,
                 0x3b, 0x9d, 0x95, 0x4b,
+            ],
+            &[],
+        ),
+        // Staging 9b1743d95, before the Drefia ingredient and amphora callbacks.
+        (
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+            [
+                0x08, 0xc3, 0xc1, 0x3a, 0x50, 0x37, 0x23, 0x9a, 0x0a, 0x9d, 0x19, 0xa9, 0xb4, 0x1f,
+                0x8b, 0x4a, 0xc6, 0x84, 0x6d, 0x45, 0x69, 0xfe, 0x74, 0x89, 0x7e, 0xdb, 0xd1, 0x0b,
+                0xc3, 0x6a, 0x50, 0xd2,
             ],
             &[],
         ),
