@@ -80,7 +80,7 @@ sql_reads	sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_
 sql_reads	sql-read-05 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs:136 game_carried_step_recipes
 sql_reads	sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:148 game_shared_switch_recipes
 sql_reads	sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes
-sql_reads	sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1421 game_control_activity_scope_grants
+sql_reads	sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1483 game_control_activity_scope_grants
 sql_reads	sql-read-07 C1-STATIC crates/gameplay/durability/src/durability/spell_privacy.rs:227 game_character_spell_access
 sql_reads	sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/inspect.rs:24 game_staff_rosters
 sql_reads	sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/live.rs:101 game_staff_rosters

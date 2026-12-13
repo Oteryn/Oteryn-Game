@@ -130,3 +130,9 @@ migration = "apps/game-server/migrations/1345_s10_blessing_vendors.sql"
 sql = "game_s10_blessing_quote_guard"
 rust = "crates/gameplay/content/src/content/blessing_catalogue.rs::price"
 parity = "crates/gameplay/content/src/content/blessing_catalogue_tests.rs::blessing_owner_prices_cover_every_boundary_and_promotion_has_no_discount"
+
+[[formula]]
+migration = "apps/game-server/migrations/3709_charm_reset_price.sql"
+sql = "game_character_charm_reset_proven"
+rust = "crates/gameplay/domain/src/domain/charm.rs::reset_all_fee"
+parity = "apps/game-server/tests/support/authority_cases/charm_reset_prices.rs::charm_reset_price_commits_at_every_level_for_free_and_expansion"
