@@ -374,6 +374,7 @@ pub struct ItemMintCandidate {
     envelope_sha256: [u8; 32],
     intent_binding: [u8; 33],
     work_units_used: u8,
+    receipt: Option<FrozenMintReceipt>,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -414,6 +415,29 @@ impl ItemMintCandidate {
     pub const fn work_units_used(&self) -> u8 {
         self.work_units_used
     }
+
+    /// A confirmed result from freezing the exact reserved intent. The
+    /// caller can reuse it without issuing another mint command.
+    pub fn confirmed_receipt(
+        &self,
+        top_damage_character_id: Option<[u8; 16]>,
+    ) -> Result<Option<&CommittedItemMint>> {
+        self.receipt
+            .as_ref()
+            .map(|receipt| {
+                if receipt.top_damage_character_id != top_damage_character_id {
+                    return Err(ItemMintError::ConflictingCause);
+                }
+                Ok(&receipt.outcome)
+            })
+            .transpose()
+    }
+}
+
+#[derive(Debug)]
+struct FrozenMintReceipt {
+    outcome: CommittedItemMint,
+    top_damage_character_id: Option<[u8; 16]>,
 }
 
 /// The durable reservation row of one cause.
@@ -727,7 +751,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemMintError::AuthorityRejected)?;
         let node = node.clone();
-        let (request, intent_binding, reservation) = self
+        let (request, intent_binding, reservation, receipt) = self
             .try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -742,15 +766,34 @@ impl DurabilityRoot {
                                 Err(error) => return Ok(Err(error)),
                             };
                         let reservation = decode_reservation(&row)?;
-                        let terminal = load_receipt(&mut tx, &request.cause).await?.is_some();
-                        let resumable = terminal
+                        let receipt = if let Some(row) = load_receipt(&mut tx, &request.cause).await?
+                        {
+                            if row.try_get::<Vec<u8>, _>("intent_binding")? != intent_binding {
+                                return Ok(Err(ItemMintError::ConflictingCause));
+                            }
+                            let outcome = decode_receipt(&row)?;
+                            if outcome.transaction_id != reservation.transaction_id
+                                || outcome.event_id != reservation.event_id
+                                || outcome.item_instance_id != reservation.item_instance_id
+                            {
+                                return Ok(Err(ItemMintError::ConflictingCandidate));
+                            }
+                            let winner: Option<String> = row.try_get("corpse_top_damage_character_id")?;
+                            Some(FrozenMintReceipt {
+                                outcome,
+                                top_damage_character_id: winner.as_deref().map(uuid_text).transpose()?,
+                            })
+                        } else {
+                            None
+                        };
+                        let resumable = receipt.is_some()
                             || (fence_matches(&reservation, &node)
                                 && fence_is_live(&mut tx, &request.cause.death, &node).await?);
                         if !resumable {
                             return Ok(Err(ItemMintError::AuthorityRejected));
                         }
                         tx.commit(deadline).await?;
-                        return Ok(Ok((request, intent_binding, reservation)));
+                        return Ok(Ok((request, intent_binding, reservation, receipt)));
                     }
 
                     let (request, encx_v2) = match format {
@@ -820,7 +863,7 @@ impl DurabilityRoot {
                     insert_reservation(&mut tx, &request, &intent_binding, &reservation, tuple)
                         .await?;
                     tx.commit(deadline).await?;
-                    Ok(Ok((request, intent_binding, reservation)))
+                    Ok(Ok((request, intent_binding, reservation, None)))
                 })
             })
             .await??;
@@ -836,6 +879,7 @@ impl DurabilityRoot {
             envelope_sha256,
             intent_binding,
             work_units_used: reservation.work_units_used,
+            receipt,
         })
     }
 

@@ -1640,10 +1640,10 @@ mod kill_reward_live {
                 xp_amount: ExactI64::new(pin.xp),
                 progression: Some(progression_binding()),
             };
-            let outcome =
-                settle_on_fresh_lane(capture(&mut fixture, actor)?, &session, &mut slot, input)
-                    .await
-                    .map_err(debug)?;
+            let facts = capture(&mut fixture, actor)?;
+            let outcome = settle_on_fresh_lane(facts, &session, &mut slot, input.clone())
+                .await
+                .map_err(debug)?;
             let minted = outcome
                 .loot
                 .map_err(debug)?
@@ -1669,6 +1669,20 @@ mod kill_reward_live {
                 .await?;
             assert_eq!(winner, uuid_text(id(41)));
             assert!(materialized);
+            // A retry of another descendant must reuse the completed loot,
+            // even after more retries than one mint's work budget permits.
+            for _ in 0..crate::durability::item_mint_audit::RL08_RETRY_WORK_UNITS_MAX {
+                let replay = settle_on_fresh_lane(facts, &session, &mut slot, input.clone())
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(replay.loot.map_err(debug)?, Some(minted.clone()));
+                assert!(matches!(
+                    replay.xp.map_err(debug)?,
+                    ExperienceCommitOutcome::AlreadyCommitted(_)
+                ));
+            }
+            assert_eq!(harness.ground_items().await?, 1);
+            assert_eq!(harness.corpse_entries().await?, 1);
             assert_eq!(harness.count("game_character_xp_receipts").await?, 1);
             drop(authority);
             drop(seal);
