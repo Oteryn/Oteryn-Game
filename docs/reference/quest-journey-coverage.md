@@ -6,9 +6,9 @@ The 299 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 87 selected journeys, 41
+Server evidence covers 95 selected journeys, 41
 slices and 2 quests assigned to other lanes.
-The remaining 222 definitions have no mapped journey.
+The remaining 214 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -25,7 +25,7 @@ the indexed Quest definitions.
 | `oteryn:quest.a_father_s_burden_quest` | A Father's Burden Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.a_piece_of_cake` | A Piece of Cake | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.a_pirates_tail` | A Pirate's Tail Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.adorned_uh_rune_quest` | Adorned UH Rune Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.adorned_uh_rune_quest` | Adorned UH Rune Quest | Journey | [`qj_reward_journeys::adorned_uh_rune_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Premium walk to the source chest, exact rune claim, claimed track and completion. |
 | `oteryn:quest.adventurers_guild` | Adventurers Guild | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.adventures_of_galthen_quest` | Adventures of Galthen Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.afflicted_outfits_quest` | Afflicted Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -104,9 +104,9 @@ the indexed Quest definitions.
 | `oteryn:quest.authored.waterskin_of_mead_quest` | Waterskin of Mead Quest | Slice | [`l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/l6_mead.rs) | Native eastern barrel with Premium and the accepted Ice Islands mission, one claim and replay refusals. The mission is seeded and the route starts inside the mine room. |
 | `oteryn:quest.awash_world_change` | Awash World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.barbarian_arena_quest` | Barbarian Arena Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.barbarian_axe_quest` | Barbarian Axe Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.barbarian_axe_quest` | Barbarian Axe Quest | Journey | [`qj_reward_journeys::barbarian_axe_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Premium walk to the chosen axe chest, exact claim, claimed track and completion. The scimitar alternative is outside the case. |
 | `oteryn:quest.barbarian_test` | Barbarian Test Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.battle_axe_quest` | Battle Axe Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.battle_axe_quest` | Battle Axe Quest | Journey | [`qj_reward_journeys::battle_axe_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Closed shaft, pick opening, descent and exact claim with claimed track and completion. |
 | `oteryn:quest.battle_mage_outfits_quest` | Battle Mage Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.bear_room_quest` | Bear Room Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.beggar_outfits_quest` | Beggar Outfits Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
@@ -121,22 +121,22 @@ the indexed Quest definitions.
 | `oteryn:quest.bloody_tusks_quest` | Bloody Tusks Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.bored_mini_world_change` | Bored Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.brotherhood_outfits_quest` | Brotherhood Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.captain_iglues_treasure_quest` | Captain Iglues Treasure Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.captain_iglues_treasure_quest` | Captain Iglues Treasure Quest | Journey | [`qj_reward_journeys::captain_iglues_treasure_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Walk to the once-only chest, exact claim, claimed track and completion. The daily left chest is outside the case. |
 | `oteryn:quest.cave_explorer_outfits_quest` | Cave Explorer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.chayenne_realm` | Realm of Dreams Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.children_of_the_revolution_quest` | Children of the Revolution Quest | Slice | [`m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m44_children_lifecycle.rs) | Native timed mechanism and lifecycle only. |
 | `oteryn:quest.chyllfroest_mini_world_change` | Chyllfroest Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.circle_room_quest` | Circle Room Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.circle_room_quest` | Circle Room Quest | Journey | [`qj_reward_journeys::circle_room_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Level-gated walk to both claim-set chests, exact claims, claimed tracks and completion on the last claim. |
 | `oteryn:quest.citizen_outfits_quest_on_rook` | Citizen Outfits Quest on Rook | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.combat_knife_quest` | Combat Knife Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.combat_knife_quest` | Combat Knife Quest | Journey | [`qj_reward_journeys::combat_knife_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Walk to the source chest and exact once-only claim. |
 | `oteryn:quest.cradle_of_monsters` | The Cradle of Monsters Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.crusader_helmet_quest` | Crusader Helmet Quest | Journey | [`crusader_helmet_journey::crusader_helmet_from_expertise_gate_to_native_cache`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crusader_helmet_journey.rs) | Source expertise door, descent and once-only helmet cache. |
 | `oteryn:quest.crystal_wand_quest` | Crystal Wand Quest | Journey | [`crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/crystal_wand_journey.rs) | Demona expertise door, parchment, both source claims and durable completion. |
 | `oteryn:quest.crystal_warlord_outfits_quest` | Crystal Warlord Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.cults_of_tibia_quest` | Cults of Tibia Quest | Slice | [`engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc2_cults.rs) | Native boss phases and settlement only. |
 | `oteryn:quest.dangerous_depths_quest` | Dangerous Depths Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.darashia_dragon_quest` | Darashia Dragon Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.dark_armor_quest` | Dark Armor Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.darashia_dragon_quest` | Darashia Dragon Quest | Journey | [`qj_reward_journeys::darashia_dragon_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Level-gated walk to the source chest, exact claim, claimed track and completion. |
+| `oteryn:quest.dark_armor_quest` | Dark Armor Quest | Journey | [`qj_reward_journeys::dark_armor_reaches_its_chosen_claim`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qj_reward_journeys.rs) | Premium walk to the source chest and exact once-only claim. |
 | `oteryn:quest.dark_trails_quest` | Dark Trails Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.dawnport_quest` | Dawnport Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.dead_archer_quest` | Dead Archer Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

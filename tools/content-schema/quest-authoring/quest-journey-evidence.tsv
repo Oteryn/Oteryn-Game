@@ -1,4 +1,5 @@
 quest_key_suffix	status	test	scope
+adorned_uh_rune_quest	Journey	qj_reward_journeys::adorned_uh_rune_reaches_its_chosen_claim	Premium walk to the source chest, exact rune claim, claimed track and completion.
 alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
 an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
 authored.a_pirate_s_death_to_me	Slice	qengine_m01a_production_talk::m01a_pirates_death_production_talk_dispatch_postgres	Smaralda's Torch mark opens the first stage only. The Scum Bag captures, upper-deck visit, lower-deck kills and the crew report have no native binding.
@@ -23,14 +24,21 @@ authored.venore_daily_tasks_quest	Journey	questpc8_venore::questpc8_venore_nativ
 authored.voodoo_doll_quest	Journey	questpc8_voodoo::questpc8_voodoo_three_native_witches_two_boxes_and_replay	Native hole entry, three Witch deaths and both swamp boxes once each, refused after cache reload.
 authored.waterskin_of_mead_quest	Slice	l6_mead::l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag	Native eastern barrel with Premium and the accepted Ice Islands mission, one claim and replay refusals. The mission is seeded and the route starts inside the mine room.
 authored.windward_survey	Slice	windward_survey_room::windward_survey_room_native_route_and_optional_report	Optional native survey from eligibility through room entry, inspection, return and report. The test seeds the earlier Stag stage.
+barbarian_axe_quest	Journey	qj_reward_journeys::barbarian_axe_reaches_its_chosen_claim	Premium walk to the chosen axe chest, exact claim, claimed track and completion. The scimitar alternative is outside the case.
+battle_axe_quest	Journey	qj_reward_journeys::battle_axe_reaches_its_chosen_claim	Closed shaft, pick opening, descent and exact claim with claimed track and completion.
 behemoth_quest	Slice	m35_claim_sets::m35_behemoth_dispatch_completes_after_four_native_chests	All four reward chests. Entry and lever are exercised separately.
 between_the_lines_quest	Slice	between_the_lines::between_the_lines_phillip_accepts_the_investigation	Phillip's investigation start. Separate test checks checkpoints.
 black_knight_quest	Journey	black_knight_journey::black_knight_from_source_key_through_both_crown_rewards	Source key, villa lock, expertise gate, chamber teleport, Black Knight defeat, both Crown rewards and exit. Travel between floors uses fixture relocation.
 blood_herb_quest	Slice	qready1_reward_claims::qready1_blood_herb_quest_exact_reward_once	Exact once-only reward claim.
+captain_iglues_treasure_quest	Journey	qj_reward_journeys::captain_iglues_treasure_reaches_its_chosen_claim	Walk to the once-only chest, exact claim, claimed track and completion. The daily left chest is outside the case.
 children_of_the_revolution_quest	Slice	m44_children_lifecycle::m44_native_children_readset_reset_manual_close_reopen_and_stale_timer	Native timed mechanism and lifecycle only.
+circle_room_quest	Journey	qj_reward_journeys::circle_room_reaches_its_chosen_claim	Level-gated walk to both claim-set chests, exact claims, claimed tracks and completion on the last claim.
+combat_knife_quest	Journey	qj_reward_journeys::combat_knife_reaches_its_chosen_claim	Walk to the source chest and exact once-only claim.
 crusader_helmet_quest	Journey	crusader_helmet_journey::crusader_helmet_from_expertise_gate_to_native_cache	Source expertise door, descent and once-only helmet cache.
 crystal_wand_quest	Journey	crystal_wand_journey::crystal_wand_from_demona_gate_through_parchment_and_rewards	Demona expertise door, parchment, both source claims and durable completion.
 cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_and_settlement_postgres	Native boss phases and settlement only.
+darashia_dragon_quest	Journey	qj_reward_journeys::darashia_dragon_reaches_its_chosen_claim	Level-gated walk to the source chest, exact claim, claimed track and completion.
+dark_armor_quest	Journey	qj_reward_journeys::dark_armor_reaches_its_chosen_claim	Premium walk to the source chest and exact once-only claim.
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
 demona_ring_quest	Journey	demona_ring_journey::demona_ring_from_demona_gate_through_both_ring_chests	Demona level door, the ring room via the z15 stairs, both once-only ring claims and claim-set completion.
 double_hero_quest	Journey	double_hero_journey::double_hero_from_hero_cave_through_both_chests	Both Hero Cave chests, once-only claims and claim-set completion.
