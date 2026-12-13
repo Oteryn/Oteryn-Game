@@ -57,9 +57,6 @@ pub struct DatabaseConfig {
     pub username: String,
     pub password_file: PathBuf,
     pub root_ca_file: PathBuf,
-    /// Stable logical node slot in the database's durability holder namespace.
-    #[serde(default)]
-    pub holder_slot: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -415,6 +415,7 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
     let root = DurabilityRoot::new(config()?)?;
     let clone = root.clone();
     let other = DurabilityRoot::new(config()?)?;
+    root.ready_demand.store(false, Ordering::Release);
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
@@ -433,7 +434,7 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         clone.try_issue_background_semantic_pass(),
         Err(DurabilityError::RootNotReady)
     ));
-    assert!(!root.recovery.started.load(Ordering::Acquire));
+    assert!(!root.has_ready_demand());
     assert_eq!(root.pool.size(), 0);
     drop(demand);
     assert!(matches!(
@@ -453,18 +454,17 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
 }
 
 #[test]
-fn expired_readiness_wait_never_connects() -> Result<(), Box<dyn std::error::Error>> {
+fn no_demand_maintenance_is_a_noop_and_never_connects() -> Result<(), Box<dyn std::error::Error>> {
     let root = DurabilityRoot::new(config()?)?;
+    root.ready_demand.store(false, Ordering::Release);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        assert!(matches!(
-            root.await_ready_by(TokioInstant::now()).await,
-            Err(DurabilityError::RootNotReady)
-        ));
+        let maintained = root.maintain_ready_once().await?;
+        assert!(!maintained);
         assert!(!root.is_ready());
-        assert!(!root.recovery.started.load(Ordering::Acquire));
+        assert!(!root.has_ready_demand());
         assert_eq!(root.pool.size(), 0);
         Ok::<(), DurabilityError>(())
     })?;
@@ -487,17 +487,40 @@ fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
     );
     // An expired budget issues no pass and records no ready demand.
     let root = DurabilityRoot::new(config()?)?;
+    root.ready_demand.store(false, Ordering::Release);
     assert!(matches!(
         root.try_issue_semantic_pass_by(TokioInstant::now()),
         Err(DurabilityError::RootPassDeadlineExceeded)
     ));
-    assert!(!root.recovery.started.load(Ordering::Acquire));
+    assert!(!root.ready_demand.load(Ordering::Acquire));
     Ok(())
 }
 
 #[test]
 fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
-    super::runtime_scope_identity_red_tests::expired_join_deadline_case()
+    let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let root = DurabilityRoot::connect_test_runtime(&database_url)?;
+        let holder = root.pool.acquire().await?;
+        drop(holder);
+        while root.pool.num_idle() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let join_deadline = TokioInstant::now();
+        with_holder_deadline(join_deadline, async {
+            let issued =
+                root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1))?;
+            assert!(issued.deadline > join_deadline);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
+    Ok(())
 }
 
 #[test]
@@ -536,16 +559,14 @@ fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
         .enable_all()
         .build()?;
     let mut commit_sent = false;
-    let result = runtime.block_on(issue_holder_commit(TokioInstant::now(), || {
+    let result = runtime.block_on(commit_semantic_transaction_by(TokioInstant::now(), || {
         commit_sent = true;
         std::future::ready(Ok(()))
     }));
 
     assert!(matches!(
         result,
-        Err(HolderCommitError::BeforeCommit(
-            DurabilityError::RootPassDeadlineExceeded
-        ))
+        Err(DurabilityError::RootPassDeadlineExceeded)
     ));
     assert!(!commit_sent);
     Ok(())
