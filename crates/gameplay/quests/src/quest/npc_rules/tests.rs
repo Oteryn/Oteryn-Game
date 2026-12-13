@@ -913,7 +913,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         gnomally.document.quest,
         "oteryn:quest.bigfoot_s_burden_quest"
     );
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 4);
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 5);
     assert_eq!(
         runtime
             .programs()
@@ -921,7 +921,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .filter(|program| program.document.schema == 2)
             .map(|program| program.document.quest.as_str())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["oteryn:quest.authored.mystery_of_the_valley_quest"])
+        std::collections::BTreeSet::from([
+            "oteryn:quest.authored.mystery_of_the_valley_quest",
+            "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+        ])
     );
     assert!(
         !active
@@ -2562,5 +2565,50 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
             .iter()
             .any(|change| change.key == log && change.after == 7)
     );
+    Ok(())
+}
+
+#[test]
+fn royal_bounacean_john_requires_preservation_base_entitlement_and_night()
+-> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let inventory = NpcInventorySnapshot::default();
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage".to_owned();
+    let owned = BTreeMap::from([(1436, 0)]);
+    let empty = BTreeMap::new();
+    for (stage, minute, outfits, eligible) in [
+        (2, 59, &owned, false),
+        (3, 59, &empty, false),
+        (3, 44, &owned, false),
+        (3, 45, &owned, true),
+        (3, 14, &owned, true),
+        (3, 15, &owned, false),
+        (4, 59, &owned, false),
+    ] {
+        let plan = catalogue.plan_outfit_exchange(&NpcRuleInput {
+            npc: "oteryn:npc.john_bounac",
+            trigger: NpcRuleTrigger::Say,
+            message: "Yselda",
+            player_name: None,
+            topic: 0,
+            tracks: &BTreeMap::from([(track.clone(), stage)]),
+            inventory: &inventory,
+            now_epoch_seconds: minute * 60,
+            calendar_month: 1,
+            premium_current: true,
+            level: 250,
+            vocation: "",
+            sex: 1,
+            outfits,
+        })?;
+        assert_eq!(plan.is_some(), eligible, "stage={stage} minute={minute}");
+        if let Some(plan) = plan {
+            assert!(
+                plan.effects
+                    .iter()
+                    .any(|effect| matches!(effect, NpcRuleEffect::OutfitAddon { addon: 1, .. }))
+            );
+        }
+    }
     Ok(())
 }

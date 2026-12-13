@@ -34,6 +34,7 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
@@ -224,6 +225,7 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
@@ -286,6 +288,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
         | NpcRuleEffect::Experience { .. }
         | NpcRuleEffect::Outfit { .. }
         | NpcRuleEffect::OutfitAddon { .. }
+        | NpcRuleEffect::Achievement { .. }
         | NpcRuleEffect::TakeItem {
             count: 1..=100,
             subtype: None,

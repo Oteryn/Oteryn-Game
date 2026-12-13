@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+      "initial": 0,
+      "min": 0,
+      "max": 5
+    }
+  ],
+  "rules": [
+    {
+      "transition": "oteryn:quest-transition/royal-bounacean-advisor/first-victory",
+      "creature": "oteryn:creature.megasylvan_yselda",
+      "define_transition": true,
+      "protected_victory": false,
+      "room": [
+        32601,
+        32486,
+        32633,
+        32509,
+        12
+      ],
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "transition": "oteryn:quest-transition/royal-bounacean-advisor/preserved-victory",
+      "creature": "oteryn:creature.megasylvan_yselda",
+      "define_transition": true,
+      "protected_victory": true,
+      "room": [
+        32601,
+        32486,
+        32633,
+        32509,
+        12
+      ],
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/stage",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 2
+          },
+          "set": 3
+        }
+      ]
+    }
+  ]
+}

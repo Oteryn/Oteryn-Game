@@ -1432,6 +1432,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             },
         );
+        if outcome.disposition == ChatDisposition::Ok
+            && let ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            } = intent
+        {
+            let _ = runtime.open_protected_boss(actor, session, text, now.get());
+        }
         let Some(greeting) = iriana else {
             return outcome;
         };

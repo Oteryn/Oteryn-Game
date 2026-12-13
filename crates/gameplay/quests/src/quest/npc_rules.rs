@@ -166,6 +166,11 @@ pub enum NpcRuleGuard {
         op: NpcComparison,
         value: i64,
     },
+    /// A repeating real-time window, including windows crossing the hour.
+    HourlyWindow {
+        start_minute: u8,
+        end_minute: u8,
+    },
     CalendarMonth {
         value: u8,
     },
@@ -547,6 +552,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/royal-bounacean-advisor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-albinius.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gerimor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
@@ -567,6 +573,8 @@ impl NpcRuleCatalog {
                             == Some("oteryn:quest-npc-program.first-dragon-calendar")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.draconia")
+                        || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.royal-bounacean-advisor")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.citizen-source-sagas")
                         || p.document.program_key.as_deref()
