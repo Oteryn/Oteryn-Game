@@ -1,0 +1,1035 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-1-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32818,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32818,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32818,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32818,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32818,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32818,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-2-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32819,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32819,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-3-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32820,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32820,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-4-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32821,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32821,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-5-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32822,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32822,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-column-6-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32823,
+            "y": 32332,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32823,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:370-380",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-exit",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32826,
+            "y": 32347,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32766,
+        "y": 32275,
+        "floor": -14
+      },
+      "effects": {
+        "teleport_effect": 11,
+        "scripted_teleport": true,
+        "ground_scene": {
+          "kind": "solve",
+          "groups": [
+            {
+              "cells": [
+                {
+                  "x": 32818,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32818,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32818,
+                  "y": 32336,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32336,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32336,
+                  "floor": -9
+                }
+              ],
+              "appearances": [
+                2394
+              ]
+            },
+            {
+              "cells": [
+                {
+                  "x": 32821,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32334,
+                  "floor": -9
+                },
+                {
+                  "x": 32821,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32335,
+                  "floor": -9
+                },
+                {
+                  "x": 32821,
+                  "y": 32336,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32336,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32336,
+                  "floor": -9
+                }
+              ],
+              "appearances": [
+                2396
+              ]
+            },
+            {
+              "cells": [
+                {
+                  "x": 32818,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32818,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32818,
+                  "y": 32339,
+                  "floor": -9
+                },
+                {
+                  "x": 32819,
+                  "y": 32339,
+                  "floor": -9
+                },
+                {
+                  "x": 32820,
+                  "y": 32339,
+                  "floor": -9
+                }
+              ],
+              "appearances": [
+                2395
+              ]
+            },
+            {
+              "cells": [
+                {
+                  "x": 32821,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32337,
+                  "floor": -9
+                },
+                {
+                  "x": 32821,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32338,
+                  "floor": -9
+                },
+                {
+                  "x": 32821,
+                  "y": 32339,
+                  "floor": -9
+                },
+                {
+                  "x": 32822,
+                  "y": 32339,
+                  "floor": -9
+                },
+                {
+                  "x": 32823,
+                  "y": 32339,
+                  "floor": -9
+                }
+              ],
+              "appearances": [
+                2397,
+                900
+              ]
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5083-5087",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle_teleport.lua:11-61"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-1-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32334,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32334,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32334,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-2-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32335,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32335,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32335,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-3-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32336,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32336,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32336,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-4-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32337,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32337,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32337,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-5-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32338,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32338,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32338,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/m07/dreamer-riddle-row-6-press",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32816,
+            "y": 32339,
+            "floor": -9
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "ground_scene": {
+          "kind": "rotate",
+          "cells": [
+            {
+              "x": 32818,
+              "y": 32339,
+              "floor": -9
+            },
+            {
+              "x": 32819,
+              "y": 32339,
+              "floor": -9
+            },
+            {
+              "x": 32820,
+              "y": 32339,
+              "floor": -9
+            },
+            {
+              "x": 32821,
+              "y": 32339,
+              "floor": -9
+            },
+            {
+              "x": 32822,
+              "y": 32339,
+              "floor": -9
+            },
+            {
+              "x": 32823,
+              "y": 32339,
+              "floor": -9
+            }
+          ]
+        }
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:359-369",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_riddle.lua:3-45"
+      ]
+    }
+  ]
+}

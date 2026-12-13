@@ -114,7 +114,9 @@ pub use ground_stack::{
 };
 
 mod scene;
-pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
+pub use scene::{
+    GroundScene, GroundSceneGroup, SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation,
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -922,6 +924,9 @@ fn load_callback_documents(
     callbacks.extend(super::world_change_journals::callbacks()?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/m07-lion-offerings.json"

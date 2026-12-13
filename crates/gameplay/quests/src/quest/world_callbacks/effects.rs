@@ -161,6 +161,8 @@ pub struct CallbackEffects {
     pub outfit_reward: Option<super::super::reward_callbacks::OutfitReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<super::SceneEdits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_scene: Option<super::GroundScene>,
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
@@ -569,6 +571,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
         {
             return false;
         }
+    }
+    if let Some(scene) = &effects.ground_scene {
+        return super::scene::valid_ground_scene(callback, scene);
     }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {

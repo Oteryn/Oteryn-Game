@@ -76,6 +76,16 @@ pub(crate) fn native_scene_with_appearances(
     teleports: &[ExpectedTeleport],
     appearances: &[u16],
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    native_scene_with_tile_edit(native, specs, teleports, appearances, |_, _, _| Ok(()))
+}
+
+pub(crate) fn native_scene_with_tile_edit(
+    native: &NativeGameplayState,
+    specs: Vec<NativeCrop>,
+    teleports: &[ExpectedTeleport],
+    appearances: &[u16],
+    mut edit: impl FnMut(u8, &mut sector::Tile, &[String]) -> TestResult,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let first = specs.first().ok_or("native crop set")?;
     let start = (first.start.0, first.start.1, -i8::try_from(first.region.0)?);
     let min_x = specs.iter().map(|s| s.bounds.0).min().ok_or("minimumx")?;
@@ -161,6 +171,7 @@ pub(crate) fn native_scene_with_appearances(
                     seen.insert((floor, tile.x, tile.y)),
                     "native crops do not overlap"
                 );
+                edit(spec.region.0, &mut tile, &source_palette)?;
                 for (ordinal, item) in tile.items.iter_mut().enumerate() {
                     if let Some(destination) = item.attrs.teleport {
                         assert!(

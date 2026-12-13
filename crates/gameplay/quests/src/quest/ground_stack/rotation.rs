@@ -1,7 +1,7 @@
 //! Finite cyclic Ground move plans. The caller must revalidate and commit through
 //! the Ground owner; a plan is neither custody authority nor a mutation receipt.
 use super::{GroundStackEntry, GroundStackError, GroundStackRequirement, GroundStackSnapshot};
-use crate::quest::world_callbacks::Position;
+use crate::quest::world_callbacks::{GroundScene, Position};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShiftAxis {
@@ -71,14 +71,14 @@ pub fn plan_rotation<'a>(
         return Ok(None);
     };
     let mut moves = Vec::with_capacity(WIDTH);
-    for (index, source) in positions.iter().enumerate().rev() {
+    for (source, destination) in GroundScene::rotation_edges(&positions) {
         let cell = cells
             .iter()
-            .find(|cell| cell.position == *source)
+            .find(|cell| cell.position == source)
             .ok_or(GroundStackError::InvalidObservation)?;
         moves.push(GroundShift {
-            source: *source,
-            destination: positions[(index + 1) % WIDTH],
+            source,
+            destination,
             item: cell
                 .entries
                 .first()
