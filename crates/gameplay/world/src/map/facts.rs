@@ -55,8 +55,9 @@ pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedPlacement,
-    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
-    QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestPortalStep,
+    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    TemporaryQuestPortal,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
