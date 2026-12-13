@@ -1,7 +1,42 @@
 {
   "schema": "OTERYN_WORLD_CHANGE_LAYERS/v1",
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+  "spawn_gates": [{"layer":"down_the_drain/drained","creature":"oteryn:creature.water_elemental","homes":[[32580,32301,8],[32588,32303,8],[32597,32303,8],[32598,32312,8],[32585,32313,8],[32596,32321,8],[32585,32325,8]],"additional_homes":[[32581,32302,8],[32589,32304,8],[32598,32311,8],[32586,32324,8]]}],
   "layers": [
+    {"key": "down_the_drain/drained", "source": "content/encounters/world-changes/down-the-drain-source.json", "tiles": [
+      {"position":[32600,32298,7],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32600,32299,7],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32600,32300,7],"flags":0,"entries":[[352,null,null]]},
+      {"position":[32580,32301,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32581,32302,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32588,32303,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32597,32303,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32589,32304,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32596,32304,8],"flags":0,"entries":[[352,null,null]]},
+      {"position":[32598,32311,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32598,32312,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32585,32313,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32596,32321,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32586,32324,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32585,32325,8],"flags":0,"entries":[[231,null,null]]}
+    ]},
+    {"key": "down_the_drain/flooded", "source": "content/encounters/world-changes/down-the-drain-source.json", "tiles": [
+      {"position":[32600,32298,7],"flags":0,"entries":[[4599,null,null]]},
+      {"position":[32600,32299,7],"flags":0,"entries":[[4599,null,null]]},
+      {"position":[32600,32300,7],"flags":0,"entries":[[4515,null,null]]},
+      {"position":[32580,32301,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32581,32302,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32588,32303,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32597,32303,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32589,32304,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32596,32304,8],"flags":0,"entries":[[352,null,null]]},
+      {"position":[32598,32311,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32598,32312,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32585,32313,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32596,32321,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32586,32324,8],"flags":0,"entries":[[231,null,null]]},
+      {"position":[32585,32325,8],"flags":0,"entries":[[231,null,null]]}
+    ]},
     {"key": "fury_gates/abdendriel", "source": "data-global/world/world_changes/fury_gates/abdendriel.otbm", "blob": "c41c56415e9b25caa04bf53c4cbb98fd775a2710", "tiles": [
       {"position":[32674,31716,7],"flags":null,"entries":[[4515,null,null],[6218,null,null]]},
       {"position":[32675,31716,7],"flags":null,"entries":[[4526,null,null],[4634,null,null]]},

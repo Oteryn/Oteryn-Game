@@ -63,6 +63,7 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
+mod competitive_trial;
 mod counter_alias;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
@@ -782,6 +783,7 @@ mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
+pub(super) mod committed_actions;
 mod persist;
 mod lost_palace_raider;
 mod planegazer_finale;

@@ -122,6 +122,7 @@ mod charges;
 mod claimed;
 mod cake;
 mod contents;
+pub mod corpse_use;
 mod whisper_moss;
 pub mod falcon;
 pub(in crate::durability) mod fathers_burden;

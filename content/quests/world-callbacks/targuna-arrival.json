@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/targuna-main-continent",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31936,
+          "y": 31927,
+          "floor": -7
+        },
+        "position_aliases": [
+          {
+            "x": 31936,
+            "y": 31926,
+            "floor": -7
+          },
+          {
+            "x": 31937,
+            "y": 31926,
+            "floor": -7
+          },
+          {
+            "x": 31938,
+            "y": 31926,
+            "floor": -7
+          },
+          {
+            "x": 31939,
+            "y": 31926,
+            "floor": -7
+          },
+          {
+            "x": 31940,
+            "y": 31926,
+            "floor": -7
+          },
+          {
+            "x": 31940,
+            "y": 31927,
+            "floor": -7
+          },
+          {
+            "x": 31940,
+            "y": 31928,
+            "floor": -7
+          }
+        ],
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/main_continent_hint",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/daily_reward",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/deposit_gold",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/stash_item",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/take_from_stash",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/withdraw_gold",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_main_continent_hint.lua:6-56"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/targuna-main-continent-east",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31940,
+          "y": 31929,
+          "floor": -7
+        },
+        "position_aliases": [],
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/main_continent_hint",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/questline",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/ancient_enemy/mission",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/daily_reward",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/deposit_gold",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/stash_item",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/take_from_stash",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/withdraw_gold",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/movements_main_continent_hint.lua:6-56"
+      ]
+    }
+  ]
+}

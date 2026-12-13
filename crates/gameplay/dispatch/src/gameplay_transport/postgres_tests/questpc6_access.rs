@@ -367,6 +367,7 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
         let (kind, payload) = match callback.trigger {
             Trigger::RemoveItem => return Err("item departures require a map relocation".into()),
             Trigger::StepOut => return Err("departure requires the StepOut fixture".into()),
+            Trigger::AddItem => return Err("access fixture requires Use or StepIn".into()),
             Trigger::Use => (
                 2,
                 oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?,
@@ -427,6 +428,7 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
         match callback.trigger {
             Trigger::RemoveItem => return Err("item departures require a map relocation".into()),
             Trigger::StepOut => return Err("departure requires the StepOut fixture".into()),
+            Trigger::AddItem => return Err("access fixture requires Use or StepIn".into()),
             Trigger::Use => assert_eq!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
                 UseDisposition::Committed

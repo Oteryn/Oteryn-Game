@@ -75,6 +75,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::calassa_comb_door_fixtures as calassa_comb_door;
+    let calassa = name.starts_with(calassa_comb_door::PREFIX);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -147,6 +149,8 @@ fn scenario_case(
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
+    use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
+    let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
     let m44_lions = name.starts_with("m44-lions-strength/");
@@ -203,7 +207,7 @@ fn scenario_case(
     let native_room = name.starts_with("l6-native-room-");
     let native_altar = name.starts_with("l6-floor-assembly-native");
     let native_gate = name.starts_with("l6-tomb-gate-native-");
-    let last_creep = name == "qengine-rewards-m23-last-creep";
+    let last_creep = name.starts_with("qengine-rewards-m23-last-creep");
     let twenty_miles = super::super::qc_twenty_miles_fixtures::matches(name);
     let pinned_qc_world = twenty_miles
         || classic_access.is_some()
@@ -310,6 +314,8 @@ fn scenario_case(
             x: trigger.x + 1,
             ..trigger
         }
+    } else if calassa {
+        Position { y: trigger.y - 1, ..trigger }
     } else if spike_pad {
         Position {
             y: trigger.y - 1,
@@ -414,6 +420,8 @@ fn scenario_case(
             y: 32289,
             floor: -14,
         }
+    } else if griffinclaw {
+        q115_druid_griffinclaw::START
     } else if m44_flower {
         Position {
             x: trigger.x + 1,
@@ -628,7 +636,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if classic_native.is_some() {
+    let mut callback = if calassa {
+        callback("calassa-comb-door")?
+    } else if classic_native.is_some() {
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
@@ -708,6 +718,8 @@ fn scenario_case(
         callback("qc-twenty-miles-pile-1")?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         callback("thieves-guild-sarina-vase")?
+    } else if name.starts_with("banshees-fourth-seal") {
+        callback("banshees-fourth-seal")?
     } else if classic_npc || classic_access.is_some() {
         callback("behemoth")?
     } else if rotten_purchase {
@@ -727,6 +739,8 @@ fn scenario_case(
             "dreamers-challenge-carrot-entry"
         } else if curos {
             "uneasy-alliance-crystal"
+        } else if griffinclaw {
+            q115_druid_griffinclaw::NAME
         } else if m44_flower {
             "m44-lions-flower-0"
         } else if frontier {
@@ -1361,7 +1375,16 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if name.starts_with("banshees-fourth-seal") {
+            let [offering] = callback.offerings.as_slice() else { return Err("fourth-seal offering".into()) };
+            super::super::qc_pinned_world::crop(
+                generation.native_gameplay().ok_or("native fourth-seal policies")?,
+                start,
+                &[trigger, offering.position, callback.teleport.ok_or("fourth-seal landing")?],
+            )?
+        } else if calassa {
+            calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -1483,6 +1506,11 @@ fn scenario_case(
         } else if m03_pits {
             super::super::qengine_m03_pits_fixtures::world(
                 generation.native_gameplay().ok_or("Pits native policies")?,
+            )?
+        } else if griffinclaw {
+            q115_druid_griffinclaw::world(
+                generation.native_gameplay().ok_or("flower policies")?,
+                &callback,
             )?
         } else if m44_flower {
             super::super::m44_flower_lifecycle_fixtures::world(
@@ -3078,6 +3106,8 @@ fn scenario_case(
                 deps.actor,
             ))
             .await?;
+        } else if griffinclaw {
+            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
@@ -3802,6 +3832,8 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if calassa {
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             pin_scenario_future!(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
@@ -4471,6 +4503,10 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if name.starts_with("banshees-fourth-seal") {
+            Box::pin(super::super::banshees_fourth_seal_fixtures::exercise(
+                &owner, &mut admitted, &h, &callback, origin, name.ends_with("-splash"),
+            )).await?;
         } else if matches!(
             name,
             "outlaw-camp-entrance"

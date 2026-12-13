@@ -25,6 +25,51 @@ impl MountReward {
     }
 }
 
+/// Periodically expose the authored USE target using the Channel's tile timer.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StartupTransform {
+    pub dormant: u16,
+    pub active: u16,
+    pub interval_ms: u32,
+    pub one_in: u16,
+    pub active_intervals: [u16; 2],
+    pub effect: u16,
+}
+
+impl StartupTransform {
+    pub fn active_duration_us(self, draw: u64) -> Option<u64> {
+        let odds = u64::from(self.one_in);
+        let [minimum, maximum] = self.active_intervals.map(u64::from);
+        if odds == 0 || minimum > maximum || !draw.is_multiple_of(odds) {
+            return None;
+        }
+        let intervals = minimum + (draw / odds) % (maximum - minimum + 1);
+        Some(u64::from(self.interval_ms) * 1_000 * intervals)
+    }
+
+    pub(super) fn valid(self, callback: &Callback) -> bool {
+        let [minimum, maximum] = self.active_intervals;
+        self.dormant != 0
+            && self.active != 0
+            && self.dormant != self.active
+            && (1_000..=86_400_000).contains(&self.interval_ms)
+            && self.one_in != 0
+            && (1..=24).contains(&minimum)
+            && (minimum..=24).contains(&maximum)
+            && callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|native| [self.dormant, self.active].contains(&native.appearance))
+            && callback.item_on_target.as_ref().is_some_and(|tool| {
+                tool.selected_instance && tool.target_replacement == Some(self.dormant)
+            })
+    }
+}
+
 /// A source-authored, nonportable object distinct from the interaction target.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +114,12 @@ pub enum StepInTransition {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_item: Option<GroundAddItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offering_fluid_subtype: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offering_accepts_splash: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_in_transition: Option<StepInTransition>,
     /// Relocate a refused read-only StepIn even when the explicit landing is occupied.
@@ -135,6 +186,8 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -504,6 +557,57 @@ impl Callback {
                         .all(|monster| monster.creature == "oteryn:creature.travelling_merchant")
             })
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundAddItem {
+    pub item: String,
+    pub fluid_subtype: u8,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub accepts_splash: bool,
+    pub magic: Vec<CallbackEffect>,
+}
+
+pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
+    if callback.effects.offering_accepts_splash && callback.effects.offering_fluid_subtype.is_none()
+    {
+        return false;
+    }
+    if let Some(subtype) = callback.effects.offering_fluid_subtype
+        && (subtype == 0
+            || callback.trigger != Trigger::StepIn
+            || !callback.requires_world_admission
+            || !callback.return_on_failure
+            || !matches!(callback.offerings.as_slice(), [offering] if offering.count == 1))
+    {
+        return false;
+    }
+    let Some(add) = &callback.effects.add_item else {
+        return callback.trigger != Trigger::AddItem;
+    };
+    callback.trigger == Trigger::AddItem
+        && callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.appearance.is_some_and(|id| id != 0)
+        && !callback.has_state()
+        && !callback.requires_durable_commit()
+        && callback.passages.is_empty()
+        && callback.teleport.is_none()
+        && callback.lever.is_none()
+        && callback.item_on_target.is_none()
+        && callback.effects.shared
+            == CallbackEffects {
+                add_item: Some(add.clone()),
+                ..CallbackEffects::default()
+            }
+        && super::super::valid_quest_key(&add.item)
+        && add.fluid_subtype != 0
+        && (1..=MAX_EFFECTS).contains(&add.magic.len())
+        && add
+            .magic
+            .iter()
+            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {

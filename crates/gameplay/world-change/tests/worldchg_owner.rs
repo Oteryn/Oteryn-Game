@@ -121,7 +121,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified, contribution_services), (0, 14, 1));
+    assert_eq!((ready, qualified, contribution_services), (0, 15, 1));
     assert_eq!(entries.len(), 43);
     for key in [
         "river_runs_deep",
@@ -200,6 +200,7 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 trader_percent: percent,
                 fire_earth_permille: 199,
                 stampede_permille: u16::from(percent) * 10,
+                down_the_drain_permille: 307,
             },
             |_| u64::MAX,
         )
@@ -229,6 +230,7 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 trader_percent: 0,
                 fire_earth_permille: 199,
                 stampede_permille: 125,
+                down_the_drain_permille: 307,
             },
             |purpose| {
                 if purpose == "stampede" {

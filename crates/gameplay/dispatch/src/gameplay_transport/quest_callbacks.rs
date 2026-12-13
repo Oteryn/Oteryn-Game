@@ -11,6 +11,7 @@ use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
 mod condition;
+mod corpse_rewards;
 mod court_warlock;
 mod creature_removal;
 #[cfg(test)]
@@ -52,6 +53,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod startup_transforms;
 pub(super) mod temporary_portal;
 mod timed_encounter;
 mod timed_passages;
@@ -600,6 +602,12 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
     };
+    if callback.effects.startup_transform.is_some() {
+        return startup_transforms::matches_active(map, callback, key);
+    }
+    if callback.opens_quest_door() && map.facts.doors().opening_requirement(key).is_none() {
+        return false;
+    }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
     if callback.effects.place_item == Some(12187)
         && (ordinal != 0
@@ -2219,6 +2227,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let allowed = self.root.check_character_world_callback(
                     self.character, self.holder, fence, &callback.key,
                     std::sync::Arc::clone(catalogue), &permit, context,
+                    self.active_generation.and_then(|generation| generation.native_gameplay()),
                 ).await;
                 if !matches!(allowed, Ok(true)) {
                     if let Some(message) = &callback.failure_message {
@@ -2368,6 +2377,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The ordinary step already holds the spell lane. Release its runtime guard before
     /// acquiring the quest revision slot, then compare the movement snapshot on re-entry.
+    pub(super) fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    ) {
+        let Some(key) = placement_key(at, 0) else {
+            return;
+        };
+        if map.facts.base_hidden(key) {
+            return;
+        }
+        for callback in self.callback_content() {
+            if callback.trigger == Trigger::AddItem
+                && let Some(add) = &callback.effects.add_item
+                && item.map_or(add.accepts_splash, |item| add.item == item)
+                && add.fluid_subtype == subtype
+                && matches(map, callback, key)
+            {
+                for cue in &add.magic {
+                    map.facts
+                        .emit_movement_effect(tile(cue.position), cue.effect);
+                }
+            }
+        }
+    }
+
     pub(super) async fn step_quest_callback(
         &self,
         permit: &SpellLanePermit,
@@ -2826,6 +2863,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     std::sync::Arc::clone(catalogue),
                                     permit,
                                     context,
+                                    self.active_generation
+                                        .and_then(|generation| generation.native_gameplay()),
                                 )
                                 .await,
                             Ok(true)

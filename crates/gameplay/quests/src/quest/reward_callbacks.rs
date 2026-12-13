@@ -527,7 +527,7 @@ impl RewardCallback {
         self.weighted_rewards.is_empty()
             || (self.give.is_some()
                 && self.world_claim.is_none()
-                && self.carried_item.is_none()
+                && (self.carried_item.is_none() || self.carried_exchange)
                 && self.counter.is_none()
                 && self.weighted_rewards.len() <= 8
                 && self.weighted_rewards.iter().all(|entry| {
@@ -805,6 +805,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/wrath-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
@@ -2203,7 +2204,7 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     }
 }
 
-fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
+pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
     let digest: String = Sha256::digest(value_plan(callback)?)
         .iter()
         .map(|b| format!("{b:02x}"))

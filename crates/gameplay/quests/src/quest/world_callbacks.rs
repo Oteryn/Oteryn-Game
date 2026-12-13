@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2048;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -42,6 +42,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    AddItem,
     RemoveItem,
 }
 
@@ -50,7 +51,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::{ActiveCondition, CharacterRequirements};
+pub use character_requirements::{ActiveCondition, CharacterRequirements, OutfitAddonRequirement};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -109,7 +110,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StepInTransition, TargetTransform, TimedItemPlacement,
+    RewardDoor, StartupTransform, StepInTransition, TargetTransform, TimedItemPlacement,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -699,6 +700,16 @@ impl Callback {
         )
     }
 
+    /// A guarded native door delegates its transform and entry to the door owner.
+    pub fn opens_quest_door(&self) -> bool {
+        self.is_read_only()
+            && self
+                .character_requirements
+                .as_ref()
+                .is_some_and(|gate| gate.outfit_addon.is_some())
+            && self.effects.transform.is_some()
+    }
+
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
@@ -859,6 +870,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/calassa-comb-door.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/children-grease.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1011,6 +1025,9 @@ fn load_callback_documents(
         include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
         true,
     )?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/targuna-arrival.json"
+    ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
@@ -1242,7 +1259,17 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
+    let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
+        if callback.effects.startup_transform.is_some()
+            && !callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|target| startup_targets.insert((target.position, target.ordinal)))
+        {
+            return Err("duplicate startup transform target".into());
+        }
         if let Some(fallback) = callback.vampire_coffin_fallback()
             && !callbacks.iter().any(|ordinary| {
                 ordinary.key == fallback
@@ -1353,7 +1380,15 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         let unique_storage: BTreeSet<_> = callback.storage.iter().map(|s| &s.track).collect();
         let operation_tracks: BTreeSet<_> = callback.operations().map(|s| &s.track).collect();
         let alias_positions: BTreeSet<_> = selector.position_aliases.iter().copied().collect();
+        if callback
+            .effects
+            .startup_transform
+            .is_some_and(|rule| !rule.valid(callback))
+        {
+            return Err("invalid startup transform".into());
+        }
         if (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
+            || !effects::valid_ground_item_triggers(callback)
             || (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
@@ -1739,6 +1774,16 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .character_requirements
                 .as_ref()
                 .is_some_and(|requirements| !requirements.admits(callback))
+            || (callback.opens_quest_door()
+                && (selector.position.is_none()
+                    || selector.action.is_none()
+                    || selector.ordinal.is_none()
+                    || selector.appearance.is_none()
+                    || callback.teleport != selector.position
+                    || *callback.effects != CallbackEffects {
+                        transform: callback.effects.transform,
+                        ..Default::default()
+                    }))
             || callback.present.len() > MAX_EFFECTS
             || callback
                 .present
@@ -1829,7 +1874,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             .key
                             .starts_with("oteryn:quest-callback/worldchg-m31/")
                         && callback.requires_world_admission
-                        && callback.world_change.is_none())
+                        && callback.world_change.as_ref().is_none_or(|gate| {
+                            callback.key.strip_prefix("oteryn:quest-callback/worldchg-m31/")
+                                .and_then(|key| key.split_once('/'))
+                                .is_some_and(|(program, _)| program == gate)
+                        }))
                         || phase::authored_source(callback, source)
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"
@@ -2191,6 +2240,8 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(Sha256::digest(bytes).into()))
 }
 
+#[cfg(test)]
+mod ground_item_trigger_tests;
 #[cfg(test)]
 mod ground_requirement_tests;
 

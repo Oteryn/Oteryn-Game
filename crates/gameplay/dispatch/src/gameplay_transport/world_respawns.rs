@@ -84,6 +84,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         };
         tokio::pin!(ordinary);
+        let trial = self.refresh_competitive_respawn(shutdown);
+        tokio::pin!(trial);
         let bosses = self.run_boss_spawns(shutdown);
         tokio::pin!(bosses);
         let echoes = self.run_echo_wardens(shutdown);
@@ -94,6 +96,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
             use std::task::Poll;
+            if trial.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(("ordinary", RespawnExit::Shutdown));
+            }
             let (owner, exit) = if let Poll::Ready(exit) = raids.as_mut().poll(cx) {
                 ("raids", exit)
             } else if let Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
@@ -121,6 +126,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Poll::Ready((owner, exit))
         })
         .await
+    }
+
+    async fn refresh_competitive_respawn(&self, shutdown: &CancellationToken) {
+        let mut timer = tokio::time::interval(std::time::Duration::from_secs(15));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        while stopping_first(timer.tick(), shutdown).await.is_some() {
+            let load = self
+                .root
+                .with_background_operation(self.root.competitive_quest_respawn(self.world_id));
+            let Some(result) = stopping_first(load, shutdown).await else {
+                return;
+            };
+            if let Ok(modifier) = result {
+                let modifier = modifier.and_then(|(rate, expiry)| {
+                    let now = crate::world_clock::now_utc_ms()?;
+                    let expires = u64::try_from(expiry).ok()?.checked_mul(1000)?;
+                    let remaining = expires.checked_sub(now)?;
+                    let deadline = std::time::Instant::now()
+                        .checked_add(std::time::Duration::from_millis(remaining))?;
+                    Some((rate, deadline))
+                });
+                let Some(mut runtime) = stopping_first(self.runtime.lock(), shutdown).await else {
+                    return;
+                };
+                let _ = runtime.install_competitive_respawn(modifier);
+            }
+        }
     }
 
     pub(super) async fn boss_spawn_pass(

@@ -1,0 +1,15 @@
+{
+  "crystal_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+  "monster_source": "data-global/world/world-monster.xml",
+  "monster_sha256": "f90e82203a112c9068d4ed123e3e5bb4c1b9743f2c2d3bcb12039ac8ebd9ad4e",
+  "monster_lines": [68388, 68435, 68438, 68621, 68633, 68766, 68836],
+  "creature": "water_elemental",
+  "homes": [[32580, 32301, 8], [32588, 32303, 8], [32597, 32303, 8], [32598, 32312, 8], [32585, 32313, 8], [32596, 32321, 8], [32585, 32325, 8]],
+  "additional_homes": [[32581, 32302, 8], [32589, 32304, 8], [32598, 32311, 8], [32586, 32324, 8]],
+  "entry": [32600, 32300, 7],
+  "surface_return": [32600, 32297, 7],
+  "cave_return": [32596, 32304, 8],
+  "ground": 352,
+  "kill_target": 50,
+  "assumption": "The river crossing, cave approach and separate safe return pad are bounded Oteryn geometry. Four bounded offsets supplement the seven exact admitted Crystal homes to match the documented eleven elementals."
+}
