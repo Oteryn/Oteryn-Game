@@ -356,7 +356,8 @@ async fn contended(
             .await
             .premium_current()
     );
-    let mut held = h.root.try_acquire_ready().map_err(debug)?;
+    let mut held =
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
     assert!(!h.root.is_ready(), "the sole holder is checked out");
     let queued = std::sync::Arc::new(tokio::sync::Notify::new());
     let budget = AdmissionRetryBudget::for_command(owner.root);
@@ -531,7 +532,7 @@ async fn resume(
     let mut resumed_stream =
         SessionCommandStream::open(Some(&owner.states.command_ingress), &resumed)
             .ok_or("reconciled stream")?;
-    let CommandAction::Replay(frame) = resumed_stream
+    let CommandAction::Replay(frame, _) = resumed_stream
         .begin(
             command,
             resumed.continuity.connection_generation,
