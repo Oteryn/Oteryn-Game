@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 
 from otbm_reader import read_tiles
+from project_reset_variants import project, render_layers
 
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 PREFIX = "data-global/world/world_changes/"
@@ -76,33 +76,9 @@ def main():
     parser.add_argument("--donor", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = extract(args.donor)
+    result = project(extract(args.donor))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    # One tile per line keeps the source geometry reviewable without a huge indentation tax.
-    lines = [
-        "{",
-        '  "schema": ' + json.dumps(result["schema"]) + ",",
-        '  "source_revision": ' + json.dumps(REVISION) + ",",
-        '  "layers": [',
-    ]
-    for index, layer in enumerate(result["layers"]):
-        lines.append(
-            "    {"
-            + ", ".join(
-                json.dumps(k) + ": " + json.dumps(layer[k])
-                for k in ("key", "source", "blob")
-            )
-            + ', "tiles": ['
-        )
-        lines.extend(
-            "      "
-            + json.dumps(tile, separators=(",", ":"))
-            + ("," if i + 1 < len(layer["tiles"]) else "")
-            for i, tile in enumerate(layer["tiles"])
-        )
-        lines.append("    ]}" + ("," if index + 1 < len(result["layers"]) else ""))
-    lines.extend(["  ]", "}", ""])
-    args.out.write_text("\n".join(lines))
+    args.out.write_text(render_layers(result))
 
 
 if __name__ == "__main__":

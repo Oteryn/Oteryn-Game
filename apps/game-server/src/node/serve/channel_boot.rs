@@ -525,6 +525,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        down_the_drain: None,
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,
@@ -590,6 +591,7 @@ mod worldchg_bootstrap_tests {
             "oriental_trader",
             "grimvale",
             "stampede",
+            "down_the_drain",
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }

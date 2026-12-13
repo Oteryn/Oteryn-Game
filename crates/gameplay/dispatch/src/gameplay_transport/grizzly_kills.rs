@@ -296,6 +296,7 @@ fn freeze_at(
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
                         hunt_at: hunt_at.filter(|_| spike.is_some()),
+                        reset_spawn: None,
                     };
                 }
                 native.push(super::quest_kills::Recipient {
@@ -546,6 +547,19 @@ pub(super) fn capture(
                     source: Arc::clone(source),
                     position,
                     hunt_at: lethal_unix_micros.filter(|_| oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&recipient.death.transition)),
+                    reset_spawn: if oteryn_gameplay_quests::quest::world_change_journals::counter_reset_gate(
+                        &recipient.death.transition,
+                    ).is_some() {
+                        let Some((epoch, _)) = runtime.world_change_cycles() else {
+                            return false;
+                        };
+                        let Some(home) = runtime.creature_death_spawn_cell(entry.target) else {
+                            return false;
+                        };
+                        Some((*epoch, (home.x, home.y, home.floor)))
+                    } else {
+                        None
+                    },
                 };
                 true
             });
