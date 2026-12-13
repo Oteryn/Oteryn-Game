@@ -1363,6 +1363,25 @@ pub trait FreshAdmissionAuthority {
         self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
+    /// The wire observation binds an equipped source to the exact durable slot.
+    fn move_loop_item_with_source_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+        equipped_slot: Option<u8>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        async move {
+            if equipped_slot.is_some() {
+                return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
+            }
+            self.move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
+                .await
+        }
+    }
+
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
     /// actor's position, read together. `None` when it cannot be observed (`STALE_STATE`).
     fn observe_item_target(
