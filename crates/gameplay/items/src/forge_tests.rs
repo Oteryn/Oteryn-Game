@@ -60,7 +60,8 @@ const FUSION: ForgeOperation = ForgeOperation::Fusion {
 
 #[test]
 fn forge_reference_prices_and_transfer_indices() -> Result<(), ForgeRuleError> {
-    // Crystal 201189f item_tiers.lua:1-90. Standard transfer uses RESULT tier gold.
+    // Crystal 201189f item_tiers.lua:1-90. Standard transfer charges DONOR tier gold
+    // (TibiaWiki Equipment Upgrade, revision 1205481) and RESULT tier cores.
     let rows = [
         (1, 1, 25_000, 1),
         (2, 1, 750_000, 1),
@@ -95,7 +96,7 @@ fn forge_reference_prices_and_transfer_indices() -> Result<(), ForgeRuleError> {
             let mut req = request(&item, class, 0, ForgeOperation::Transfer)?;
             req.source.tier = ItemTier::new(tier).ok_or(ForgeRuleError::InvalidClassCap)?;
             let transfer = ForgeQuote::try_from(req)?;
-            assert_eq!(transfer.cost.gold, price(class, tier - 1)?.gold);
+            assert_eq!(transfer.cost.gold, price(class, tier)?.gold);
             assert_eq!(transfer.cost.cores, price(class, tier - 1)?.transfer_cores);
             let plan = ForgePlan::try_from(ForgeAttempt {
                 quote: transfer,
