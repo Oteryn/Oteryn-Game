@@ -327,7 +327,7 @@ impl DurabilityRoot {
                     &mut tx, &node, &fence, command, content.loop_content_digest(),
                 ).await? {
                     tx.rollback().await?;
-                    return Ok(Err(LoopMoveRefusal::Rejected));
+                    return Ok(Err(wire_refusal(LoopMoveRefusal::Rejected)));
                 }
             } else if let Err(error) = assert_current_equipment_in_transaction(
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
@@ -352,7 +352,7 @@ impl DurabilityRoot {
             }
             if instance.is_some() && !matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll) {
                 tx.rollback().await?;
-                return Ok(Err(LoopMoveRefusal::Rejected));
+                return Ok(Err(wire_refusal(LoopMoveRefusal::Rejected)));
             }
             let attempt: LoopResult<Vec<u8>> = async {
                 let world = *fence.runtime_scope.world_id().as_bytes();

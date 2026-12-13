@@ -352,12 +352,12 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  let state:i16=sqlx::query_scalar("SELECT state FROM game_coin_market_offers WHERE offer_id=$1::uuid").bind(uuid(&id(114))).fetch_one(&h.pool).await?;assert_eq!(state,3);
  assert_eq!(bank(h,id(40)).await?,11312,"an expired open offer forfeits its fee");
- let conflict=call(owner,&mut admitted,18,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
+ let conflict=call(owner,&mut admitted,17,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
  // Lost ack, then the retry is refused: Platform may hold the first send, so the fee stays held.
  {
   let mut state=shared.lock().map_err(|_|"coin peer")?;state.wallets.get_mut(&uuid(&id(40))).ok_or("seller wallet")?.transferable=100;state.dropped_ack=true;
  }
- let lost=call(owner,&mut admitted,19,Request{action:3,amount:25,price:100,operation:id(115),..Default::default()}).await?;
+ let lost=call(owner,&mut admitted,18,Request{action:3,amount:25,price:100,operation:id(115),..Default::default()}).await?;
  assert_eq!((lost["pending"].as_bool(),lost["error"].as_str()),(Some(true),Some("unavailable")));
  shared.lock().map_err(|_|"coin peer")?.refuse_next=Some("insufficient_transferable");
  retry_now(h,id(115)).await?;assert!(reconcile_coin_market(&worker,&mut restarted).await);
@@ -783,8 +783,8 @@ async fn assert_coin_market_ledger(h: &Harness, fee: i64) -> TestResult {
                 count(*) FILTER (WHERE movement_kind='VALUE' AND direction IN ('TRANSFER_OUT','TRANSFER_IN'))
          FROM game_gold_movements WHERE source='MARKET'",
     ).fetch_one(&h.pool).await?;
-    // Three buy placements, three sell reservations, one take, four returns
-    // (cancel, expiry, price improvement, reserve refund), and three two-sided fills.
-    assert_eq!(totals, (fee, 7, 4, 6));
+    // Three buy placements, seven sell reservations, one take, seven returns (cancel,
+    // expiry, price improvement, refused fee, three reserve refunds), and three two-sided fills.
+    assert_eq!(totals, (fee, 11, 7, 6));
     Ok(())
 }
