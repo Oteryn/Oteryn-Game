@@ -89,13 +89,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && admitted
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(identity)) = view.resolve(*handle)
+        && (admitted
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_ITEM_USE_V1)
-        && let Some(view) = item_view.as_mut()
-        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+            || visibility
+                .as_ref()
+                .is_some_and(|shown| shown.shows_corpse(identity)))
     {
+        if authority
+            .player_trade_item_available(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                Some(key),
+            )
+            .await
+            != Some(true)
+        {
+            return Ok(Dispatch::Use(UseOutcome::rejected()));
+        }
         let Some(observation) = authority.observe_item_target(actor, key).await else {
             return Ok(Dispatch::UseItem(OpenDecision::StaleState, None));
         };

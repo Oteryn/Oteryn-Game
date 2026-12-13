@@ -2267,6 +2267,19 @@ pub trait FreshAdmissionAuthority {
         async { ControlLossResult::NotApplicable }
     }
 
+    // Owners with scheduled Premium pulls settle them before live commands.
+    fn await_admitted_premium(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        std::future::ready(())
+    }
+
+    /// Release the exact controller of a committed fresh join refused before acceptance.
+    fn release_unaccepted_join(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult> {
+        async { GraceExpiryResult::NotApplicable }
+    }
+
     /// Terminally release a resumed session whose recovered connection ended again, so it
     /// never stays ACTIVE on a dead transport, and remove its Channel actor.
     fn release_abandoned(

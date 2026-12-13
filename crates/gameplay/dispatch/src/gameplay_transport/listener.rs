@@ -606,6 +606,21 @@ where
             )
             .await
             {
+                Some(
+                    end @ ConnectionEnd::AdmittedThenClosed(
+                        session,
+                        FoundationProtocolError::SessionJoinUnavailable,
+                    ),
+                ) if connection::take_fresh_acceptance().is_some() => {
+                    if Box::pin(authority.release_unaccepted_join(session)).await
+                        == GraceExpiryResult::Released
+                    {
+                        connection::join_recovery::clear_join();
+                        (end, false)
+                    } else {
+                        (end, true)
+                    }
+                }
                 Some(end) => (end, true),
                 // A shutdown drain is not evidence of lost playable control.
                 None => (
@@ -622,7 +637,10 @@ where
     let (end, served, pending_join, published, failure) = CONNECTION_FAILURE
         .scope(
             RefCell::default(),
-            JOIN_RECOVERY.scope(JoinRecovery::by(join_deadline), join),
+            JOIN_RECOVERY.scope(
+                JoinRecovery::by(join_deadline),
+                connection::FRESH_CHANNEL_ACCEPTANCE.scope(RefCell::default(), join),
+            ),
         )
         .await;
     let ConnectionFailure {
