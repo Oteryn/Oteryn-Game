@@ -372,8 +372,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let target = match (&intent.use_with_map_item, intent.use_with_position) {
             (Some(MapUseTarget::Object(target)), _) => Some(target),
             (None, Some(position)) if source.is_some() => {
-                let Some(target) = fluid_pour_target(map, callbacks, position)
-                else {
+                let Some(target) = fluid_pour_target(map, callbacks, position) else {
                     return Ok(None);
                 };
                 authored_target = target;
