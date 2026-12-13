@@ -1552,6 +1552,29 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        let before_roshamuul = expected.len();
+        for suffix in [
+            "roshamuul-cross-traverse",
+            "roshamuul-cross-wall",
+            "roshamuul-enter-chalk-cave",
+            "roshamuul-gather-bone-1",
+            "roshamuul-gather-bone-2",
+            "roshamuul-gather-bone-3",
+            "roshamuul-gather-bone-4",
+            "roshamuul-gather-bone-5",
+            "roshamuul-gather-chalk",
+            "roshamuul-gather-gravel-1",
+            "roshamuul-gather-gravel-2",
+            "roshamuul-gather-gravel-3",
+            "roshamuul-handover-mortar",
+            "roshamuul-leave-chalk-cave",
+            "roshamuul-mark-plateau",
+            "roshamuul-resonance-chamber",
+            "roshamuul-upper-passage",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_roshamuul, 17);
         for task in [
             "blue-djinns",
             "green-djinns",

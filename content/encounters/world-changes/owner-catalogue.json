@@ -1382,6 +1382,28 @@
       }
     },
     {
+      "key": "roshamuul",
+      "title": "Roshamuul Quest",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "status": "QUALIFIED",
+      "binding": {
+        "counter_key": "roshamuul",
+        "counter_bindings": "content/encounters/world-changes/credited-kills.json",
+        "native_callbacks": "content/quests/world-callbacks/roshamuul.json"
+      },
+      "evidence": [
+        {
+          "path": "content/quests/world-callbacks/roshamuul.json",
+          "locator": "oteryn:quest-callback/roshamuul-"
+        },
+        {
+          "path": "content/encounters/world-changes/credited-kills.json",
+          "locator": "roshamuul"
+        }
+      ],
+      "reason": "Fenced mortar and resonance contributions open permanent shared travel phases on server save."
+    },
+    {
       "key": "spider_nest",
       "title": "Spider Nest Mini World Change",
       "quest": "oteryn:quest.authored.spider_nest_mini_world_change",
