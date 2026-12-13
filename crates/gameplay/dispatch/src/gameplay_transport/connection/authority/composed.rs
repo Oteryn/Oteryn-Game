@@ -2280,6 +2280,29 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_vitals(actor, game_session_id).await
     }
 
+    async fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let session = admitted.game_session_id;
+        let (runtime, states) = self.runtime_with_spell_states().await;
+        if runtime
+            .player_control_facts(actor, session)
+            .ok()?
+            .control_loss
+            .is_some()
+            || !states.current_cooldown_transport(
+                actor,
+                session,
+                admitted.continuity.connection_generation,
+            )
+        {
+            return None;
+        }
+        actor_spell::observe_vitals(&runtime, &states, actor, session)
+    }
+
     async fn vitals_publication_current(
         &self,
         actor: ExactActorRef,

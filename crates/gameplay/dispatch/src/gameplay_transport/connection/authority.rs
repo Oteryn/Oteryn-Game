@@ -1908,6 +1908,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Read committed movement effects from the current Channel transport.
+    fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
+        self.observe_vitals(actor, admitted.game_session_id)
+    }
+
     /// Validates the actor and transport after the refresh has collected its vitals.
     fn vitals_publication_current(
         &self,

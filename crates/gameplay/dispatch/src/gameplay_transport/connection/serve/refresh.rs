@@ -43,14 +43,14 @@ where
     let newer = |(revision, _): &(u64, ActorVitals)| {
         *revision > session.admitted.continuity.vitals_revision
     };
-    let changed = changed.filter(newer);
-    let Some((to, value)) = changed
+    let newer_changed = changed.filter(newer);
+    let unsent = newer_changed
         .filter(|(_, vitals)| selected && vitals.health == 0 && vitals.max_health > 0)
         .or(current
             .filter(newer)
             .filter(|(_, vitals)| vitals_delta_publishable(vitals, selected)))
-        .or(changed)
-    else {
+        .or(newer_changed);
+    let Some((_, observed)) = unsent.or(current).or(changed) else {
         return Ok(());
     };
     // The tick can capture lethal vitals before the activity owner retires the
@@ -61,6 +61,11 @@ where
     {
         return Ok(());
     }
+    // A command may already have sent this revision. Capacity follows the observed maxima.
+    inventory_capacity::reread_after_vitals(session, &observed);
+    let Some((to, value)) = unsent else {
+        return Ok(());
+    };
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
@@ -77,7 +82,6 @@ where
         return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
     Ok(())
 }
 
@@ -613,6 +617,9 @@ where
     .is_none()
     {
         return Err(ServeEnd::Disconnected);
+    }
+    if outcome.disposition == StepDisposition::Moved {
+        effects::movement_vitals(stream, authority, session).await?;
     }
     let now = tokio::time::Instant::now();
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
