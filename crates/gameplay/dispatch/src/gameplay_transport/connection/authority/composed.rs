@@ -1932,7 +1932,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         };
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
-                .use_carried_quest_item(actor, command, &intent, source, corpse, views)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
                 .await;
         }
         self.use_carried_quest_item_selected(
@@ -2041,7 +2041,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, None)
+            .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
             .await
             .map_err(legacy_error)?
         {

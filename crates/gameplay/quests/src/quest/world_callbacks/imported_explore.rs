@@ -290,11 +290,12 @@ mod tests {
     }
 
     #[test]
-    fn qm55_held_chakoya_and_admitted_premium_entry_credit_once() -> Result<(), String> {
+    fn qm55_chakoya_surveys_keep_their_premium_entry_contract() -> Result<(), String> {
         let callbacks = load()?;
         let chakoya: Vec<_> = callbacks
             .iter()
             .filter(|c| c.quest == "oteryn:quest.authored.chakoya_iceberg_mini_world_change")
+            .filter(|c| super::admitted(c))
             .collect();
         assert_eq!(chakoya.len(), 2);
         assert_eq!(

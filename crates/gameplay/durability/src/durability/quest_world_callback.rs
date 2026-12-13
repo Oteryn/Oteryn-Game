@@ -657,6 +657,25 @@ pub(super) async fn consume(
             return Ok(false);
         }
     }
+    if let Some(boss) = &callback.effects.requires_boss_ready {
+        use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
+        // The quest writer already holds the Character root, including for an absent row.
+        let key = BossRewardKey::new(fence.character_id, boss)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let cooldown = read_boss_cooldown_data(tx, &key)
+            .await
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if let Some(cooldown) = cooldown {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            if cooldown.available_at > now {
+                return Ok(false);
+            }
+        }
+    }
     if !ground_stack::require(
         tx,
         permit,
@@ -927,6 +946,9 @@ async fn consume_inputs(
         if !definition_target::require(tx, permit, fence, callback, context).await? {
             return Ok(false);
         }
+        if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
+            return Ok(false);
+        }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             // Crystal actions_sacrifice.lua:15-18: stage one needs a real
             // carried tear but consumes none. All other stages use the same
@@ -1178,6 +1200,30 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
+    if let Some(subtype) = callback.effects.pour_fluid {
+        use super::item_use::{ItemUseError, fluid::empty_for_quest};
+        let tool = context
+            .selected_tool
+            .as_ref()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let transaction_id = sqlx::types::Uuid::parse_str(&transaction)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        match empty_for_quest(
+            tx,
+            &fence.item_fence(),
+            command.command_id().get(),
+            *transaction_id.as_bytes(),
+            tool.source,
+            subtype,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(_) => return Err(DurabilityError::InvalidStoredState),
+        }
+    }
     let output = if let Some(scene) = callback
         .effects
         .scene

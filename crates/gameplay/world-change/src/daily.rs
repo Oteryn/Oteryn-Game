@@ -88,7 +88,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 10] = [
+pub const DRAW_PURPOSES: [&str; 12] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -98,6 +98,8 @@ pub const DRAW_PURPOSES: [&str; 10] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "noodles",
+    "noodles-location",
     "river-runs-deep",
 ];
 
@@ -153,6 +155,7 @@ pub struct DailyCandidates {
     pub voice_percent: u8,
     pub trader_percent: u8,
     pub stampede_permille: u16,
+    pub noodles_permille: u16,
     pub fire_earth_permille: u16,
     pub river_permille: u16,
     pub down_the_drain_permille: u16,
@@ -188,6 +191,12 @@ pub struct DailyWorldChanges {
     /// Old immutable decisions stay inactive until their next server save.
     #[serde(default)]
     pub stampede: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noodles_anchor: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dog_lady: bool,
+    #[serde(skip)]
+    pub noodles_state: Option<crate::escort::EscortState>,
     #[serde(default)]
     pub fire_from_the_earth: bool,
     #[serde(default)]
@@ -227,6 +236,7 @@ impl DailyWorldChanges {
                 voice_percent: THEIR_MASTERS_VOICE_PERCENT,
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
+                noodles_permille: crate::escort::NOODLES_PERMILLE,
                 fire_earth_permille: 199,
                 river_permille: 269,
                 down_the_drain_permille: 307,
@@ -252,6 +262,8 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            noodles,
+            noodles_location,
             river,
         ] = DRAW_PURPOSES;
         let thawing = percent_roll(draw(thawing), u64::from(candidates.thawing_percent));
@@ -279,6 +291,13 @@ impl DailyWorldChanges {
             river_flowing: (reset_epoch != 0).then_some(river_flowing),
             down_the_drain: Some(down_the_drain),
             stampede,
+            noodles_anchor: crate::escort::pick_anchor(
+                draw(noodles),
+                draw(noodles_location),
+                candidates.noodles_permille,
+            ),
+            dog_lady: false,
+            noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
             swamp_fever: None,
@@ -437,7 +456,7 @@ mod tests {
 
     #[test]
     fn w05b_the_day_takes_each_roll_from_its_own_draw() {
-        let roll = |draws: [u64; 9], month, day| {
+        let roll = |draws: [u64; 11], month, day| {
             DailyWorldChanges::roll(9, month, day, |purpose| {
                 let index = DRAW_PURPOSES.iter().position(|p| *p == purpose);
                 index
@@ -446,7 +465,7 @@ mod tests {
                     .unwrap_or(u64::MAX)
             })
         };
-        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13);
+        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13);
         assert_eq!(
             all,
             DailyWorldChanges {
@@ -461,6 +480,9 @@ mod tests {
                 grimvale_full_moon: true,
                 flower_month: true,
                 stampede: true,
+                noodles_anchor: Some(0),
+                dog_lady: false,
+                noodles_state: None,
                 fire_from_the_earth: false,
                 river_flowing: Some(false),
                 down_the_drain: Some(false),
@@ -474,7 +496,7 @@ mod tests {
                 shared_used_sources_mask: 0,
             }
         );
-        let none = roll([u64::MAX; 9], 5, 12);
+        let none = roll([u64::MAX; 11], 5, 12);
         assert_eq!(none.fury_gates, None);
         assert_eq!(none.exit_layers(), ["fury_gates/venore"]);
         assert_eq!(
@@ -488,7 +510,10 @@ mod tests {
             (false, false, None, false, false)
         );
         // The same epoch and draws roll the same day again.
-        assert_eq!(roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13), all);
+        assert_eq!(
+            roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13),
+            all
+        );
     }
 
     #[test]

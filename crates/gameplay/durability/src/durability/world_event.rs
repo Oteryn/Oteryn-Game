@@ -23,6 +23,9 @@ pub(super) mod minigame;
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
 
+#[path = "world_event/scenario.rs"]
+pub(super) mod scenario;
+
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
     oteryn_gameplay_world_change::rules::Catalogue::embedded()
@@ -199,6 +202,11 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Cooperative transitions must be registered with the immutable
+        // scenario catalogue before the reset captures them.
+        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         // Seasonal rates are owned by the authored catalogue pinned by reset.
         if matches!(
             definition.schedule,

@@ -883,6 +883,19 @@ impl Callback {
         .then_some(member.from)
     }
 
+    /// A stateless player teleport can qualify directly on the live character level.
+    pub fn level_only_step(&self) -> Option<u32> {
+        self.minimum_level.filter(|_| {
+            self.trigger == Trigger::StepIn
+                && self.actor_kind == ActorKind::Player
+                && !self.has_personal_state()
+                && self.teleport.is_some()
+                && self.selector.position.is_some()
+                && self.selector.ordinal == Some(0)
+                && self.return_on_failure
+        })
+    }
+
     /// Canary action_horn.lua:38-50: mammoth progress requires a currently active
     /// Drunk condition, never the historical mead counters or a cached quest flag.
     pub fn requires_live_drunk(&self) -> bool {
@@ -1105,6 +1118,9 @@ fn load_callback_documents(
     callbacks.extend(quest_contacts);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/royal-bounacean-advisor.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
@@ -1736,6 +1752,14 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .disguise
                 .as_ref()
                 .is_some_and(|rule| !rule.valid_for(callback))
+            || callback.effects.native_teleport_from.is_some_and(|from| {
+                !valid_pos(from)
+                    || !callback.is_read_only()
+                    || callback.trigger != Trigger::StepIn
+                    || callback.selector.native.is_none()
+                    || !callback.return_on_failure
+                    || callback.teleport.is_none_or(|to| to == from)
+            })
             || callback.remote_teleport.as_ref().is_some_and(|remote| {
                 !callback.is_read_only()
                     || callback.trigger != Trigger::StepIn
@@ -1875,6 +1899,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .minimum_level
                 .is_some_and(|level| level == 0 || (!callback.has_personal_state()
+                    && callback.level_only_step().is_none()
                     && !(matches!(callback.key.as_str(), "oteryn:quest-callback/galthen-forest-entry" | "oteryn:quest-callback/galthen-forest-return")
                         && callback.trigger == Trigger::StepIn && callback.teleport.is_some() && callback.return_on_failure)))
             || callback.admission.as_ref().is_some_and(|a| {
@@ -1949,6 +1974,16 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             "candidate:spell/focus_harmony",
                         ]
                         .contains(&key)
+                    })
+            })
+            || callback.effects.pour_fluid.is_some_and(|subtype| {
+                !(1..=20).contains(&subtype)
+                    || callback.trigger != Trigger::Use
+                    || callback.selector.native.is_none()
+                    || callback.effects.target_transform.is_none()
+                    || !callback.has_personal_state()
+                    || !callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.selected_instance && tool.reusable && tool.ingredients.is_empty()
                     })
             })
             || (!callback.offerings.is_empty() && !callback.has_personal_state())
@@ -2049,7 +2084,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > 3
+                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives

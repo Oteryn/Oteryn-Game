@@ -14,6 +14,7 @@ pub struct SourceDeathContext {
     pub lease_generation: u64,
     pub position: [i32; 3],
     pub dealt_damage: bool,
+    pub protected_victory: Option<(i64, bool)>,
     /// Present most-damage identity frozen by the lethal owner for this recipient.
     /// On a party rule, set only after matching the recipient to that player's roster.
     pub top_damage_character: Option<[u8; 16]>,
@@ -48,6 +49,11 @@ impl SourceDeathContext {
             digest.update(b"source-top-damage-v1");
             digest.update(character);
         }
+        if let Some((died_at, survived)) = self.protected_victory {
+            digest.update(b"protected-encounter-survivors-v1");
+            digest.update(died_at.to_be_bytes());
+            digest.update([u8::from(survived)]);
+        }
         binding[1..].copy_from_slice(&digest.finalize());
     }
     pub(super) async fn admit(
@@ -60,7 +66,9 @@ impl SourceDeathContext {
         else {
             return Ok(false);
         };
-        if self.scope != fence.runtime_scope
+        if !rule.admits_protected_survivors(self.protected_victory.map(|(_, survived)| survived))
+            || (rule.protected_victory.is_some() && !matches!(self.scope, RuntimeScopeRefV1::Instance { .. }))
+            || self.scope != fence.runtime_scope
             || self.scope_generation != fence.scope_ownership_generation.get()
             || self.character != *fence.character_id.as_bytes()
             || self.session != fence.game_session_id
@@ -73,6 +81,39 @@ impl SourceDeathContext {
             || (rule.top_damage_only && self.top_damage_character != Some(self.character))
         {
             return Ok(false);
+        }
+        if let Some((died_at, _)) = self.protected_victory {
+            let RuntimeScopeRefV1::Instance { world_id, instance_id } = self.scope else {
+                return Ok(false);
+            };
+            // The captured time must belong to this character's admitted attempt.
+            // A late death is ineligible even if the timer has not returned the players yet.
+            let admitted: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_boss_room_activities a
+                 JOIN game_activity_handoff_groups g ON g.handoff_id=a.admission
+                 JOIN game_boss_room_participants p ON p.admission=a.admission
+                 JOIN game_durability_reconnect_sessions s ON s.activity_handoff_id=a.admission
+                 WHERE a.world_id=encode($1,'hex')::uuid AND a.instance_id=encode($2,'hex')::uuid
+                 AND g.ownership_generation=$3::text::numeric AND g.state=2 AND a.state IN(1,2)
+                 AND a.boss_creature_key=$4 AND p.character_id=encode($5,'hex')::uuid
+                 AND s.character_id=p.character_id AND s.game_session_id=encode($6,'hex')::uuid
+                 AND s.session_state=2 AND a.opened_at <= $7 AND $7 <= a.deadline
+                 AND $7 <= floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+                 AND NOT EXISTS(SELECT 1 FROM game_activity_runtime_returns r
+                                WHERE r.handoff_id=a.admission AND r.character_id=p.character_id))",
+            )
+            .bind(world_id.as_bytes().as_slice())
+            .bind(instance_id.as_slice())
+            .bind(self.scope_generation.to_string())
+            .bind(&death.creature)
+            .bind(self.character.as_slice())
+            .bind(self.session.as_bytes().as_slice())
+            .bind(died_at)
+            .fetch_one(&mut **tx)
+            .await?;
+            if !admitted {
+                return Ok(false);
+            }
         }
         // The root and quest rows are already locked. A mission accepted/reset after
         // the lethal snapshot cannot consume that earlier death, even if its value matches.
@@ -131,6 +172,7 @@ mod tests {
             lease_generation: 9,
             position: [33116, 32408, -7],
             dealt_damage: true,
+protected_victory: None,
             top_damage_character: None,
         };
         let mut legacy = [0xa5; 33];

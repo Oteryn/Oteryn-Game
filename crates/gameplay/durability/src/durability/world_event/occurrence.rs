@@ -2,7 +2,7 @@
 use super::*;
 use oteryn_gameplay_world_change::{
     decision::NativeDecision,
-    rules::{Catalogue, Definition},
+    rules::{Catalogue, Definition, Schedule},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -132,11 +132,19 @@ pub(super) async fn insert(
     if bytes.len() > 16384 {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let selected = definition.selected(
+    let weekday = if matches!(definition.schedule, Schedule::Cooperative { .. }) {
+        let weekday: i16 = sqlx::query_scalar("SELECT EXTRACT(ISODOW FROM activated_at AT TIME ZONE 'UTC')::smallint FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
+            .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+        u8::try_from(weekday).map_err(|_| DurabilityError::InvalidStoredState)?
+    } else {
+        0
+    };
+    let selected = definition.selected_on(
         world.as_bytes(),
         epoch,
         bound.month,
         bound.day,
+        weekday,
         &bound.native,
     );
     let counter = definition.counter.as_ref().filter(|_| selected);

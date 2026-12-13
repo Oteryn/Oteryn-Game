@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "sources": [
+    "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+    "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+    "content/world/placements/region-z06-x127-y127.b3",
+    "content/world/placements/region-z07-x127-y127.b3",
+    "content/encounters/raids/catalogue.json"
+  ],
+  "objectives": [
+    {
+      "transition": "oteryn:quest-transition/native-kills/chakoya-iceberg/chakoya_toolshaper",
+      "creature": "oteryn:creature.chakoya_toolshaper",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+      "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted",
+      "maximum": 3,
+      "world_change": "raid:porthope.chakoya_iceberg"
+    },
+    {
+      "transition": "oteryn:quest-transition/native-kills/chakoya-iceberg/chakoya_tribewarden",
+      "creature": "oteryn:creature.chakoya_tribewarden",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+      "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted",
+      "maximum": 3,
+      "world_change": "raid:porthope.chakoya_iceberg"
+    },
+    {
+      "transition": "oteryn:quest-transition/native-kills/chakoya-iceberg/chakoya_windcaller",
+      "creature": "oteryn:creature.chakoya_windcaller",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s2",
+      "gate": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted",
+      "maximum": 3,
+      "world_change": "raid:porthope.chakoya_iceberg"
+    }
+  ]
+}

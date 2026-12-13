@@ -1218,6 +1218,7 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     seasonal_respawn_multiplier: u8,
     seasonal_regeneration_multiplier: u8,
@@ -1386,6 +1387,7 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             seasonal_respawn_multiplier: 1,
             seasonal_regeneration_multiplier: 1,

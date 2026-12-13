@@ -597,6 +597,21 @@ fn matches_legacy_chest_uid(
         })
 }
 
+fn native_source_matches(
+    map: &BundleMap,
+    callback: &Callback,
+    key: u64,
+    id: u32,
+    appearance: u16,
+) -> bool {
+    if let Some(from) = callback.effects.native_teleport_from {
+        map.facts
+            .quest_callback_native_teleport(key, appearance, tile(from))
+    } else {
+        map.facts.quest_callback_native_object(key, id, appearance)
+    }
+}
+
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.effects.loot_merchant
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
@@ -720,11 +735,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         }
                         None => {
                             eroth_crystal
-                                || map.facts.quest_callback_native_object(
-                                    key,
-                                    id,
-                                    binding.appearance,
-                                )
+                                || native_source_matches(map, callback, key, id, binding.appearance)
                                 || matches_legacy_chest_uid(map, callback, key, binding.appearance)
                                 // The grave retains its epitaph as a sparse map attribute.
                                 || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
@@ -1871,6 +1882,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                     })
                     && (!direct || c.effects.direct_use_area.is_some())
+                    && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
@@ -3568,9 +3580,7 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                 && (c.effects.step_in_transition.is_some()
                     || c.selector.native.as_ref().is_some_and(|source| {
                         source.ordinal == ordinal
-                            && map
-                                .facts
-                                .quest_callback_native_object(key, id, source.appearance)
+                            && native_source_matches(map, c, key, id, source.appearance)
                     })))
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key).is_some_and(
                     |b| {

@@ -1593,6 +1593,11 @@ mod tests {
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
         }
+        for suffix in ["forest-entry", "forest-return"] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/royal-bounacean-advisor/{suffix}"
+            )));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

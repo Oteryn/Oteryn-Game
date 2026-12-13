@@ -29,6 +29,7 @@ pub mod barbarian_arena;
 pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
+pub mod capture_pickup;
 pub mod carried_step;
 pub mod children_puzzle;
 pub mod classic_dialogue;
@@ -272,6 +273,10 @@ pub enum QuestEffectKind {
     SetNowWithBinding {
         binding: [u8; 32],
     },
+    /// Advance a bound per-use reward clock if due, preserving it during cooldown.
+    AdvanceRewardClock {
+        binding: [u8; 32],
+    },
     /// A source `computed: expression` effect with no closed kind yet: its transition is
     /// `NOT_SUPPORTED` until an amendment adds one (§4).
     Computed,
@@ -338,6 +343,11 @@ impl QuestEffectKind {
             Self::SetNowWithBinding { binding } => {
                 // Tag 11 already belongs to SetWhenAtLeast on this published base.
                 out.push(12);
+                out.extend_from_slice(&binding);
+            }
+            Self::AdvanceRewardClock { binding } => {
+                // Tag 14 already belongs to HuntMissionProgress on this base.
+                out.push(15);
                 out.extend_from_slice(&binding);
             }
             Self::Computed => out.push(4),
@@ -585,6 +595,9 @@ impl QuestStateCatalogue {
                                 .effects
                                 .get(usize::from(kill_counter))
                                 .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
+                    }
+                    QuestEffectKind::AdvanceRewardClock { .. } => {
+                        matches!(effect.from, QuestComparison::ElapsedAtLeast(1..))
                     }
                     QuestEffectKind::AddAtLeast { minimum, .. } => {
                         (track.min..=track.max).contains(&minimum)
@@ -904,9 +917,10 @@ impl QuestStateCatalogue {
                 .copied()
                 .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
                 .unwrap_or(track.initial);
-            if !effect
-                .from
-                .holds(spike_visits::observed(&effect.track, value), now)
+            if !matches!(effect.effect, QuestEffectKind::AdvanceRewardClock { .. })
+                && !effect
+                    .from
+                    .holds(spike_visits::observed(&effect.track, value), now)
             {
                 if effect.track
                     == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
@@ -967,6 +981,13 @@ impl QuestStateCatalogue {
                     }
                     QuestEffectKind::SetNow | QuestEffectKind::SetNowWithBinding { .. } => {
                         Some(now)
+                    }
+                    QuestEffectKind::AdvanceRewardClock { .. } => {
+                        Some(if before < 0 || effect.from.holds(before, now) {
+                            now
+                        } else {
+                            before
+                        })
                     }
                     QuestEffectKind::SetIf { equals, value } => {
                         Some(if before == equals { value } else { before })

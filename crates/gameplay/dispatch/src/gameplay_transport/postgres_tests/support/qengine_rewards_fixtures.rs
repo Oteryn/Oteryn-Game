@@ -1352,6 +1352,11 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == "qengine-rewards-q115-inactive" {
+        return Box::pin(super::qengine_m01a_production_talk_fixtures::inactive_occurrence(
+            owner, admitted, h,
+        )).await;
+    }
     if name == "qengine-rewards-m01a-production-pirate-talk" {
         return pin_reward_fixture!(super::qengine_m01a_production_talk_fixtures::exercise(
             owner, admitted, h,

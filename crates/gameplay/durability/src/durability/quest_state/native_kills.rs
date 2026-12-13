@@ -1,5 +1,6 @@
 //! Native death context is frozen at capture, then independently fenced in SQL.
 use super::*;
+use crate::durability::raid_runner::RaidCreatureIdentity;
 use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
 use oteryn_gameplay_quests::quest::{
     authored_bindings::kills::{DeathArea, KillOutfitReward},
@@ -64,6 +65,11 @@ pub enum NativeDeathSource {
         position: (u16, u16, i8),
         hunt_at: Option<i64>,
         reset_spawn: Option<(u64, (i32, i32, i16))>,
+    },
+    RaidParty {
+        party: Arc<crate::foundation::PartySnapshot>,
+        firing: [u8; 16],
+        creature: RaidCreatureIdentity,
     },
     Encounter(super::encounter_deaths::EncounterDeathContext),
     Source(super::source_deaths::SourceDeathContext),
@@ -139,6 +145,10 @@ impl NativeQuestDeath {
             && matches!(request.cause, QuestCause::CreatureDeath(_))
             && oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&self.transition)
                 == matches!(self.source, NativeDeathSource::PositionedParty { hunt_at: Some(_), .. })
+            && catalogue.transition(&self.transition).is_some_and(|transition| {
+                transition.world_change.as_deref().is_some_and(|key| key.starts_with("raid:"))
+                    == matches!(self.source, NativeDeathSource::RaidParty { .. })
+            })
             && match &self.source {
                 NativeDeathSource::OrganismsPeer { uncredited_killer_value, .. } => {
                     oteryn_gameplay_quests::quest::native_kills::organisms_task(&self.transition)
@@ -195,6 +205,9 @@ impl NativeQuestDeath {
                             }
                     })
                 }
+                NativeDeathSource::RaidParty { .. } => self.definition_hash.is_none()
+                    && oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &self.transition)
+                        .is_some_and(|counter| counter.creature == self.creature && counter.encounter_source.is_none()),
                 NativeDeathSource::Encounter(source) => {
                     oteryn_gameplay_quests::quest::native_kills::counter_for(
                         catalogue,
@@ -257,6 +270,13 @@ impl NativeQuestDeath {
                     && death.runtime_scope() == fence.runtime_scope
                     && death.scope_ownership_generation() == fence.scope_ownership_generation
             }
+            NativeDeathSource::Source(source) if source.protected_victory.is_some() => {
+                matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+                    && source.scope == fence.runtime_scope
+                    && source.scope_generation == fence.scope_ownership_generation.get()
+                    && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
+                        .is_some_and(|rule| rule.protected_victory.is_some())
+            }
             NativeDeathSource::PrepareReward(seal) => {
                 let death = seal.death_key();
                 death.runtime_scope() == fence.runtime_scope
@@ -270,7 +290,8 @@ impl NativeQuestDeath {
         match &self.source {
             NativeDeathSource::QualifiedParty(source) => Some(&source.party),
             NativeDeathSource::OrganismsPeer { party: source, .. } | NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
-            | NativeDeathSource::InstanceBoss { party: source, .. } => Some(source.as_ref()),
+            | NativeDeathSource::InstanceBoss { party: source, .. }
+            | NativeDeathSource::RaidParty { party: source, .. } => Some(source.as_ref()),
             NativeDeathSource::Source(_)
             | NativeDeathSource::PrepareReward(_)
             | NativeDeathSource::Encounter(_)
@@ -285,6 +306,18 @@ impl NativeQuestDeath {
                 super::grizzly::bind_party(binding, party)?;
                 let digest = Sha256::new().chain_update(*binding).chain_update(b"organisms-peer-v1")
                     .chain_update(uncredited_killer_value.unwrap_or(0).to_be_bytes()).finalize();
+                binding[1..].copy_from_slice(&digest);
+            }
+            NativeDeathSource::RaidParty { party, firing, creature } => {
+                super::grizzly::bind_party(binding, party)?;
+                let digest = Sha256::new()
+                    .chain_update(*binding)
+                    .chain_update(b"native-raid-death-v1")
+                    .chain_update(firing)
+                    .chain_update(creature.wave.to_be_bytes())
+                    .chain_update(creature.entry.to_be_bytes())
+                    .chain_update(creature.index.to_be_bytes())
+                    .finalize();
                 binding[1..].copy_from_slice(&digest);
             }
             NativeDeathSource::QualifiedParty(source) => {
@@ -473,6 +506,42 @@ impl NativeQuestDeath {
             && (!party.shared_xp_enabled || party.character == *fence.character_id.as_bytes())
         {
             return Ok(false);
+        }
+        if let NativeDeathSource::RaidParty { firing, creature, .. } = &self.source {
+            let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+                return Ok(false);
+            };
+            let key = catalogue.transition(&self.transition)
+                .and_then(|transition| transition.world_change.as_deref())
+                .ok_or(DurabilityError::InvalidStoredState)?;
+            let placed: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM game_world_raid_firings f
+                    JOIN game_world_reset_active a USING(world_id, reset_epoch)
+                    JOIN game_world_raid_channel_runs r USING(firing_id)
+                    JOIN game_world_raid_creatures c USING(firing_id, channel_id)
+                    JOIN game_world_raid_creature_placements p
+                      USING(firing_id, channel_id, wave, entry, creature_index)
+                    WHERE f.firing_id=encode($1,'hex')::uuid AND f.world_id=encode($2,'hex')::uuid
+                      AND r.channel_id=encode($3,'hex')::uuid AND r.owner_generation=$4::text::numeric
+                      AND f.raid_key=$5 AND f.state=1 AND r.state=1 AND p.placed
+                      AND c.wave=$6 AND c.entry=$7 AND c.creature_index=$8 AND c.creature_key=$9
+                      AND f.deadline_ms > floor(extract(epoch FROM clock_timestamp())*1000)
+                )",
+            )
+            .bind(firing.as_slice())
+            .bind(world_id.as_bytes().as_slice())
+            .bind(channel_id.as_bytes().as_slice())
+            .bind(fence.scope_ownership_generation.get().to_string())
+            .bind(key)
+            .bind(i32::from(creature.wave))
+            .bind(i32::from(creature.entry))
+            .bind(i32::from(creature.index))
+            .bind(&self.creature)
+            .fetch_one(&mut **tx).await?;
+            if !placed {
+                return Ok(false);
+            }
         }
         let character = fence.character_id;
         let counter =

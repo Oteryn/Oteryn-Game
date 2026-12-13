@@ -537,9 +537,19 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     &[NEW_FRONTIER_SOURCE_PIN],
 );
 
+// The staging survey and chamber tracks keep their previous save identity.
+const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
+    "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+    hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+    &[hash(
+        b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4",
+    )],
+);
+
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    CHAKOYA_ICEBERG_PREDECESSORS,
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
@@ -651,10 +661,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.adventures_of_galthen_quest",
-        hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
-        &[hash(
-            b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf",
-        )],
+        // Q115 adds the satchel clock and the fenced Iksupan/Yselda route tracks.
+        hash(b"664dda1992adecc12904f9ec94773b4803b8bfb8a39f1b04e44a13b9c1d95b5c"),
+        &[
+            hash(b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf"),
+            hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
+        ],
     ),
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
@@ -949,6 +961,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         &[TIBIA_TALES_TRAIN_SUCCESSOR],
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
+        &[
+            TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+            TIBIA_TALES_WITH_LIONS_ROCK,
+        ],
     ),
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
@@ -1247,6 +1267,10 @@ const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
 const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
     hash(b"97df564833d439d17ea75888b3cafc53c7551b489aa52f58b2dc4640f8c38362");
 
+// The production loader's Q115 definition adds one default-zero entrance track.
+const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
+    hash(b"c06c23035bfd664b9a1d51050532a281c0e963f92874a048c8c61737347a9385");
+
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
@@ -1483,7 +1507,9 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && (active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+            && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
+            && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+                || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || active == Some(TIBIA_TALES_WITH_LIONS_ROCK)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
@@ -1552,9 +1578,16 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_LIONS_ROCK,
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
+    ),
+    // The Lion's Rock NPC replacement pin before the Arito entrance track.
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
     ),
 ];
 
@@ -1932,6 +1965,16 @@ mod tests {
     use crate::quest::{loader, npc_rules};
 
     #[test]
+    fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
+        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
+        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        Ok(())
+    }
+
+    #[test]
     fn review_batch_loads_merge_base_quest_saves() -> Result<(), String> {
         let loaded =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
@@ -2126,7 +2169,7 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             tibia_tales_before_fountain(&catalogue),
-            Some(TIBIA_TALES_WITH_LIONS_ROCK)
+            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
         );
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
@@ -2137,6 +2180,7 @@ mod tests {
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
             (TIBIA_TALES_WITH_LIONS_ROCK, true),
+            (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -2151,13 +2195,18 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_LIONS_ROCK
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_LIONS_ROCK
+                        | TIBIA_TALES_WITH_ARITO_ENTRANCE
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                successor == TIBIA_TALES_WITH_LIONS_ROCK
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_LIONS_ROCK | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                )
             );
         }
         Ok(())
