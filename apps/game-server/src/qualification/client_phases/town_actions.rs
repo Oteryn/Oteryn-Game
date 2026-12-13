@@ -188,13 +188,14 @@ pub(super) async fn walk_town_actions(
     world: &BundleWorld,
     actions: &[TownAction],
 ) -> TestResult {
-    walk_town_actions_observed(client, world, actions, |_| {}).await
+    walk_town_actions_observed(client, world, actions, None, |_| {}).await
 }
 
 pub(super) async fn walk_town_actions_observed(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     actions: &[TownAction],
+    deadline: Option<tokio::time::Instant>,
     mut observe: impl FnMut(&oteryn_dev_client::SessionEvent),
 ) -> TestResult {
     let mut steps = Vec::new();
@@ -204,8 +205,10 @@ pub(super) async fn walk_town_actions_observed(
             steps.push(direction);
             continue;
         }
-        walk_with_landing_budget(client, &steps, landing, None, None, &mut observe).await?;
+        walk_with_landing_budget(client, &steps, landing, None, None, deadline, &mut observe)
+            .await?;
         steps.clear();
+        check_route_deadline(deadline)?;
         if let Some((direction, arrival)) = use_town_action(client, world, *action).await? {
             walk_with_landing_budget(
                 client,
@@ -213,6 +216,7 @@ pub(super) async fn walk_town_actions_observed(
                 |_, _| Some(arrival),
                 None,
                 None,
+                deadline,
                 &mut observe,
             )
             .await?;
@@ -221,7 +225,7 @@ pub(super) async fn walk_town_actions_observed(
             observe(&event);
         }
     }
-    walk_with_landing_budget(client, &steps, landing, None, None, observe).await
+    walk_with_landing_budget(client, &steps, landing, None, None, deadline, observe).await
 }
 
 pub(super) async fn use_town_action(

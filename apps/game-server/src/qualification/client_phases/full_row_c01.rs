@@ -209,6 +209,7 @@ async fn chase_or_stand(
         |at, direction| destination(world, at, direction),
         None,
         None,
+        None,
         |event| armor_block.observe(event),
     )
     .await

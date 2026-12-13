@@ -834,7 +834,7 @@ async fn walk_with_landings(
     path: &[StepDirection],
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> TestResult {
-    walk_with_landing_budget(client, path, landing, None, None, |_| {}).await
+    walk_with_landing_budget(client, path, landing, None, None, None, |_| {}).await
 }
 
 fn visible_blocking_tiles(
@@ -857,17 +857,26 @@ fn visible_blocking_tiles(
         .collect()
 }
 
+fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
+    if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+        return Err("walking budget exhausted before the next action".into());
+    }
+    Ok(())
+}
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
     step_budget: Option<Duration>,
     detour_center: Option<TilePos>,
+    route_deadline: Option<tokio::time::Instant>,
     mut observe: impl FnMut(&oteryn_dev_client::SessionEvent),
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
+        check_route_deadline(route_deadline)?;
         let before = client.world_spatial().actor_position;
         let movement = async {
             let mut outcome = client.step_retrying(direction).await?;
@@ -3709,6 +3718,24 @@ fn rat_followup_route(
     town_action_route(world, from, goal, true)
 }
 
+fn authored_spawn_path(
+    world: &BundleWorld,
+    from: TilePos,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> Option<Vec<TownAction>> {
+    let points = full_row_p05::spawn_points(spawns, creature);
+    hunt_approach_route(world, from, creature, |at| {
+        !world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_none_or(|tile| tile.protection_zone())
+            && points.iter().any(|(point, _)| {
+                at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+            })
+    })
+}
+
 async fn travel_to_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -3716,27 +3743,8 @@ async fn travel_to_spawn(
     creature: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let points: Vec<_> = spawns
-        .sources
-        .iter()
-        .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-        .filter(|(_, point)| {
-            spawns
-                .creatures
-                .get(point.creature as usize)
-                .is_some_and(|entry| entry.key == creature)
-        })
-        .collect();
-    let path = hunt_approach_route(world, from, creature, |at| {
-        !world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            && points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
-            })
-    })
-    .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
+    let path = authored_spawn_path(world, from, spawns, creature)
+        .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk_town_actions(client, world, &path).await?;
     for _ in 0..32 {
         let here = client.world_spatial().actor_position;
@@ -3963,6 +3971,31 @@ fn compiled_town_bundle() -> TestResult<(
     )?
     .bundle;
     Ok((world, manifest, ovens))
+}
+
+#[test]
+fn qualification_ordinary_rat_hunt_uses_the_sewer_from_sam() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, manifest, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            // The last position in C01 after the accepted club purchase.
+            let from = TilePos {
+                x: 32366,
+                y: 32198,
+                floor: TOWN.floor,
+            };
+            let path = authored_spawn_path(&world, from, &manifest.spawns, "oteryn:creature.rat")
+                .ok_or("no authored Rat route from Sam")?;
+            assert!(path.iter().any(|action| matches!(
+                action,
+                TownAction::ChangeFloor { landing, .. } if landing.floor < from.floor
+            )));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "C01 funding route check panicked")??;
+    Ok(())
 }
 
 #[test]

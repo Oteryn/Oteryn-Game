@@ -360,7 +360,7 @@ async fn spawn_journey(
             .and_then(|entities| rat_at(entities.iter().copied(), spawn))
     };
     let mut target = observe_spawn(client);
-    town_actions::walk_town_actions_observed(client, world, &path, |event| {
+    town_actions::walk_town_actions_observed(client, world, &path, None, |event| {
         if target.is_none()
             && let SessionEvent::WorldSpatialEntities(delta) = event
         {

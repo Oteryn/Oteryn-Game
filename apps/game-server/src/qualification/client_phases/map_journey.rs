@@ -77,6 +77,7 @@ async fn walk_map_route(
         |at, direction| destination(world, at, direction),
         None,
         Some(bounds),
+        None,
         |_| {},
     )
     .await
