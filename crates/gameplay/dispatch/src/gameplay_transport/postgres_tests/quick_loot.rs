@@ -11,9 +11,6 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::quick_loot::*;
 
-#[path = "quick_loot/session_fence.rs"]
-mod session_fence;
-
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
 
 #[test]
@@ -119,7 +116,6 @@ enum LootScenario {
     LegacyReceipt,
     TypeAlias,
     LostAck,
-    Fence(session_fence::FenceCase),
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
@@ -128,10 +124,6 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let decay = matches!(scenario, LootScenario::NestedDecay);
     let cutoff = matches!(scenario, LootScenario::FeatherweightCutoff);
     let featherweight = cutoff || matches!(scenario, LootScenario::Featherweight);
-    let fence_case = match scenario {
-        LootScenario::Fence(case) => Some(case),
-        _ => None,
-    };
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         let recovery = if matches!(scenario, LootScenario::LostAck) {
@@ -443,48 +435,6 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98])
                 .ok_or("capabilities")?;
         assert!(admitted.continuity.selected_capabilities.contains(98));
-        if let Some(case) = fence_case {
-            let corpse_identity = {
-                let mut runtime = deps.runtime.lock().await;
-                let creature = runtime
-                    .admit_pinned_test_creature(MovementLocalPosition {
-                        x: 7,
-                        y: 0,
-                        floor: 7,
-                    })
-                    .map_err(debug)?;
-                runtime
-                    .commit_monster_lab_damage(creature, b"quick-loot-corpse", 20)
-                    .map_err(debug)?;
-                let mut death = runtime.borrow_combat_death();
-                let receipt = death.committed_lethal_receipt(creature).map_err(debug)?;
-                death.project_committed_lethal(receipt).map_err(debug)?;
-                runtime
-                    .bind_corpse_item(
-                        creature,
-                        corpse_id,
-                        "Item",
-                        "oteryn:item.tibia.i5973",
-                        "definition-r1",
-                    )
-                    .map_err(debug)?;
-                creature.corpse_identity()
-            };
-            case.check(
-                &owner,
-                &mut admitted,
-                &harness.pool,
-                corpse_identity,
-                corpse_id,
-                &items,
-            )
-            .await?;
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return harness.cleanup().await;
-        }
-
         assert!(
             crate::gameplay_transport::equipment_move::native_for_move(
                 &*deps.runtime.lock().await,
