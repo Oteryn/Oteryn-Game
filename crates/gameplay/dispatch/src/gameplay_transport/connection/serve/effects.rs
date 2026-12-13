@@ -110,6 +110,16 @@ where
     {
         write_vitals(stream, session, to, &value).await?;
     }
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    }
     Ok(())
 }
 
@@ -135,16 +145,6 @@ async fn write_vitals<S: AsyncWrite + Unpin>(
         return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.vitals_revision = to;
-    if outcome.disposition == SpellCastDisposition::Rejected {
-        tutorial_notices_transport::emit(
-            stream,
-            authority,
-            &mut session.admitted,
-            &mut session.sequence,
-        )
-        .await
-        .ok_or(ServeEnd::Disconnected)?;
-    }
     Ok(())
 }
 
