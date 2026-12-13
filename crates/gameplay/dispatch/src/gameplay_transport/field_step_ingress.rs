@@ -483,6 +483,108 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "preserves the qualified STEP inputs"
+    )]
+    pub(in crate::gameplay_transport) async fn step_without_field_ingress(
+        &self,
+        turn: &mut FieldStepTurn<'_>,
+        pass: Option<crate::durability::IssuedSemanticPass>,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+        direction: CardinalStep,
+        blocking: &dyn crate::map::floor::CellBlocker,
+        equipment_delta: Option<i32>,
+        mut publication: Option<
+            &mut crate::gameplay_transport::paced_movement::StepPublication<'_>,
+        >,
+    ) -> super::actor_movement::StepInChannel {
+        use super::super::paced_movement::special_movement::{
+            publish_snow_departures, snow_departures,
+        };
+        let FieldStepTurn {
+            permit,
+            runtime,
+            states,
+            ..
+        } = turn;
+        if let Some(publication) = publication.as_ref() {
+            publication.reserve(self, runtime, states)?;
+        }
+        let mut publish = |runtime: &mut ChannelRuntimeV1,
+                           states: &mut ChannelSpellStates,
+                           (step, duration)| {
+            if let Some(publication) = publication.as_mut() {
+                publication.stage(self, runtime, states, step, duration, false);
+                let _ =
+                    super::super::spite_step::stage(self, runtime, states, actor, session, step);
+            }
+        };
+        let origin = runtime
+            .read_actor_position(actor)
+            .map_err(MovementError::Actor)?;
+        if let Some(map) = self.bundle_map() {
+            let snow = snow_departures(map, actor, session, origin, now_us)?;
+            if !snow.is_empty() {
+                if map.overlay.runtime_scope() != runtime.binding().runtime_scope() {
+                    return Err(MovementError::ScopeMismatch);
+                }
+                let step = super::actor_movement::prepare_bundle_player_step(
+                    runtime,
+                    states,
+                    self.movement_cells(),
+                    actor,
+                    session,
+                    now_us,
+                    direction,
+                    blocking,
+                    equipment_delta,
+                    &|| self.owner_now().get(),
+                )?;
+                if step.proof().destination() != origin.position() {
+                    let pass = pass.ok_or(MovementError::NotQualified)?;
+                    let pin = runtime.content_pin().server_artifact_digest();
+                    let step = step.stage(runtime)?;
+                    let mut outcome = None;
+                    self.commit_snowbunny_departure(
+                        pass,
+                        permit,
+                        session,
+                        actor,
+                        pin,
+                        &snow,
+                        || {
+                            let (runtime, result) = step.publish(states, actor, session);
+                            outcome = Some(result);
+                            publish_snow_departures(states, map, now_us, &snow);
+                            publish(runtime, states, result);
+                        },
+                    )
+                    .await;
+                    return outcome.ok_or(MovementError::NotQualified);
+                }
+            }
+        }
+        drop(pass);
+        let result = states.step_with_non_player_field_contact(
+            runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            now_us,
+            direction,
+            blocking,
+            equipment_delta,
+            None,
+            None,
+            &|| self.owner_now().get(),
+        )?;
+        publish(runtime, states, result);
+        Ok(result)
+    }
+
     /// Capture the physical predecessor, return the Channel guards during the
     /// SQL read, and resume only if the same lane and actor still qualify.
     #[allow(clippy::too_many_arguments)]
@@ -500,11 +602,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
         follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
-        mut step_publication: Option<
+        step_publication: Option<
             &mut crate::gameplay_transport::paced_movement::StepPublication<'_>,
         >,
     ) -> super::actor_movement::StepInChannel {
-        use super::actor_movement::step_in_channel_with_source_step;
         let fail = || Err(MovementError::NotQualified);
         let Some(current) = turn.as_mut() else {
             return fail();
@@ -536,32 +637,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Err(crate::content::SpellTileLookupError::Unknown)
                 ))
         {
-            if let Some(publication) = step_publication.as_ref() {
-                publication.reserve(self, runtime, states)?;
-            }
-            let result = step_in_channel_with_source_step(
-                runtime,
-                states,
-                self.movement_cells(),
-                actor,
-                session,
-                now_us,
-                direction,
-                blocking,
-                equipment_delta,
-                None,
-                &|| self.owner_now().get(),
-            );
-            if let Some(publication) = step_publication.as_mut()
-                && let Ok((step, duration)) = result
-            {
-                publication.stage(self, runtime, states, step, duration, false);
-                let _ =
-                    super::super::spite_step::stage(self, runtime, states, actor, session, step);
-            }
-            // A bypassed pass has issued no SQL. Its drop returns the holder.
-            drop(pass);
-            return result;
+            return self
+                .step_without_field_ingress(
+                    current,
+                    pass.ok(),
+                    actor,
+                    session,
+                    now_us,
+                    direction,
+                    blocking,
+                    equipment_delta,
+                    step_publication,
+                )
+                .await;
         }
         let (Some(source), Some(room)) = (source, self.rooms().gate_field_step_ingress()) else {
             return fail();
@@ -789,7 +877,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     } = current;
                     let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
                     let blood=read.items().iter().any(|item|crate::durability::creature_source_items::cloak_blood_percentage(&item.definition.production_key).is_some());
-                    if !blood { states.cloak_blood_cells.remove(&(destination.x,destination.y,destination.floor)); }
                     if blood {
                         if !source.qualifies_soul_war_callbacks(source.source_digest()) || states.cloak_blood_steps.len()>=32 {return Err(crate::durability::DurabilityError::Unavailable)}
                         states.cloak_blood_steps.try_reserve(1).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
@@ -800,6 +887,123 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             DurabilityError::Unavailable
                         })?;
                     }
+                    use super::super::paced_movement::special_movement::{
+                        publish_snow_departures, snow_departures,
+                    };
+                    if origin.position() != destination
+                        && let Some(map) = owner.bundle_map()
+                    {
+                        let snow = snow_departures(map, actor, session, origin, now_us)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        if !snow.is_empty() {
+                            if map.overlay.runtime_scope() != fence.runtime_scope
+                                || step_tx.prepared().is_some()
+                            {
+                                return Err(DurabilityError::Unavailable);
+                            }
+                            let step = super::actor_movement::prepare_bundle_player_step(
+                                runtime, states, owner.movement_cells(), actor, session, now_us,
+                                direction, *blocking, equipment_delta, &|| owner.owner_now().get(),
+                            ).map_err(|_| DurabilityError::Unavailable)?;
+                            if step.proof().destination() != destination {
+                                return Err(DurabilityError::Unavailable);
+                            }
+                            let field = contact.map(|contact| states.prepare_non_player_field_contact(
+                                runtime, actor, session, now_us, destination, contact,
+                            )).transpose().map_err(|_| DurabilityError::Unavailable)?;
+                            // Route the snow writes through the same commit and detached
+                            // receipt as the destination's durable effects.
+                            let staged = step.stage(runtime).map_err(|_| DurabilityError::Unavailable)?;
+                            let (last, prior) = snow.split_last().ok_or(DurabilityError::Unavailable)?;
+                            let receipt_pending = player.is_some() || removal.is_some();
+                            let events = if receipt_pending { snow.as_slice() } else { prior };
+                            for departure in events {
+                                crate::durability::account_achievement::add_snowbunny_progress(
+                                    step_tx.transaction(), fence.character_id, &departure.event(),
+                                ).await?;
+                            }
+
+                            let publish = |field_receipt_pending| {
+                                let (runtime, (committed, duration)) = staged.publish(states, actor, session);
+                                *outcome = Some(Ok((committed, duration)));
+                                publish_snow_departures(states, map, now_us, &snow);
+                                if let Some(field) = field {
+                                    states.publish_non_player_field_contact(
+                                        runtime, actor, session, destination, field,
+                                    );
+                                }
+                                if !blood {
+                                    states.cloak_blood_cells.remove(&(destination.x, destination.y, destination.floor));
+                                }
+                                if let Some(publication) = step_publication.as_mut() {
+                                    publication.stage(owner, runtime, states, committed, duration, field_receipt_pending);
+                                }
+                                super::super::spite_step::stage_from_current_read(
+                                    owner, runtime, states, actor, session, committed, &read,
+                                ).map_err(|_| DurabilityError::Unavailable)?;
+                                if blood {
+                                    super::super::soul_war_cloak_blood::step::stage(
+                                        runtime, states, room, source, &read, actor, session, committed, now_us,
+                                    )?;
+                                }
+                                Ok::<_, DurabilityError>((runtime, states))
+                            };
+                            if let Some(pending) = player.take() {
+                                let mut receipt = permit.detach_receipt(pending, super::player_field::park);
+                                #[cfg(test)]
+                                if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
+                                    tx.into_inner().rollback().await?;
+                                    return Err(DurabilityError::Unavailable);
+                                }
+                                receipt.commit(tx.into_inner(), deadline).await?;
+                                let (runtime, states) = publish(true)?;
+                                receipt.attempt_mut().retain_step_cooldowns(runtime, states);
+                                drop((objects, states_guard, runtime_guard));
+                                #[cfg(test)]
+                                if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {
+                                    return Err(DurabilityError::Unavailable);
+                                }
+                                let (mut permit, pending) = receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
+                                let window = permit.open_commit_window(pending, super::player_field::park);
+                                let mut runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                                let mut states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                                if !window.attempt().matches_current(&runtime, &states) {
+                                    return Err(DurabilityError::Unavailable);
+                                }
+                                window.install().install(&mut runtime, &mut states);
+                                *publication = Some(permit.read_fence());
+                            } else if let Some(item) = removal {
+                                let pending = super::super::field_removal::PendingFieldRemoval {
+                                    actor, fence, content: source.source_digest(), target: read.target().clone(),
+                                    item, tool: None, command: None, binding: None,
+                                };
+                                let mut receipt = permit.detach_receipt(pending, super::super::field_removal::park);
+                                #[cfg(test)]
+                                if super::super::field_removal::faults::take(super::super::field_removal::faults::REMOVAL,false) {
+                                    tx.into_inner().rollback().await?;
+                                    return Err(DurabilityError::Unavailable);
+                                }
+                                receipt.commit(tx.into_inner(), deadline).await?;
+                                publish(false)?;
+                                drop((objects, states_guard, runtime_guard));
+                                #[cfg(test)]
+                                if super::super::field_removal::faults::take(super::super::field_removal::faults::REMOVAL,true) {
+                                    return Err(DurabilityError::Unavailable);
+                                }
+                                let (permit, _pending) = receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
+                                owner.states.loop_ground.invalidate();
+                                *publication = Some(permit.read_fence());
+                            } else {
+                                crate::durability::account_achievement::commit_snowbunny_progress(
+                                    tx.into_inner(), fence.character_id, &last.event(), deadline,
+                                ).await?;
+                                publish(false)?;
+                                *publication = Some(permit.read_fence());
+                            }
+                            return Ok(());
+                        }
+                    }
+                    if !blood { states.cloak_blood_cells.remove(&(destination.x,destination.y,destination.floor)); }
                     let proof = step_tx.take_proof(runtime).map_err(|_| DurabilityError::Unavailable)?;
                     *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact,&|| owner.owner_now().get()));
                     if let Some(publication) = step_publication.as_mut()
