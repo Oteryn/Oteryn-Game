@@ -17,6 +17,26 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]
+pub(super) async fn route_wheel_gift_status_for_test(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: admitted.continuity.next_command_id,
+        command_type:
+            oteryn_protocol_oteryn::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
+        payload: &[],
+    };
+    match routing::wheel_presentation::route(owner, admitted, command)
+        .await
+        .ok()?
+    {
+        routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -35,6 +55,39 @@ pub(super) async fn test_analyser_route(
             Some(payload)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn test_world_object_use_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    command_id: u64,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{ClientCommandView, world_object as wire};
+    let actor = admitted.runtime_actor.ok_or("positioned actor")?;
+    let payload = wire::encode_use_intent(target).map_err(|error| format!("{error:?}"))?;
+    let command = ClientCommandView {
+        command_id,
+        command_type: wire::COMMAND_TYPE_USE_INTENT,
+        payload: &payload,
+    };
+    match routing::use_item::route(
+        owner,
+        actor,
+        &mut admitted,
+        command,
+        &mut None,
+        &mut None,
+        &None,
+    )
+    .await
+    {
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => Ok(payload),
+        Ok(Dispatch::Use(outcome)) => wire::encode_use_result(outcome.disposition)
+            .map_err(|error| format!("{error:?}").into()),
+        _ => Err("missing world-object USE outcome".into()),
     }
 }
 
@@ -158,9 +211,11 @@ pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{
+    regression_grizzly_step_capacity, regression_routed_step_with_wait,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParkWake {

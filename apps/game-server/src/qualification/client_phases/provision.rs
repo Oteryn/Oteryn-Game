@@ -29,7 +29,7 @@ pub(in crate::qualification) async fn provision_profile(
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
     let vocation = match profile {
         "explorer" => "knight",
-        "c16c-sorcerer" => "sorcerer",
+        "c16c-sorcerer" | "g23" => "sorcerer",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };

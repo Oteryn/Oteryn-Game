@@ -3,8 +3,75 @@ use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::PartySnapshot;
 use oteryn_protocol_oteryn::{party_skull::PartyIcon, world_spatial_entities::EntityRef};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
+use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use std::collections::BTreeMap;
+use std::time::Duration;
+use tokio::sync::watch;
+
+/// Transient hints keyed by the opaque tokens of live observers.
+/// A subscription lives with the serving connection.
+#[derive(Default)]
+pub(super) struct PartyIconUpdates(std::sync::Mutex<BTreeMap<String, watch::Sender<()>>>);
+
+impl PartyIconUpdates {
+    pub(super) fn subscribe(&self, character: [u8; 16]) -> Option<watch::Receiver<()>> {
+        let mut recipients = self.0.lock().ok()?;
+        recipients.retain(|_, sender| sender.receiver_count() != 0);
+        let token: String = Sha256::digest(character)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Some(recipients.entry(token).or_default().subscribe())
+    }
+
+    pub(super) fn publish(&self, tokens: &str) {
+        if let Ok(recipients) = self.0.lock() {
+            for token in tokens.split(',') {
+                if let Some(recipient) = recipients.get(token) {
+                    recipient.send_replace(());
+                }
+            }
+        }
+    }
+
+    pub(super) async fn receive(&self, listener: &mut PgListener) -> Result<bool, sqlx::Error> {
+        let Some(notice) = listener.try_recv().await? else {
+            return Ok(false);
+        };
+        self.publish(notice.payload());
+        Ok(true)
+    }
+
+    pub(super) async fn listen(&self, world: [u8; 16], options: PgConnectOptions) {
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .connect_lazy_with(options);
+        let topic = world_party::ingress::party_icon_topic(world);
+        loop {
+            let subscription = tokio::time::timeout(Duration::from_secs(2), async {
+                let mut listener = PgListener::connect_with(&pool).await?;
+                listener.eager_reconnect(false);
+                listener.listen(&topic).await?;
+                Ok::<_, sqlx::Error>(listener)
+            });
+            if let Ok(Ok(mut listener)) = subscription.await {
+                // Catch a change committed while the listener was disconnected.
+                if let Ok(recipients) = self.0.lock() {
+                    for recipient in recipients.values() {
+                        recipient.send_replace(());
+                    }
+                }
+                while matches!(self.receive(&mut listener).await, Ok(true)) {}
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+}
 
 fn shield(
     same: bool,
@@ -75,6 +142,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.read_party_skull(admitted, false).await
+    }
+
+    pub(super) async fn observe_party_skull_for_push(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.read_party_skull(admitted, true).await
+    }
+
+    async fn read_party_skull(
+        &self,
+        admitted: AdmittedSession,
+        push: bool,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
         use oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1;
         if !admitted
             .continuity
@@ -98,8 +180,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let permit = self.queued_spell_lane().await?;
-        let runtime = self.runtime.lock().await;
+        let (permit, runtime) = if push {
+            let permit = self
+                .spell_lane
+                .try_acquire_for_observation()
+                .ok_or(DurabilityError::RootNotReady)?;
+            let runtime = self
+                .runtime
+                .try_lock()
+                .map_err(|_| DurabilityError::RootNotReady)?;
+            (permit, runtime)
+        } else {
+            (self.queued_spell_lane().await?, self.runtime.lock().await)
+        };
         runtime
             .assert_actor_spell_unreserved(actor)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -119,8 +212,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let states = self.states.spell_states.lock().await;
-        let attack = self.states.attack.lock().await;
+        let (states, attack) = if push {
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| DurabilityError::RootNotReady)?;
+            let attack = self
+                .states
+                .attack
+                .try_lock()
+                .map_err(|_| DurabilityError::RootNotReady)?;
+            (states, attack)
+        } else {
+            (
+                self.states.spell_states.lock().await,
+                self.states.attack.lock().await,
+            )
+        };
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {

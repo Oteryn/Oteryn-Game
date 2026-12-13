@@ -17,24 +17,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<(), super::AdmissionRefusal> {
-        use super::AdmissionRefusal::Rejected;
-        let actor = admitted.runtime_actor.ok_or(Rejected)?;
+        use super::{AdmissionRefusal::Rejected, connection::join_recovery::retain_entry_refusal};
+        let reject = |cause| {
+            retain_entry_refusal("hazard", cause);
+            Rejected
+        };
+        let actor = admitted.runtime_actor.ok_or_else(|| reject("actor_missing"))?;
         let fence = super::character_gameplay_fence::current_once(
             self, admitted.game_session_id, false,
         )
         .await
-        .map_err(super::post_entry_checkout_refusal)?
-        .ok_or(Rejected)?;
+        .map_err(|error| {
+            retain_entry_refusal("hazard_fence", format_args!("{error:?}"));
+            super::post_entry_checkout_refusal(error)
+        })?
+        .ok_or_else(|| reject("character_fence_missing"))?;
         let (_, selected, _) = self
             .root
             .character_hazard(self.character, self.holder, fence, None)
             .await
-            .map_err(super::post_entry_progression_refusal)?
-            .ok_or(Rejected)?;
+            .map_err(|error| {
+                retain_entry_refusal("hazard", format_args!("{error:?}"));
+                super::post_entry_progression_refusal(error)
+            })?
+            .ok_or_else(|| reject("hazard_state_missing"))?;
         let mut runtime = self.runtime.lock().await;
         let frame = qualified_source_frame(&runtime, self.movement_cells()).unwrap_or("");
-        runtime.install_hazard_world_frame(actor, admitted.game_session_id, frame).map_err(|_| Rejected)?;
-        runtime.install_hazard_level(actor, admitted.game_session_id, selected).map_err(|_| Rejected)?;
+        runtime.install_hazard_world_frame(actor, admitted.game_session_id, frame)
+            .map_err(|_| reject("hazard_frame_rejected"))?;
+        runtime.install_hazard_level(actor, admitted.game_session_id, selected)
+            .map_err(|_| reject("hazard_level_rejected"))?;
         Ok(())
     }
 

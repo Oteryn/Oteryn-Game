@@ -155,9 +155,20 @@ values: `NODE_BOOT_SERVICE_USER` (`oteryn-node-boot[-suffix]`), `NODE_BOOT_BASE`
 On a host without sudo, set `NODE_BOOT_UNPRIVILEGED=1` for a disposable
 `qualification-unprivileged` run. The runner uses a private temporary deployment
 directory and runs Game's operator and service with the caller's UID. Docker
-and the pinned Platform checkout are still required. Operator/service isolation
-checks are skipped and the output records `mode=unprivileged` so a successful
-run cannot satisfy privileged qualification.
+provides the PostgreSQL commands. If `PLATFORM_SOURCE` is unset and `_platform`
+is absent, the runner clones the exact Platform pin there. A supplied checkout
+must already be at that pin.
+
+In Codex Cloud, source the bundled `env.sh` and select one group per task.
+
+```sh
+NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY=core bash tools/qualification/node_boot/run.sh
+```
+
+With a group selected, the runner starts the World pass directly. It verifies
+that the shared UID can read a ready response from the control socket.
+Operator/service isolation checks are skipped and the output records
+`mode=unprivileged`. The privileged qualification remains the isolation gate.
 
 Set `RUNNER_TEMP` to a short path you own, such as `/workspace/nbtmp` (mode
 0700). The directory and each ancestor up to `/` must be owned by you or root.

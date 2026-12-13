@@ -114,6 +114,22 @@ impl CoinOwner {
   rows.into_iter().map(|r|pending_of(&r)).collect()
  })).await
     }
+    /// Commits one more Platform send of a pending operation before it is sent. Returns
+    /// false when the operation is no longer pending, so nothing is sent.
+    pub async fn attempt(&self, operation: String) -> Result<bool> {
+        self.run(move |tx, id| {
+            Box::pin(async move {
+                let n = sqlx::query("UPDATE game_coin_operations SET attempts=attempts+1 WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0")
+                    .bind(operation)
+                    .bind(id.world)
+                    .execute(tx)
+                    .await?
+                    .rows_affected();
+                Ok(n == 1)
+            })
+        })
+        .await
+    }
     pub async fn finish(&self, operation: String, proof: ReceiptProof) -> Result<()> {
         self.run(move |tx, id| {
             Box::pin(async move { finish::execute(tx, &id.world, &operation, &proof).await })
@@ -123,6 +139,7 @@ impl CoinOwner {
     pub async fn failure(&self, operation: String, code: String) -> Result<()> {
         self.run(move |tx,id|Box::pin(async move{
   if code.len()>64{return Err(invalid());}
+  if finish::refused(tx,&id.world,&operation,&code).await?{return Ok(());}
   sqlx::query("UPDATE game_coin_operations SET last_error=$3,next_attempt=clock_timestamp()+interval '5 seconds' WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0").bind(operation).bind(id.world).bind(code).execute(tx).await?;Ok(())
  })).await
     }

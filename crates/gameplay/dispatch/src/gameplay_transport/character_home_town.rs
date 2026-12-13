@@ -96,7 +96,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         decided: &last_position::AdmissionPosition,
         placed: crate::durability::character_last_position::FinalLastPosition,
-    ) -> bool {
+    ) -> Result<(), String> {
         use last_position::AdmissionPosition;
         let relocation = crate::durability::character_home_town::HomeTownRelocation {
             placed,
@@ -109,7 +109,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             },
         };
-        if self
+        let town = self
             .commit_home_town(
                 session,
                 Some(actor),
@@ -117,15 +117,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(relocation),
                 self,
             )
-            .await
-            != Some(FREE_ACCOUNT_DEFAULT_TOWN)
-        {
-            return false;
+            .await?;
+        if town != FREE_ACCOUNT_DEFAULT_TOWN {
+            return Err("premium_relocation_town_mismatch".into());
         }
         self.states
             .chat
             .push_quest_feedback(session, PREMIUM_EXPIRED_TEXT);
-        true
+        Ok(())
     }
 
     pub(super) async fn home_temple(
@@ -254,6 +253,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             world,
         )
         .await
+        .ok()
+    }
+
+    pub(super) async fn initialize_entry_home_town(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(), String> {
+        self.commit_home_town(session, None, None, None, self)
+            .await
+            .map(|_| ())
     }
 
     /// [`Self::home_town`]; a citizenship chosen by an actor's step also proves that actor's
@@ -265,14 +274,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         citizenship: Option<u32>,
         relocation: Option<crate::durability::character_home_town::HomeTownRelocation>,
         world: &Self,
-    ) -> Option<u32> {
-        let map = world.bundle_map()?;
+    ) -> Result<u32, String> {
+        let map = world.bundle_map().ok_or("home_town_map_missing")?;
         let table = &map.overlay.base().subareas;
-        let default = table.default_town?;
+        let default = table.default_town.ok_or("default_town_missing")?;
         if citizenship.is_some_and(|id| table.town(id).is_none()) {
-            return None;
+            return Err("citizenship_town_missing".into());
         }
-        let mut fence = self.current_quest_fence(session).await.ok()??;
+        let mut fence = self
+            .current_quest_fence(session)
+            .await
+            .map_err(|error| format!("{error:?}"))?
+            .ok_or("home_town_fence_missing")?;
         // A Channel must match this composed owner. An activity may read its
         // existing World citizenship, but cannot claim a private citizen tile.
         if fence.runtime_scope.world_id() != self.world_id
@@ -283,7 +296,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::foundation::RuntimeScopeRefV1::Instance { .. } => citizenship.is_some(),
             }
         {
-            return None;
+            return Err("home_town_scope_mismatch".into());
         }
         {
             let runtime = self.runtime.lock().await;
@@ -291,20 +304,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
                 || runtime.owner_fence().is_err()
             {
-                return None;
+                return Err("home_town_runtime_fence_mismatch".into());
             }
             if let Some(actor) = actor {
-                let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+                let lease = runtime
+                    .bound_attacker_lease(actor, session)
+                    .map_err(|_| "home_town_lease_missing")?;
                 if lease.character_id().as_bytes() != fence.character_id.as_bytes()
                     || lease.generation() != fence.character_lease_generation
                 {
-                    return None;
+                    return Err("home_town_lease_mismatch".into());
                 }
             }
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        fence.expected_character_revision =
-            slot.write_cursor(self.root, self.character).await.ok()?;
+        fence.expected_character_revision = slot
+            .write_cursor(self.root, self.character)
+            .await
+            .map_err(|error| format!("{error:?}"))?;
         let outcome = self
             .root
             .character_home_town(
@@ -317,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         slot.observe_home_town();
-        outcome.ok()
+        outcome.map_err(|error| format!("{error:?}"))
     }
 
     /// Inspect the stepped-on tile even if a map teleport has already moved the actor.
