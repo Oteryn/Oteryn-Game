@@ -1032,6 +1032,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Err(error) = publication.reserve(self, &current.runtime, &current.states) {
                 return movement_failure(error);
             }
+            let contact = origin.and_then(|origin| {
+                use super::actor_spell::field_step_ingress;
+                let source = self.active_generation?.native_gameplay()?;
+                let cells = self.movement_cells();
+                let destination = field_step_ingress::destination(
+                    &current.runtime,
+                    cells,
+                    actor,
+                    session,
+                    origin,
+                    cardinal,
+                    blocking,
+                )
+                .ok()?;
+                field_step_ingress::bundle_environment_contact(
+                    cells,
+                    &current.runtime,
+                    source,
+                    destination,
+                )
+            });
             let result = current.states.step_with_non_player_field_contact(
                 &mut current.runtime,
                 self.movement_cells(),
@@ -1042,7 +1063,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 blocking,
                 equipped_speed_delta,
                 None,
-                None,
+                contact,
                 &|| self.owner_now().get(),
             );
             if let Ok((step, duration)) = result {

@@ -178,9 +178,11 @@ pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{
+    regression_grizzly_step_capacity, regression_routed_step_with_wait,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParkWake {
