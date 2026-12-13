@@ -21,7 +21,7 @@ pub const RETENTION_PROFILE_ID: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V
 /// The successor tuple of event type 2 (ARCH-BATCH-ROOT-PACKETS-V1 §1.7): revision 2 under
 /// `DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2`, whose purpose adds the bank part of a fee.
 /// Phase 1 (GOLD-FEE-2) reads and verifies it; every production writer still emits
-/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] before migration 3824.
+/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] before migration 3882.
 pub const EVENT_SCHEMA_REVISION_V2: u32 = 2;
 pub const RETENTION_PROFILE_ID_V2: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2";
 /// DUR03-AUDIT-RETENTION-S (P90D) in milliseconds; expiry = occurred_at + this.
@@ -2471,7 +2471,7 @@ pub(super) mod tests {
         );
         assert_eq!(migration.matches(&key).count(), 3);
         let activation =
-            std::fs::read_to_string(root.join("migrations/3824_type2_audit_activate_v2.sql"))
+            std::fs::read_to_string(root.join("migrations/3882_type2_audit_activate_v2.sql"))
                 .unwrap();
         assert!(activation.contains(&format!("pg_advisory_xact_lock({key})")));
         assert!(
