@@ -5,6 +5,8 @@ pub(super) fn initialize_admission<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
+    // A scope handoff already resets chat before draining events for the destination.
+    outbox.chat_extras_reset();
     outbox.begin_exchange_admission();
     initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
@@ -218,7 +220,6 @@ pub(super) fn initialize<T: Stepper>(
         oteryn_client_runtime::market::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
     ));
     outbox.chat_with_movement_initialize(session);
-    outbox.chat_extras_reset();
     outbox.chat_private_publish(session);
     outbox.chat_extras_publish(session);
     outbox.player_typing_initialize(session.player_typing_selected());

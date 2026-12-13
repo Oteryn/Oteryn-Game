@@ -1060,6 +1060,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/engenc2_nomads_use.rs", 1),
     ("gameplay_transport/postgres_tests/engenc2_cults.rs", 1),
+    // Creature push delay fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/creature_push_delay.rs",
+        1,
+    ),
     // Qualified activity content inherits the origin gate, checked below.
     ("gameplay_transport/activity_content.rs", 3),
     // Scoped activity assets explicitly withhold qualification, checked below.
