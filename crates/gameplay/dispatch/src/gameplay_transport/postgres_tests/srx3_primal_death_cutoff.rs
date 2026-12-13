@@ -572,9 +572,31 @@ fn run_actual_primal_core_cutoff(pod_expiry_case: bool, lock_normal_read: bool) 
                     assert!(!runtime.retains_corpse_projection(boss));
                 }
                 let view = owner.runtime_view(&registered);
+                // The transferred session changes the Hazard dodge draw. Pick a lineage whose
+                // first physical swing the boss will not dodge before issuing the attack.
+                let attack_command = {
+                    let runtime = view.runtime.lock().await;
+                    (934..=1190)
+                        .find(|command| {
+                            crate::gameplay_transport::hazard::outgoing_damage(
+                                &runtime,
+                                actor,
+                                admitted.game_session_id,
+                                boss,
+                                1,
+                                (*command, 0),
+                            ) == 1
+                        })
+                        .ok_or("prerequisite: a first swing that passes the Hazard dodge draw")?
+                };
                 assert_eq!(
-                    view.select_attack_target(actor, admitted.game_session_id, 934, Some(target))
-                        .await,
+                    view.select_attack_target(
+                        actor,
+                        admitted.game_session_id,
+                        attack_command,
+                        Some(target),
+                    )
+                    .await,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
                 // The normal physical owner creates the lethal core queue entry;
