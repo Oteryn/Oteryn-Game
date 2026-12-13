@@ -98,10 +98,12 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client.session_mut().gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, &[1, 0, 0, 1]).await?;
-    if reply.status != CommandStatus::Accepted || general_stats::validate(&reply.payload, general_stats::selected(client)).is_err() || reply.payload[0] != 1 {
+    if reply.status != CommandStatus::Accepted {
         return Err(format!("step=xp-query observed={reply:?} need=GeneralStats-frame").into());
     }
-    Ok((u64::from_le_bytes(reply.payload[1..9].try_into()?), u32::from_le_bytes(reply.payload[9..13].try_into()?)))
+    let (stats, _) = general_stats::decode_live(&reply, client.selected_capabilities())
+        .ok_or("step=xp-query need=negotiated-GeneralStats-frame")?;
+    Ok((stats.experience, stats.level))
 }
 
 /// The disposable node sends a private status for the committed bite. Match
@@ -253,7 +255,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let definitions = provisioning::item_index()?;
     for (id, slot) in MELEE_KIT {
         let key = format!("oteryn:item.tibia.i{id}");
-        let reference = full_e2ef7::acquire(&mut client, world, &definitions, &key, 1)
+        let reference = full_e2ef7::acquire_from_vendor(&mut client, world, &definitions, &key, "sam")
             .await
             .map_err(|error| format!("step=equipment item={id} observed={error} need=earned-melee-kit"))?;
         if client.inventory().is_some_and(|inventory| inventory.equipment.iter().any(
