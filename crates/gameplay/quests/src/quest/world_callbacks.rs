@@ -104,9 +104,9 @@ mod treasure_source;
 mod treasure_source_tests;
 pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StepInTransition, TargetTransform, WardWaves,
+    EncounterPlayer, EncounterSequence, EncounterTiming, EncounterWave, Facing, ItemCycle,
+    ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
+    Portal, PortalPair, QuestCompletion, RewardDoor, StepInTransition, TargetTransform, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -920,6 +920,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/questpc7-world-callbacks.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
     ))?);
     callbacks.extend(super::world_change_journals::callbacks()?);
     callbacks.extend(parse(include_str!(

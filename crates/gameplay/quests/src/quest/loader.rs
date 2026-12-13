@@ -1349,6 +1349,9 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-finale.json"),

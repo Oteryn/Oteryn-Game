@@ -13,6 +13,7 @@ use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -903,6 +904,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let sequence_participants = if let Some(sequence) = &encounter.sequence {
+            if self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_none_or(|native| native.install_companion_policies(runtime).is_err())
+            {
+                return UseDisposition::Rejected;
+            }
+            let party: Vec<_> = players
+                .iter()
+                .map(|(actor, session, _)| (*actor, *session))
+                .collect();
+            let Ok(participants) =
+                super::super::encounter_phases::sequence::admit(self, runtime, &party, sequence)
+            else {
+                return UseDisposition::Rejected;
+            };
+            let walkable = |position: Position| {
+                self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: i32::from(position.x),
+                        y: i32::from(position.y),
+                        z: -i32::from(position.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+            };
+            if !walkable(sequence.timeout_exit)
+                || !walkable(sequence.victory_exit)
+                || sequence
+                    .waves
+                    .iter()
+                    .flat_map(|wave| &wave.monsters)
+                    .any(|monster| {
+                        !walkable(monster.position)
+                            || runtime.companion_policy(&monster.creature).is_err()
+                    })
+            {
+                return UseDisposition::NotPossible;
+            }
+            Some(participants)
+        } else {
+            None
+        };
         let mut monsters = Vec::new();
         for monster in &encounter.monsters {
             let at = local(monster.position);
@@ -1035,12 +1080,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut phases = if encounter.phase.is_some() {
-            let Ok(active) =
-                states
-                    .encounter_phases
-                    .reserve(runtime, states, key, self.owner_now().get())
-            else {
+        let mut phases = if encounter.phase.is_some() || encounter.sequence.is_some() {
+            let Ok(active) = states.encounter_phases.reserve(
+                runtime,
+                states,
+                key,
+                encounter,
+                self.owner_now().get(),
+            ) else {
                 return UseDisposition::Occupied;
             };
             Some(active)
@@ -1048,7 +1095,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
-        let mut visits = if encounter.phase.is_none() && has_defenders {
+        let mut visits = if phases.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1081,6 +1128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             credits
+                .or_else(|| sequence_participants.as_ref().map(|_| Vec::new()))
                 .map(|credits| {
                     super::super::encounter_phases::bind(
                         runtime,
@@ -1089,6 +1137,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         actors,
                         &party,
                         credits,
+                        sequence_participants,
                         self.movement_cells().clone(),
                         self.owner_now().get(),
                     )

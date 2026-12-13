@@ -70,3 +70,74 @@ fn timed_authoring_refuses_unbounded_delays_and_mixed_party_authority() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn mortal_combat_schedule_and_arena_death_are_qualified() -> Result<(), String> {
+    use crate::quest::source_deaths;
+    let catalogue = crate::quest::loader::load_embedded_quest_state("arena-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = super::load_for(catalogue.catalogue())?;
+    let arena = callbacks
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/new-frontier-mortal-combat")
+        .ok_or("arena callback")?;
+    let room = arena.effects.encounter.as_ref().ok_or("arena room")?;
+    let sequence = room.sequence.as_ref().ok_or("arena sequence")?;
+    let start = 1234;
+    let mut previous = start;
+    for (index, wave) in sequence.waves.iter().enumerate() {
+        let due = sequence
+            .wave_deadline(start, index)
+            .ok_or("wave deadline")?;
+        assert_eq!(due - previous, 90_000_000);
+        assert_eq!(
+            wave.monsters.len(),
+            if index + 1 == sequence.waves.len() {
+                1
+            } else {
+                2
+            }
+        );
+        previous = due;
+    }
+    assert!(
+        sequence
+            .timeout(start)
+            .is_some_and(|timeout| timeout > previous)
+    );
+    let rule = source_deaths::rule(&sequence.death_transition).ok_or("death transition")?;
+    assert!(
+        catalogue
+            .catalogue()
+            .transition(&sequence.death_transition)
+            .is_some()
+    );
+    assert!(rule.encounter_only);
+    assert!(!source_deaths::tracks_creature(&rule.creature));
+
+    let journal = crate::quest::log::loader::load_embedded_quest_log(&catalogue)?;
+    let mission = journal
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == arena.quest)
+        .and_then(|entry| {
+            entry
+                .missions
+                .iter()
+                .find(|mission| mission.name.contains("Mortal Combat"))
+        })
+        .ok_or("Mortal Combat journal")?;
+    assert!(
+        rule.effects
+            .iter()
+            .any(|effect| effect.track == mission.track)
+    );
+
+    let mut invalid = serde_json::to_value(arena).map_err(|error| error.to_string())?;
+    let schedule = &mut invalid["effects"]["encounter"]["sequence"];
+    schedule["waves"][0]["after_ms"] = schedule["waves"][1]["after_ms"].clone();
+    assert!(author(invalid).is_err());
+    Ok(())
+}

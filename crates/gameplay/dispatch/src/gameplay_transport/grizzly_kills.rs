@@ -130,6 +130,7 @@ pub(super) struct FrozenGrizzlyDeath {
     source: Option<PartySnapshot>,
     recipients: Vec<Recipient>,
     pub(super) native: Vec<super::quest_kills::Recipient>,
+    pub(super) sequence_terminal: bool,
     pub(super) source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
     pub(super) spike_feedback: OnceLock<Vec<OnceLock<()>>>,
     pub(super) source_party: OnceLock<Vec<[u8; 16]>>,
@@ -369,6 +370,7 @@ fn freeze_at(
         source: Some(source),
         recipients,
         native,
+        sequence_terminal: false,
         source_party_at_death: None,
         spike_feedback: OnceLock::new(),
         source_party: OnceLock::new(),
@@ -851,6 +853,22 @@ pub(super) async fn settle(
     ordinary: impl std::future::Future<Output = Result<SettleReport, DurabilityError>>,
 ) -> Result<SettleReport, DurabilityError> {
     super::quest_kills::settle(admission, entry).await?;
+    if entry
+        .grizzly
+        .as_ref()
+        .is_some_and(|frozen| frozen.sequence_terminal)
+    {
+        let Ok(states) = admission.states.spell_states.try_lock() else {
+            return Ok(SettleReport {
+                verdict: super::kill_reward::SettleVerdict::Retry,
+                no_progression: false,
+            });
+        };
+        states
+            .encounter_phases
+            .finish_sequence_death(entry.target, entry.facts.death, true);
+        states.owner_wake.notify_one();
+    }
     admission.credit_grizzly_death(entry).await?;
     ordinary.await
 }
@@ -1024,6 +1042,19 @@ pub(super) fn freeze_encounter_credit(
         }
     }
     recipients
+}
+
+pub(super) fn capture_sequence_native_credit(
+    entry: &mut PendingKillSettlement,
+    recipients: Vec<super::quest_kills::Recipient>,
+) {
+    let frozen = Arc::make_mut(
+        entry
+            .grizzly
+            .get_or_insert_with(|| Arc::new(FrozenGrizzlyDeath::default())),
+    );
+    frozen.sequence_terminal = true;
+    frozen.native.extend(recipients);
 }
 
 pub(super) fn replace_encounter_native_credit(
