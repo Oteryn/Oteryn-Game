@@ -262,6 +262,10 @@ async fn scenario(admin: String, recover: Option<MailRecovery>, restricted: bool
     if let Some(recovery) = &recovery {
         owner.evidence = &recovery.evidence;
         super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+    } else if restricted {
+        // The item-move half needs the bound attacker lease that main's move
+        // currency check (`item_move_current`) requires.
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
     } else {
         deps.initialize(&owner).await;
     }
