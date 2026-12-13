@@ -1674,7 +1674,7 @@ impl ChannelSpellStates {
         clippy::too_many_arguments,
         reason = "same player HP commit owner retains independently qualified historical death metadata"
     )]
-    pub(super) fn apply_player_damage_stage(
+    fn apply_player_damage_stage(
         &mut self,
         runtime: &ChannelRuntimeV1,
         target: ExactActorRef,
@@ -3221,7 +3221,7 @@ impl ChannelSpellStates {
     /// Same locked Channel turn reads the canonical live attacker owner and
     /// commits Creature HP+store together. No player slot condition fallback.
     pub fn tick_source_creature_conditions(
-        &mut self,
+        &self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3240,7 +3240,7 @@ impl ChannelSpellStates {
     }
 
     pub fn tick_source_creature_conditions_with_health_observations(
-        &mut self,
+        &self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3312,10 +3312,9 @@ impl ChannelSpellStates {
                     *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
                 })
             {
-                let session = *session;
                 self.analyser.impact_amount(
                     source,
-                    session,
+                    *session,
                     impact.damage,
                     Some(impact.element.map_or(
                         oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
@@ -3326,29 +3325,6 @@ impl ChannelSpellStates {
                         },
                     )),
                 );
-                if impact.player_post_block_damage > 0
-                    && let Some(element) = impact.element
-                    && let Some((element, _)) = super::monster_reflection::element(
-                        crate::player_lethal::PlayerHitKind::from_dot(element),
-                    )
-                    && let Some(state) = self.get(runtime, source, session)
-                    && let Ok(reflector) = runtime.companion_snapshot_including_dead(target)
-                    && let Some(reflection) = super::monster_reflection::MonsterReflection::prepare(
-                        runtime,
-                        target,
-                        reflector.state.policy.definition_key.as_bytes(),
-                        [(impact.player_post_block_damage, element), (0, "")],
-                        state.vitals().max_health,
-                    )
-                {
-                    reflection.apply(
-                        runtime,
-                        self,
-                        (source, session),
-                        &reflector.state.policy.definition_key,
-                        now,
-                    );
-                }
             }
         }
         Ok(receipt)
@@ -3709,13 +3685,6 @@ pub(in crate::gameplay_transport) fn native_public_death_cause(
     source: ExactActorRef,
 ) -> Option<crate::durability::character_death::PublicDeathCause> {
     let source = runtime.companion_snapshot(source).ok()?;
-    public_death_cause_for_creature(runtime, &source)
-}
-
-pub(super) fn public_death_cause_for_creature(
-    runtime: &ChannelRuntimeV1,
-    source: &oteryn_gameplay_entities::CompanionSnapshot,
-) -> Option<crate::durability::character_death::PublicDeathCause> {
     if let Some(master) = source.state.master {
         // Donor death.lua resolves player-owned summons to their master. Preserve
         // classified PvP/privacy: never publish a summon as an anonymous PvE killer.

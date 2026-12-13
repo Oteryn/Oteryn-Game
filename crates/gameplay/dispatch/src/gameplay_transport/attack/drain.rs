@@ -20,7 +20,6 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::connection::AdmissionRefusal;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
-use crate::gameplay_transport::monster_reflection::MonsterReflection;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
 use crate::spell::combat_execution::actor_atom;
@@ -1238,23 +1237,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
-                // Crystal weapons.cpp:360-372 marks melee cleave as an extension.
-                let reflection = if (!extension || has_area)
-                    && let Some(caster) = states.get(&runtime, entry.actor, entry.session)
-                {
-                    MonsterReflection::prepare(
-                        &runtime,
-                        target,
-                        race_key.as_bytes(),
-                        [
-                            (damage_parts[0], "physical"),
-                            (damage_parts[1], ranged::element_key(resolved_element)),
-                        ],
-                        caster.vitals().max_health,
-                    )
-                } else {
-                    None
-                };
                 // The owner clock of this turn, in ms, stamps the hit's contributor and, for a lethal
                 // hit, the death time the kill reward reads (§1.2).
                 let committed = {
@@ -1309,17 +1291,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
-                if result.applied
-                    && let Some(reflection) = reflection
-                {
-                    reflection.apply(
-                        &runtime,
-                        &mut states,
-                        (entry.actor, entry.session),
-                        &race_key,
-                        OwnerTime::from_micros(now.get()),
-                    );
-                }
                 if result.applied
                     && result.health_after > 0
                     && selected
