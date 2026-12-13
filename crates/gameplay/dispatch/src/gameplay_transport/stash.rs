@@ -207,7 +207,13 @@ pub(super) async fn execute(
                     .await
                     .forget_weapon(actor, command.game_session_id);
             }
+            let committed =
+                matches!(&conversion, Ok(receipt) if receipt.outcome == StashOutcome::Committed);
             reply = receipt_reply(intent.page, conversion?);
+            if committed {
+                drop(permit);
+                Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
+            }
         }
     }
     if reachable {
