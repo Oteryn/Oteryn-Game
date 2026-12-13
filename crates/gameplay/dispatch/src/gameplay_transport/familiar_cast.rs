@@ -661,7 +661,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 index,
-                FamiliarOwnerEvent::Login(admission),
+                FamiliarOwnerEvent::Login(admission, fence),
                 content,
                 &owned,
                 &source,
@@ -2150,7 +2150,10 @@ impl crate::foundation::SourceActorReservationProof for PreparedFamiliarLifecycl
 
 /// Only server owner callbacks pass these actual source results. None is a wire command.
 pub enum FamiliarOwnerEvent<'a> {
-    Login(&'a crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1),
+    Login(
+        &'a crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+        CurrentCharacterGameplayFence,
+    ),
     Advance(&'a crate::durability::character_progression::CommittedExperienceAward),
     Death(&'a crate::foundation::RuntimeCorpseProjection),
     /// #2199 Codex P2 4302041461: the Channel owner's return of the familiar this session's
@@ -2177,7 +2180,7 @@ fn matches_owner_event(
 ) -> bool {
     use crate::spell::companion_lifecycle::FamiliarLifecycleOrigin as Origin;
     match (binding.origin(), event) {
-        (Origin::Login { session }, FamiliarOwnerEvent::Login(value)) => {
+        (Origin::Login { session }, FamiliarOwnerEvent::Login(value, _)) => {
             *session == value.binding().candidate_session
         }
         (
@@ -2423,37 +2426,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if profile.spell()["execution"]["native_behavior"]["key"] != "familiar_summon" {
             return Err(().into());
         }
-        let fence = self.familiar_lifecycle_fence(session, login_budget).await?;
-        let progression = familiar_login_checkout(
+        let fence = match &event {
+            FamiliarOwnerEvent::Login(_, fence) => *fence,
+            _ => self.familiar_lifecycle_fence(session, login_budget).await?,
+        };
+        let (progression, loaded, unix) = familiar_login_checkout(
             login_budget,
             async || {
                 self.root
-                    .read_character_progression(self.character, fence.character_id)
+                    .read_familiar_lifecycle_snapshot(self.character, fence.character_id)
                     .await
             },
             familiar_progression_checkout_unavailable,
         )
         .await
-        .map_err(|error| FamiliarLoginError::progression("progression", error))?
+        .map_err(|error| FamiliarLoginError::progression("lifecycle_snapshot", error))?
         .ok_or(())?;
-        let loaded = familiar_login_checkout(
-            login_budget,
-            async || {
-                self.root
-                    .read_character_familiar_state(self.character, fence.character_id)
-                    .await
-            },
-            familiar_progression_checkout_unavailable,
-        )
-        .await
-        .map_err(|error| FamiliarLoginError::progression("familiar_state", error))?;
-        let unix = familiar_login_checkout(
-            login_budget,
-            async || self.root.read_familiar_unix_time(self.character).await,
-            familiar_progression_checkout_unavailable,
-        )
-        .await
-        .map_err(|error| FamiliarLoginError::progression("clock", error))?;
         // Terminal events need no equipment. Only fresh preparation uses this read.
         let is_end = matches!(
             event,
@@ -2500,7 +2488,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let state = states.get(&runtime, actor, session).ok_or(())?;
             let restoring = matches!(
                 event,
-                FamiliarOwnerEvent::Login(_) | FamiliarOwnerEvent::Return
+                FamiliarOwnerEvent::Login(..) | FamiliarOwnerEvent::Return
             );
             let caster = if is_end {
                 None
@@ -2595,7 +2583,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let stamp = runtime.issue_owner_work().map_err(|_| ())?;
             let at = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get());
             let binding = match &event {
-                FamiliarOwnerEvent::Login(value) => FamiliarLifecycleBinding::from_admission(
+                FamiliarOwnerEvent::Login(value, _) => FamiliarLifecycleBinding::from_admission(
                     &runtime,
                     profile.clone(),
                     actor,
@@ -2690,7 +2678,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 progression.policy_revision,
                 digest,
             );
-            let login_successor = if matches!(event, FamiliarOwnerEvent::Login(_)) {
+            let login_successor = if matches!(event, FamiliarOwnerEvent::Login(..)) {
                 let mut next = state.clone();
                 restore_familiar_cooldown(&mut next, &familiar, self.spells, now)
                     .map_err(|_| ())?;

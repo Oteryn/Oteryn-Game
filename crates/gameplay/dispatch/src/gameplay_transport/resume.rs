@@ -328,7 +328,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     loss_deadline = loss_deadline.min(durable_deadline);
                 }
             }
-            if !wait_for_loss_publication(published, loss_deadline.min(retry.deadline)).await {
+            // The loss publisher must read back the durable receipt before it
+            // can publish the runtime mark. Yield our holder turn to that owner.
+            if !self
+                .root
+                .without_holder_reservation(wait_for_loss_publication(
+                    published,
+                    loss_deadline.min(retry.deadline),
+                ))
+                .await
+            {
                 return Err(Unavailable);
             }
         };
