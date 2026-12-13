@@ -223,6 +223,9 @@ fn scenario_case(
         );
     }
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
+    let tibia_tales_physical = matches!(
+        name, "qengine-rewards-tibia-tales-spider-cult" | "qengine-rewards-tibia-tales-jack"
+    );
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(
@@ -252,6 +255,7 @@ fn scenario_case(
         || sarina_vine
         || cursed_crystal_stairs
         || tibia_tales_hallowed
+        || tibia_tales_physical
         || explorer
         || koshei
         || frontier
@@ -327,6 +331,8 @@ fn scenario_case(
             .ok_or("Sarina vine starting tile")?
     } else if tibia_tales_hallowed {
         super::super::tibia_tales_fixtures::HALLOWED_START
+    } else if tibia_tales_physical {
+        super::super::tibia_tales_fixtures::physical_start(trigger)
     } else if hot_cuisine_books {
         Position {
             x: 33066,
@@ -642,6 +648,10 @@ fn scenario_case(
         callback("unnatural-selection-dance-2")?
     } else if tibia_tales_hallowed {
         callback("tibia-tales/sanctify-grave-4208")?
+    } else if tibia_tales_physical {
+        super::super::tibia_tales_fixtures::physical_callbacks(
+            if name.ends_with("-jack") { "jack-statue" } else { "spider-egg-" },
+        )?.into_iter().next().ok_or("native quest source")?
     } else if name == "qengine-rewards-tibia-tales-booze" {
         callback("tibia-tales/fill-ale-bottle")?
     } else if name == "qengine-rewards-tibia-tales-exterminator" {
@@ -1783,7 +1793,11 @@ fn scenario_case(
         } else {
             world
         };
-        let world = if tibia_tales_hallowed {
+        let world = if tibia_tales_physical {
+            super::super::tibia_tales_fixtures::physical_world(
+                trigger, generation.native_gameplay().ok_or("native")?,
+            )?
+        } else if tibia_tales_hallowed {
             super::super::tibia_tales_fixtures::hallowed_world(
                 generation.native_gameplay().ok_or("native")?,
             )?

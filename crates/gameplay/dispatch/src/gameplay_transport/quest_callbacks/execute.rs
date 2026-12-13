@@ -261,6 +261,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if callback.effects.direct_use_area.is_some()
+            && callback.effects.place_item.is_some()
+            && (selected_tool.is_none()
+                || !self
+                    .states
+                    .player_trades
+                    .physical(session, selected_tool.map(|(id, _)| *id)))
+        {
+            return UseDisposition::Rejected;
+        }
         if callback.effects.party_transfer.is_some()
             && self
                 .states
@@ -670,6 +680,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(facts) = map.facts.movement_item_facts(appearance) else {
                 return UseDisposition::Rejected;
             };
+            let pos = if callback.effects.direct_use_area.is_some() {
+                let Some(at) = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| native(p.position()))
+                else {
+                    return UseDisposition::Rejected;
+                };
+                if !callback.admits_direct_use(Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                }) {
+                    return UseDisposition::TooFar;
+                }
+                at
+            } else {
+                pos
+            };
             if projection.is_some() || facts.pickupable || map.facts.house_tile(pos) {
                 return UseDisposition::Rejected;
             }
@@ -869,21 +898,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
-        let projection_target =
-            if matches!(
-                callback.key.as_str(),
-                super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
-            ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
-                && callback.lever.is_some())
-                || super::amphoras::is_strike(callback)
-            {
-                Some(key)
-            } else {
-                match shared_projection_target(projection.as_ref(), key) {
-                    Ok(target) => target,
-                    Err(refusal) => return refusal,
-                }
-            };
+        let projection_target = if matches!(
+            callback.key.as_str(),
+            super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
+        ) || (matches!(
+            &projection,
+            Some(QuestCallbackProjection::Scene { .. })
+        ) && callback.lever.is_some())
+            || super::amphoras::is_strike(callback)
+            || callback.effects.weapon_destruction.is_some()
+            || (callback.effects.direct_use_area.is_some() && callback.effects.place_item.is_some())
+        {
+            Some(key)
+        } else {
+            match shared_projection_target(projection.as_ref(), key) {
+                Ok(target) => target,
+                Err(refusal) => return refusal,
+            }
+        };
         if let Some(target) = projection_target
             && !self
                 .states
@@ -1278,6 +1310,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Exhausted;
         }
+        let direct_placement = if callback.effects.direct_use_area.is_some()
+            && callback.effects.place_item.is_some()
+        {
+            let Some(staged) = map.facts.stage_scene_close(
+                key,
+                expected_revision,
+                after,
+                &[],
+                &[],
+                projection.as_ref(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            Some(staged)
+        } else {
+            None
+        };
         if oteryn_gameplay_quests::quest::shared_switches::recipe(&callback.key).is_some() {
             if expected_revision.checked_add(2).is_none()
                 || !map.facts.quest_callback_capacity(key, expected_revision, 8)
@@ -2491,7 +2540,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                 )
             };
-            if let Some((scene, delay)) = paid_scene {
+            if let Some(staged) = direct_placement {
+                staged.publish();
+            } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(proof) = scene_moves {
                 if let Some(publication) = scene_publication {
@@ -2572,6 +2623,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::Rejected;
                 }
             }
+        }
+        if let Some(spawn) = &callback.effects.weapon_destruction {
+            self.attempt_weapon_destruction_spawn(runtime, map, spawn);
         }
         if matches!(
             projection,

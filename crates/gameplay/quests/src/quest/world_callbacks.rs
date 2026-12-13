@@ -1284,6 +1284,10 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
             callback.trigger,
             &callback.selector,
             super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
+            callback
+                .effects
+                .direct_use_area
+                .and_then(|_| callback.item_on_target.as_ref().map(|tool| &tool.item)),
         ))
         .map_err(|error| error.to_string())?;
         let peers = selectors.entry(selector).or_default();
@@ -1344,28 +1348,113 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         let unique_storage: BTreeSet<_> = callback.storage.iter().map(|s| &s.track).collect();
         let operation_tracks: BTreeSet<_> = callback.operations().map(|s| &s.track).collect();
         let alias_positions: BTreeSet<_> = selector.position_aliases.iter().copied().collect();
+        if callback
+            .effects
+            .direct_use_area
+            .is_some_and(|[minimum, maximum]| {
+                let dangerous_depths = callback.quest == "oteryn:quest.dangerous_depths_quest"
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+                    && callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.reusable
+                            && tool.selected_instance
+                            && matches!(
+                                tool.item.as_str(),
+                                "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308"
+                            )
+                    });
+                callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || !callback.requires_world_admission
+                    || !valid_pos(minimum)
+                    || minimum.floor != maximum.floor
+                    || minimum.x > maximum.x
+                    || minimum.y > maximum.y
+                    || minimum.x.abs_diff(maximum.x) >= 64
+                    || minimum.y.abs_diff(maximum.y) >= 64
+                    || !selector
+                        .position
+                        .is_some_and(|source| callback.admits_direct_use(source))
+                    || if dangerous_depths {
+                        !selector
+                            .ordinal
+                            .is_some_and(|ordinal| u8::try_from(ordinal).is_ok())
+                    } else {
+                        !callback.has_state_writes()
+                            || selector.ordinal.is_none()
+                            || callback.lever.is_some()
+                            || callback.reversible
+                            || callback.opening_only
+                            || callback.teleport.is_some()
+                            || !callback.passages.is_empty()
+                            || !callback.offerings.is_empty()
+                            || callback
+                                .effects
+                                .place_item
+                                .is_none_or(|appearance| appearance == 0)
+                            || callback.effects.weapon_destruction.is_some()
+                            || callback.effects.transform.is_some()
+                            || callback.effects.encounter.is_some()
+                            || callback.effects.scene.is_some()
+                            || callback.effects.item_cycle.is_some()
+                            || callback.effects.item_presence.is_some()
+                            || callback.effects.portals.is_some()
+                            || callback.effects.merchant_entrance.is_some()
+                            || callback.item_reward().is_some()
+                            || callback.item_on_target.as_ref().is_none_or(|tool| {
+                                !tool.selected_instance
+                                    || tool.reusable
+                                    || tool.count != 1
+                                    || tool.replacement.is_some()
+                                    || !tool.ingredients.is_empty()
+                                    || !tool.alternatives.is_empty()
+                                    || tool.target_remove
+                                    || tool.target_replacement.is_some()
+                            })
+                    }
+            })
+        {
+            return Err(format!("invalid direct-use placement {}", callback.key));
+        }
+        if callback
+            .effects
+            .weapon_destruction
+            .as_ref()
+            .is_some_and(|spawn| {
+                callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || !callback.requires_world_admission
+                    || !callback.has_state_writes()
+                    || selector.position.is_none_or(|source| {
+                        !valid_pos(spawn.position)
+                            || spawn.position.floor != source.floor
+                            || spawn.position.x.abs_diff(source.x) > 64
+                            || spawn.position.y.abs_diff(source.y) > 64
+                    })
+                    || selector.ordinal.is_none()
+                    || callback.lever.is_some()
+                    || callback.reversible
+                    || callback.teleport.is_some()
+                    || !callback.passages.is_empty()
+                    || callback.effects.encounter.is_some()
+                    || callback.effects.scene.is_some()
+                    || callback.effects.transform.is_none()
+                    || !spawn.creature.starts_with("oteryn:creature.")
+                    || !super::valid_quest_key(&spawn.creature)
+                    || callback.item_on_target.as_ref().is_none_or(|tool| {
+                        !tool.selected_instance
+                            || !tool.reusable
+                            || tool.target_remove
+                            || tool.target_replacement.is_some()
+                    })
+            })
+        {
+            return Err(format!("invalid weapon destruction {}", callback.key));
+        }
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
-            || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
-            callback.quest != "oteryn:quest.dangerous_depths_quest"
-                || !callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
-                || callback.trigger != Trigger::Use
-                || callback.actor_kind != ActorKind::Player
-                || !callback.requires_world_admission
-                || !callback.item_on_target.as_ref().is_some_and(|tool| {
-                    tool.reusable
-                        && tool.selected_instance
-                        && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
-                })
-                || !valid_pos(minimum)
-                || minimum.floor != maximum.floor
-                || minimum.x > maximum.x
-                || minimum.y > maximum.y
-                || minimum.x.abs_diff(maximum.x) >= 64
-                || minimum.y.abs_diff(maximum.y) >= 64
-                || !selector.position.is_some_and(|pos| callback.admits_direct_use(pos))
-                || !selector.ordinal.is_some_and(|ordinal| u8::try_from(ordinal).is_ok())
-        }) || callback.effects.tool_refusal.as_ref().is_some_and(|refusal| {
+            || callback.effects.tool_refusal.as_ref().is_some_and(|refusal| {
             !callback.item_on_target.as_ref().is_some_and(|tool| tool.selected_instance)
                 || !callback.storage.iter().any(|guard| guard.track == refusal.track)
                 || refusal.message.is_empty() || refusal.message.len() > 256
@@ -1867,7 +1956,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > 3
+                    || item.alternatives.len() > if callback.effects.weapon_destruction.is_some() { 255 } else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives
@@ -2265,6 +2354,44 @@ mod tests {
     }
 
     #[test]
+    fn tibia_tales_kit_rules_admit_the_rectangle_and_keep_distinct_receipts() -> Result<(), String>
+    {
+        let loaded = crate::quest::loader::load_embedded_quest_state("q115-tibia-tales")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::load_for(loaded.catalogue())?;
+        let kits: Vec<_> = callbacks
+            .iter()
+            .filter(|row| {
+                row.key
+                    .starts_with("oteryn:quest-callback/tibia-tales/jack-kit-")
+            })
+            .collect();
+        assert_eq!(kits.len(), 5);
+        let mut receipts = std::collections::BTreeSet::new();
+        for kit in kits {
+            let [first, last] = kit.effects.direct_use_area.ok_or("room")?;
+            assert!(kit.admits_direct_use(first));
+            assert!(kit.admits_direct_use(last));
+            assert!(!kit.admits_direct_use(super::Position {
+                x: first.x - 1,
+                ..first
+            }));
+            assert!(!kit.admits_direct_use(super::Position {
+                floor: first.floor + 1,
+                ..first
+            }));
+            let item = kit.item_on_target.as_ref().ok_or("kit tool")?;
+            assert_eq!(item.count, 1);
+            assert!(item.selected_instance && !item.reusable);
+            let receipt = kit.storage.last().ok_or("kit receipt")?;
+            assert_eq!((receipt.minimum, receipt.maximum, receipt.set), (0, 0, 1));
+            assert!(receipts.insert(&receipt.track));
+            assert!(loaded.catalogue().transition(&kit.key).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn life_ring_cache_mounts_a_completing_container_claim() -> Result<(), String> {
         let callbacks = super::load()?;
         let cache = callbacks
@@ -2364,6 +2491,30 @@ mod tests {
             assert_eq!(questline.track, crate::quest::lions_rock::QUESTLINE);
             assert!(questline.increment);
             assert_eq!(questline.set, 1);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn tibia_tales_spider_cult_binds_all_four_native_eggs() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("q115-tibia-tales")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::load_for(loaded.catalogue())?;
+        let eggs: Vec<_> = callbacks
+            .iter()
+            .filter(|row| {
+                row.key
+                    .starts_with("oteryn:quest-callback/tibia-tales/spider-egg-")
+            })
+            .collect();
+        assert_eq!(eggs.len(), 4);
+        for egg in eggs {
+            assert_eq!(egg.selector.appearance, Some(233));
+            assert_eq!(egg.effects.transform, Some(234));
+            let spawn = egg.effects.weapon_destruction.as_ref().ok_or("spawn")?;
+            assert_eq!(spawn.creature, "oteryn:creature.giant_spider");
+            assert!(egg.requires_world_admission);
+            assert!(loaded.catalogue().transition(&egg.key).is_some());
         }
         Ok(())
     }

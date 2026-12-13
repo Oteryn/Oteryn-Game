@@ -194,6 +194,8 @@ pub(super) struct QuestToolUse<'a> {
     pub(super) explicit_target: bool,
     pub(super) tool_definition: Option<&'a str>,
     pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
+    /// The selected weapon's attack for a rolled weapon-destruction source.
+    pub(super) weapon_attack: Option<i32>,
 }
 
 impl Drop for PaidCallbackClose<'_> {
@@ -1715,6 +1717,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             explicit_target,
             tool_definition,
             selected_tool,
+            weapon_attack,
         } = tool_use;
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -2283,13 +2286,70 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
+            if scene_items.is_some()
+                || callback.effects.weapon_destruction.is_some()
+                || (callback.effects.direct_use_area.is_some()
+                    && callback.effects.place_item.is_some())
+                || VampireCoffinKind::for_callback(&callback.key).is_some()
+            {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
             let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let mut guards = Some(self.lock_callback_guards().await);
+            if callback.effects.weapon_destruction.is_some() {
+                let Some(attack) = weapon_attack else {
+                    return UseDisposition::Rejected;
+                };
+                let Some((runtime, states)) = guards.as_mut() else {
+                    return UseDisposition::Rejected;
+                };
+                if fence.is_none()
+                    || runtime.read_actor_position(actor) != Ok(expected)
+                    || map.facts.object_revision(resolved.placement_key) != target.expected_revision
+                    || !runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                    || states.is_dead(actor)
+                    || !states.spell_idle(runtime, actor, command.game_session_id)
+                    || !self.states.player_trades.physical(
+                        command.game_session_id,
+                        selected_tool.as_ref().map(|(source, _)| *source),
+                    )
+                {
+                    return UseDisposition::Rejected;
+                }
+                let Some(before) = map
+                    .overlay
+                    .base()
+                    .tile(resolved.pos.x, resolved.pos.y, resolved.pos.floor)
+                    .and_then(|tile| {
+                        tile.ids()
+                            .iter()
+                            .zip(tile.depths())
+                            .filter(|(_, depth)| **depth == 0)
+                            .nth(usize::from(resolved.ordinal))
+                    })
+                    .and_then(|(id, _)| map.facts.base_entry(resolved.pos, resolved.ordinal, *id))
+                else {
+                    return UseDisposition::NothingToUse;
+                };
+                if !source_is_ready(callback, before.appearance_id) {
+                    return UseDisposition::NothingToUse;
+                }
+                if !weapon_roll(
+                    self.active_generation
+                        .and_then(|g| g.native_gameplay())
+                        .map(|native| native.source_digest()),
+                    original_use,
+                    resolved.placement_key,
+                    attack,
+                ) {
+                    map.facts.emit_movement_effect(resolved.pos, 3);
+                    return UseDisposition::Committed;
+                }
+            }
             let execution = Box::pin(self.execute_quest_callback(
                 &permit,
                 &mut guards,
@@ -3411,6 +3471,23 @@ pub(in crate::gameplay_transport) fn prepare_bak_public_reset(
     prepared: crate::durability::quest_state::rotten_flame::PreparedBakEssences,
 ) -> Option<crate::durability::quest_state::rotten_flame::phase::BakPhasePublication> {
     rotten_flame::prepare_public_reset(runtime, map, prepared)
+}
+
+fn weapon_roll(root: Option<[u8; 32]>, command: CommandRef, target: u64, attack: i32) -> bool {
+    use sha2::{Digest, Sha256};
+    let Some(root) = root else {
+        return false;
+    };
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.world.weapon-destruction.v1")
+        .chain_update(command.game_session_id().as_bytes())
+        .chain_update(command.command_id().get().to_be_bytes())
+        .chain_update(target.to_be_bytes())
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    super::house_destroy::destroy_roll(root, occurrence, "world.weapon.destruction.roll")
+        .is_some_and(|roll| super::house_furnishing::destroy_roll_succeeds(roll, attack))
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

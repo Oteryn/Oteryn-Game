@@ -431,6 +431,7 @@ impl BundleFacts {
             }
         }
         // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
+        // 234, 2066 and the furniture: Tibia Tales destruction and construction outputs.
         // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
         // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
@@ -455,6 +456,7 @@ impl BundleFacts {
         ]
         .into_iter()
         .chain(6594..=6608)
+        .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
             movement_solidities.insert(id, definition.solid.unwrap_or(true));
