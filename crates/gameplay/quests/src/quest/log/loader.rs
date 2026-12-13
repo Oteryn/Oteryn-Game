@@ -150,7 +150,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             }
             let binding = track(lowered, &mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
-            let (Some(track), Some(mut journal)) = (binding, journal) else {
+            let (Some(track), Some(journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
                     quest: key.clone(),
                     mission: Some(mission.key),
@@ -158,19 +158,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 });
                 continue;
             };
-            let mut start_value = mission.start_value;
-            if track == "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task" {
-                // The sealed cave blocks the peace negotiation. Keep the later
-                // journal stages for characters who already reached them.
-                start_value = 2;
-                if let QuestJournal::PerStage(stages) = &mut journal {
-                    stages.remove(&1);
-                }
-            }
             missions.push(QuestLogMission {
                 name: mission.name,
                 track,
-                start_value,
+                start_value: mission.start_value,
                 end_value: mission.end_value,
                 journal,
             });

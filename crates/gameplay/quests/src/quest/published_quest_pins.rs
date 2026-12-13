@@ -930,6 +930,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         &[TIBIA_TALES_TRAIN_SUCCESSOR],
     ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
+        &[
+            TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+            TIBIA_TALES_WITH_LIONS_ROCK,
+        ],
+    ),
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
         "oteryn:quest.too_hot_to_handle_quest",
@@ -1227,6 +1235,10 @@ const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
 const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
     hash(b"97df564833d439d17ea75888b3cafc53c7551b489aa52f58b2dc4640f8c38362");
 
+// The production loader's Q115 definition adds one default-zero entrance track.
+const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
+    hash(b"c06c23035bfd664b9a1d51050532a281c0e963f92874a048c8c61737347a9385");
+
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
@@ -1457,7 +1469,9 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && (active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+            && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
+            && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+                || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || active == Some(TIBIA_TALES_WITH_LIONS_ROCK)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
@@ -1519,9 +1533,16 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_LIONS_ROCK,
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
+    ),
+    // The Lion's Rock NPC replacement pin before the Arito entrance track.
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
     ),
 ];
 
@@ -1998,12 +2019,13 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_LIONS_ROCK)
+            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
         );
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
             (TIBIA_TALES_WITH_LIONS_ROCK, true),
+            (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -2018,13 +2040,18 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_LIONS_ROCK
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_LIONS_ROCK
+                        | TIBIA_TALES_WITH_ARITO_ENTRANCE
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                successor == TIBIA_TALES_WITH_LIONS_ROCK
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_LIONS_ROCK | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                )
             );
         }
         Ok(())
