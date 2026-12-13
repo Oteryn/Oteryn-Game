@@ -1424,12 +1424,16 @@ where
             accepted
         };
     let mut acceptance = Some(accepted);
-    if admitted.item_fence.is_none_or(|fence| {
-        matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Channel { .. }
-        )
-    }) {
+    // Only a fresh Channel join with a runtime actor publishes a join snapshot;
+    // resume and House handoffs keep their own acceptance ordering.
+    if admitted.runtime_actor.is_some()
+        && admitted.item_fence.is_none_or(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            )
+        })
+    {
         let _ = FRESH_CHANNEL_ACCEPTANCE.try_with(|slot| slot.replace(acceptance.take()));
     }
     if let Some(accepted) = acceptance {
