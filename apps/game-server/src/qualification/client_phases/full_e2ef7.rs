@@ -4499,7 +4499,21 @@ pub(super) async fn acquire(
 ) -> TestResult<std::num::NonZeroU32> {
     acquisition_step(
         "item",
-        acquire_inner(client, world, definitions, key, count),
+        acquire_inner(client, world, definitions, key, count, None),
+    )
+    .await
+}
+
+pub(super) async fn acquire_from_vendor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    definitions: &crate::content::item_ref::ItemDefinitionIndex,
+    key: &str,
+    vendor: &str,
+) -> TestResult<std::num::NonZeroU32> {
+    acquisition_step(
+        "item",
+        acquire_inner(client, world, definitions, key, 1, Some(vendor)),
     )
     .await
 }
@@ -4510,6 +4524,7 @@ async fn acquire_inner(
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
+    required_vendor: Option<&str>,
 ) -> TestResult<std::num::NonZeroU32> {
     let basis = spatial_basis::current(client)?;
     use native::npc_service as npc;
@@ -4543,6 +4558,9 @@ async fn acquire_inner(
         else {
             continue;
         };
+        if required_vendor.is_some_and(|required| required != name) {
+            continue;
+        }
         let Some(vendor) = metadata
             .npcs
             .npcs
