@@ -1128,7 +1128,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
-                presentations.install_preflighted(attempt.presentation,&receipt);
+                presentations.install_preflighted(
+                    attempt.presentation,
+                    &receipt,
+                    oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                );
             }
             Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:SpellCastDisposition::Cast,
                 vitals:super::observe_vitals(&runtime,&states,actor,session)}))
