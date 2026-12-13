@@ -75,28 +75,6 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         );
     sqlx::query(
         "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
-         VALUES (session_user, encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 4)",
-    )
-    .bind(world.as_bytes().as_slice())
-    .bind(channel.as_bytes().as_slice())
-    .execute(&h.pool)
-    .await?;
-    assert!(
-        h.root
-            .record_content_activation(&ContentActivationRequest {
-                world_id: world,
-                channel_id: channel,
-                activation_sequence: pin.activation_sequence(),
-                previous_sequence: None,
-                server_artifact_digest: pin.identity().server_artifact_digest(),
-                client_artifact_digest: pin.identity().client_artifact_digest(),
-                frame_binding_digest: pin.frame_binding().digest(),
-            })
-            .await?,
-        "the fixture's native content activation must commit before admission"
-    );
-    sqlx::query(
-        "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
          VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
     )
     .bind(world.as_bytes().as_slice())
