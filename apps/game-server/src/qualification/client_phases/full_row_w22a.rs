@@ -210,6 +210,24 @@ pub(super) async fn kill_and_open(
     }
 }
 
+fn named_spawn_path(
+    world: &BundleWorld,
+    from: TilePos,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> Option<Vec<TownAction>> {
+    let points = full_row_p05::spawn_points(spawns, creature);
+    hunt_approach_route(world, from, creature, |at| {
+        !world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_none_or(|tile| tile.protection_zone())
+            && points.iter().any(|(point, _)| {
+                at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
+            })
+    })
+}
+
 pub(super) async fn travel_to_named_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -218,28 +236,9 @@ pub(super) async fn travel_to_named_spawn(
     name: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let points: Vec<_> = spawns
-        .sources
-        .iter()
-        .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-        .filter(|(_, point)| {
-            spawns
-                .creatures
-                .get(point.creature as usize)
-                .is_some_and(|entry| entry.key == creature)
-        })
-        .collect();
-    let path = route(world, from, |at| {
-        !world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            && points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
-            })
-    })
-    .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
-    walk(client, world, &path).await?;
+    let path = named_spawn_path(world, from, spawns, creature)
+        .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
+    walk_town_actions(client, world, &path).await?;
     for _ in 0..32 {
         let here = client.world_spatial().actor_position;
         let target = client
@@ -423,6 +422,29 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_rat_approach_uses_the_authored_sewer_entrance() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, manifest, _) = compiled_town_bundle().map_err(|e| e.to_string())?;
+                let path = named_spawn_path(&world, TOWN, &manifest.spawns, "oteryn:creature.rat")
+                    .ok_or("no ordinary route to a Rat")?;
+                assert!(
+                    path.iter().any(|action| matches!(
+                        action,
+                        TownAction::ChangeFloor { landing, .. } if landing.floor < TOWN.floor
+                    )),
+                    "the ordinary Rat route never used the sewer entrance: {} actions",
+                    path.len()
+                );
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "named Rat route check panicked")??;
+        Ok(())
+    }
 
     #[test]
     fn journey_regression_recognizes_damage_in_actor_icons_projection() {
