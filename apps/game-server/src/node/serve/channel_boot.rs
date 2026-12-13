@@ -82,14 +82,16 @@ pub(super) async fn prepare_channel(
         None if reset_epoch == 0 => bootstrap_world_changes(),
         None => return Err(BootError::Readiness("current world-change epoch")),
     };
+    let mut seasonal_rewards = oteryn_gameplay_world_change::rules::SeasonalRewards::default();
     if reset_epoch != 0 {
         root.world_change_calendar(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change calendar"))?;
-        let occurrence = root
-            .world_change_snapshot(material.world, reset_epoch)
+        let (occurrence, rewards) = root
+            .world_change_projection(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        seasonal_rewards = rewards;
         daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
@@ -372,6 +374,10 @@ pub(super) async fn prepare_channel(
             .configure_boss_spawns(spawns)
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
+    channel_runtime.install_seasonal_rewards(
+        seasonal_rewards.respawn_multiplier,
+        seasonal_rewards.regeneration_multiplier,
+    );
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
