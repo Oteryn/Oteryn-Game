@@ -21,6 +21,7 @@ pub type SourceBossCommit<'a> =
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Drume,
     Arbaziloth,
     FacelessBane,
     NightmareBeast,
@@ -43,6 +44,7 @@ impl SourceBossLever {
     pub fn boss_key(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
             Self::FacelessBane => "oteryn:boss.faceless_bane",
             Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
@@ -59,6 +61,7 @@ impl SourceBossLever {
     pub(super) fn creature(self) -> &'static str {
         match self {
             Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
             Self::FacelessBane => "oteryn:creature.faceless_bane",
             Self::NightmareBeast => "oteryn:creature.the_nightmare_beast",
@@ -67,7 +70,7 @@ impl SourceBossLever {
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock | Self::FacelessBane | Self::NightmareBeast => 72_000,
+            Self::CourtWarlock | Self::Drume | Self::FacelessBane | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
         }
@@ -204,13 +207,23 @@ impl DurabilityRoot {
             }
 
             for fence in &party {
-                if matches!(lever, SourceBossLever::CourtWarlock) {
+                let quest_gate = match lever {
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::Drume => {
+                        use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
+                        Some((lion::QUEST, lion::MISSION, 4))
+                    }
+                    SourceBossLever::Arbaziloth
+                    | SourceBossLever::FacelessBane
+                    | SourceBossLever::NightmareBeast => None,
+                };
+                if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks
                           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
-                    ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
-                        .bind(source::TRACK).fetch_optional(&mut *tx).await?;
-                    if stage.is_none_or(|stage| stage < 11) {
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(quest)
+                        .bind(track).fetch_optional(&mut *tx).await?;
+                    if stage.is_none_or(|stage| stage < minimum) {
                         return Ok(None);
                     }
                 }

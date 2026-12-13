@@ -358,6 +358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             SourceBossLever::Arbaziloth => b"arbaziloth:lever:v2".to_vec(),
             SourceBossLever::FacelessBane => b"faceless-bane:lever:v1".to_vec(),
             SourceBossLever::NightmareBeast => b"nightmare-beast:lever:v1".to_vec(),
+            SourceBossLever::Drume => b"drume:lever:v1".to_vec(),
         };
         identity.extend_from_slice(&key.to_be_bytes());
         identity.extend_from_slice(&revision.to_be_bytes());
@@ -954,6 +955,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
+        "oteryn:quest-callback/lion-drume-entry" => Some(SourceBossLever::Drume),
         source::KEY => Some(SourceBossLever::CourtWarlock),
         "oteryn:quest-callback/dream-courts/faceless-bane" => Some(SourceBossLever::FacelessBane),
         "oteryn:quest-callback/dream-courts/the-nightmare-beast" => {
