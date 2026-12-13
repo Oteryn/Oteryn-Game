@@ -512,6 +512,25 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_party_skull(admitted).await
     }
 
+    fn party_icon_updates(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<tokio::sync::watch::Receiver<()>> {
+        self.states
+            .party_icon_updates
+            .subscribe(*admitted.item_fence?.character_id.as_bytes())
+    }
+
+    async fn observe_party_icons_for_push(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+        crate::durability::DurabilityError,
+    > {
+        self.observe_party_skull_for_push(admitted).await
+    }
+
     async fn observe_guild_emblems(
         &self,
         admitted: connection::AdmittedSession,
@@ -2325,6 +2344,29 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.observe_actor_vitals(actor, game_session_id).await
+    }
+
+    async fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let session = admitted.game_session_id;
+        let (runtime, states) = self.runtime_with_spell_states().await;
+        if runtime
+            .player_control_facts(actor, session)
+            .ok()?
+            .control_loss
+            .is_some()
+            || !states.current_cooldown_transport(
+                actor,
+                session,
+                admitted.continuity.connection_generation,
+            )
+        {
+            return None;
+        }
+        actor_spell::observe_vitals(&runtime, &states, actor, session)
     }
 
     async fn vitals_publication_current(

@@ -184,6 +184,15 @@ impl SpellLane {
         Some(permit)
     }
 
+    /// Read under an idle lane without intervening in pending writes or invalidating readers.
+    pub fn try_acquire_for_observation(&self) -> Option<SpellLanePermit> {
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.detached.is_some() || guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(SpellLanePermit::new(self.scope, guard))
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {

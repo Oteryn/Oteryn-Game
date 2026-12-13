@@ -180,6 +180,10 @@ where
                     }
                 };
             }
+            Next::PartyIcons => {
+                party_skull::refresh(stream, authority, session, true).await?;
+                return Ok(None);
+            }
             Next::Serene => {
                 refresh::serene(stream, authority, session).await?;
                 return Ok(None);

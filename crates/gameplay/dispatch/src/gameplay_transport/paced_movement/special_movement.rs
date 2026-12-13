@@ -561,80 +561,86 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    pub(in crate::gameplay_transport) async fn add_snowbunny_progress(
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds the staged movement to its current authority"
+    )]
+    pub(in crate::gameplay_transport) async fn commit_snowbunny_departure(
         &self,
+        pass: crate::durability::IssuedSemanticPass,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         session: GameSessionId,
-        event_id: [u8; 16],
-    ) -> Result<bool, HolderBusy> {
-        use crate::durability::spell_item_transaction as item_tx;
+        actor: ExactActorRef,
+        pin: [u8; 32],
+        departures: &[SnowDeparture],
+        publish: impl FnOnce() + Send,
+    ) {
+        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         use crate::foundation::{CommandId, CommandRef};
-        let pin = {
-            let runtime = self.runtime.lock().await;
-            runtime.content_pin().server_artifact_digest()
-        };
-        let fence = match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(Some(fence)) => fence,
-            CheckoutOutcome::Busy(busy) => return Err(busy),
-            CheckoutOutcome::Acquired(None) => return Ok(false),
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                return Ok(false);
-            }
-        };
-        let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
-            return Ok(false);
-        };
-        let command = CommandRef::new(session, command_id);
-        let character_id = fence.character_id;
-        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
-            CheckoutOutcome::Acquired(pass) => pass,
-            CheckoutOutcome::Busy(busy) => return Err(busy),
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                return Ok(false);
-            }
-        };
-        let mut context = self;
+
+        let mut context = (self, permit, departures, Some(publish));
         let result = pass
-            .run_with_context(&mut context, move |holder, deadline, owner| {
+            .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {
+                    let (owner, permit, departures, publish) = ctx;
                     let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    let current = super::FreshAdmissionStore::from_root(owner.root.clone())
+                        .current_session_in_transaction(&mut tx, session)
+                        .await?;
+                    let fence =
+                        super::super::item_fence_of(current).ok_or(DurabilityError::Unavailable)?;
+                    if fence.runtime_scope != actor.runtime_scope()
+                        || fence.scope_ownership_generation != actor.scope_generation()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let command = CommandRef::new(
+                        session,
+                        CommandId::new(owner.owner_now().get().max(1))
+                            .map_err(|_| DurabilityError::Unavailable)?,
+                    );
                     item_tx::assert_spell_item_authority_in_transaction(
                         &mut tx,
                         permit,
                         owner.root,
                         owner.character,
                         owner.holder,
-                        &fence.item_fence(),
+                        &fence,
                         command,
                         pin,
                     )
                     .await
                     .map_err(super::super::spell_item_durability_error)?;
-                    // The authority read and Snowbunny +1 share this transaction and its only
-                    // commit. Crystal donor: data/scripts/movements/snow.lua:13-20
-                    // (commit 201189f871d23597b82caf88fd611454a2ddefb8).
+                    let (last, prior) = departures
+                        .split_last()
+                        .ok_or(DurabilityError::Unavailable)?;
+                    for departure in prior {
+                        crate::durability::account_achievement::add_snowbunny_progress(
+                            &mut tx,
+                            fence.character_id,
+                            &departure.event(),
+                        )
+                        .await?;
+                    }
                     crate::durability::account_achievement::commit_snowbunny_progress(
                         tx,
-                        character_id,
-                        &event_id,
+                        fence.character_id,
+                        &last.event(),
                         deadline,
                     )
                     .await?;
+                    if let Some(publish) = publish.take() {
+                        publish();
+                    }
                     Ok(())
                 })
             })
             .await;
-        match CheckoutResult::classify(result).checkout_outcome() {
-            CheckoutOutcome::Acquired(()) => Ok(true),
-            CheckoutOutcome::Busy(busy) => Err(busy),
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                Ok(false)
-            }
+        if let Err(error) = result {
+            crate::gameplay_transport::operator_event(match error {
+                DurabilityError::CommitOutcomeUnknown => "snowbunny_departure_commit_unknown",
+                _ => "snowbunny_departure_write_refused",
+            });
         }
     }
 }
@@ -648,6 +654,105 @@ pub(in crate::gameplay_transport) fn snow_at(
             .iter()
             .any(|(_, entry)| snow_transform(entry.appearance_id, true, false).is_some())
     })
+}
+
+/// A footprint changes one concrete placement at a concrete step-out. Position
+/// revisions distinguish successive steps without relying on clock resolution.
+pub(in crate::gameplay_transport) struct SnowDeparture {
+    key: u64,
+    before: EntryFacts,
+    after: u16,
+    placement_revision: u64,
+    event: [u8; 16],
+}
+
+impl SnowDeparture {
+    pub(in crate::gameplay_transport) fn event(&self) -> [u8; 16] {
+        self.event
+    }
+
+    pub(in crate::gameplay_transport) fn publish(&self, map: &BundleMap, now: u64) -> bool {
+        map.facts.object_revision(self.key) == self.placement_revision
+            && map
+                .facts
+                .start_movement_decay(self.key, self.before, self.after, now, SNOW_DECAY_US)
+    }
+}
+
+const SNOW_DECAY_US: u64 = 10_000_000;
+
+fn snow_footprint_event(
+    actor: [u8; 16],
+    session: GameSessionId,
+    origin_revision: u64,
+    key: u64,
+    placement_revision: u64,
+) -> [u8; 16] {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:snow-footprint")
+        .chain_update(actor)
+        .chain_update(session.as_bytes())
+        .chain_update(origin_revision.to_be_bytes())
+        .chain_update(key.to_be_bytes())
+        .chain_update(placement_revision.to_be_bytes())
+        .finalize();
+    let mut event = [0; 16];
+    event.copy_from_slice(&digest[..16]);
+    event
+}
+
+pub(in crate::gameplay_transport) fn snow_departures(
+    map: &BundleMap,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    origin: crate::foundation::MovementPositionSnapshot,
+    now: u64,
+) -> Result<Vec<SnowDeparture>, crate::movement::MovementError> {
+    let Some(tile) = tile_entries(map, origin.position()) else {
+        return Ok(Vec::new());
+    };
+    tile.entries
+        .into_iter()
+        .filter_map(|(key, before)| {
+            let after = snow_transform(before.appearance_id, true, false)?;
+            map.facts.movement_item_facts(after)?;
+            let revision = map.facts.object_revision(key);
+            if now.checked_add(SNOW_DECAY_US).is_none()
+                || !map.facts.quest_callback_capacity(key, revision, 2)
+            {
+                return Some(Err(crate::movement::MovementError::NotQualified));
+            }
+            let event = snow_footprint_event(
+                actor.placement_identity(),
+                session,
+                origin.revision(),
+                key,
+                revision,
+            );
+            Some(Ok(SnowDeparture {
+                key,
+                before,
+                after,
+                placement_revision: revision,
+                event,
+            }))
+        })
+        .collect()
+}
+
+pub(in crate::gameplay_transport) fn publish_snow_departures(
+    states: &ChannelSpellStates,
+    map: &BundleMap,
+    now: u64,
+    departures: &[SnowDeparture],
+) {
+    for departure in departures {
+        if departure.publish(map, now) {
+            states.owner_wake.notify_one();
+        } else {
+            crate::gameplay_transport::operator_event("snowbunny_footprint_projection_refused");
+        }
+    }
 }
 
 fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
@@ -910,15 +1015,14 @@ impl ChannelSpellStates {
             for (key, entry) in &tile.entries {
                 // Crystal snow.lua:3-23. No current actor can enter ghost mode; the
                 // rule keeps that distinct from ordinary invisible player conditions.
-                if let Some(appearance) = snow_transform(entry.appearance_id, true, false)
+                if origin != Some(destination)
+                    && let Some(appearance) = snow_transform(entry.appearance_id, true, false)
                     && map
                         .facts
-                        .start_movement_decay(*key, *entry, appearance, now, 10_000_000)
+                        .start_movement_decay(*key, *entry, appearance, now, SNOW_DECAY_US)
                 {
                     changed = true;
                     self.owner_wake.notify_one();
-                    // TODO(M10-MOVE): fenced, idempotent Snowbunny +1/10000 progress.
-                    // durability/account_achievement.rs:add_progress is transaction-private.
                 }
                 if entry.appearance_id == 26100 {
                     changed |= map.facts.transform_movement_item(*key, 26077);
@@ -1785,6 +1889,21 @@ mod tests {
             .spawn(|| movement_case(26077, 26100, false, true))?
             .join()
             .map_err(|_| "bath tub test thread")?
+    }
+
+    #[test]
+    fn snowbunny_stages_at_most_one_progress_operation_per_footprint() -> Result<(), &'static str> {
+        let mut bytes = [0; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        let session = GameSessionId::decode(&bytes).map_err(|_| "session")?;
+        let actor = [3; 16];
+        let first = snow_footprint_event(actor, session, 1, 2, 0);
+        assert_eq!(first, snow_footprint_event(actor, session, 1, 2, 0));
+        assert_ne!(first, snow_footprint_event(actor, session, 2, 2, 0));
+        assert_ne!(first, snow_footprint_event(actor, session, 1, 3, 0));
+        assert_ne!(first, snow_footprint_event(actor, session, 1, 2, 1));
+        Ok(())
     }
 
     #[test]

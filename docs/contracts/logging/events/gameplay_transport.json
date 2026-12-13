@@ -411,6 +411,17 @@
       "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
+      "event": "hotkey_equip_cooldown_started",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command_id",
+        "cooldown_started_at_us"
+      ],
+      "codes": [],
+      "note": "Successful hotkey equipment commit. Cooldown start is the action gate's monotonic time in microseconds from the Channel owner's clock origin. Command_id is the client command id."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,

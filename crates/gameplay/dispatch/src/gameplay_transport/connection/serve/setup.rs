@@ -16,6 +16,7 @@ pub(super) fn record_unplayable(admitted: AdmittedSession) {
 }
 
 struct LiveSetup {
+    party_icon_updates: Option<tokio::sync::watch::Receiver<()>>,
     integrity: integrity::Integrity,
     initial: snapshot::InitialSnapshot,
     items: snapshot::ItemSnapshot,
@@ -137,6 +138,15 @@ where
 {
     let generation = admitted.continuity.connection_generation;
     let revision = admitted.continuity.spatial_revision;
+    let party_icon_updates = if admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1)
+    {
+        authority.party_icon_updates(*admitted)
+    } else {
+        None
+    };
     // VIS-3: domain 1 goes first; with capability 6 it is composed after the item view below, so
     // that its objects carry their item handles under capability 4.
     let mut payloads = Vec::new();
@@ -343,6 +353,7 @@ where
         admitted.continuity.combat.snapshot_sent(*revision, *state);
     }
     Ok(LiveSetup {
+        party_icon_updates,
         integrity,
         initial,
         items,
@@ -408,6 +419,7 @@ async fn live<A: FreshAdmissionAuthority>(
     setup: LiveSetup,
 ) -> Result<ServeState, ServeEnd> {
     let LiveSetup {
+        party_icon_updates,
         integrity,
         initial,
         items,
@@ -624,6 +636,8 @@ async fn live<A: FreshAdmissionAuthority>(
         achievement_notices,
         party_view,
         party_icons: Vec::new(),
+        party_icon_updates,
+        party_icons_retry_at: None,
         guild_emblems: Vec::new(),
         inventory_capacity: None,
         inventory_capacity_refresh_at: None,

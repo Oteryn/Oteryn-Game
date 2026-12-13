@@ -584,9 +584,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     **hunt_reply = Some((payload, snapshot));
                     return Ok(Ok(None));
                 }
+                let icon_recipients = if matches!(intent, Some(PartyIntent::PassLeadership(_)))
+                    && let Some(receipt) = &receipt
+                    && receipt.disposition == "APPLIED"
+                    && !receipt.replayed
+                    && let Some(party) = view.source.party_id.filter(|id| receipt.party_id == Some(*id))
+                {
+                    **step = "party_icon_recipients";
+                    Some(world_party::ingress::notify_party_icons_in_transaction(&mut tx, &authority, party)
+                        .await.map_err(|_| DurabilityError::Unavailable)?)
+                } else {
+                    None
+                };
                 **step = "transaction_commit";
                 crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                Ok(Ok(Some((receipt, view, refused, shared_hunt))))
+                Ok(Ok(Some((receipt, view, refused, shared_hunt, icon_recipients))))
             })
         }).await;
             if retry_commit && matches!(&outcome, Err(DurabilityError::CommitOutcomeUnknown)) {
@@ -602,7 +614,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 view.hunt_reply = Some(Ok(payload));
                 None
             }
-            Ok(Ok(Some((receipt, source, refused, shared_hunt)))) => {
+            Ok(Ok(Some((receipt, source, refused, shared_hunt, icon_recipients)))) => {
+                if let Some(tokens) = &icon_recipients {
+                    self.states.party_icon_updates.publish(tokens);
+                }
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;
                 }

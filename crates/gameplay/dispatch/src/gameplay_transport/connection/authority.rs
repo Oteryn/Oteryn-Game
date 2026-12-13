@@ -1491,6 +1491,26 @@ pub trait FreshAdmissionAuthority {
         std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 
+    /// Subscribe to committed changes that need an independent party icon refresh.
+    fn party_icon_updates(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> Option<tokio::sync::watch::Receiver<()>> {
+        None
+    }
+
+    fn observe_party_icons_for_push(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        self.observe_party_icons(admitted)
+    }
+
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's
     /// character under capability 509. Unavailable reads produce no update.
     fn observe_guild_emblems(
@@ -1930,6 +1950,15 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
+    }
+
+    /// Read committed movement effects from the current Channel transport.
+    fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
+        self.observe_vitals(actor, admitted.game_session_id)
     }
 
     /// Validates the actor and transport after the refresh has collected its vitals.
