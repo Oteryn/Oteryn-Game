@@ -2,6 +2,19 @@
 
 use super::*;
 
+pub(super) fn record_unplayable(admitted: AdmittedSession) {
+    let entry_refusal = if admitted.first_entry == FirstEntryOutcome::RefusedUnavailable {
+        join_recovery::take_entry_refusal()
+    } else {
+        None
+    };
+    crate::gameplay_transport::record_join_progress_with_cause(
+        "held_unplayable",
+        admitted.first_entry,
+        entry_refusal,
+    );
+}
+
 struct LiveSetup {
     integrity: integrity::Integrity,
     initial: snapshot::InitialSnapshot,

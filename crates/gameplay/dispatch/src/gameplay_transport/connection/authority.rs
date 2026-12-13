@@ -150,6 +150,11 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    /// Durability root required by the production admission owner.
+    fn admission_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
+    }
+
     fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         None
     }

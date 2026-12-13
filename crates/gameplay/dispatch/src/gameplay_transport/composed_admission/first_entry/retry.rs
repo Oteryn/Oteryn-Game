@@ -14,6 +14,16 @@ impl EntryPhase {
         *self.0.lock().unwrap_or_else(|error| error.into_inner()) = (phase, None);
     }
 
+    pub(super) fn refuse(&self, cause: impl std::fmt::Display) -> FirstEntryOutcome {
+        let (phase, _) = *self.0.lock().unwrap_or_else(|error| error.into_inner());
+        connection::join_recovery::retain_entry_refusal(phase, cause);
+        FirstEntryOutcome::RefusedUnavailable
+    }
+
+    pub(super) fn unavailable(&self, cause: impl std::fmt::Display) -> EntryResult {
+        (self.refuse(cause), None, None)
+    }
+
     pub(super) fn set_familiar_login_attempts(&self, attempts: u64) {
         self.0.lock().unwrap_or_else(|error| error.into_inner()).1 = Some(attempts);
     }

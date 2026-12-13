@@ -3,10 +3,11 @@
 //! The control plane records one immutable issuance per Channel scope and monotonic sequence;
 //! the newest row of a scope is its current activation and floor. The node reads only that row.
 
-use crate::durability::db::commit_semantic_read;
-use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::db::{begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction};
+use super::runtime_scope_assignment::{NodeIncarnationProof, RuntimeScopeAssignment};
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelId, WorldId};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use sqlx::Row;
 
 type Result<T> = std::result::Result<T, DurabilityError>;
@@ -78,6 +79,63 @@ impl DurabilityRoot {
                 .await?;
                 commit_semantic_transaction(tx, deadline).await
             }))
+            .await
+    }
+
+    /// Publish the boot-qualified bundle frame for the exact assigned Channel and activation.
+    pub async fn record_activation_bundle(
+        &self,
+        proof: &NodeIncarnationProof,
+        assignment: &RuntimeScopeAssignment,
+        pin: &ChannelContentPin,
+        map_revision: &str,
+    ) -> Result<()> {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = assignment.scope
+        else {
+            return Err(DurabilityError::Unavailable);
+        };
+        if pin.world_id() != world_id {
+            return Err(DurabilityError::Unavailable);
+        }
+        let proof = proof.clone();
+        let generation = assignment.ownership_generation;
+        let revision = assignment.source_revision;
+        let sequence = pin.activation_sequence();
+        let server = pin.server_artifact_digest();
+        let client = pin.client_artifact_digest();
+        let frame = pin.frame_binding_digest();
+        let map_revision = map_revision.to_owned();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let fact = proof.fact();
+                    sqlx::query(
+                        "SELECT game_content_record_activation_bundle(
+                         encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,
+                         $4,$5,$6,$7,$8::text::numeric,$9::text::numeric,
+                         encode($10,'hex')::uuid,$11::text::numeric,$12)",
+                    )
+                    .bind(world_id.as_bytes().as_slice())
+                    .bind(channel_id.as_bytes().as_slice())
+                    .bind(sequence.to_string())
+                    .bind(server.as_slice())
+                    .bind(client.as_slice())
+                    .bind(map_revision)
+                    .bind(frame.as_slice())
+                    .bind(generation.to_string())
+                    .bind(revision.to_string())
+                    .bind(fact.node_id().as_bytes().as_slice())
+                    .bind(fact.registration_revision().to_string())
+                    .bind(proof.sql_possession_secret())
+                    .execute(&mut *tx)
+                    .await?;
+                    commit_semantic_transaction(tx, deadline).await
+                })
+            })
             .await
     }
 

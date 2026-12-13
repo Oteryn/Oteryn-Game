@@ -1428,12 +1428,25 @@ fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase:
 /// Join boundaries are emitted before awaiting their work, so a cancelled join still names
 /// its last phase. The entry outcome is the current one, after all admission participants.
 fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome) {
+    record_join_progress_with_cause(phase, first_entry, None);
+}
+
+fn record_join_progress_with_cause(
+    phase: &str,
+    first_entry: connection::FirstEntryOutcome,
+    refusal: Option<(&str, String)>,
+) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
     let first_entry = format!("{first_entry:?}");
     let mut line = Line::new(Level::Info, "gameplay_transport", "join_progress")
         .field("phase", FieldValue::Token(phase))
         .field("first_entry", FieldValue::Token(&first_entry));
+    if let Some((stage, cause)) = refusal {
+        line = line
+            .field("entry_stage", FieldValue::Token(stage))
+            .field("cause", FieldValue::Owned(cause));
+    }
     if let Some(trace) = trace.as_deref() {
         line = line.trace(trace);
     }
@@ -1959,10 +1972,18 @@ impl<'r> AdmissionRetryBudget<'r> {
                 let earliest = now + HOLDER_RETRY_FLOOR;
                 let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
-                    // A retired holder cannot emit a return notification. Service
-                    // real readiness within this same retry window, then retry on
-                    // its observed return; neither deadline nor refusal changes.
-                    let ready = tokio::time::timeout_at(latest, root.await_ready()).await;
+                    // With no live holder, a cold connection can take longer than
+                    // one backoff. Let it finish within the remaining join budget
+                    // instead of cancelling and restarting it on every retry. It ends one
+                    // backoff before the deadline, so the retry it serves still starts.
+                    let until = if join_budget {
+                        self.deadline
+                            .checked_sub(self.backoff)
+                            .map_or(latest, |end| end.max(latest))
+                    } else {
+                        latest
+                    };
+                    let ready = tokio::time::timeout_at(until, root.await_ready()).await;
                     let retry_at = if matches!(ready, Ok(Ok(()))) {
                         earliest.min(latest)
                     } else {

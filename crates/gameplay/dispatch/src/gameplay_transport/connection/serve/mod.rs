@@ -664,7 +664,7 @@ where
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
-            record_join_progress("held_unplayable", admitted.first_entry);
+            setup::record_unplayable(admitted);
             return if join_deadline.is_some() {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
