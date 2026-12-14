@@ -58,6 +58,17 @@ fn spawn_route(
     )
 }
 
+fn travel_path(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    occupied: &BTreeSet<TilePos>,
+) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(world, from, goal, true, |at| {
+        hunt_landing_available(at, occupied)
+    })
+}
+
 async fn travel(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -65,13 +76,37 @@ async fn travel(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_tiles(client);
-    let path = route_avoiding(world, from, goal, |at| {
-        hunt_landing_available(at, &occupied)
-    })
-    .ok_or_else(|| {
+    let path = travel_path(world, from, goal, &occupied).ok_or_else(|| {
         format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
     })?;
-    walk(client, world, &path).await
+    town_actions::walk_town_actions(client, world, &path).await
+}
+
+#[test]
+fn qualification_e2ef3_can_leave_the_rat_cellar() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            let cellar = TilePos { x: 32369, y: 32212, floor: -8 };
+            let path = travel_path(&world, cellar, |at| at == TOWN, &BTreeSet::new())
+                .ok_or("no served return from the I07 rat cellar")?;
+            assert!(path.iter().any(|action| {
+                matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor)
+            }));
+            let arrival = path.into_iter().try_fold(cellar, |from, action| match action {
+                TownAction::Step(step) => destination(&world, from, step),
+                TownAction::OpenDoor { key, .. } => {
+                    crate::map::view::placement_of(key).map(|(tile, _)| tile)
+                }
+                TownAction::ChangeFloor { landing, .. } => Some(landing),
+            });
+            assert_eq!(arrival, Some(TOWN));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "I07 cellar return check panicked")??;
+    Ok(())
 }
 
 pub(super) fn near_vendor_placement(actor: TilePos, placement: TilePos) -> bool {
