@@ -12,6 +12,7 @@ pub mod arbaziloth;
 pub mod court_warlock;
 pub mod cults;
 pub mod gates;
+pub mod king_zelos;
 mod library_finale;
 mod library_forms;
 mod library_oberon;
