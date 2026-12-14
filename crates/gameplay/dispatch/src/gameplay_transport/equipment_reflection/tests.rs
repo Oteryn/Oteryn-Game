@@ -19,7 +19,11 @@ use oteryn_simulation_determinism::GameplayDecisionRoot;
 const RACE: &str = "fixture:reflection-source";
 const MAXIMUM_HEALTH: i64 = 800;
 
-fn reflected_health_loss(composed: bool, selected: &str, hunting_seconds: u32) -> i64 {
+fn reflection_fixture(
+    composed: bool,
+    selected: &str,
+    hunting_seconds: u32,
+) -> impl FnMut(u64, u64) -> i64 {
     let (mut runtime, player, session) = runtime_with_player(46);
     let character =
         CharacterId::decode(&[1, 0x90, 0, 0, 0, 46, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 46])
@@ -135,74 +139,122 @@ fn reflected_health_loss(composed: bool, selected: &str, hunting_seconds: u32) -
         PreyDefenseMode::ReceivedDamage,
     );
 
-    let now = SemanticTimeMicros::from_micros(1_000_000);
-    let event = "fixture:reflection-prey";
-    if composed {
-        let mut attack = ChannelAttackStates::default();
-        let catalogue = CanonicalCharmCatalogue::embedded().expect("charm catalogue");
-        CharmSourceVitals {
-            states: &mut states,
-            attack: &mut attack,
-            catalogue: &catalogue,
-            root: GameplayDecisionRoot::from_bytes(pin),
-        }
-        .apply_source_incoming_hit(
-            &mut runtime,
-            source,
-            player,
-            session,
-            30,
-            30,
-            None,
-            PlayerHitKind::Physical,
-            event,
-            now,
-            None,
-            Some(SourceHitEquipment {
-                native_bite: false,
-                magnitude: 30,
-                element: Some("physical"),
-                stream: event.as_bytes(),
-            }),
-        )
-        .expect("composed incoming hit committed");
-    } else {
-        assert!(states.reflect_equipment_damage_at_occurrence(
-            &mut runtime,
-            source,
-            player,
-            session,
-            Some("physical"),
-            30,
-            event.as_bytes(),
-            1,
-            now,
-        ));
-    }
-    MAXIMUM_HEALTH
-        - runtime
+    let mut attack = ChannelAttackStates::default();
+    let catalogue = CanonicalCharmCatalogue::embedded().expect("charm catalogue");
+    move |sequence, second| {
+        let before = runtime
             .companion_snapshot(source)
             .expect("live source")
-            .health
+            .health;
+        let now = SemanticTimeMicros::from_micros(second * 1_000_000);
+        let stream = b"fixture:reflection-prey";
+        if composed {
+            CharmSourceVitals {
+                states: &mut states,
+                attack: &mut attack,
+                catalogue: &catalogue,
+                root: GameplayDecisionRoot::from_bytes(pin),
+            }
+            .apply_source_incoming_hit(
+                &mut runtime,
+                source,
+                player,
+                session,
+                30,
+                30,
+                None,
+                PlayerHitKind::Physical,
+                &format!("fixture:reflection-prey:{sequence}"),
+                now,
+                None,
+                Some(SourceHitEquipment {
+                    native_bite: false,
+                    magnitude: 30,
+                    element: Some("physical"),
+                    stream,
+                }),
+            )
+            .expect("composed incoming hit committed");
+        } else {
+            assert!(states.reflect_equipment_damage_at_occurrence(
+                &mut runtime,
+                source,
+                player,
+                session,
+                Some("physical"),
+                30,
+                stream,
+                sequence,
+                now,
+            ));
+        }
+        before
+            - runtime
+                .companion_snapshot(source)
+                .expect("live source")
+                .health
+    }
 }
 
 #[test]
 fn equipment_reflection_damage_prey_applies_after_the_cap() {
     let paths = [false, true];
     assert_eq!(
-        paths.map(|composed| reflected_health_loss(
-            composed,
-            "fixture:other-race",
-            HUNTING_SECONDS
-        )),
+        paths.map(
+            |composed| reflection_fixture(composed, "fixture:other-race", HUNTING_SECONDS)(1, 1)
+        ),
         [8, 8]
     );
     assert_eq!(
-        paths.map(|composed| reflected_health_loss(composed, RACE, 0)),
+        paths.map(|composed| reflection_fixture(composed, RACE, 0)(1, 1)),
         [8, 8]
     );
     assert_eq!(
-        paths.map(|composed| reflected_health_loss(composed, RACE, HUNTING_SECONDS)),
+        paths.map(|composed| reflection_fixture(composed, RACE, HUNTING_SECONDS)(1, 1)),
         [10, 10]
     );
+}
+
+#[test]
+fn reflection_damage_prey_advances_clock_standalone() {
+    let mut reflect = reflection_fixture(false, RACE, 60);
+    assert_eq!(
+        [
+            reflect(1, 1),
+            reflect(2, 31),
+            reflect(3, 61),
+            reflect(4, 62)
+        ],
+        [10, 10, 10, 8]
+    );
+}
+
+#[test]
+fn reflection_damage_prey_advances_clock_composed() {
+    let mut reflect = reflection_fixture(true, RACE, 60);
+    assert_eq!(
+        [
+            reflect(1, 1),
+            reflect(2, 31),
+            reflect(3, 61),
+            reflect(4, 62)
+        ],
+        [10, 10, 10, 8]
+    );
+}
+
+#[test]
+fn reflection_replay_records_dealt_damage_once() {
+    let losses = [false, true].map(|composed| {
+        let mut reflect = reflection_fixture(composed, RACE, 60);
+        // Counting the replay would bridge the 61-second pause from the first hit.
+        [
+            reflect(1, 1),
+            reflect(1, 31),
+            reflect(2, 62),
+            reflect(3, 122),
+            reflect(4, 123),
+        ]
+    });
+    assert_eq!(losses, [[10, 0, 10, 10, 8]; 2]);
 }
