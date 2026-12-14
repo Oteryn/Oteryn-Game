@@ -132,6 +132,7 @@ class IndexedVerdictTests(unittest.TestCase):
             for row, capture in {
                 'C14.client': 'c14-skill-display.bin',
                 'C18a.client': 'c18a-combat.bin',
+                'I13.client': 'i13-before.bin',
                 'M01.client': 'm01-autowalk.bin',
                 'M07.client': 'm07-spatial.bin',
                 'M11a.client': 'm11a-up-spatial.bin',

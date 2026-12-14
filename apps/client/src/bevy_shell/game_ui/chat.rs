@@ -507,12 +507,12 @@ fn project(
                 );
                 commands
                     .entity(button)
-                    .insert(widgets::fixed(Vec2::new(width, widgets::TAB_HEIGHT)));
+                    .try_insert(widgets::fixed(Vec2::new(width, widgets::TAB_HEIGHT)));
                 if selected(tab) {
-                    commands.entity(button).insert(bevy::ui::Checked);
+                    commands.entity(button).try_insert(bevy::ui::Checked);
                 }
                 if unread(tab) {
-                    commands.entity(button).insert(UnreadTab);
+                    commands.entity(button).try_insert(UnreadTab);
                 }
                 commands.entity(parent).add_child(button);
             }
@@ -525,13 +525,13 @@ fn project(
         for (entity, control, was_unread) in &controls {
             if let Action::Tab(tab) = &control.action {
                 if selected(tab) {
-                    commands.entity(entity).insert(bevy::ui::Checked);
+                    commands.entity(entity).try_insert(bevy::ui::Checked);
                 } else {
                     commands.entity(entity).remove::<bevy::ui::Checked>();
                 }
                 match (unread(tab), was_unread) {
                     (true, false) => {
-                        commands.entity(entity).insert(UnreadTab);
+                        commands.entity(entity).try_insert(UnreadTab);
                     }
                     (false, true) => {
                         commands.entity(entity).remove::<UnreadTab>();
@@ -548,7 +548,7 @@ fn project(
         if disabled {
             commands
                 .entity(entity)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
             if focus.get() == Some(entity) {
                 focus.clear();
             }

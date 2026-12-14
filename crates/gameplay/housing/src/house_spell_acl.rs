@@ -99,6 +99,23 @@ mod tests {
     }
 
     #[test]
+    fn house_list_wire_ids_and_name_cutoff() {
+        assert_eq!(list_id(HouseList::Guest), Ok(-1));
+        assert_eq!(list_id(HouseList::Subowner), Ok(-2));
+        for door in [1, 2, u32::MAX] {
+            assert_eq!(list_id(HouseList::Door(door)), Ok(i64::from(door)));
+        }
+        assert!(matches!(
+            parse_list_line(&"a".repeat(100)),
+            Err("invalid native House member name")
+        ));
+        assert!(matches!(
+            parse_list_line(&"a".repeat(101)),
+            Ok(HouseListLine::Ignore)
+        ));
+    }
+
+    #[test]
     fn membership_grants_the_highest_guest_or_subowner_role() {
         for (list, role) in [(-1, HouseAccess::Guest), (-2, HouseAccess::Subowner)] {
             assert_eq!(list_access(list, false, false), HouseAccess::NotInvited);

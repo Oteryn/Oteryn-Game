@@ -58,6 +58,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsConnector, rustls};
 
+#[path = "qualification/fault_proxy.rs"]
+mod fault_proxy;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn authored_trade_catalogue() -> TestResult<serde_json::Value> {

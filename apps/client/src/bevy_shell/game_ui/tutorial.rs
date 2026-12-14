@@ -213,16 +213,18 @@ fn highlight(
         && let Ok(mut entity) = commands.get_entity(entity)
     {
         if let Some(outline) = outline {
-            entity.insert(outline);
+            entity.try_insert(outline);
         } else {
             entity.remove::<Outline>();
         }
     }
     if let Some(entity) = target {
         *previous = Some((entity, outlines.get(entity).ok().cloned()));
-        commands
-            .entity(entity)
-            .insert(Outline::new(px(3.), px(-3.), Color::srgb(1., 0.85, 0.15)));
+        commands.entity(entity).try_insert(Outline::new(
+            px(3.),
+            px(-3.),
+            Color::srgb(1., 0.85, 0.15),
+        ));
     }
 }
 #[cfg(test)]

@@ -416,6 +416,54 @@ fn saved_rune_aliases_refuse_ambiguous_current_catalog() -> Result<(), Box<dyn s
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+fn archive_replacement_fields(
+    replace: impl FnOnce(&mut SettingsState, &std::path::Path) -> std::io::Result<()> + Send + 'static,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::spell::ACTION_BAR_SLOTS;
+    let fields = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> std::io::Result<Vec<String>> {
+            let (link, _, _) = play_channel();
+            let fixture = tempfile::tempdir()?;
+            let mut settings = SettingsState::new(Some(fixture.path().join("options.json")));
+            let mut managed = settings.preferences.clone();
+            for slot in [0, 3, 4, 11, ACTION_BAR_SLOTS - 1] {
+                managed.archive_bindings.slots[slot] = super::archive::ArchiveSlot::Empty;
+            }
+            settings.apply(managed);
+            settings.sync_archive_bindings(&link);
+            replace(&mut settings, fixture.path())?;
+            settings.sync_archive_bindings(&link);
+            Ok(crate::play::mailbox::lock(&link.mailbox).spell_bar.bar.fields())
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    Ok(fields)
+}
+
+#[test]
+fn resetting_archive_bindings_keeps_extended_slots_empty() -> Result<(), Box<dyn std::error::Error>> {
+    let fields = archive_replacement_fields(|settings, _| settings.reset_defaults())?;
+    assert_eq!(fields[11], "");
+    assert_eq!(fields[oteryn_client_runtime::spell::ACTION_BAR_SLOTS - 1], "");
+    assert_eq!(fields[0], "1");
+    assert_eq!(fields[3], "4");
+    Ok(())
+}
+
+#[test]
+fn importing_unmanaged_archive_slot_clears_a_managed_extended_binding()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fields = archive_replacement_fields(|settings, dir| {
+        let import_path = dir.join("import.json");
+        SettingsState::new(None).export_to(&import_path)?;
+        settings.import_from(&import_path)
+    })?;
+    assert_eq!(fields[4], "");
+    assert_eq!(fields[3], "4");
+    Ok(())
+}
+
 #[test]
 fn projected_rune_names_keep_source_professions_through_real_catalog_filter()
 -> Result<(), Box<dyn std::error::Error>> {

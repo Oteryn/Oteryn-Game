@@ -137,7 +137,7 @@ pub(super) fn setup_live_feedback(commands: &mut Commands, skins: &Skins, vitals
                     ..default()
                 },
             ))
-            .insert(TextLayout::default())
+            .try_insert(TextLayout::default())
             .id();
         commands.entity(vitals).add_child(label);
     }

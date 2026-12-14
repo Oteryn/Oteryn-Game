@@ -301,7 +301,10 @@ pub(super) fn encode(
                 ),
             )
         }
-        Dispatch::CarriedBatch(reply) => (CommandStatus::Accepted, reply.encode().to_vec()),
+        Dispatch::CarriedBatch(reply) => (
+            CommandStatus::Accepted,
+            reply.encode().ok_or(ServeEnd::Disconnected)?.to_vec(),
+        ),
         Dispatch::ContainerSort(_) => (CommandStatus::Accepted, vec![1]),
         Dispatch::ContainerPage(page, _) => (CommandStatus::Accepted, page.encode().to_vec()),
         Dispatch::ContainerView(outcome, _) => (
@@ -364,6 +367,7 @@ pub(super) fn encode(
             (*status, payload.clone())
         }
         Dispatch::Reply(status, payload) => (*status, std::mem::take(payload)),
+        Dispatch::TaskBoardDelivery(payload) => (CommandStatus::Accepted, std::mem::take(payload)),
         Dispatch::NpcShop(status, payload, _, _) => (*status, std::mem::take(payload)),
         Dispatch::QuestLog(_) => (CommandStatus::Accepted, Vec::new()),
         Dispatch::Chat(result, _) => {

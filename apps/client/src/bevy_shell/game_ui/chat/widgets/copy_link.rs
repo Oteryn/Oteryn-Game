@@ -108,7 +108,7 @@ fn request(
         .observe(messages::message_dismiss);
     commands
         .entity(menu.entries[0])
-        .insert(Pending {
+        .try_insert(Pending {
             generation: owner.generation(),
             text: event.0.clone(),
         })

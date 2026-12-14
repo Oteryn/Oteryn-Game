@@ -12,7 +12,7 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_gameplay_encounter_rules::boss::reward_chest::{
-    difficulty_allows_reward, reward_expiry,
+    FrozenBossContribution, difficulty_allows_reward, reward_chest_eligibility, reward_expiry,
 };
 use serde_json::json;
 
@@ -151,15 +151,7 @@ impl DurabilityRoot {
             .sort_by_key(|chest| *chest.character_id.as_bytes());
         let Some(expires) = validate_death(&death) else {
             if death.contributors.len() <= BOSS_REWARD_CONTRIBUTORS_MAX {
-                let eligibility =
-                    oteryn_gameplay_encounter_rules::boss::reward_eligibility_for_boss(
-                        &death.boss_key,
-                        &death
-                            .contributors
-                            .iter()
-                            .map(|participant| participant.contribution)
-                            .collect::<Vec<_>>(),
-                    );
+                let eligibility = settlement_eligibility(&death);
                 if death
                     .contributors
                     .iter()
@@ -330,6 +322,18 @@ impl DurabilityRoot {
     }
 }
 
+fn settlement_eligibility(death: &BossRewardDeath) -> Vec<bool> {
+    let census = death
+        .contributors
+        .iter()
+        .map(|participant| FrozenBossContribution {
+            character: *participant.character_id.as_bytes(),
+            contribution: participant.contribution,
+        })
+        .collect::<Vec<_>>();
+    reward_chest_eligibility(&death.boss_key, &census)
+}
+
 fn validate_death(death: &BossRewardDeath) -> Option<i64> {
     use crate::durability::item_mint_audit::check_content_key;
     if death.death == [0; 16]
@@ -352,14 +356,7 @@ fn validate_death(death: &BossRewardDeath) -> Option<i64> {
             return None;
         }
     }
-    let eligibility = oteryn_gameplay_encounter_rules::boss::reward_eligibility_for_boss(
-        &death.boss_key,
-        &death
-            .contributors
-            .iter()
-            .map(|participant| participant.contribution)
-            .collect::<Vec<_>>(),
-    );
+    let eligibility = settlement_eligibility(death);
     let expected: std::collections::BTreeSet<_> = death
         .contributors
         .iter()
