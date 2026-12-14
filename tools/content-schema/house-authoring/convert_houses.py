@@ -37,6 +37,20 @@ BED_ITEMS = ROOT / "samples" / "crystal-bed-item-ids-00ce02a5.json"
 # 15.30; the engine map puts it on East Lane 1a (source id 20801). Any other shared door
 # stops the conversion until it is decided here.
 SHARED_DOOR_OWNERS = {(32391, 31799, 6): 20801}
+# world-house.xml gives these four pairs each other's clientid: the engine map tiles and
+# the entry of the House id on the right stand on the client layout of the house on the
+# left (test_engine_join.py). Its House id and entrance follow the map; the facts
+# comparison stays with the clientid row. Any other crossing fails test_engine_join.py.
+ENGINE_HOUSE_BY_MAP = {
+    20314: 2732,  # Theater Avenue 8a
+    20315: 2764,  # Theater Avenue 8b
+    30502: 2873,  # Lower Barracks 4
+    30504: 2872,  # Lower Barracks 5
+    30510: 2871,  # Lower Barracks 6
+    30512: 2870,  # Lower Barracks 7
+    48003: 3637,  # Quay 1
+    48004: 3636,  # Quay 2
+}
 CRYSTAL_ATTRS = {
     "name",
     "houseid",
@@ -187,6 +201,15 @@ def convert(
         raise ValueError("duplicate engine clientid or unexpected house count")
     if set(engine) != {r["source_id"] for r in staged}:
         raise ValueError("client and engine house id sets differ")
+    by_house_id = {r["house_id"]: r for r in crystal["records"]}
+    for client_id, house_id in ENGINE_HOUSE_BY_MAP.items():
+        partner = by_house_id.get(house_id, {}).get("client_id")
+        if (
+            client_id not in engine
+            or partner in (None, client_id)
+            or ENGINE_HOUSE_BY_MAP.get(partner) != engine[client_id]["house_id"]
+        ):
+            raise ValueError(f"stale ENGINE_HOUSE_BY_MAP entry {client_id}")
     layout_door_houses: dict[tuple, set[int]] = {}
     for record in staged:
         for door in layout_doors(record["layout"], door_items):
@@ -201,6 +224,9 @@ def convert(
     examples: dict[str, list] = {}
     for record in sorted(staged, key=lambda r: r["source_id"]):
         e = engine[record["source_id"]]
+        placed = by_house_id[
+            ENGINE_HOUSE_BY_MAP.get(record["source_id"], e["house_id"])
+        ]
         if towns.setdefault(e["town_id"], record["town"]) != record["town"]:
             raise ValueError(f"engine town {e['town_id']} maps to several client towns")
         name = " ".join(record["name"].split())
@@ -221,7 +247,7 @@ def convert(
                 "family": "Area",
                 "key": f"oteryn:content.area.city.{slug(record['town'])}",
             },
-            "entrance": e["entry"],
+            "entrance": placed["entry"],
             "map_marker": record["entrance"],
             "size_sqm": record["size_sqm"],
             "beds": record["beds"],
@@ -246,7 +272,7 @@ def convert(
                 "engine_house": {
                     "engine": "crystalserver",
                     "revision": CRYSTAL_REVISION,
-                    "house_id": e["house_id"],
+                    "house_id": placed["house_id"],
                 },
             },
         }
@@ -264,15 +290,15 @@ def convert(
                     [record["source_id"], official, observed]
                 )
         if not any(
-            z == e["entry"]["z"]
-            and max(abs(x - e["entry"]["x"]), abs(y - e["entry"]["y"])) == 1
+            z == placed["entry"]["z"]
+            and max(abs(x - placed["entry"]["x"]), abs(y - placed["entry"]["y"])) == 1
             for x, y, z in house["doors"]
         ):
             divergence["entrance_not_next_to_a_door"] += 1
             examples.setdefault("entrance_not_next_to_a_door", []).append(
                 record["source_id"]
             )
-        ex, ey, ez = (e["entry"][a] for a in "xyz")
+        ex, ey, ez = (placed["entry"][a] for a in "xyz")
         if not any(
             z == ez and max(abs(x - ex), abs(y - ey)) == 1 for x, y, z in house["tiles"]
         ):
