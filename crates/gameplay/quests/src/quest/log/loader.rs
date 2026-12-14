@@ -269,9 +269,6 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = quarry_survey_journal(lowered) {
         entries.push(journal);
     }
-    if let Some(journal) = cook_quest_journal(lowered) {
-        entries.push(journal);
-    }
     if let Some(journal) = pirate_torch_journal(lowered) {
         entries.push(journal);
     }
@@ -1567,69 +1564,6 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                     .map(|(stage, text)| (stage, JournalText::Text(text.into())))
                     .collect(),
                 ),
-            },
-        ],
-    })
-}
-
-fn cook_quest_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    const QUEST: &str = "oteryn:quest.authored.20_years_a_cook_quest";
-    const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
-    const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
-    const BULLWRECK: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey";
-    for key in [STORY, ESSENCES, BULLWRECK] {
-        lowered
-            .catalogue()
-            .track(key)
-            .filter(|track| track.quest == QUEST)?;
-    }
-    Some(QuestLogQuest {
-        key: QUEST.into(),
-        title: "20 Years a Cook Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((STORY.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![
-            QuestLogMission {
-                name: "The Draccoon’s assignment".into(),
-                track: STORY.into(),
-                start_value: 1,
-                end_value: 7,
-                journal: QuestJournal::PerStage(
-                    [
-                        (1, "Enter the Draccoon’s hideout through the ominous trashcan in Venore."),
-                        (2, "Find what remains of Ratha in his Kazordoon chamber."),
-                        (3, "Tell the Draccoon what happened to Ratha."),
-                        (4, "Use the harp and fill the spirit container. Store three spirit essences."),
-                        (5, "Lead Fryclops to the catapult basket and cut the rope with his axe."),
-                        (6, "Redirect the Bulltaur invasion with the Teleport Controller and report to the Draccoon."),
-                        (7, "You are the Draccoon’s herald. You can enter the Bulltaur Lair and Nimmersatt’s Breeding Ground."),
-                    ]
-                    .into_iter()
-                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                    .collect(),
-                ),
-            },
-            QuestLogMission {
-                name: "Spirit essences recovered".into(),
-                track: ESSENCES.into(),
-                start_value: 0,
-                end_value: 3,
-                journal: QuestJournal::Fixed(JournalText::Template(vec![
-                    JournalPiece::Track(ESSENCES.into()),
-                    JournalPiece::Text("/3 spirit essences stored.".into()),
-                ])),
-            },
-            QuestLogMission {
-                name: "Bullwreck".into(),
-                track: BULLWRECK.into(),
-                start_value: 1,
-                end_value: 1,
-                journal: QuestJournal::Fixed(JournalText::Text(
-                    "You redirected the Bulltaur invasion to the bonelord necropolis. Report to the Draccoon."
-                        .into(),
-                )),
             },
         ],
     })

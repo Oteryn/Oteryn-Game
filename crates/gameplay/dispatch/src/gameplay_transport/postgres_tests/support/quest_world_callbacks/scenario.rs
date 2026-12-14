@@ -132,7 +132,6 @@ fn scenario_case(
     let full_bewitched = name == super::super::qready1_world_clocks_fixtures::COMPLETE_BEWITCHED;
     let annual_vintage = name == super::super::annual_vintage_journey_fixtures::NAME;
     let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
-    let cook_journey = name == super::super::cook_journey_fixtures::NAME;
     let recifar = name == super::super::recifar_fixtures::NAME;
     let maior = name == super::super::maior_native_fixtures::NAME;
     let light = name == super::super::thalassara_light_fixtures::NAME;
@@ -308,7 +307,6 @@ fn scenario_case(
         || m03_use
         || qd_world
         || engenc_asura
-        || cook_journey
         || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
         || full_bewitched
         || annual_vintage
@@ -483,8 +481,6 @@ fn scenario_case(
         super::super::shards_research_fixtures::TARUN_APPROACH
     } else if shards_research {
         super::super::shards_research_fixtures::START
-    } else if cook_journey {
-        super::super::cook_journey_fixtures::START
     } else if annual_vintage {
         super::super::annual_vintage_journey_fixtures::START
     } else if pirate_torch {
@@ -749,7 +745,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight {
+    } else if annual_vintage || full_bewitched || pirate_torch || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1651,10 +1647,6 @@ fn scenario_case(
                 start,
                 full_shards,
             )?
-        } else if cook_journey {
-            super::super::cook_journey_fixtures::world(
-                generation.native_gameplay().ok_or("native Cook quest")?,
-            )?
         } else if annual_vintage {
             super::super::annual_vintage_journey_fixtures::world(
                 generation.native_gameplay().ok_or("native winterberry cellar")?,
@@ -2409,7 +2401,6 @@ fn scenario_case(
                 || full_bewitched
                 || annual_vintage
                 || pirate_torch
-                || cook_journey
                 || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
                 || callback.effects.encounter.is_some()
             {
@@ -2431,7 +2422,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if foolish_basket || barbarian || koshei || cook_journey || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
+        let premium = if foolish_basket || barbarian || koshei || recifar || shards_research || light || phosphorus_fight || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2606,7 +2597,6 @@ fn scenario_case(
             || full_bewitched
             || annual_vintage
             || pirate_torch
-            || cook_journey
             || shards_research || recifar || mimar || maior || light || phosphorus_field || phosphorus_fight
         {
             let journal =
@@ -3110,18 +3100,6 @@ fn scenario_case(
             pin_scenario_future!(super::super::shards_research_fixtures::exercise(
                 &mut owner, &mut admitted, &h, initial_level.unwrap_or(250), full_shards,
             )).await?;
-        } else if cook_journey {
-            owner.admit_premium(id(40), admitted.game_session_id);
-            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-            if variant == super::super::cook_journey_fixtures::BULLWRECK_VARIANT {
-                pin_scenario_future!(super::super::cook_journey_fixtures::exercise_bullwreck(
-                    &mut owner, &mut admitted, &h,
-                )).await?;
-            } else {
-                pin_scenario_future!(super::super::cook_journey_fixtures::exercise(
-                    &mut owner, &mut admitted, &h,
-                )).await?;
-            }
         } else if annual_vintage {
             pin_scenario_future!(super::super::annual_vintage_journey_fixtures::exercise(
                 &mut owner,
