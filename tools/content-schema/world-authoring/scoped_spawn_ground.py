@@ -236,6 +236,15 @@ def overlay_outputs(outputs, root=ROOT, *, declared=None):
                 counts["families"][family]["occurrences"] -= count
         summary["bytes_on_disk"] += bytes_delta
         outputs[path] = canonical(summary)
+    elif bytes_delta:
+        # The standalone step re-encodes regions after the base conversion, so it
+        # keeps the capture's byte accounting in step; palette counts are unchanged.
+        from convert_world_base import SUMMARY
+
+        path = SUMMARY.relative_to(ROOT).as_posix()
+        summary = json.loads(read(path))
+        summary["bytes_on_disk"] += bytes_delta
+        outputs[path] = canonical(summary)
 
 
 def main():
