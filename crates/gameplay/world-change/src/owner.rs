@@ -1,4 +1,6 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
+pub mod civic;
+
 use crate::daily::DailyWorldChanges;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.

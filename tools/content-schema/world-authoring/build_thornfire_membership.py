@@ -3,6 +3,7 @@
 Pass the result of git show 982d52b008952b496995aa6e80d80a5e199436cc:content/encounters/world-changes/variants.json.
 This imports the event membership only. The existing Oteryn terrain owns the tile geometry.
 """
+
 import argparse
 import hashlib
 import json
@@ -54,7 +55,9 @@ def main():
     catalogue = PATH / "owner-catalogue.json"
     text = catalogue.read_text()
     data = json.loads(text)
-    index = next(i for i, entry in enumerate(data["entries"]) if entry["key"] == "thornfire")
+    index = next(
+        i for i, entry in enumerate(data["entries"]) if entry["key"] == "thornfire"
+    )
     entry = data["entries"][index]
     start = text.index('    {\n      "key": "thornfire",')
     end = text.index("\n    },", start) + len("\n    }")
@@ -66,9 +69,11 @@ def main():
     )
     entry.pop("missing_facts", None)
     entry["binding"] = {"native_callbacks": "crates/gameplay/world-change/src/phase.rs"}
-    catalogue.write_text(text[:start] + "\n".join(
-        "    " + line for line in json.dumps(entry, indent=2).splitlines()
-    ) + text[end:])
+    catalogue.write_text(
+        text[:start]
+        + "\n".join("    " + line for line in json.dumps(entry, indent=2).splitlines())
+        + text[end:]
+    )
 
 
 if __name__ == "__main__":

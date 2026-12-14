@@ -194,7 +194,7 @@ mod tests {
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach, plus the four
         // Podzilla room actions, the four Sea Serpent and sixteen Spirithunters callbacks.
-        assert_eq!(base.len(), 1_957);
+        assert_eq!(base.len(), 2_008);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -207,7 +207,7 @@ mod tests {
         // and the eleven Podzilla journey callbacks.
         assert_eq!(bindings.world_callbacks().count(), 148);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 2_105);
+        assert_eq!(callbacks.len(), 2_156);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

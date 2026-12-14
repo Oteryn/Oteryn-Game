@@ -121,6 +121,7 @@ fn scenario_case(
     } else {
         name
     };
+    let foolish_basket = name == super::super::what_a_foolish_quest_fixtures::BASKET;
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
     let classic_ice = classic_access.is_some_and(|access| {
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
@@ -149,6 +150,8 @@ fn scenario_case(
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
+    use super::super::gravedigger_amphora_fixtures as drefia;
+    let gravedigger = name == drefia::NAME;
     let qm47 = name == "barbarian-test-mead-native";
     let sea_serpent_telescope = name == "sea-serpent-telescope";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
@@ -272,6 +275,7 @@ fn scenario_case(
         || m49
         || qm03
         || qm47
+        || gravedigger
         || qm50
         || m44
         || m07_too_hot
@@ -466,7 +470,7 @@ fn scenario_case(
         Position { x, y, floor }
     } else if m49 {
         super::super::m49_elemental_arrival_fixtures::start(name)?
-    } else if qm03 || qm47 || m44_children || sea_serpent_telescope {
+    } else if qm03 || qm47 || gravedigger || m44_children || sea_serpent_telescope {
         Position {
             x: trigger.x + 1,
             ..trigger
@@ -1240,6 +1244,9 @@ fn scenario_case(
             )],
             &[],
         )?
+    } else if foolish_basket {
+        let source = callback.selector.native.as_ref().ok_or("basket placement")?;
+        world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         world_ordinal(&callback, trigger, 7892, 1)?
     } else if name == "questpc7-outfits-formal" {
@@ -1266,6 +1273,7 @@ fn scenario_case(
     };
     run(async |admin| {
         let h = if blood_brothers
+            || (foolish_basket && variant == "bozo")
             || twenty_miles
             || lantern_standard
             || shared_rewards
@@ -1597,6 +1605,8 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("M03 native policies")?,
             )?
+        } else if gravedigger {
+            drefia::world(generation.native_gameplay().ok_or("Drefia policies")?, &callback)?
         } else if sea_serpent_telescope {
             use crate::map::overlay::TilePos;
             let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
@@ -2253,7 +2263,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || name.starts_with("authored-")
+        let premium = if foolish_basket || koshei || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -2343,6 +2353,7 @@ fn scenario_case(
             || name == "questpc7-hoist-story"
             || (name.starts_with("questpc7-eligibility-") && !name.ends_with("no-premium"))
             || name.starts_with("questpc7-outfits-")
+            || name.starts_with("qengine-rewards-civic-rathleton-")
             || name.starts_with("qengine-rewards-qb-")
             || name == "questpc7-friends-draconian-other-services"
             || name.starts_with("qengine-rewards-l1-warmaster")
@@ -2816,6 +2827,8 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if gravedigger {
+            Box::pin(drefia::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if matches!(name, "sea-serpent-dive-north" | "sea-serpent-telescope") {
             Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
@@ -3718,6 +3731,10 @@ fn scenario_case(
                 name,
             )
             .await?;
+        } else if foolish_basket && variant == "bozo" {
+            super::super::what_a_foolish_quest_fixtures::exercise_bozo(&mut owner, &mut admitted, &h).await?;
+        } else if foolish_basket {
+            super::super::what_a_foolish_quest_fixtures::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,

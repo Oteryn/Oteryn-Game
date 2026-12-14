@@ -3771,10 +3771,11 @@ mod tests {
             .collect();
         assert_eq!(admitted.len(), 1_196);
         // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP,
-        // and the q115 Thornfire owner publishes its two pond tools (i12722, i12819).
+        // the q115 Thornfire owner publishes its two pond tools (i12722, i12819), and
+        // What a Foolish Quest admits three more: i118, i119 and i130.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2
+            10_818 + admitted.len() + 9 + 2 + 3
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
