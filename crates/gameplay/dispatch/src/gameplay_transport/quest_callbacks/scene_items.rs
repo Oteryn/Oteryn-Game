@@ -417,6 +417,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &destination,
                     )
                     .map_err(|_| refusal)?;
+                    if prepared.historical_fixture {
+                        return Err(refusal);
+                    }
                     let mint = self
                         .root
                         .freeze_map_item_mint(

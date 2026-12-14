@@ -55,6 +55,43 @@ pub(super) async fn restore_spike_visits(
 }
 
 impl DurabilityRoot {
+    /// A memorial reads durable quest completions in its own world.
+    pub async fn quest_memorial_names(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        quest: String,
+    ) -> std::result::Result<Vec<String>, DurabilityError> {
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    crate::durability::db::lock_admission_relations(&mut tx).await?;
+                    if super::super::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    ).await?.is_err() {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let world = fence.runtime_scope.world_id();
+                    let names = sqlx::query_scalar(
+                        "SELECT c.name FROM game_character_quest_states q
+                         JOIN game_character_roots c USING (character_id)
+                         WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
+                           AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
+                         ORDER BY q.character_id LIMIT 21",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(quest)
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(names)
+                })
+            })
+            .await
+    }
+
     /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
     pub async fn quest_clock_seconds(&self) -> std::result::Result<i64, DurabilityError> {
         #[cfg(any(test, feature = "test-support"))]

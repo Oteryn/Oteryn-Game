@@ -4,7 +4,7 @@ use super::TestResult;
 
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[test]
-fn questpc7_heart_whole_native_breaches_and_rewards() -> TestResult {
+fn questpc7_heart_linked_waves_whole_native_breaches_and_rewards() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

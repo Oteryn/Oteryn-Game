@@ -89,8 +89,10 @@ async fn mint(
         .chain_update(world_id.as_bytes())
         .finalize()
         .into();
+    let tuple = tx.tuple();
     RewardClaimInboxMintCandidate::mint_atomic_in_transaction(
         tx,
+        tuple,
         fence,
         RewardClaimInboxPlan {
             command,

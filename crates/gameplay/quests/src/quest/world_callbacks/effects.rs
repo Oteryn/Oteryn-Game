@@ -413,6 +413,9 @@ pub struct CallbackEffects {
     /// One cue at a committed landing, or at the restored STEP origin on refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleport_effect: Option<u16>,
+    /// Emit the same cue at the player's departure tile after relocation commits.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub teleport_departure_effect: bool,
     /// Override the visual cue at the restored origin of a refused StepIn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_teleport_effect: Option<u16>,
@@ -732,6 +735,9 @@ pub struct EncounterCreatureMorph {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    /// Immediate solo admission uses the normal encounter commit and this exit deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eject_to: Option<Position>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_offerings: Option<SharedOfferings>,
 }
@@ -930,6 +936,11 @@ pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
 
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
+    if effects.teleport_departure_effect
+        && (effects.teleport_effect.is_none() || callback.teleport.is_none())
+    {
+        return false;
+    }
     if effects.paired_transform.is_some_and(|pair| {
         callback.trigger != Trigger::Use
             || callback.lever.is_none()
@@ -1716,7 +1727,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || (callback.trigger == Trigger::Use
                     && callback.selector.native.is_some()
                     && matches!(encounter.phase, Some(EncounterPhase::WaveSequence(_)))))
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || super::personal_trial::solo_room(callback))
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
@@ -1855,8 +1866,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !callback.starts_merchant_wave()
                 && !shared_offering)
             || if let Some(timing) = encounter.timing {
-                !encounter.players.is_empty()
-                    || !callback.offerings.is_empty()
+                (if let Some(exit) = timing.eject_to {
+                    !super::personal_trial::solo_room(callback)
+                        || timing.spawn_after_ms != 0
+                        || !pos(exit)
+                        || in_room(exit)
+                } else {
+                    !encounter.players.is_empty() || !(1..=60_000).contains(&timing.spawn_after_ms)
+                }) || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
                         && super::spike_mound::chances(callback).is_none()
@@ -1867,7 +1884,6 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || callback.item_reward().is_some()
                     || effects.outfit_reward.is_some()
                     || effects.mount_reward.is_some()
-                    || !(1..=60_000).contains(&timing.spawn_after_ms)
                     || timing.reset_after_ms <= timing.spawn_after_ms
                     || timing.reset_after_ms > 3_600_000
                     || (u64::from(encounter.room_max.x.saturating_sub(encounter.room_min.x)) + 1)

@@ -33,7 +33,9 @@ mod door_displacement;
 mod house;
 pub use door_displacement::{prepare_quest_door_displacement, prepare_quest_door_opening};
 mod source_scene;
-pub use source_scene::{SceneEvacuation, SourceSceneRelocation, prepare_source_scene};
+pub use source_scene::{
+    SceneEvacuation, SceneOccupants, SourceSceneRelocation, prepare_source_scene,
+};
 mod platform;
 mod quest_callback;
 mod quest_callback_scene;
@@ -61,7 +63,9 @@ pub use rope::{
     LadderTarget, is_bundle_rope_spot, is_rope_spot_item, prepare_bundle_ladder,
     prepare_bundle_rope,
 };
-pub use scripted_teleport::prepare_scripted_quest_teleport_facing;
+pub use scripted_teleport::{
+    QuestTeleportPolicy, prepare_quest_teleport_with_policy, prepare_scripted_quest_teleport_facing,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use {
     crate::foundation::{

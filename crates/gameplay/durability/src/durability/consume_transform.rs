@@ -33,6 +33,7 @@ pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
+pub(in crate::durability) use house::{completion_kit, transform_allowed};
 pub(super) use house::native_rotation_key;
 pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext};
 

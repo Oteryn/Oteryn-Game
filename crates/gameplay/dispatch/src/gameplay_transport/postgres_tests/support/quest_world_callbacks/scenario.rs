@@ -733,7 +733,11 @@ fn scenario_case(
     } else if name == "qengine-rewards-heart-story" {
         callback("questpc7-heart-entry")?
     } else if name == "qengine-rewards-grimvale-story" {
-        callback("questpc7-grimvale-entry")?
+        if variant == "ancient-feud" {
+            super::super::questpc7_grimvale_story_fixtures::ancient_feud_entry()?
+        } else {
+            callback("questpc7-grimvale-entry")?
+        }
     } else if hot_cuisine_books {
         callback("hot-cuisine-cookbook-1")?
     } else if name == "questpc7-grave" {
@@ -2038,6 +2042,9 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
+                callback.effects.encounter.as_ref().map(|room| room.minimum_level)
+            }
             demon_oak::NAME => Some(120),
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
@@ -2318,7 +2325,7 @@ fn scenario_case(
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {
                 // Two players, Iriana, Jimmy and the three assassins.
                 7
-            } else if name == "authored-torch" {
+            } else if matches!(name, "authored-life-ring-bridge" | "authored-torch") {
                 3
             } else if name.starts_with("qengine-rewards-l2-djinn-") {
                 18
@@ -3796,8 +3803,17 @@ fn scenario_case(
             super::super::questpc7_heart_story_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "qengine-rewards-grimvale-story" {
-            super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+            if variant == "ancient-feud" {
+                super::super::questpc7_grimvale_story_fixtures::exercise_ancient_feud(
+                    &mut owner,
+                    &mut admitted,
+                    &callback,
+                )
                 .await?;
+            } else {
+                super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+                    .await?;
+            }
         } else if name == "qengine-rewards-grimvale-contacts" {
             super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h)
                 .await?;
@@ -3964,12 +3980,19 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "questpc7-golden" {
-            if variant == "legacy" {
+            let commissioner = match variant {
+                "legacy" => Some("oteryn:npc.king_tibianus"),
+                "queen" => Some("oteryn:npc.queen_eloise"),
+                "emperor" => Some("oteryn:npc.emperor_kruzak"),
+                _ => None,
+            };
+            if let Some(npc) = commissioner {
                 super::super::questpc7_golden_fixtures::legacy(
                     &mut owner,
                     &mut admitted,
                     &h,
                     &authority,
+                    npc,
                 )
                 .await?;
             } else {

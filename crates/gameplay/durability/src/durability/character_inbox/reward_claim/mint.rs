@@ -8,7 +8,7 @@ use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::item_mint::{TypedDefinitionRef, uuid_text};
 use crate::durability::item_mint_audit::{
     self as common, AuditError, OneItemStateV1, OneItemTypedDefinitionRevisionV1,
-    RL08_RETRY_WORK_UNITS_MAX,
+    RL08_RETRY_WORK_UNITS_MAX, SelectedType2Tuple,
 };
 use crate::durability::item_transfer::{
     ItemDefinitionFacts, ItemStackClass, stack_maximum, validate_facts,
@@ -527,8 +527,10 @@ async fn mint_inbox(
     if context.plan != frozen.plan {
         return Err(RewardClaimInboxError::ConflictingDelivery);
     }
+    let tuple = context.transaction.tuple();
     let positions = mint_frozen_in_transaction(
         &mut context.transaction,
+        tuple,
         frozen,
         context.connection_generation,
         context.character_lease_generation,
@@ -544,7 +546,8 @@ impl RewardClaimInboxMintCandidate {
     /// audit in one already fenced transaction. A definite rollback retains none
     /// of them; the source's immutable receipt resolves an unknown commit.
     pub(crate) async fn mint_atomic_in_transaction(
-        tx: &mut Type2Transaction<'_>,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tuple: SelectedType2Tuple,
         fence: CurrentCharacterItemFence,
         source_plan: RewardClaimInboxPlan,
         request: RewardClaimInboxMintRequest,
@@ -590,7 +593,7 @@ impl RewardClaimInboxMintCandidate {
         .bind(binding.as_slice())
         .bind(item_ids)
         .bind(spec)
-        .fetch_one(&mut ***tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(mint_sql_error)?;
         let event_id = uuid_text(row.try_get("event_id")?)?;
@@ -610,7 +613,7 @@ impl RewardClaimInboxMintCandidate {
         .bind(plan.command.command_id().get().to_string())
         .bind(plan.transaction_id.as_slice())
         .bind(binding.as_slice())
-        .fetch_optional(&mut ***tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(mint_sql_error)?;
         if !charged.is_some_and(|used| (1..=i16::from(RL08_RETRY_WORK_UNITS_MAX)).contains(&used)) {
@@ -618,6 +621,7 @@ impl RewardClaimInboxMintCandidate {
         }
         mint_frozen_in_transaction(
             tx,
+            tuple,
             &FrozenInboxMint {
                 plan,
                 request,
@@ -648,8 +652,10 @@ impl RewardClaimInboxMintCandidate {
         {
             return Err(RewardClaimInboxError::AuthorityRejected);
         }
+        let tuple = tx.tuple();
         mint_frozen_in_transaction(
             tx,
+            tuple,
             &self.frozen,
             fence.connection_generation.get(),
             fence.character_lease_generation,
@@ -664,7 +670,8 @@ impl RewardClaimInboxMintCandidate {
 }
 
 async fn mint_frozen_in_transaction(
-    tx: &mut Type2Transaction<'_>,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tuple: SelectedType2Tuple,
     frozen: &FrozenInboxMint,
     connection_generation: u64,
     character_lease_generation: u64,
@@ -682,7 +689,7 @@ async fn mint_frozen_in_transaction(
     .bind(plan.command.command_id().get().to_string())
     .bind(plan.transaction_id.as_slice())
     .bind(binding.as_slice())
-    .execute(&mut ***tx)
+    .execute(&mut **tx)
     .await
     .map_err(mint_sql_error)?;
     let mut outputs = Vec::with_capacity(plan.item_instance_ids.len());
@@ -733,7 +740,6 @@ async fn mint_frozen_in_transaction(
             house_authority_kind: house_authority.map(|scope| u32::from(scope.kind)),
         }),
     };
-    let tuple = tx.tuple();
     let envelope = audit::encode_reward_claim_mint_event(
         RewardClaimMintEventIdentity {
             event_id: frozen.event_id,
@@ -758,7 +764,7 @@ async fn mint_frozen_in_transaction(
     .bind(connection_generation.to_string())
     .bind(character_lease_generation.to_string())
     .bind(envelope_hash.as_slice())
-    .execute(&mut ***tx)
+    .execute(&mut **tx)
     .await
     .map_err(mint_sql_error)?;
     if let Some(scope) = house_authority {
@@ -767,7 +773,7 @@ async fn mint_frozen_in_transaction(
              VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4::text::numeric,$5)",
         ).bind(plan.transaction_id.as_slice()).bind(plan.world_id.as_bytes().as_slice())
          .bind(&scope.house).bind(scope.generation.to_string()).bind(i16::from(scope.kind))
-         .execute(&mut ***tx).await.map_err(mint_sql_error)?;
+         .execute(&mut **tx).await.map_err(mint_sql_error)?;
     }
     sqlx::query(
         "INSERT INTO game_item_audit_outbox(event_id,transaction_id,transaction_ordinal,\
@@ -784,7 +790,7 @@ async fn mint_frozen_in_transaction(
     .bind(frozen.occurred_at)
     .bind(common::AUDIT_RETENTION_P90D_MS)
     .bind(envelope)
-    .execute(&mut ***tx)
+    .execute(&mut **tx)
     .await?;
     Ok(positions)
 }

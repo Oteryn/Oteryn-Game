@@ -32,6 +32,22 @@ pub struct SceneGroundMove {
 pub struct SceneRelocation {
     pub from: Vec<Position>,
     pub to: Position,
+    #[serde(default, skip_serializing_if = "SceneRelocationOccupants::is_all")]
+    pub occupants: SceneRelocationOccupants,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneRelocationOccupants {
+    #[default]
+    All,
+    Top,
+}
+
+impl SceneRelocationOccupants {
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

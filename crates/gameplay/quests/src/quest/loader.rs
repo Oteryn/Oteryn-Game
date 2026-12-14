@@ -375,6 +375,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_golden_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::last_creep_native::retain_predecessor(&mut lowered.catalogue)
@@ -1373,6 +1375,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"),
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/n4-yalahar-mechanisms.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
             include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),

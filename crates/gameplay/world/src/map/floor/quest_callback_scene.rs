@@ -26,7 +26,7 @@ pub fn prepare_scene_relocations<'a>(
                 from,
                 players_to: change.destination,
                 creatures_to: change.destination,
-                all: true,
+                occupants: SceneOccupants::All,
             });
         }
     }

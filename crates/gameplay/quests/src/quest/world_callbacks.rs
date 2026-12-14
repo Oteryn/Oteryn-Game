@@ -127,7 +127,9 @@ pub use ground_stack::{
 };
 
 mod scene;
-pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
+pub use scene::{
+    SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation, SceneRelocationOccupants,
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -912,7 +914,7 @@ impl Callback {
             && self.has_personal_state()
             && self.actor_kind == ActorKind::Player
             && self.trigger == Trigger::StepIn
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || personal_trial::solo_room(self))
             && self.selector.position == Some(member.from))
         .then_some(member.from)
     }
@@ -983,6 +985,9 @@ fn load_callback_documents(
     counterpart_entries: &[(&str, &str)],
 ) -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/n4-yalahar-mechanisms.json"
+    ))?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
     )?);

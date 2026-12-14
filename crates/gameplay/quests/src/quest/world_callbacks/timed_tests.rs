@@ -70,3 +70,73 @@ fn timed_authoring_refuses_unbounded_delays_and_mixed_party_authority() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn timed_solo_room_requires_bound_step_cooldown_and_external_exit() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let quest = "oteryn:quest.grimvale_quest";
+    let previous = crate::quest::published_quest_pins::GRIMVALE_PRE_ANCIENT_FEUD;
+    assert_eq!(
+        crate::quest::npc_rules::legacy_defaults(catalogue, quest, &previous),
+        Some(&Default::default()),
+    );
+    let rooms: Vec<_> = load()?
+        .into_iter()
+        .filter(|c| c.key.contains("grimvale-ancient-feud-enter-"))
+        .collect();
+    assert_eq!(rooms.len(), 4);
+    let mut clocks = BTreeSet::new();
+    for room in rooms {
+        let transition = primary_transition(&room)?;
+        crate::quest::admission_binding::validate(&transition, true)?;
+        assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
+        assert!(transition.effects.iter().any(|effect| matches!(
+            effect.effect,
+            crate::quest::QuestEffectKind::SetNowWithBinding { .. }
+        )));
+        let clock = room.operations().next().ok_or("missing cooldown")?;
+        assert!(clocks.insert(clock.track.clone()));
+        let crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast { seconds } = clock.from
+        else {
+            return Err("missing elapsed cooldown predicate".into());
+        };
+        let now = 1_000_000;
+        let initial = std::collections::BTreeMap::new();
+        assert_eq!(
+            catalogue
+                .evaluate(&transition, &initial, now)
+                .map_err(|e| format!("{e:?}"))?[0]
+                .after,
+            now,
+        );
+        let stored = std::collections::BTreeMap::from([(clock.track.clone(), now)]);
+        assert_eq!(
+            catalogue.evaluate(&transition, &stored, now + i64::from(seconds) - 1),
+            Err(crate::quest::QuestRefusal::StageMismatch),
+        );
+        assert!(
+            catalogue
+                .evaluate(&transition, &stored, now + i64::from(seconds))
+                .is_ok()
+        );
+
+        let callback = serde_json::to_value(&room).map_err(|e| e.to_string())?;
+        author(callback.clone())?;
+        for field in ["trigger", "state_operations", "selector", "exit"] {
+            let mut invalid = callback.clone();
+            match field {
+                "trigger" => invalid["trigger"] = serde_json::json!("use"),
+                "state_operations" => invalid["state_operations"] = serde_json::json!([]),
+                "selector" => invalid["selector"]["position"]["x"] = serde_json::json!(1),
+                _ => {
+                    invalid["effects"]["encounter"]["timing"]["eject_to"] =
+                        invalid["effects"]["encounter"]["players"][0]["to"].clone();
+                }
+            }
+            assert!(author(invalid).is_err(), "{field}");
+        }
+    }
+    Ok(())
+}

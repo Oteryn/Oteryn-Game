@@ -9,6 +9,7 @@ use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, EncounterSpawnReservation, ReservedQuestEncounter,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
@@ -672,6 +673,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
+        let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());
         if staged_source_boss.is_some()
             && (encounter.timing.is_some()
                 || (encounter.phase.is_none()
@@ -683,7 +685,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !callback.requires_world_admission {
                 return UseDisposition::Rejected;
             }
-            if encounter.timing.is_some() {
+            if encounter.timing.is_some() && solo_timer.is_none() {
                 // A timed personal trial schedules only after its durable receipt.
                 // Preflight checks the same guards without reserving a timer.
                 let ready = oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(
@@ -710,7 +712,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.has_personal_state() && !preflight && reservation.is_none() {
             return UseDisposition::Rejected;
         }
-        if encounter.timing.is_some() {
+        if encounter.timing.is_some() && solo_timer.is_none() {
             return self.schedule_timed_quest_encounter(
                 runtime,
                 states,
@@ -774,6 +776,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             visits
                 .live
                 .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+        }
+        if solo_timer.is_some()
+            && self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_none_or(|native| native.install_companion_policies(runtime).is_err())
+        {
+            return UseDisposition::Rejected;
         }
         let Ok(mut census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
@@ -996,6 +1006,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             monsters.push((creature, policy.maximum_health, at));
         }
+        let mut solo_deadline = if let Some(timing) = solo_timer {
+            let Some(exit) = timing.eject_to else {
+                return UseDisposition::Rejected;
+            };
+            let exit = local(exit);
+            if self.movement_cells.index().lookup(
+                self.movement_cells.scope(),
+                LogicalCell {
+                    x: exit.x,
+                    y: exit.y,
+                    z: i32::from(exit.floor),
+                },
+            ) != Ok(CollisionClass::Walkable)
+            {
+                return UseDisposition::NotPossible;
+            }
+            let Some(due) = self
+                .owner_now()
+                .get()
+                .checked_add(u64::from(timing.reset_after_ms) * 1_000)
+            else {
+                return UseDisposition::Exhausted;
+            };
+            let Some(revision) = expected_revision.checked_add(1) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if pending
+                .iter()
+                .any(|active| active.holds_source_key(key) || active.overlaps_solo_room(encounter))
+            {
+                return UseDisposition::Occupied;
+            }
+            if pending.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
+                || pending.try_reserve_one().is_err()
+            {
+                return UseDisposition::Exhausted;
+            }
+            Some((pending, due, revision))
+        } else {
+            None
+        };
         if preflight {
             let result = if encounter.phase.is_some() || native_koshei.is_some() {
                 runtime.preflight_quest_encounter_with_phase(proofs, &monsters)
@@ -1237,6 +1291,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         drop(visits);
+        if let Some((pending, due, revision)) = &mut solo_deadline {
+            pending.enqueue(
+                *due,
+                super::timed_encounter::TimedEncounter::solo_room(
+                    runtime,
+                    map,
+                    callback,
+                    key,
+                    *revision,
+                    (actor, session),
+                    *due,
+                    actors.clone(),
+                ),
+            );
+            states.owner_wake.notify_one();
+        }
+        drop(solo_deadline);
         // The ordinary spawn owner retains the ambient defender through both
         // personal quest cleanup and retirement of the player's room visit.
         if native_koshei.is_none()
@@ -1287,7 +1358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
     }
 
-    fn project_encounter_movements(
+    pub(super) fn project_encounter_movements(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,

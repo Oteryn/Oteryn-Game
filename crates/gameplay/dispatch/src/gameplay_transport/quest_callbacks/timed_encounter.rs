@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use world_callbacks::{EncounterMonster, SharedRitual};
 
 pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
-const MERCHANT_CLEANUP_RETRY_US: u64 = 100_000;
+const CLEANUP_RETRY_US: u64 = 100_000;
 
 pub(super) struct TimedEncounter {
     pub(super) callback: Callback,
@@ -31,6 +31,35 @@ pub(super) struct TimedEncounter {
     ritual_waves: VecDeque<(u64, Vec<EncounterMonster>)>,
 }
 impl TimedEncounter {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds the committed room and its owner fences"
+    )]
+    pub(super) fn solo_room(
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        participant: (ExactActorRef, GameSessionId),
+        due: u64,
+        spawned: Vec<ExactActorRef>,
+    ) -> Self {
+        Self {
+            callback: callback.clone(),
+            key,
+            revision,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: Some(participant),
+            reset_at: due,
+            spawned,
+            latch: None,
+            merchant_loot: None,
+        }
+    }
+
     pub(super) fn for_latch(
         runtime: &ChannelRuntimeV1,
         map: &BundleMap,
@@ -75,20 +104,35 @@ impl TimedEncounter {
         {
             return false;
         }
-        let Some((active, requested)) = self
-            .callback
+        callback
             .effects
             .encounter
             .as_ref()
-            .zip(callback.effects.encounter.as_ref())
-        else {
-            return false;
-        };
-        active.room_min.floor == requested.room_min.floor
-            && active.room_min.x <= requested.room_max.x
-            && requested.room_min.x <= active.room_max.x
-            && active.room_min.y <= requested.room_max.y
-            && requested.room_min.y <= active.room_max.y
+            .is_some_and(|room| self.overlaps_room(room))
+    }
+
+    pub(super) fn overlaps_solo_room(&self, room: &world_callbacks::Encounter) -> bool {
+        self.callback
+            .effects
+            .encounter
+            .as_ref()
+            .and_then(|active| active.timing)
+            .is_some_and(|timing| timing.eject_to.is_some())
+            && self.overlaps_room(room)
+    }
+
+    fn overlaps_room(&self, requested: &world_callbacks::Encounter) -> bool {
+        self.callback
+            .effects
+            .encounter
+            .as_ref()
+            .is_some_and(|active| {
+                active.room_min.floor == requested.room_min.floor
+                    && active.room_min.x <= requested.room_max.x
+                    && requested.room_min.x <= active.room_max.x
+                    && active.room_min.y <= requested.room_max.y
+                    && requested.room_min.y <= active.room_max.y
+            })
     }
 
     pub(super) fn contains_participant(
@@ -729,6 +773,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
             }
             let encounter = memo.callback.effects.encounter.as_ref()?;
+            if let Some(exit) = encounter.timing.and_then(|timing| timing.eject_to) {
+                if self.eject_solo_room(&mut runtime, &mut states, map, encounter, exit) {
+                    super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
+                    return None;
+                }
+                memo.reset_at = now.saturating_add(CLEANUP_RETRY_US);
+                return Some(memo.reset_at);
+            }
             if let Some(loot) = &mut memo.merchant_loot {
                 let Ok(records) = self.states.quest_callbacks.records.lock() else {
                     return Some(deadline);
@@ -743,13 +795,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if loot.is_empty() {
                     return None;
                 }
-                return Some(now.saturating_add(MERCHANT_CLEANUP_RETRY_US));
+                return Some(now.saturating_add(CLEANUP_RETRY_US));
             }
             if memo.callback.starts_merchant_wave() && now >= memo.reset_at {
                 if let Some((pos, key)) = map.facts.merchant_barricade(memo.key) {
                     if !map.facts.remove_movement_item(pos, key, 3682) {
                         // A reserved entrance can settle before the next cleanup turn.
-                        memo.reset_at = now.saturating_add(MERCHANT_CLEANUP_RETRY_US);
+                        memo.reset_at = now.saturating_add(CLEANUP_RETRY_US);
                         return Some(memo.reset_at);
                     }
                     map.facts.emit_movement_effect(pos, 46);
@@ -905,5 +957,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         // Death/despawn and source cleanup release only their source-owned ladder.
         super::monsters::settle_authored_monster_puzzles(&runtime, map);
+    }
+
+    fn eject_solo_room(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+        encounter: &world_callbacks::Encounter,
+        exit: world_callbacks::Position,
+    ) -> bool {
+        let Ok(census) = runtime.positioned_melee_census() else {
+            return false;
+        };
+        let closed = crate::map::floor::BundleDoors(&map.facts);
+        let mut players = Vec::new();
+        let mut proofs = Vec::new();
+        for (actor, at, session) in census {
+            let Some(session) =
+                session.filter(|_| super::encounter::room_contains(encounter, at.position()))
+            else {
+                continue;
+            };
+            let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+                runtime,
+                &self.movement_cells,
+                actor,
+                session,
+                at,
+                local(exit),
+                &closed,
+            ) else {
+                return false;
+            };
+            players.push((actor, session, at));
+            proofs.push(proof);
+        }
+        if !players.is_empty() {
+            let Ok(snapshots) = runtime.commit_quest_relocation(proofs, || true) else {
+                return false;
+            };
+            self.project_encounter_movements(runtime, states, map, players, snapshots);
+        }
+        true
     }
 }
