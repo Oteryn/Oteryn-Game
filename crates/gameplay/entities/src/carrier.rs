@@ -1726,7 +1726,7 @@ impl ChannelRuntimeV1 {
             }
             if let Some(actor) = admitted {
                 spawn_realization::log_spawn_event(
-                    "creature_respawn",
+                    spawn_realization::SpawnLogEvent::Respawn,
                     actor,
                     SpawnSourceId(point.source),
                     usize::from(point.ordinal),

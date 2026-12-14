@@ -1424,7 +1424,13 @@ impl ChannelActorCarrier {
         if let Some(at) = death_at_ms
             && let Some((source, ordinal)) = self.locate_spawn_cell(actor)
         {
-            super::spawn_realization::log_spawn_event("creature_death", actor, source, ordinal, at);
+            super::spawn_realization::log_spawn_event(
+                super::spawn_realization::SpawnLogEvent::Death,
+                actor,
+                source,
+                ordinal,
+                at,
+            );
         }
         if let (Some(hooks), Some(key)) = (self.encounter_hooks.as_mut(), captured_sealed_key) {
             hooks.projected_death(actor, key);

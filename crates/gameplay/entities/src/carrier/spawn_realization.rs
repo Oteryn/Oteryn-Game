@@ -14,21 +14,36 @@ pub use world_projection::WorldSpawnProjection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpawnSourceId(pub u16);
 
+/// A spawn lifecycle event logged through the structured `world` logging module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpawnLogEvent {
+    Death,
+    Respawn,
+}
+
 pub(super) fn log_spawn_event(
-    event: &str,
+    event: SpawnLogEvent,
     actor: ExactActorRef,
     source: SpawnSourceId,
     ordinal: usize,
     owner_time_ms: u64,
 ) {
-    use std::io::Write as _;
+    use oteryn_error_codes::{FieldValue, Level, Line, emit};
 
+    let line = match event {
+        SpawnLogEvent::Death => Line::new(Level::Info, "world", "creature_death"),
+        SpawnLogEvent::Respawn => Line::new(Level::Info, "world", "creature_respawn"),
+    };
     let identity = u128::from_be_bytes(actor.placement_identity());
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "event={event} creature_id={identity:032x} spawn_id={}:{} owner_time_ms={owner_time_ms}",
-        source.0,
-        ordinal,
+    emit(
+        "oteryn-game-server",
+        &line
+            .field("creature_id", FieldValue::Owned(format!("{identity:032x}")))
+            .field(
+                "spawn_id",
+                FieldValue::Owned(format!("{}:{}", source.0, ordinal)),
+            )
+            .field("owner_time_ms", FieldValue::U64(owner_time_ms)),
     );
 }
 
