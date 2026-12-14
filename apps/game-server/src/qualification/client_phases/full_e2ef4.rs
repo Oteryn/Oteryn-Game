@@ -433,13 +433,9 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         return Err("greet: Sam did not open the native conversation".into());
     }
     row.pass("greet", "native-conversation-open-for-Sam");
-    super::client_row_e01::talk(client, actor, "trade", None).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let window_payload = super::client_row_e01::open_trade(client, actor).await?;
     let window =
-        qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+        qualification_npc_trade_window(&window_payload, client.selected_capabilities())
             .map_err(|e| format!("shop window: {e:?}"))?;
     let (index, offer) = window
         .offers
