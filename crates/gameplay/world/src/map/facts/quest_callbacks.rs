@@ -1834,6 +1834,7 @@ impl BundleFacts {
             .merchant_barricades
             .retain(|_, (_, id)| id.get() != key);
         states.changed.remove(&key);
+        states.actions.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
         states.movement_sequence = sequence;
         true
