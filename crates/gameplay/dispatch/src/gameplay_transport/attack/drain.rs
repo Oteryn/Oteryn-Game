@@ -64,6 +64,8 @@ pub(super) struct PvpSwing {
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
     pub(super) outgoing_percent: i32,
     pub(super) committed_magnitude: Option<i64>,
+    /// The swing's critical or fatal hit effect, shown once its damage commits.
+    pub(super) effect: Option<u16>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
     pub(super) attacker: CharacterId,
@@ -782,6 +784,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     continue;
                 };
+                // Cleave extensions skip critical and Fatal Hit processing.
+                let hit_effect = if cleave {
+                    None
+                } else {
+                    equipped_offence::hit_effect(
+                        &offence,
+                        attack_root,
+                        entry.actor,
+                        swing.lineage,
+                        ordinal,
+                        critical_roll,
+                    )
+                };
                 let extend_component = |value| {
                     if cleave {
                         // Cleave extensions skip critical and Fatal Hit processing.
@@ -856,6 +871,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         components: (raw[0], raw[1], element),
                         outgoing_percent: retained,
                         committed_magnitude: None,
+                        effect: hit_effect,
                         revision,
                         weapon: selected.weapon.clone(),
                         attacker: lease.character_id(),
@@ -1287,6 +1303,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 {
                     map.facts.emit_creature_visual(&runtime, cue);
+                    if let Some(effect) = hit_effect
+                        && let Ok(stamp) = runtime.issue_owner_work()
+                        && let Some(cue) = crate::map::facts::CreatureVisualCue::player_hit_effect(
+                            &runtime,
+                            stamp,
+                            entry.actor,
+                            target,
+                            effect,
+                        )
+                    {
+                        map.facts.emit_creature_visual(&runtime, cue);
+                    }
                 }
                 if result.applied
                     && result.health_after > 0
@@ -1874,6 +1902,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trained: &mut TrainingDue,
     ) -> bool {
         if let Some(magnitude) = hit.committed_magnitude {
+            self.emit_pvp_swing_visuals(runtime, hit, magnitude);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
@@ -2189,6 +2218,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
+                self.emit_pvp_swing_visuals(runtime, hit, magnitude);
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }
@@ -2197,6 +2227,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true
             }
             Err(_) => !permit.has_unresolved() && hit.weapon.ranged.is_none(),
+        }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A committed PvP swing shows its damage to the attacker and the struck player,
+    /// and its critical or fatal hit effect to every observer of the target tile.
+    fn emit_pvp_swing_visuals(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        hit: &PvpSwing,
+        magnitude: i64,
+    ) {
+        let Some(applied) = u64::try_from(magnitude)
+            .ok()
+            .and_then(std::num::NonZeroU64::new)
+        else {
+            return;
+        };
+        let Some(map) = self.bundle_map() else {
+            return;
+        };
+        if let Ok(stamp) = runtime.issue_owner_work()
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
+                runtime, stamp, hit.actor, hit.target, applied,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
+        }
+        if let Some(effect) = hit.effect
+            && let Ok(stamp) = runtime.issue_owner_work()
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_hit_effect(
+                runtime, stamp, hit.actor, hit.target, effect,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
         }
     }
 }

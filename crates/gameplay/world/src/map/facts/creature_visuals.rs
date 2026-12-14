@@ -203,6 +203,27 @@ impl CreatureVisualCue {
         )
     }
 
+    /// Record the critical or fatal hit effect of a player's committed swing at
+    /// its target, including the final hit before the creature generation retires.
+    pub fn player_hit_effect(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        effect: u16,
+    ) -> Option<Self> {
+        if effect == 0 {
+            return None;
+        }
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::Effect { position, effect },
+        )
+    }
+
     fn damage_position(runtime: &ChannelRuntimeV1, target: ExactActorRef) -> Option<TilePos> {
         let target_position = runtime.read_actor_position(target).ok()?;
         if target_position.context() != runtime.pinned_movement_context() {

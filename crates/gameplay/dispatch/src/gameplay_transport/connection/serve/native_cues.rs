@@ -322,7 +322,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     let visual_cursor = visuals.last().map(|entry| entry.0);
     visuals.retain(|(_, kind)| match kind {
         CreatureVisualKind::MeleeDamage { target, .. } => *target == session.actor,
-        CreatureVisualKind::PlayerSwingDamage { attacker, .. } => *attacker == session.actor,
+        // A PvP swing also shows the struck player what they received.
+        CreatureVisualKind::PlayerSwingDamage {
+            attacker, target, ..
+        } => *attacker == session.actor || *target == session.actor,
         _ => true,
     });
     let effects = if selected {
@@ -488,7 +491,11 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         position,
                         attacker,
                         target,
-                        wire::PresentationValueKind::DamageDealt,
+                        if attacker == session.actor {
+                            wire::PresentationValueKind::DamageDealt
+                        } else {
+                            wire::PresentationValueKind::DamageReceived
+                        },
                         applied.get(),
                     ),
                     _ => None,
