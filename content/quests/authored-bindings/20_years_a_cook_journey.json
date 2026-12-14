@@ -3,7 +3,7 @@
   "quests": [
     {
       "quest": "oteryn:quest.authored.20_years_a_cook_quest",
-      "recipe_sha256": "0de8cd2e6d5dd7b2dae35d60fa075202e1f55fdebf6ce997a252a2b7e8ac2944",
+      "recipe_sha256": "1a4fb8ed9ba2fcc46f8afac8f3e9d79e05f12fa65a45628bd8174c5fc72ceb07",
       "tracks": [
         {
           "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
