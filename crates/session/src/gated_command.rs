@@ -122,6 +122,21 @@ impl<S: SessionStream> Session<S> {
         if legacy && !house {
             self.legacy_result_gate(command_type)?;
         }
+        // Foundation's generic busy refusal precedes every typed result contract: the server
+        // applied no effect, so no typed validator or projection reads its body.
+        if result.is_busy() && !house {
+            let result = GatedCommandResult {
+                command_id: result.command_id,
+                status: result.status,
+                server_sequence: result.server_sequence,
+                payload: result.payload,
+            };
+            if parameter_cast {
+                let outcome = self.publish_parameter_spell_result(&result);
+                self.poison_on_error(outcome)?;
+            }
+            return Ok(result);
+        }
         // A refusal detail must use the carrier this session negotiated; otherwise the reply is
         // malformed and no panel may act on it.
         if result.status == CommandStatus::Rejected {
@@ -297,7 +312,10 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         use actor_spell_v2::ParameterSpellCastResult;
 
-        let result = if reply.status == CommandStatus::Rejected && reply.payload.is_empty() {
+        let result = if reply.status == CommandStatus::Rejected
+            && (reply.payload.is_empty()
+                || reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL)
+        {
             ParameterSpellCastResult {
                 disposition: SpellCastDisposition::Rejected,
                 feedback: None,

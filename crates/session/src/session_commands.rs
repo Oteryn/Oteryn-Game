@@ -267,7 +267,9 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        let (payload, refusal_detail) = if command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        // The generic busy refusal is recognised before the negotiated refusal-detail carrier.
+        let (payload, refusal_detail) = if !result.is_busy()
+            && command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
             && refusal_detail::command_refusal_detail_selected(self.selected_capabilities())
         {
             refusal_detail::split_command_refusal_detail(&result.payload)

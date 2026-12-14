@@ -24,6 +24,17 @@
       "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Connection trace when available; no player identity or raw errors."
     },
     {
+      "event": "admission_equipment_effects_wait",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "S7-1 port: first admission met a busy durability holder while publishing equipment effects and waits within its admission budget. Logged once per admission; stage names the read, kind is holder_busy. No player identity."
+    },
+    {
       "event": "appearance_companion_unavailable",
       "level": "warn",
       "span": false,
@@ -93,6 +104,18 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "boss_activity_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a boss activity command was refused after a durability or catalogue error. Phase is participant_entry or primal_catalogue; error is the typed error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "boss_activity_unavailable",
@@ -272,6 +295,18 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "daily_reward_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a daily reward command could not read its reward view. Phase is reward_view; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
+    },
+    {
       "event": "dispenser_cask_collision_failed",
       "level": "warn",
       "span": false,
@@ -417,6 +452,17 @@
       "note": "A foreground checkout or scoped durable read failed definitively. Site, when available, is the server call location; error is a typed failure classification. Busy checkouts use the holder FIFO."
     },
     {
+      "event": "holder_wait",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a retryable periodic-lock statement failure is reported as a busy durability holder. Stage names the caller; kind is periodic_lock. No player identity."
+    },
+    {
       "event": "house_join_appearance_refused",
       "level": "info",
       "span": false,
@@ -542,6 +588,18 @@
       ],
       "codes": [],
       "note": "Join boundary before awaiting baseline or each snapshot preparation group, encoding, or writing. held_unplayable and held_no_baseline identify admission-only holds; snapshot_flushed means all snapshot frames including commit completed write_frame and flush. live_sounds and live_movement_effects precede post-snapshot initialization; live_ready means setup completed and socket polling can start. first_entry is the current FirstEntryOutcome, including changes after initial positioning. Connection trace when available; no player identity or raw errors."
+    },
+    {
+      "event": "join_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a join ended before serving. Phase is held_unplayable or prepare; error is the first-entry outcome or the serve end path; command_id is the next command id of the admitted continuity. No player identity."
     },
     {
       "event": "join_snapshot_summary",
@@ -819,6 +877,19 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "serve_read_failed",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "os_error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a served connection failed to read its next frame. Phase is the inbound phase, error the io error kind, os_error the raw OS code when present, command_id the next command id. No player identity or frame bytes."
     },
     {
       "event": "session_durability_failed",
