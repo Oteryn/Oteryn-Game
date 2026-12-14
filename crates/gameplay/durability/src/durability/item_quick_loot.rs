@@ -44,6 +44,20 @@ const _: () = {
     }
 };
 
+fn wire_refusal(refusal: LoopMoveRefusal) -> wire::QuickLootRefusal {
+    use wire::QuickLootRefusal as Wire;
+    match refusal {
+        LoopMoveRefusal::Stale => Wire::Stale,
+        LoopMoveRefusal::NoBackpack => Wire::NoBackpack,
+        LoopMoveRefusal::NoRoom => Wire::NoRoom,
+        LoopMoveRefusal::Blocked => Wire::Blocked,
+        LoopMoveRefusal::NotSupported | LoopMoveRefusal::NotPickupable => Wire::NotSupported,
+        LoopMoveRefusal::Overweight => Wire::Overweight,
+        LoopMoveRefusal::WeightUnknown => Wire::WeightUnknown,
+        LoopMoveRefusal::Rejected | LoopMoveRefusal::HouseAccess => Wire::Rejected,
+    }
+}
+
 fn category(value: QuickLootCategory) -> LootCategory {
     LootCategory::ALL[(value as usize) - 1]
 }
@@ -56,8 +70,8 @@ pub(super) async fn assert_corpse_source(
     cell: [u8; 10],
     stack_ordinal: i64,
 ) -> LoopResult<()> {
-    let (world, channel) =
-        scope_of(fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
+    let world = fence.runtime_scope.world_id();
+    let (_, channel, instance) = ground_scope_columns(fence.runtime_scope);
     let allowed: bool = sqlx::query_scalar("SELECT EXISTS (
         SELECT 1 FROM game_item_ground_locations g
         JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id
@@ -65,16 +79,25 @@ pub(super) async fn assert_corpse_source(
         WHERE g.item_instance_id=encode($2,'hex')::uuid
           AND g.item_instance_id=(SELECT corpse FROM game_corpse_loot_origin(encode($1,'hex')::uuid,encode($3,'hex')::uuid))
           AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid)
-          AND g.world_id=encode($3,'hex')::uuid AND g.channel_id=encode($4,'hex')::uuid
-          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal) OR (g.runtime_scope_ownership_generation<$5::text::numeric AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id)))) AND g.spatial_position=$6 AND g.stack_ordinal=$8
+          AND g.world_id=encode($3,'hex')::uuid
+          AND (g.channel_id=encode($4,'hex')::uuid OR g.instance_id=encode($9,'hex')::uuid)
+          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR (g.scope_kind=1 AND
+              (game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal)
+               OR (g.runtime_scope_ownership_generation<$5::text::numeric AND
+                   (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))))
+          AND g.spatial_position=$6 AND g.stack_ordinal=$8
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-          AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
-            OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
-            OR EXISTS (SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
-                WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)))")
+          AND CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+                game_bakragore_corpse_loot_proven(i.item_instance_id, encode($1,'hex')::uuid)
+              ELSE g.scope_kind=1 AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
+                OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
+                OR EXISTS (SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
+                    WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid))
+              END)")
         .bind(item.as_slice()).bind(corpse.as_slice()).bind(world.as_bytes().as_slice())
-        .bind(channel.as_bytes().as_slice()).bind(fence.scope_ownership_generation.get().to_string())
-        .bind(cell.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(stack_ordinal).fetch_one(&mut **tx).await?;
+        .bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(fence.scope_ownership_generation.get().to_string())
+        .bind(cell.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(stack_ordinal)
+        .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_one(&mut **tx).await?;
     if allowed {
         Ok(())
     } else {
@@ -125,6 +148,31 @@ pub enum QuickLootInput<'a> {
     Legacy(QuickLootRequest),
     LegacyWire(QuickLootRequest, std::borrow::Cow<'a, [u8]>),
     Managed { command_type: u32, payload: &'a [u8], request: Option<QuickLootRequest> },
+}
+
+impl QuickLootInput<'_> {
+    pub fn needs_premium_decision(&self) -> bool {
+        let request = match self {
+            Self::Legacy(request) | Self::LegacyWire(request, _) => Some(*request),
+            Self::Managed { request, .. } => *request,
+        };
+        request.is_some_and(|request| {
+            requires_premium(request)
+                || matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll)
+        })
+    }
+}
+
+fn requires_premium(request: QuickLootRequest) -> bool {
+    match request.action {
+        QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::UnassignLoot => {
+            request.category.is_some()
+        }
+        QuickLootAction::AssignAllLoot | QuickLootAction::AssignObtain
+        | QuickLootAction::AssignAllObtain | QuickLootAction::UnassignObtain
+        | QuickLootAction::Distribute => true,
+        _ => false,
+    }
 }
 
 /// One manual command, retaining the input bytes' identity separately from Channel resolution.
@@ -223,7 +271,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         input: QuickLootCommand<'_>,
-    ) -> std::result::Result<std::result::Result<Vec<u8>, LoopMoveRefusal>, DurabilityError> {
+    ) -> std::result::Result<std::result::Result<Vec<u8>, wire::QuickLootRefusal>, DurabilityError> {
         let QuickLootCommand {
             command,
             cell,
@@ -233,7 +281,7 @@ impl DurabilityRoot {
             selected_corpse,
         } = input;
         if command.game_session_id() != fence.game_session_id {
-            return Ok(Err(LoopMoveRefusal::Rejected));
+            return Ok(Err(wire::QuickLootRefusal::Rejected));
         }
         let record = recovery
             .record_for(self)
@@ -262,33 +310,52 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let mut context = (permit, content);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_ready_semantic_pass().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, command_type).await? {
                 super::super::command_replay::finish_receipt_read(tx, deadline).await?;
-                return Ok(result);
+                return Ok(result.map_err(wire_refusal));
             }
             permit.check_scope(fence.runtime_scope)?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
-            if let Err(error) = assert_current_equipment_in_transaction(
+            let (_, channel, instance) = ground_scope_columns(fence.runtime_scope);
+            if instance.is_some() {
+                super::super::db::lock_admission_relations(&mut tx).await?;
+                if !super::super::item_transfer::assert_activity_item_content(
+                    &mut tx, &node, &fence, command, content.loop_content_digest(),
+                ).await? {
+                    tx.rollback().await?;
+                    return Ok(Err(wire_refusal(LoopMoveRefusal::Rejected)));
+                }
+            } else if let Err(error) = assert_current_equipment_in_transaction(
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
             ).await {
                 tx.rollback().await?;
-                return loop_error(error.into()).map(Err);
+                return match error {
+                    EquipmentError::Rejected(_) => Ok(Err(wire::QuickLootRefusal::Stale)),
+                    error => loop_error(error.into()).map(|reason| Err(wire_refusal(reason))),
+                };
             }
             if let Some(result) = read_quick_loot_receipt(&mut tx, command, fence, &encoded, command_type).await? {
                 super::super::command_replay::finish_receipt_read(tx, deadline).await?;
-                return Ok(result);
+                return Ok(result.map_err(wire_refusal));
             }
             let Some(request) = request else {
                 tx.rollback().await?;
-                return Ok(Err(LoopMoveRefusal::Stale));
+                return Ok(Err(wire::QuickLootRefusal::Stale));
             };
+            if requires_premium(request) && !premium {
+                tx.rollback().await?;
+                return Ok(Err(wire::QuickLootRefusal::PremiumRequired));
+            }
+            if instance.is_some() && !matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll) {
+                tx.rollback().await?;
+                return Ok(Err(wire_refusal(LoopMoveRefusal::Rejected)));
+            }
             let attempt: LoopResult<Vec<u8>> = async {
-                let (world, channel) = scope_of(&fence).map_err(|_| LoopError::Refused(LoopMoveRefusal::Rejected))?;
-                let world = *world.as_bytes();
+                let world = *fence.runtime_scope.world_id().as_bytes();
                 let mut settings = settings_owner::load(&mut tx, fence.character_id.as_bytes()).await?;
                 if matches!(request.action,QuickLootAction::FilterAdd | QuickLootAction::FilterRemove | QuickLootAction::FilterClear | QuickLootAction::FilterSelect) {
                     let mode=request.filter_mode.ok_or(LoopError::Refused(LoopMoveRefusal::Rejected))?;
@@ -329,9 +396,6 @@ impl DurabilityRoot {
                                 .map_err(|_| DurabilityError::InvalidStoredState.into());
                         }
                         QuickLootAction::Assign | QuickLootAction::AssignLoot | QuickLootAction::AssignAllLoot | QuickLootAction::UnassignLoot => {
-                            if (request.category.is_some() || request.action == QuickLootAction::AssignAllLoot) && !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let target = if request.action == QuickLootAction::UnassignLoot {
                                 None
                             } else {
@@ -364,9 +428,6 @@ impl DurabilityRoot {
                             return Ok(Vec::new());
                         }
                         QuickLootAction::AssignObtain | QuickLootAction::AssignAllObtain | QuickLootAction::UnassignObtain => {
-                            if !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let target = if request.action == QuickLootAction::UnassignObtain {
                                 None
                             } else {
@@ -385,9 +446,6 @@ impl DurabilityRoot {
                             return Ok(Vec::new());
                         }
                         QuickLootAction::Distribute => {
-                            if !premium {
-                                return refuse(LoopMoveRefusal::Rejected);
-                            }
                             let source = request.corpse.ok_or(LoopError::Refused(LoopMoveRefusal::Stale))?;
                             let mut context = (&mut tx, permit, &record, &node, &fence, command, content);
                             let result = distribute(&mut context, source).await?;
@@ -415,21 +473,30 @@ impl DurabilityRoot {
                 // The activation is locked by the equipment fence. A new Ground insertion
                 // gets a unique stack ordinal, so each transfer can recheck this exact placement.
                 let corpses=sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,g.stack_ordinal,
-                        (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
-                         OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
-                         OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
-                                   WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed
+                        CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+                          EXISTS(SELECT 1 FROM game_item_corpse_container_entries e
+                            WHERE e.parent_item_instance_id=i.item_instance_id
+                              AND game_bakragore_corpse_loot_proven(i.item_instance_id,e.item_instance_id))
+                        ELSE g.scope_kind=1 AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
+                          OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
+                          OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
+                                    WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid))
+                        END AS loot_allowed
                     FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id)
                     JOIN game_item_mint_receipts r USING(item_instance_id)
-                    CROSS JOIN (SELECT server_artifact_digest,frame_binding_digest FROM game_content_activations
+                    LEFT JOIN LATERAL (SELECT server_artifact_digest,frame_binding_digest FROM game_content_activations
                                 WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-                                ORDER BY activation_sequence DESC LIMIT 1) pin
-                    WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
+                                ORDER BY activation_sequence DESC LIMIT 1) pin ON true
+                    WHERE g.world_id=encode($1,'hex')::uuid
+                      AND (g.channel_id=encode($2,'hex')::uuid OR g.instance_id=encode($11,'hex')::uuid)
                       AND g.stack_ordinal IS NOT NULL AND (g.spatial_position=ANY($3) OR g.spatial_position=ANY($8))
-                      AND CASE WHEN $9::text IS NULL THEN g.runtime_scope_ownership_generation=$4::text::numeric
+                      AND CASE WHEN g.scope_kind=2 THEN r.corpse_top_damage_character_id IS NULL
+                                  AND g.spatial_position=ANY($3) AND g.runtime_scope_ownership_generation=$4::text::numeric
+                               WHEN pin.server_artifact_digest IS NULL THEN false
+                               WHEN $9::text IS NULL THEN g.runtime_scope_ownership_generation=$4::text::numeric
                                   AND g.spatial_position=ANY($3) AND NOT game_ordinary_corpse_loop_ground(g.item_instance_id)
                                ELSE g.content_revision='sha256:'||encode(pin.server_artifact_digest,'hex')
-                                  AND g.native_room_placement_context=pin.frame_binding_digest
+                                  AND game_elemental_placement_frame_matches(g.world_id,$9,g.native_room_placement_context,pin.frame_binding_digest)
                                   AND ((g.map_revision=$9 AND g.spatial_position=ANY($8))
                                     OR (g.map_revision='sha256:'||encode(sha256(convert_to($9,'UTF8')),'hex')
                                         AND g.spatial_position=ANY($3))) END
@@ -442,8 +509,9 @@ impl DurabilityRoot {
                           (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
                           CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
-                    .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
-                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click).fetch_all(&mut *tx).await?;
+                    .bind(world.as_slice()).bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
+                    .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click)
+                    .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_all(&mut *tx).await?;
                 let mut result=QuickLootResult { items: Vec::new() };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
@@ -489,7 +557,7 @@ impl DurabilityRoot {
                     super::super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(result))
                 }
-                Err(error) => { tx.rollback().await?; loop_error(error).map(Err) },
+                Err(error) => { tx.rollback().await?; loop_error(error).map(|reason| Err(wire_refusal(reason))) },
             }
         })).await
     }

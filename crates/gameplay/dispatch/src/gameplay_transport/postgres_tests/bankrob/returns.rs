@@ -529,7 +529,19 @@ impl Bank {
         assert!(!state.active);
         assert!(state.announcement.is_empty());
         owner.reset_epoch = seed_december_robbery(h, fence.runtime_scope.world_id()).await?;
-        assert!(owner.world_event(command(fence, 19)).await.is_none());
+        // Seasonal notices now fit the announcement budget, so the Christmas
+        // reset with all three daily changes is answered, not refused.
+        let december = owner
+            .world_event(command(fence, 19))
+            .await
+            .ok_or("December query outcome")?
+            .map_err(|()| "December event query rejected")?;
+        let state = oteryn_protocol_oteryn::world_event::decode_world_event_state(&december)
+            .map_err(debug)?;
+        assert_eq!(state.reset_epoch, owner.reset_epoch);
+        for name in ["Christmas", "Fury Gates", "Grimvale", "Their Master's Voice"] {
+            assert!(state.announcement.contains(name), "{}", state.announcement);
+        }
         let map = owner.bundle_map().ok_or("World Board map")?;
         let pos = crate::map::overlay::TilePos {
             x: u16::try_from(self.origin.x)?,

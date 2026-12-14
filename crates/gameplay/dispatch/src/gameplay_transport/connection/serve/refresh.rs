@@ -43,14 +43,14 @@ where
     let newer = |(revision, _): &(u64, ActorVitals)| {
         *revision > session.admitted.continuity.vitals_revision
     };
-    let changed = changed.filter(newer);
-    let Some((to, value)) = changed
+    let newer_changed = changed.filter(newer);
+    let unsent = newer_changed
         .filter(|(_, vitals)| selected && vitals.health == 0 && vitals.max_health > 0)
         .or(current
             .filter(newer)
             .filter(|(_, vitals)| vitals_delta_publishable(vitals, selected)))
-        .or(changed)
-    else {
+        .or(newer_changed);
+    let Some((_, observed)) = unsent.or(current).or(changed) else {
         return Ok(());
     };
     // The tick can capture lethal vitals before the activity owner retires the
@@ -61,6 +61,11 @@ where
     {
         return Ok(());
     }
+    // A command may already have sent this revision. Capacity follows the observed maxima.
+    inventory_capacity::reread_after_vitals(session, &observed);
+    let Some((to, value)) = unsent else {
+        return Ok(());
+    };
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
@@ -77,7 +82,6 @@ where
         return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
     Ok(())
 }
 
@@ -614,6 +618,9 @@ where
     {
         return Err(ServeEnd::Disconnected);
     }
+    if outcome.disposition == StepDisposition::Moved {
+        effects::movement_vitals(stream, authority, session).await?;
+    }
     let now = tokio::time::Instant::now();
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     Ok(())
@@ -789,7 +796,7 @@ where
             session.revision = to_revision;
             session.admitted.continuity.spatial_revision = session.revision;
             *step = "party_skull";
-            party_skull::refresh(stream, authority, session).await?;
+            party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
             // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
@@ -823,15 +830,15 @@ where
                 }
             }
         }
-        // The discarded candidate consumed no appearance, visibility or item
-        // cursor. Independent clock/weather deltas below still get their turn.
+        Err(ObservationError::HolderBusy) => {
+            // The last published interest set still identifies the client's visible peers.
+            *step = "party_skull";
+            party_skull::refresh(stream, authority, session, false).await?;
+        }
+        // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(
-            ObservationError::HolderBusy
-            | ObservationError::Changed { .. }
-            | ObservationError::RespawnPending,
-        ) => {}
+        Err(ObservationError::Changed { .. } | ObservationError::RespawnPending) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";
@@ -944,9 +951,6 @@ where
             && !(item_selected
                 && matches!(event.kind, wire::PresentationEventKind::MagicEffect { .. }))
     });
-    for (index, event) in events.iter_mut().enumerate() {
-        event.decision_ordinal = u32::try_from(index + 1).map_err(|_| ServeEnd::Disconnected)?;
-    }
     if !events.is_empty() {
         let payload =
             wire::encode_presentation_batch(&events).map_err(|_| ServeEnd::Disconnected)?;

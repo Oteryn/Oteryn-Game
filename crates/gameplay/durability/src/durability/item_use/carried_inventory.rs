@@ -4,7 +4,7 @@ use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
 use super::*;
-use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_unreserved};
+use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
 /// BAGS-0 §8 fallback until a complete runtime inventory projection exists. One fenced read
 /// includes closed bags; entries keep their parent and display ordinal. No partial tree is usable.
@@ -45,11 +45,22 @@ impl ItemUseInventory {
         definition: TypedDefinitionRef,
         fresh_id: impl FnOnce() -> Option<[u8; 16]>,
     ) -> Result<ItemUseFlaskPlan> {
-        let entries = &self
-            .backpack
-            .as_ref()
-            .ok_or(ItemUseError::StaleState)?
-            .entries;
+        if self.backpack.is_none() {
+            return Err(ItemUseError::StaleState);
+        }
+        self.plan_flask_for_item(&source.item, definition, fresh_id)
+    }
+
+    pub fn plan_flask_for_item(
+        &self,
+        source: &InventoryItem,
+        definition: TypedDefinitionRef,
+        fresh_id: impl FnOnce() -> Option<[u8; 16]>,
+    ) -> Result<ItemUseFlaskPlan> {
+        let Some(backpack) = &self.backpack else {
+            return Ok(ItemUseFlaskPlan::Missing);
+        };
+        let entries = &backpack.entries;
         if let Some(stack) = entries.iter().find(|entry| {
             entry.item.definition == definition
                 && entry.item.quantity < GAMEITEM01_STACK_QUANTITY_MAX
@@ -61,10 +72,10 @@ impl ItemUseInventory {
             });
         }
         let retiring = usize::from(
-            source.item.quantity == 1
+            source.quantity == 1
                 && entries
                     .iter()
-                    .any(|entry| entry.item.item_instance_id == source.item.item_instance_id),
+                    .any(|entry| entry.item.item_instance_id == source.item_instance_id),
         );
         let count = entries
             .len()
@@ -123,7 +134,21 @@ impl ItemUseInventory {
         wanted: &TypedDefinitionRef,
         reserved: &[[u8; 16]],
     ) -> std::result::Result<[u8; 16], HotkeyRefusal> {
-        first_unreserved(
+        let (item, equipped) = self.first_use_source(wanted, reserved)?;
+        if equipped {
+            Err(HotkeyRefusal::EquipmentSource)
+        } else {
+            Ok(item.item_instance_id)
+        }
+    }
+
+    /// Simple consumable USE admits the exact equipped match through its custody writer.
+    pub fn first_use_source(
+        &self,
+        wanted: &TypedDefinitionRef,
+        reserved: &[[u8; 16]],
+    ) -> std::result::Result<(&InventoryItem, bool), HotkeyRefusal> {
+        first_source(
             self.equipment.iter(),
             self.backpack
                 .iter()
@@ -140,7 +165,6 @@ impl ItemUseInventory {
             wanted,
             |item| reserved.contains(&item.item_instance_id),
         )
-        .map(|item| item.item_instance_id)
     }
 }
 
@@ -411,8 +435,8 @@ pub(in crate::durability) async fn read_carried_inventory(
     content_revision: String,
     ruleset_revision: String,
 ) -> Result<ItemUseInventory> {
-    // At most 500 tree items plus nine slots. Read one overflow sentinel and one excess
-    // depth level, refusing the whole read rather than silently truncating it.
+    // At most one root, 500 descendants and nine equipment slots. The tree sorts first,
+    // so the row limit still exposes an overflow descendant even with full equipment.
     let rows = sqlx::query(
         "WITH RECURSIVE tree(item, world, parent, ordinal, depth) AS ( \
            SELECT item_instance_id, world_id, NULL::uuid, 0::numeric, 0 \
@@ -495,10 +519,6 @@ pub(in crate::durability) async fn read_carried_inventory(
             }
             continue;
         }
-        tree_items += 1;
-        if tree_items > ITEM_LOOP_TREE_ITEMS_MAX {
-            return Err(ItemUseError::StaleState);
-        }
         if depth == 0 {
             if inventory.backpack.is_some() {
                 return Err(ItemUseError::StaleState);
@@ -509,6 +529,10 @@ pub(in crate::durability) async fn read_carried_inventory(
                 fluids: Default::default(),
             });
         } else {
+            tree_items += 1;
+            if tree_items > ITEM_LOOP_TREE_ITEMS_MAX {
+                return Err(ItemUseError::StaleState);
+            }
             let parent = uuid_text(&row.try_get::<String, _>("parent")?)?;
             let entry = BackpackEntry {
                 item,

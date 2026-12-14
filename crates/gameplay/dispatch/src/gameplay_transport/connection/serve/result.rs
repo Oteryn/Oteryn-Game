@@ -131,6 +131,7 @@ pub(super) fn encode(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: &mut Dispatch,
 ) -> Result<Vec<u8>, ServeEnd> {
+    let sequence = next_sequence(session)?;
     session.integrity.observe(dispatch);
     inventory_capacity::reread_after_command(session, command.command_type, dispatch);
     let (status, result_payload) = match dispatch {
@@ -300,7 +301,10 @@ pub(super) fn encode(
                 ),
             )
         }
-        Dispatch::CarriedBatch(reply) => (CommandStatus::Accepted, reply.encode().to_vec()),
+        Dispatch::CarriedBatch(reply) => (
+            CommandStatus::Accepted,
+            reply.encode().ok_or(ServeEnd::Disconnected)?.to_vec(),
+        ),
         Dispatch::ContainerSort(_) => (CommandStatus::Accepted, vec![1]),
         Dispatch::ContainerPage(page, _) => (CommandStatus::Accepted, page.encode().to_vec()),
         Dispatch::ContainerView(outcome, _) => (
@@ -363,6 +367,7 @@ pub(super) fn encode(
             (*status, payload.clone())
         }
         Dispatch::Reply(status, payload) => (*status, std::mem::take(payload)),
+        Dispatch::TaskBoardDelivery(payload) => (CommandStatus::Accepted, std::mem::take(payload)),
         Dispatch::NpcShop(status, payload, _, _) => (*status, std::mem::take(payload)),
         Dispatch::QuestLog(_) => (CommandStatus::Accepted, Vec::new()),
         Dispatch::Chat(result, _) => {
@@ -502,16 +507,11 @@ pub(super) fn encode(
     {
         // Display contract §3.3, §4.3 and HIGHSCORES0 §6: fail closed with the registered
         // operation-terminal error and nothing else.
-        encode_command_error_result(
-            session.generation,
-            session.sequence,
-            command.command_id,
-            *error,
-        )
+        encode_command_error_result(session.generation, sequence, command.command_id, *error)
     } else {
         encode_command_result(
             session.generation,
-            session.sequence,
+            sequence,
             command.command_id,
             status,
             payload,
@@ -521,6 +521,13 @@ pub(super) fn encode(
         return Err(ServeEnd::Disconnected);
     };
     Ok(result)
+}
+
+pub(super) fn next_sequence(session: &ServeState) -> Result<u64, ServeEnd> {
+    session
+        .sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)
 }
 
 // A decoded read of a missing handle is a typed observation. It has no

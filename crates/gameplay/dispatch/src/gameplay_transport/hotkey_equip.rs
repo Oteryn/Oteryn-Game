@@ -10,6 +10,7 @@ use crate::durability::equipment_policy_abi::EquipmentPolicyLookup;
 use crate::durability::item_loop_move::{ItemLoopContent, LoopDestination, LoopMoveRequest};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_protocol_oteryn::hotkey_equip::Request;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome, wire_slot};
 
@@ -412,7 +413,7 @@ async fn execute_inner(
             upgrade_tier,
         )
         .await;
-        return finish(owner, actor, slot, outcome);
+        return finish(owner, actor, slot, command.command_id, outcome);
     }
     // A queued command resolves custody after its wait, like the source's rescheduled call.
     let inventory = hotkey_inventory(owner, fence).await?;
@@ -453,6 +454,7 @@ async fn execute_inner(
         owner,
         actor,
         slot,
+        command.command_id,
         equipment_move::move_hotkey_equipment(owner, actor, command, request).await,
     )
 }
@@ -562,7 +564,7 @@ async fn equip_ammunition(
         .await
         .forget_weapon(actor, command.game_session_id);
     match committed {
-        Ok(Ok(_)) => finish(owner, actor, 6, EquipmentMoveResult::Committed),
+        Ok(Ok(_)) => finish(owner, actor, 6, command.command_id, EquipmentMoveResult::Committed),
         Ok(Err(refusal)) => {
             let outcome = super::item_move::loop_outcome(refusal);
             if outcome == ItemMoveOutcome::Rejected {
@@ -599,16 +601,37 @@ fn finish(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     slot: u8,
+    command_id: u64,
     outcome: EquipmentMoveResult,
 ) -> Result<ItemMoveOutcome, HotkeyError> {
     match outcome {
         EquipmentMoveResult::Committed => {
-            owner
-                .states
-                .world_gate
-                .lock()
-                .map_err(|_| HotkeyError::Unavailable)?
-                .equip_committed(actor, slot, action_now(owner));
+            let started_at = {
+                let mut gate = owner
+                    .states
+                    .world_gate
+                    .lock()
+                    .map_err(|_| HotkeyError::Unavailable)?;
+                let now = action_now(owner);
+                gate.equip_committed(actor, slot, now);
+                now
+            };
+            let trace =
+                super::connection::diagnostic_connection_trace().map(super::format_connection_trace);
+            let mut line = Line::new(
+                Level::Info,
+                "gameplay_transport",
+                "hotkey_equip_cooldown_started",
+            )
+            .field("command_id", FieldValue::U64(command_id))
+            .field(
+                "cooldown_started_at_us",
+                FieldValue::Owned(started_at.as_micros().to_string()),
+            );
+            if let Some(trace) = trace.as_deref() {
+                line = line.trace(trace);
+            }
+            oteryn_error_codes::emit("oteryn-game-server", &line);
             Ok(ItemMoveOutcome::Moved)
         }
         EquipmentMoveResult::Refused(refusal) => Ok(super::item_move::equipment_outcome(refusal)),

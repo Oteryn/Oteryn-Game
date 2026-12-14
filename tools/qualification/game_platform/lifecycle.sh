@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared by node boot and the full-stack qualification runner.
 set +x
-readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly GAME_PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_ref() {
@@ -126,7 +126,7 @@ game_platform_start() {
     reference_accounts=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID")
   fi
   python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" "$WORK" "$ACCOUNT_ID" "$SECOND_ACCOUNT_ID" \
-    "$WORLD_ID" "$CHANNEL_ID" "$FRESH_PUBLIC_HEX" "$RECOVERY_PUBLIC_HEX" "$FRESH_KEY_ID" "$RECOVERY_KEY_ID" "${reference_accounts[@]}" \
+    "$WORLD_ID" "$CHANNEL_ID" "$FRESH_PUBLIC_HEX" "$RECOVERY_PUBLIC_HEX" "$FRESH_KEY_ID" "$RECOVERY_KEY_ID" "$(game_platform_ref)" "${reference_accounts[@]}" \
     || prepare_code=$?
   [[ "$prepare_code" != 3 ]] || game_platform_fail platform real_portal_binary_missing
   [[ "$prepare_code" == 0 ]] || game_platform_fail platform configuration_failed
@@ -135,7 +135,7 @@ game_platform_start() {
   export PORTAL_E2E_INTERNAL_PORT="${GAME_PLATFORM_INTERNAL_PORT:-18543}"
   export PORTAL_E2E_ADMISSION_PORT="${GAME_PLATFORM_ADMISSION_PORT:-18091}"
   export PORTAL_E2E_GATEWAY_PORT="${GAME_PLATFORM_GATEWAY_PORT:-18090}"
-  export OTERYN_PUBLIC_ORIGIN="http://127.0.0.1:$PORTAL_E2E_HTTP_PORT"
+  export OTERYN_PUBLIC_ORIGIN="http://${NODE_BOOT_PUBLIC_HOST:-127.0.0.1}:$PORTAL_E2E_HTTP_PORT"
   export PORTAL_E2E_NATIVE_SCOPES="[\"$WORLD_ID/$CHANNEL_ID\"]"
   # The pinned portal refuses Store delivery and restore notices together.
   # Keep Store delivery available for node-boot journeys.

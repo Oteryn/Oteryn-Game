@@ -131,6 +131,7 @@ pub struct PlayerSpellState {
     pub(super) stance_key: Option<String>,
     pub(super) pending_stance: Option<Box<super::stance_execution::PreparedStance>>,
     pub(super) owned_skills: Option<[u16; 7]>,
+    combat_loyalty: Option<std::sync::Arc<live_skill::CombatLoyalty>>,
     pub(super) imbuement_skills: [u32; 8],
     pub(super) imbuement_speed: i32,
     /// Projection of the current committed Wheel allocation and gem vessels.
@@ -239,6 +240,7 @@ impl PlayerSpellState {
                 stance_key: None,
                 pending_stance: None,
                 owned_skills: None,
+                combat_loyalty: None,
                 wheel_effects: Default::default(),
                 wheel_equipment: None,
                 wheel_proficiency_weapon: None,

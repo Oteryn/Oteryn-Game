@@ -509,6 +509,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
+        if !candidate {
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            let has_receipt = match self
+                .root
+                .world_cake_receipt_exists(reference, budget.deadline)
+                .await
+            {
+                Ok(exists) => exists,
+                Err(error) => {
+                    super::command_write::record_prewrite_read_error(&error);
+                    return Some(outcome(UseDisposition::Rejected));
+                }
+            };
+            if !has_receipt {
+                return None;
+            }
+        }
         match self
             .probe_owner_receipt(reference, command_type, &intent, fence)
             .await

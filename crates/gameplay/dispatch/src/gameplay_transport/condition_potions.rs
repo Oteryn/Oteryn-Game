@@ -108,7 +108,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         native: &NativeGameplayState,
         inventory: &ItemUseInventory,
-        entry: &BackpackEntry,
+        item: &InventoryItem,
+        equipped: bool,
         record: &ItemProfileRecord,
         potion: PotionCondition,
     ) -> Result<UseDisposition, UseDisposition> {
@@ -117,7 +118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             flask_plan(
                 native,
                 inventory,
-                entry,
+                item,
                 &ReferenceItemField::Known(ReferenceItemTarget {
                     key: "oteryn:item.tibia.i285".to_owned(),
                     revision: "definition-r1".to_owned(),
@@ -151,9 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             event_id: crate::operator_files::uuid_v7().map_err(|_| UseDisposition::Rejected)?,
             occurred_at_unix_ms: unix_ms().map_err(|_| UseDisposition::Rejected)?,
             server_build_id: SERVER_BUILD_ID.to_owned(),
-            source_item_instance_id: entry.item.item_instance_id,
-            source_definition: entry.item.definition.clone(),
-            source_quantity_before: entry.item.quantity,
+            source_item_instance_id: item.item_instance_id,
+            source_definition: item.definition.clone(),
+            source_quantity_before: item.quantity,
             flask,
         };
         let now = self.owner_now();
@@ -234,6 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &request,
             native.source_digest(),
             mana_shield_capacity,
+            equipped,
         )
         .map_err(|_| UseDisposition::Rejected)?
         .with_wire_intent(crate::gameplay_transport::connection::original_wire(

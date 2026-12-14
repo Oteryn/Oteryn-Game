@@ -21,10 +21,13 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 pub(super) const BATCH_SCENARIO: &str = "qengine-rewards-corpse-decay-batch";
 
+pub(super) const POISON_SCENARIO: &str = "qengine-rewards-corpse-decay-poison";
+
 pub(super) async fn qualify_batch(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
+    poison: bool,
 ) -> TestResult {
     owner
         .active_generation
@@ -60,6 +63,21 @@ pub(super) async fn qualify_batch(
         assert!(corpse.decay_at_unix_ms.is_some_and(|deadline| deadline <= schedule.database_now_unix_ms));
     }
     assert_eq!(owner.background_start("corpse", schedule.corpses.len()), 0);
+    if poison {
+        let item = Uuid::from_bytes(first.corpse_item_instance_id);
+        let poison = format!(
+            "CREATE FUNCTION fixture_reject_corpse_retirement() RETURNS trigger
+             LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture corpse refuses retirement'; END; $$;
+             CREATE TRIGGER fixture_reject_corpse_retirement BEFORE INSERT ON game_item_decay_retire_receipts
+             FOR EACH ROW WHEN (NEW.item_instance_id = '{item}'::uuid)
+             EXECUTE FUNCTION fixture_reject_corpse_retirement();"
+        );
+        sqlx::raw_sql(sqlx::AssertSqlSafe(poison)).execute(&h.pool).await?;
+        owner.drain_corpse_deadlines().await;
+        assert_retired_corpses(h, scope, &before, &[]).await?;
+        owner.drain_corpse_deadlines().await;
+        return assert_retired_corpses(h, scope, &before, &[unrelated.corpse_item_instance_id]).await;
+    }
     let hunted = [first.corpse_item_instance_id, last.corpse_item_instance_id];
     owner.drain_corpse_deadline_batch(hunted.len()).await;
     assert_retired_corpses(h, scope, &before, &hunted).await
@@ -960,4 +978,187 @@ async fn replace_channel_owner(
     )
     .map_err(debug)?;
     Ok(peer)
+}
+
+pub(super) async fn open_fresh_rat_while_holder_returns(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    children: i64,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities,
+        connection::{FreshAdmissionAuthority, regression_routed_corpse_open},
+        item_view::SessionItemView,
+        world_spatial::{SessionVisibility, encode_visibility_snapshot},
+    };
+    use oteryn_protocol_oteryn::{
+        item_view::{STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+        world_spatial_entities::{
+            EntityDetail, EntityKind, decode_world_spatial_entities_snapshot_with_item_handles,
+        },
+    };
+
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 15])
+            .ok_or("corpse view capabilities")?;
+    let actor = admitted.runtime_actor.ok_or("corpse opener")?;
+    let channel = owner
+        .observe_channel_entities(actor)
+        .await
+        .ok_or("kill projection")?;
+    let mut visibility = SessionVisibility::with_objects(true);
+    let mut view = SessionItemView::resume(admitted.continuity.item_view);
+    let snapshot = visibility
+        .snapshot(&channel, &mut |entities| {
+            view.attach_spatial_handles(entities)
+                .map_err(|_| oteryn_protocol_oteryn::world_spatial::WorldSpatialError::Malformed)
+        })
+        .map_err(debug)?;
+    let (_, bytes) = encode_visibility_snapshot(&[4, 6], &snapshot).map_err(debug)?;
+    let decoded =
+        decode_world_spatial_entities_snapshot_with_item_handles(&bytes).map_err(debug)?;
+    let handle = decoded
+        .entities
+        .iter()
+        .filter(|entity| entity.kind == EntityKind::Corpse)
+        .find_map(|entity| match entity.detail {
+            EntityDetail::Object { item_handle, .. } => item_handle,
+            _ => None,
+        })
+        .ok_or("visible Rat corpse handle")?;
+    let mut items = Some(view);
+
+    // The real owner cadence and USE share a holder. Keep it occupied for the first
+    // dispatch poll, then return it through the same observed pass-completion path.
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
+    let open = regression_routed_corpse_open(owner, &mut admitted, handle, &mut items, visibility);
+    tokio::pin!(open);
+    let first_poll = tokio::select! {
+        biased;
+        result = &mut open => Some(result),
+        () = std::future::ready(()) => None,
+    };
+    held.run(|_, _| Box::pin(async { Ok(()) }))
+        .await
+        .map_err(debug)?;
+    let delta = match first_poll {
+        Some(result) => result?,
+        None => open.await?,
+    };
+    assert_eq!(delta.domain_id, STATE_DOMAIN_OPEN_CONTAINER);
+    let opened = decode_open_container(&delta.payload).map_err(debug)?;
+    assert_eq!(opened.container_handle, Some(handle));
+    assert_eq!(i64::try_from(opened.entries.len())?, children);
+    Ok(())
+}
+
+pub(super) const LIVENESS_SCENARIO: &str = "qengine-rewards-corpse-worker-liveness";
+
+pub(super) async fn qualify_liveness(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::worker_liveness::{self, Disposition, Item, Observation, Violations};
+    use std::cell::Cell;
+
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    sqlx::raw_sql(
+        "CREATE TABLE fixture_decay_refusal (item UUID NOT NULL);
+         CREATE SEQUENCE fixture_decay_attempts;
+         CREATE FUNCTION fixture_refuse_retirement() RETURNS trigger
+         LANGUAGE plpgsql SECURITY DEFINER AS $$
+         BEGIN
+             IF NEW.lifecycle=2 AND EXISTS (SELECT 1 FROM public.fixture_decay_refusal
+                                           WHERE item=NEW.item_instance_id) THEN
+                 PERFORM pg_catalog.nextval('public.fixture_decay_attempts');
+                 RAISE EXCEPTION 'fixture retirement refused' USING ERRCODE='23514';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER fixture_refuse_retirement BEFORE UPDATE ON game_item_instances
+         FOR EACH ROW EXECUTE FUNCTION fixture_refuse_retirement();",
+    )
+    .execute(&h.pool)
+    .await?;
+
+    let scope = owner.runtime.lock().await.binding().runtime_scope();
+    let poison = Cell::new(None);
+    let valid = Cell::new(None);
+    let mut tick = 0;
+    let violations = worker_liveness::exercise(
+        4,
+        async |item| {
+            let command = match item { Item::Poison => 61000, Item::Valid => 61001 };
+            super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.orc", command).await?;
+            let corpses = owner.runtime.lock().await.visible_corpses();
+            let id = corpses.iter().map(|corpse| corpse.item.item_instance_id)
+                .find(|id| Some(*id) != poison.get()).ok_or("missing new corpse")?;
+            let mut transaction = h.pool.begin().await?;
+            age_past_corpse_retirement(&mut transaction, id).await?;
+            match item {
+                Item::Poison => {
+                    poison.set(Some(id));
+                    sqlx::query("INSERT INTO fixture_decay_refusal VALUES ($1)")
+                        .bind(Uuid::from_bytes(id)).execute(&mut *transaction).await?;
+                }
+                Item::Valid => valid.set(Some(id)),
+            }
+            transaction.commit().await?;
+            Ok(())
+        },
+        async || {
+            super::maintain_ready(owner.root).await?;
+            // The aged corpses reach their terminal stage before retirement, as in
+            // `retire_hunted_corpses`.
+            owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+            owner.drain_source_item_deadlines().await;
+            if tick == 0 {
+                let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope).await?;
+                assert_eq!(
+                    schedule.corpses.first().map(|corpse| corpse.corpse_item_instance_id),
+                    poison.get(),
+                    "the refused entry must be first in retirement order"
+                );
+                super::maintain_ready(owner.root).await?;
+            }
+            tick += 1;
+            owner.drain_corpse_deadlines().await;
+            Ok(())
+        },
+        async || {
+            let poison = Uuid::from_bytes(poison.get().ok_or("missing refused corpse")?);
+            let valid = Uuid::from_bytes(valid.get().ok_or("missing valid corpse")?);
+            let retired = retired_corpses(h, scope).await?;
+            super::maintain_ready(owner.root).await?;
+            let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope).await?;
+            let attempts: i64 = sqlx::query_scalar(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM fixture_decay_attempts",
+            ).fetch_one(&h.pool).await?;
+            Ok(Observation {
+                poison: if retired.contains(&poison) {
+                    Disposition::Completed
+                } else if schedule.complete && !schedule.corpses.iter().any(|corpse|
+                    corpse.corpse_item_instance_id == *poison.as_bytes()
+                    && corpse.decay_at_unix_ms.is_some_and(|due| due <= schedule.database_now_unix_ms)
+                ) {
+                    Disposition::Parked
+                } else {
+                    Disposition::Pending
+                },
+                valid: if retired.contains(&valid) { Disposition::Completed } else { Disposition::Pending },
+                poison_attempts: u64::try_from(attempts)?,
+            })
+        },
+    ).await?;
+    let attempts: bool = sqlx::query_scalar("SELECT is_called FROM fixture_decay_attempts").fetch_one(&h.pool).await?;
+    assert!(attempts, "the real retirement writer must encounter the refusal");
+    worker_liveness::assert_allowlisted("decay-01", violations, Violations::POISON_PENDING);
+    Ok(())
 }

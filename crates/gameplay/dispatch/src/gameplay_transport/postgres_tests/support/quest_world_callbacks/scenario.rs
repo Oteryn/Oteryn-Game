@@ -2204,6 +2204,7 @@ fn scenario_case(
             || engenc_asura
             || m03_pits
             || classic_ice
+            || classic_native == Some("nightmare-teddy")
             || (m01b_explore && callback.admission.as_ref().is_some_and(|a| a.premium))
             // The Stampede binding carries its Premium admission on the quest.
             || name == super::super::m01c_stampede_entry_fixtures::NAME
@@ -2568,6 +2569,7 @@ fn scenario_case(
         }
         if explorer
             || classic_ice
+            || classic_native == Some("nightmare-teddy")
             || name.contains("l8-hunter-")
             || koshei
             || paradox_source_probe
@@ -4144,6 +4146,7 @@ fn scenario_case(
                 deps.actor,
                 &callback,
                 trigger,
+                variant == "busy-holder",
             ))
             .await?;
         } else if name == "srv6-schrodinger-island" {

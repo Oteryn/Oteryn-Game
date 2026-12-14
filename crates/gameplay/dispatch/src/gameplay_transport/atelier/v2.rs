@@ -90,7 +90,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         };
         let reply = match &reshape {
             Some(request) => self.reshape(admitted, request, choice).await,
-            None => self.atelier_v1_wire(admitted, v1_kind, v1_payload).await,
+            None => {
+                self.atelier_v1_wire(
+                    admitted,
+                    v1_kind,
+                    v1_payload,
+                    kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY,
+                )
+                .await
+            }
         };
         let (bytes, refusal) = match reply {
             AtelierWireReply::Payload(bytes) => (bytes, vessel_refusal),
@@ -133,11 +141,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Some(bytes) => AtelierWireReply::Payload(bytes),
-            // A query has no outcome to reconcile; a change whose reply cannot be built is
-            // indeterminate for the client, as on the allocation route.
-            None if kind == wire::COMMAND_TYPE_ATELIER_V2_QUERY => {
-                AtelierWireReply::RejectedWithDetail(Reason::Unavailable)
-            }
+            // The refresh may already have committed initialization.
             None => AtelierWireReply::Unavailable,
         }
     }
@@ -245,6 +249,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             v1::COMMAND_TYPE_ATELIER_MUTATE,
             request,
             refusal,
+            false,
         )
         .await
     }
@@ -274,6 +279,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     resources: None,
                 }),
                 None,
+                false,
             )
             .await
         {
@@ -292,17 +298,45 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     async fn atelier_wheel_read(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Option<crate::durability::character_wheel::WheelPresentationRead> {
-        self.root
-            .read_wheel_presentation(
-                self.character,
-                self.holder,
-                fence,
-                std::sync::Arc::clone(self.wheel_ruleset.as_ref()?),
-                self.premium_coordinator?,
-            )
-            .await
-            .ok()
+        refresh: bool,
+    ) -> Option<WheelPresentationRead> {
+        use crate::durability::character_progression::CharacterProgressionError;
+        use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget};
+
+        let rules = self.wheel_ruleset.as_ref()?;
+        let premium = self.premium_coordinator?;
+        let retry = refresh.then(|| AdmissionRetryBudget::for_command(self.root));
+        #[cfg(test)]
+        let mut checkout = refresh
+            .then(|| {
+                super::checkout_probe::hold(self.root, super::checkout_probe::Read::Projection)
+            })
+            .flatten();
+        loop {
+            let result = self
+                .root
+                .read_wheel_presentation(
+                    self.character,
+                    self.holder,
+                    fence,
+                    std::sync::Arc::clone(rules),
+                    premium,
+                )
+                .await;
+            #[cfg(test)]
+            super::checkout_probe::release(checkout.take()).await;
+            if matches!(
+                &result,
+                Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable()
+            ) && let Some(retry) = &retry
+                && retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                continue;
+            }
+            return result.ok();
+        }
     }
 
     async fn atelier_v2_reply(
@@ -316,7 +350,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted.item_fence?;
         let actor = admitted.runtime_actor?;
         let rules = self.wheel_ruleset.as_ref()?;
-        let read = self.atelier_wheel_read(fence).await?;
+        let read = self.atelier_wheel_read(fence, quotes).await?;
         let in_temple = crate::gameplay_transport::wheel_allocation::removal_permitted(
             self,
             actor,

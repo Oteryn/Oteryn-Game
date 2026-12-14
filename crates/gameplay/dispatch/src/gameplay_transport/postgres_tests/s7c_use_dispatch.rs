@@ -1256,28 +1256,13 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         command: UseCommand,
         item: ItemKey,
     ) -> Option<UseOutcome> {
-        if matches!(self.case, Case::ScrollHandleCommitted) {
-            crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
-        }
-        self.owner.use_item_completion(actor, command, item).await
-    }
-
-    async fn use_rune(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: UseIntent,
-        key: Option<ItemKey>,
-        visible: bool,
-        field_runes: bool,
-    ) -> Option<UseOutcome> {
-        if matches!(self.case, Case::ScrollRuneCommitted) {
+        if self.case.scroll_handle() {
             crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
         }
         if matches!(self.case, Case::CoinNotApplied) {
             let (result, interrupted) =
                 crate::durability::coin_exchange::with_interrupted_coin_acceptance(
-                    self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                    self.owner.use_item_completion(actor, command, item),
                 )
                 .await;
             assert!(interrupted, "coin acceptance reached COMMIT before rollback");
@@ -1285,7 +1270,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         }
         if matches!(self.case, Case::CoinAcceptanceAckLost) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_acceptance(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             )
             .await;
             assert!(
@@ -1296,33 +1281,33 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         }
         if matches!(self.case, Case::CoinFinalizationReadFailure) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_finalization(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             ).await;
             assert!(held, "actual coin finalization COMMIT response held");
             return result;
         }
         if matches!(self.case, Case::CoinLookupReadAckLost) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_lookup(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             ).await;
             assert!(held, "read-only coin lookup reached COMMIT without accepting a request");
             return result;
         }
         let result = self
             .owner
-            .use_rune(actor, command, intent.clone(), key, visible, field_runes)
+            .use_item_completion(actor, command, item)
             .await;
         if matches!(self.case, Case::Gold) && command.command_id == 1 {
             // The connection cache would mask a second owner call. Model an ACK lost
             // before an inventory refresh, so the original handle still names the
-            // retired instance when the same command reaches the rune bridge again.
+            // retired instance when the same command reaches the carried owner again.
             assert_eq!(
                 result.as_ref().map(|outcome| outcome.disposition),
                 Some(UseDisposition::Committed)
             );
             let replay = self
                 .owner
-                .use_rune(actor, command, intent, key, visible, field_runes)
+                .use_item_completion(actor, command, item)
                 .await;
             assert_eq!(
                 replay.map(|outcome| outcome.disposition),

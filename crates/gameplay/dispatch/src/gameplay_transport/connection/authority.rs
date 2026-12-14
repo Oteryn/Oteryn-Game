@@ -150,6 +150,11 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    /// Durability root required by the production admission owner.
+    fn admission_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
+    }
+
     fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         None
     }
@@ -800,6 +805,7 @@ pub trait FreshAdmissionAuthority {
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
+        _admitted: AdmittedSession,
         _command: UseCommand,
         _item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>> {
@@ -1104,6 +1110,10 @@ pub trait FreshAdmissionAuthority {
         async { Some(UseOutcome::rejected()) }
     }
 
+    fn is_rune_use_source(&self, _definition: std::num::NonZeroU32) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// Capability 22's exact direct-entry Rune adapter. Unknown commits keep the command open.
     fn use_rune(
         &self,
@@ -1363,6 +1373,25 @@ pub trait FreshAdmissionAuthority {
         self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
+    /// The wire observation binds an equipped source to the exact durable slot.
+    fn move_loop_item_with_source_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+        equipped_slot: Option<u8>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        async move {
+            if equipped_slot.is_some() {
+                return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
+            }
+            self.move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
+                .await
+        }
+    }
+
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
     /// actor's position, read together. `None` when it cannot be observed (`STALE_STATE`).
     fn observe_item_target(
@@ -1465,6 +1494,26 @@ pub trait FreshAdmissionAuthority {
         >,
     > {
         std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
+    }
+
+    /// Subscribe to committed changes that need an independent party icon refresh.
+    fn party_icon_updates(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> Option<tokio::sync::watch::Receiver<()>> {
+        None
+    }
+
+    fn observe_party_icons_for_push(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        self.observe_party_icons(admitted)
     }
 
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's
@@ -1777,6 +1826,14 @@ pub trait FreshAdmissionAuthority {
         })
     }
 
+    fn chat_guild_guest_intent(
+        &self,
+        _admitted: AdmittedSession,
+        _intent: oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::chat::ChatIntentResult>> {
+        std::future::ready(None)
+    }
+
     fn chat_guild_intent(
         &self,
         _admitted: AdmittedSession,
@@ -1906,6 +1963,15 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
+    }
+
+    /// Read committed movement effects from the current Channel transport.
+    fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
+        self.observe_vitals(actor, admitted.game_session_id)
     }
 
     /// Validates the actor and transport after the refresh has collected its vitals.
@@ -2265,6 +2331,19 @@ pub trait FreshAdmissionAuthority {
         _reset: Option<&crate::durability::world_reset::RetiringWorldReset>,
     ) -> impl Future<Output = ControlLossResult> {
         async { ControlLossResult::NotApplicable }
+    }
+
+    // Owners with scheduled Premium pulls settle them before live commands.
+    fn await_admitted_premium(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        std::future::ready(())
+    }
+
+    /// Release the exact controller of a committed fresh join refused before acceptance.
+    fn release_unaccepted_join(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult> {
+        async { GraceExpiryResult::NotApplicable }
     }
 
     /// Terminally release a resumed session whose recovered connection ended again, so it

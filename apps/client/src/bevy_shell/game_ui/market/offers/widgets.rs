@@ -201,7 +201,7 @@ pub(in super::super) fn editor(
             Preview::PriceWarning,
             source::text("", source::font(skin.font.clone(), false)),
         ))
-        .insert(TextColor(Color::srgb(1., 0.3, 0.3)))
+        .try_insert(TextColor(Color::srgb(1., 0.3, 0.3)))
         .id();
     commands.entity(parent).add_child(warning);
     let summary = commands

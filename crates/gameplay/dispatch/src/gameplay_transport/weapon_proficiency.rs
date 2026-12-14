@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+use crate::content::{ReferenceItemField, native_gameplay::NativeGameplayState};
 use crate::durability::character_proficiency::{
     ProficiencyDefinitions, ResolvedProficiencyDefinition,
 };
@@ -26,7 +27,7 @@ use sha2::{Digest, Sha256};
 #[path = "weapon_proficiency_cast.rs"]
 mod cast_perks;
 #[path = "weapon_proficiency_shaping.rs"]
-mod shaping;
+pub(super) mod shaping;
 use super::timed_item_clock::ClockCheckpointError;
 pub use shaping::ProductionProficiencyShaping;
 
@@ -200,6 +201,44 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+fn weapon_display_name<'a>(
+    native: &'a NativeGameplayState,
+    key: &str,
+    revision: &str,
+    profile_name: &'a str,
+) -> &'a str {
+    // The pinned weapon catalogue retains the display casing and may prefix it
+    // with the weapon class and hand count. Item metadata gives the actual name
+    // when the profile label names a class or weapon family instead.
+    let label = profile_name
+        .split_once(' ')
+        .filter(|(class, _)| {
+            matches!(
+                *class,
+                "Sword" | "Club" | "Axe" | "Distance" | "Wand" | "Rod"
+            )
+        })
+        .and_then(|(_, name)| {
+            name.strip_prefix("1H ")
+                .or_else(|| name.strip_prefix("2H "))
+        })
+        .or_else(|| profile_name.strip_prefix("Throw - "))
+        .unwrap_or(profile_name);
+    let item_name = native
+        .item_policy(key, revision)
+        .and_then(|policy| match &policy.record().semantics.presentation {
+            ReferenceItemField::Known(presentation) => match &presentation.name {
+                ReferenceItemField::Known(name) => Some(name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|name| !name.is_empty());
+    item_name
+        .filter(|name| !name.eq_ignore_ascii_case(label))
+        .unwrap_or(label)
+}
+
 /// Immutable production adapter over the promoted proficiency catalogue.
 ///
 /// Construction validates the committed shards and bindings through the content importer.  The
@@ -214,9 +253,21 @@ pub struct ProductionProficiencyCatalogue {
 }
 
 impl ProductionProficiencyCatalogue {
+    pub(super) fn browse_display_name<'a>(
+        &'a self,
+        native: &'a NativeGameplayState,
+        key: &str,
+        revision: &str,
+    ) -> Option<&'a str> {
+        let binding = self.data.bindings().get(key)?;
+        let definition = self.data.definitions().get(&binding.profile_binding.key)?;
+        Some(weapon_display_name(native, key, revision, &definition.name))
+    }
+
     pub(super) fn catalogue_page(
         &self,
         index: &oteryn_gameplay_content::content::item_ref::ItemDefinitionIndex,
+        native: &NativeGameplayState,
         tracks: Option<&WeaponProficiencyDispatch>,
         offset: u32,
     ) -> Option<oteryn_protocol_oteryn::weapon_proficiency::ProficiencyCataloguePage> {
@@ -260,13 +311,20 @@ impl ProductionProficiencyCatalogue {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
+            let item = index.revision(key).and_then(|revision| {
+                index
+                    .definition_ref("Item", key, revision)
+                    .map(|reference| (revision, reference))
+            });
             entries.push(ProficiencyCatalogueEntry {
-                definition: index
-                    .revision(key)
-                    .and_then(|revision| index.definition_ref("Item", key, revision))
-                    .map_or(0, |reference| reference.get()),
+                definition: item.map_or(0, |(_, reference)| reference.get()),
                 weapon: key.clone(),
-                name: definition.name.clone(),
+                name: item.map_or_else(
+                    || definition.name.clone(),
+                    |(revision, _)| {
+                        weapon_display_name(native, key, revision, &definition.name).to_owned()
+                    },
+                ),
                 experience: track.map_or(0, |track| track.progress),
                 thresholds: *resolved.shape.track_shape().class().thresholds(),
                 levels,

@@ -282,12 +282,19 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if equipment && !self.root.await_scheduled_holder_turn().await {
                             return;
                         }
-                        let Some(_permit) = self.optional_spell_lane_permit().await else {
+                        let Some(permit) = self.optional_spell_lane_permit().await else {
                             return;
                         };
                         if equipment {
-                            let checkpoint = self.checkpoint_timed_equipment(actor, session, false);
-                            self.root.with_periodic_lock_budget(checkpoint).await;
+                            self.root
+                                .with_periodic_lock_budget(async {
+                                    let _ = Box::pin(
+                                        self.refresh_combat_loyalty(&permit, actor, session, None),
+                                    )
+                                    .await;
+                                    self.checkpoint_timed_equipment(actor, session, false).await
+                                })
+                                .await;
                         } else {
                             self.root
                                 .with_periodic_lock_budget(self.drain_quest_timers(actor, session))
@@ -438,7 +445,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let refresh_move = clock.equipment_move_refresh_pending;
         let mut retired_equipment =
             clock.refresh_equipment || (house && clock.items.keys().any(|id| !held.contains(id)));
-        for (id, lane) in &clock.items {
+        for (id, lane) in &mut clock.items {
             if !held.contains(id)
                 && let Some((request, _)) = &lane.pending
             {
@@ -456,13 +463,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                 {
-                    Ok(_) => {}
-                    // An independent custody writer (notably the death-item writer) can
-                    // remove equipment after an Advance was issued but before its retry.
-                    // NotHeld proves that the old item can no longer consume elapsed time;
-                    // retire the in-memory lane so it cannot block another move or logout.
-                    Err(TimedWriteError::NotHeld) => {}
-                    Err(error) => return Err(error.into()),
+                    Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
+                    Ok(_) | Err(_) => lane.pending = None,
                 }
                 retired_equipment = true;
             }
@@ -578,11 +580,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // A distinct command changed the revision. No old elapsed time may be applied
                 // to its successor lifetime; reload from that committed row.
-                Ok(_) => {
+                Err(error @ TimedWriteError::Unavailable(_)) => return Err(error.into()),
+                Ok(_) | Err(_) => {
                     lane.at_ms = now;
                     lane.pending = None;
                 }
-                Err(error) => return Err(error.into()),
             }
         }
         drop(clocks);

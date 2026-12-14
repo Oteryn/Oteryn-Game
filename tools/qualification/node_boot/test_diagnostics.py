@@ -17,6 +17,7 @@ from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
     KnobTests,
     PgObserveTests,
+    ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
     StageDumpTests,
@@ -715,6 +716,9 @@ class KnownFailRowsTests(unittest.TestCase):
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                # The client replay gate has its own tests; this one covers the W19a check.
+                'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
+                '|| command python3 "$@"; }',
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
@@ -785,7 +789,7 @@ BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_ACCOUNT=g23
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 # run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
@@ -801,7 +805,7 @@ sleep() { :; }
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
                 '  *qualification_spawn_transaction*) echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
-                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
+                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset} g23=${NODE_BOOT_G23_ACCOUNT-unset}" ;;\nesac\n'
             )
             executable.chmod(0o700)
             for batch, expected in (
@@ -817,7 +821,7 @@ sleep() { :; }
                         check=True,
                     )
                     self.assertEqual(
-                        result.stdout.splitlines()[-1], f"batch={expected}"
+                        result.stdout.splitlines()[-1], f"batch={expected} g23=g23"
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):
@@ -837,6 +841,7 @@ psql_admin() {
     case "$(cat)" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
+        "SELECT EXISTS ("*) echo t ;;
         "SELECT count(*)"*) echo 1 ;;
         *) return 1 ;;
     esac
@@ -858,6 +863,7 @@ sleep() { :; }
                 "node_boot_row_selection",
                 "w19a_rows",
                 "await_log",
+                "assert_ready_activation",
                 "node_complete_assignment",
             )
         )

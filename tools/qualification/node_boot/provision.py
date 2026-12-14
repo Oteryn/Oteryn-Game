@@ -9,7 +9,7 @@ import uuid
 
 
 PROFILES = (
-    "c16c-sorcerer", "druid", "explorer", "i12", "knight", "knight-underlevel",
+    "c16c-sorcerer", "druid", "explorer", "g23", "i12", "knight", "knight-underlevel",
     "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer", "w10-primal",
     "w11-boss-chains", "w19a-shop",
 )
@@ -46,6 +46,10 @@ def provision(socket_path, session, profile):
     if identifier.version != 7 or str(identifier) != session or profile not in PROFILES:
         raise ValueError("invalid qualification request")
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
+    if answer == b"not_committed\n":
+        raise RuntimeError("node verified that the qualification Item mint did not commit")
+    if answer == b"unavailable\n":
+        raise RuntimeError("node could not verify the qualification Item mint outcome")
     if answer != b"qualified\n":
         # repr escapes control/non-ASCII bytes; the 65th byte only detects overflow.
         raise RuntimeError(

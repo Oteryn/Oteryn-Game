@@ -88,6 +88,10 @@ macro_rules! authority_methods {
 }
 pub(super) use authority_methods;
 
+pub(super) fn badge_now_ms() -> Option<i64> {
+    crate::world_clock::now_utc_ms().and_then(|ms| i64::try_from(ms).ok())
+}
+
 pub(super) fn unix_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -135,10 +139,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.bundle_map().map(|map| &map.overlay.base().subareas),
             )
             .await;
-        // PAR-P12b: badges share the trigger points (Crystal checks both at login).
+        // PAR-P12b: badges share the title refresh triggers and use the World clock.
+        let Some(badge_now) = badge_now_ms() else {
+            return false;
+        };
         let badges = self
             .root
-            .refresh_account_badges(self.character, self.holder, item_fence, now)
+            .refresh_account_badges(self.character, self.holder, item_fence, badge_now)
             .await;
         titles.is_ok() && badges.is_ok()
     }

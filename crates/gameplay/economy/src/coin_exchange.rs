@@ -337,6 +337,50 @@ mod tests {
     }
 
     #[test]
+    fn coin_exchange_keywords_and_stack_boundaries() {
+        for (exchange, keyword) in [
+            (CoinExchange::GoldToPlatinum, "change gold"),
+            (CoinExchange::PlatinumToGold, "change platinum"),
+            (CoinExchange::PlatinumToCrystal, "change platinum"),
+            (CoinExchange::CrystalToPlatinum, "change crystal"),
+        ] {
+            assert_eq!(exchange.keyword(), keyword);
+        }
+
+        for (coin, lower) in [
+            (Coin::Platinum, Coin::Gold),
+            (Coin::Crystal, Coin::Platinum),
+        ] {
+            for use_kind in [
+                ExchangeUse::Coin,
+                ExchangeUse::GoldConverter { charges_before: 1 },
+            ] {
+                assert_eq!(
+                    qualify_item_use(coin, 0, use_kind, 1, false),
+                    Err(ExchangeRefusal::InvalidAmount)
+                );
+                for quantity in [1, 2, 99] {
+                    let charges_after = match use_kind {
+                        ExchangeUse::Coin => None,
+                        _ => Some(0),
+                    };
+                    assert_eq!(
+                        qualify_item_use(coin, quantity, use_kind, 1, false),
+                        Ok(ItemExchangePlan {
+                            exchange: ExchangePlan {
+                                input: (coin, 1),
+                                output: (lower, 100)
+                            },
+                            charges_after,
+                            remove_converter: charges_after.is_some(),
+                        })
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn magic_toggle_is_charge_free_and_auto_upgrade_selects_one_stack() {
         assert_eq!(
             MagicConverterState::Inactive.toggled(),

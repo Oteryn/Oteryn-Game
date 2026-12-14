@@ -2472,6 +2472,7 @@
         11
       ],
       "action": 40801,
+      "minimum": 1,
       "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/ramsays_helmet_door",
       "item": 5122,
       "table_line": 701,

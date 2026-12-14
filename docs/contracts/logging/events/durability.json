@@ -3,6 +3,17 @@
   "owner": "crates",
   "events": [
     {
+      "event": "bed_access_revalidated",
+      "level": "debug",
+      "span": false,
+      "fields": [
+        "reserved_acl_revision",
+        "current_acl_revision"
+      ],
+      "codes": [],
+      "note": "Bed USE was admitted under a House access revision that changed before the sleep commit; the current revision still admits the sleeper. ACL revision numbers only, no identities."
+    },
+    {
       "event": "character_authority_check_failed",
       "level": "warn",
       "span": false,
@@ -156,6 +167,17 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "world_reset_census_wait",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "count"
+      ],
+      "codes": [],
+      "note": "World reset census found the World not yet drained: reason channel_not_assigned|stale_generation|guard_ready|live_reconnect_session, with the World and Channel scope and a count of open reconnect sessions; no session or character identities."
     }
   ]
 }

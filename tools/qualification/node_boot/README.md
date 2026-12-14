@@ -140,7 +140,14 @@ Pass multiple groups as separate arguments, for example
 the bundled environment, runs every group sequentially in the same checkout
 and inherits `OTERYN_E2E_CREATURE_BATCH` for `creature_sweep`. It prints a
 summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
-at the path reported on stderr. It exits nonzero if any group fails.
+at the path reported on stderr. It exits nonzero if any group fails. For a
+`rows` batch, the wrapper gives the server a fresh capture directory and runs
+each selected client row's named replays against that directory; the names come
+from `tools/qualification/e2e_all/capture_replays.txt`. A client row requires
+successful server evidence and exactly one passing run of each named replay test.
+Each `SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
+rejects a malformed or empty row batch and requires exactly one
+server verdict for every selected scenario.
 
 ## Parallel stacks, the single-row loop and diagnostics
 
@@ -155,9 +162,20 @@ values: `NODE_BOOT_SERVICE_USER` (`oteryn-node-boot[-suffix]`), `NODE_BOOT_BASE`
 On a host without sudo, set `NODE_BOOT_UNPRIVILEGED=1` for a disposable
 `qualification-unprivileged` run. The runner uses a private temporary deployment
 directory and runs Game's operator and service with the caller's UID. Docker
-and the pinned Platform checkout are still required. Operator/service isolation
-checks are skipped and the output records `mode=unprivileged` so a successful
-run cannot satisfy privileged qualification.
+provides the PostgreSQL commands. If `PLATFORM_SOURCE` is unset and `_platform`
+is absent, the runner clones the exact Platform pin there. A supplied checkout
+must already be at that pin.
+
+In Codex Cloud, source the bundled `env.sh` and select one group per task.
+
+```sh
+NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY=core bash tools/qualification/node_boot/run.sh
+```
+
+With a group selected, the runner starts the World pass directly. It verifies
+that the shared UID can read a ready response from the control socket.
+Operator/service isolation checks are skipped and the output records
+`mode=unprivileged`. The privileged qualification remains the isolation gate.
 
 Set `RUNNER_TEMP` to a short path you own, such as `/workspace/nbtmp` (mode
 0700). The directory and each ancestor up to `/` must be owned by you or root.

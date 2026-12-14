@@ -98,6 +98,7 @@ async fn answer(
         let rows=sqlx::query("SELECT e.ordinal,e.kind,e.amount,e.balance_before,e.balance_after,o.actor::text AS actor,e.war_id::text AS war_id
             FROM game_guild_bank_entries e LEFT JOIN game_guild_bank_operations o USING(operation_id)
             WHERE e.guild_id=encode($1,'hex')::uuid AND ($2::bigint IS NULL OR e.ordinal<$2)
+              AND e.kind<>'GUILD_TRANSFER'
               AND ($3 OR e.kind NOT LIKE 'GUILDHALL_%')
               AND COALESCE(o.occurred_at,floor(extract(epoch FROM uuid_extract_timestamp(e.entry_id))*1000)::bigint)
                   >=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint-2592000000

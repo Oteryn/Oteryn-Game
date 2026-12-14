@@ -33,6 +33,9 @@ where
     {
         return Err(ServeEnd::Disconnected);
     }
+    if outcome.disposition == StepDisposition::Moved {
+        movement_vitals(stream, authority, session).await?;
+    }
     refresh_newhaven_inventory(
         stream,
         authority,
@@ -54,6 +57,26 @@ where
     .is_none()
     {
         return Err(ServeEnd::Disconnected);
+    }
+    Ok(())
+}
+
+pub(super) async fn movement_vitals<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    if session.admitted.continuity.vitals_revision != 0
+        && let Some((revision, value)) = authority
+            .observe_movement_vitals(session.actor, session.admitted)
+            .await
+    {
+        inventory_capacity::reread_after_vitals(session, &value);
+        if revision > session.admitted.continuity.vitals_revision
+            && vitals_delta_publishable(&value, session.death_occurrence_selected())
+        {
+            write_vitals(stream, session, revision, &value).await?;
+        }
     }
     Ok(())
 }
@@ -85,23 +108,43 @@ where
             .filter(publishable)
             .or(outcome.vitals.filter(publishable))
     {
-        let Some((delta_sequence, delta)) = vitals_delta(
-            session.generation,
-            session.sequence,
-            session.admitted.continuity.vitals_revision,
-            to,
-            &value,
-            session.death_occurrence_selected(),
-        ) else {
-            return Err(ServeEnd::Disconnected);
-        };
-        session.sequence = delta_sequence;
-        session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::Disconnected);
-        }
-        session.admitted.continuity.vitals_revision = to;
+        write_vitals(stream, session, to, &value).await?;
     }
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    }
+    Ok(())
+}
+
+async fn write_vitals<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    to: u64,
+    value: &ActorVitals,
+) -> Result<(), ServeEnd> {
+    let Some((delta_sequence, delta)) = vitals_delta(
+        session.generation,
+        session.sequence,
+        session.admitted.continuity.vitals_revision,
+        to,
+        value,
+        session.death_occurrence_selected(),
+    ) else {
+        return Err(ServeEnd::Disconnected);
+    };
+    session.sequence = delta_sequence;
+    session.admitted.continuity.server_sequence = session.sequence;
+    if write_frame(stream, &delta).await.is_err() {
+        return Err(ServeEnd::Disconnected);
+    }
+    session.admitted.continuity.vitals_revision = to;
     Ok(())
 }
 
