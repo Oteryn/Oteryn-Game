@@ -80,7 +80,7 @@ pub(super) fn build(
             Report,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(scroll).add_child(report);
     commands.entity(panel).add_child(scroll);

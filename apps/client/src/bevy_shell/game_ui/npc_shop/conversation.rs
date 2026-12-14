@@ -192,7 +192,7 @@ pub(super) fn project(
         if enabled {
             commands.entity(e).remove::<bevy::ui::InteractionDisabled>();
         } else {
-            commands.entity(e).insert(bevy::ui::InteractionDisabled);
+            commands.entity(e).try_insert(bevy::ui::InteractionDisabled);
         }
     }
     if !enabled && focus.get() == Some(widgets.message) {
@@ -255,7 +255,7 @@ pub(super) fn project(
             (widgets.repair, Kind::Repair),
             (widgets.chat_mode, Kind::ChatMode),
         ] {
-            commands.entity(entity).insert(Control {
+            commands.entity(entity).try_insert(Control {
                 generation,
                 target: dialogue.target,
                 kind,

@@ -139,7 +139,7 @@ fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str, name
             source::text(value, source::font(skin.font.clone(), false)),
             Name::new(name),
         ))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

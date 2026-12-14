@@ -112,7 +112,7 @@ assignment, World epoch), `pvp_character_bootstrap` (two Platform intents with
 the `NODE_BOOT_PVP_*` variables; MP01 builds the PvP pair from them and shares
 the core pair's Platform descriptor, grant signer and gameplay certificate.
 
-Relog always uses checked `logout_retrying_busy`; combat blocks expire on real
+Relog always uses checked `fixture_logout_retrying_busy`; combat blocks expire on real
 server time. All logout futures are serviced together, so one killer's natural
 15-minute block does not starve the other sessions. New sessions must differ,
 positions and death/kill histories must persist, and every participant checks

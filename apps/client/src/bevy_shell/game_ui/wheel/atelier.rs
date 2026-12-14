@@ -129,7 +129,7 @@ fn button(
             || expected.gems.review.is_some()
             || expected.retry.is_some())
     {
-        commands.entity(e).insert(bevy::ui::InteractionDisabled);
+        commands.entity(e).try_insert(bevy::ui::InteractionDisabled);
     }
     text(commands, skin, e, label);
     commands.entity(parent).add_child(e);

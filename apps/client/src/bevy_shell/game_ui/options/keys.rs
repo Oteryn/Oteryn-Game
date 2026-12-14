@@ -55,7 +55,7 @@ pub(super) fn build(
     );
     section::label(commands, parent, skins, "Search actions by name");
     let field = section::field(commands, parent, skins, "hotkeys.binding.search", search);
-    commands.entity(field).insert(SearchField);
+    commands.entity(field).try_insert(SearchField);
     let list = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
@@ -83,13 +83,13 @@ pub(super) fn build(
         );
         commands
             .entity(button)
-            .insert(Action::Pick(binding.id))
+            .try_insert(Action::Pick(binding.id))
             .observe(activate);
     }
     let selected = selected.and_then(|id| bindings.iter().find(|binding| binding.id == id));
     let chord = selected.map_or("", |binding| draft.binding_chord(binding));
     let field = section::field(commands, parent, skins, "hotkeys.binding.chord", chord);
-    commands.entity(field).insert(ChordField);
+    commands.entity(field).try_insert(ChordField);
     let bar = section::bar(commands, parent);
     for (text, action, id) in [
         ("Set Primary", Action::Primary, "hotkeys.binding.primary"),
@@ -106,7 +106,7 @@ pub(super) fn build(
         ("Default", Action::Default, "hotkeys.binding.default"),
     ] {
         let button = section::action(commands, bar, skins, text, 110., id, false);
-        commands.entity(button).insert(action).observe(activate);
+        commands.entity(button).try_insert(action).observe(activate);
     }
 }
 

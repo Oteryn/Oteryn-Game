@@ -207,3 +207,124 @@ fn gpo13_periodic_reconciliation_refuses_conflicting_immutable_intent_bytes() ->
 fn gpo13_periodic_reconciliation_refuses_an_obsolete_local_registration() -> TestResult {
     check(Case::Obsolete)
 }
+
+struct LivenessPlatform {
+    poison: String,
+    valid: String,
+    intent: Vec<u8>,
+    exchanges: Arc<Mutex<DeliveryObservations>>,
+}
+
+#[derive(Default)]
+struct DeliveryObservations {
+    poison_reads: u64,
+    sweep: u64,
+    last_poison_sweep: Option<u64>,
+    valid_receipt: bool,
+}
+
+impl StoreTransport for LivenessPlatform {
+    fn exchange<'a>(
+        &'a mut self,
+        operation: Operation,
+        body: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>> {
+        Box::pin(async move {
+            let request: Value = serde_json::from_str(body).map_err(|_| TransportFailure::InvalidResponse)?;
+            let mut page: Value = serde_json::from_str(PENDING).map_err(|_| TransportFailure::InvalidResponse)?;
+            let mut poison = page["operations"][0].clone();
+            poison["operation_id"] = self.poison.as_str().into();
+            poison["source_revision"] = "100".into();
+            match operation {
+                Operation::ListStoreOperationStatesV1 => {
+                    if request["after_operation_id"] == self.valid {
+                        page["operations"] = serde_json::json!([]);
+                    } else if request["after_operation_id"] != self.poison {
+                        self.exchanges.lock().map_err(|_| TransportFailure::Unavailable)?.sweep += 1;
+                        page["operations"] = serde_json::json!([poison, page["operations"][0]]);
+                    }
+                    Ok(platform_bytes(&page))
+                }
+                Operation::ReadStoreOperationIntentV1 if request["operation_id"] == self.poison => {
+                    let mut history = self.exchanges.lock().map_err(|_| TransportFailure::Unavailable)?;
+                    history.poison_reads += 1;
+                    history.last_poison_sweep = Some(history.sweep);
+                    Err(TransportFailure::Conflict)
+                }
+                Operation::ReadStoreOperationIntentV1 if request["operation_id"] == self.valid => {
+                    Ok(self.intent.clone())
+                }
+                Operation::PublishStoreDeliveryReceiptV1 if request["operation_id"] == self.valid => {
+                    self.exchanges.lock().map_err(|_| TransportFailure::Unavailable)?.valid_receipt = true;
+                    Ok(RECEIPT_ANSWER.trim_end().as_bytes().to_vec())
+                }
+                _ => Err(TransportFailure::InvalidResponse),
+            }
+        })
+    }
+}
+
+#[test]
+fn delivery_status_worker_liveness_parks_refused_intent_and_publishes_successor() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run_async(async |admin| {
+        let h = Harness::create_with_admission_seed(admin, "delivery_liveness", true, false).await?;
+        scenario_thread::with_fixture(h, exercise_liveness).await
+    })
+}
+
+async fn exercise_liveness(h: &Harness) -> TestResult {
+    use super::worker_liveness::{self, Disposition, Item, Observation, Violations};
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let generation = seal.record().recovery_generation;
+    drop(seal);
+    let intent: Value = serde_json::from_str(INTENT)?;
+    let valid = *sqlx::types::Uuid::parse_str(intent["operation_id"].as_str().ok_or("delivery ID")?)?.as_bytes();
+    let poison = id(93);
+    let exchanges = Arc::new(Mutex::new(DeliveryObservations::default()));
+    let mut client = StoreClient::new(
+        Box::new(LivenessPlatform {
+            poison: uuid(&poison),
+            valid: uuid(&valid),
+            intent: INTENT.trim_end().as_bytes().to_vec(),
+            exchanges: Arc::clone(&exchanges),
+        }),
+        "oteryn-game/store-consumer".into(),
+    );
+    let mut cursor = OperationCursor::default();
+    let outcome = worker_liveness::exercise(
+        4,
+        async |item| {
+            super::maintain_ready(&h.root).await?;
+            let operation = match item { Item::Poison => poison, Item::Valid => valid };
+            let bound = sha256(INTENT.trim_end().as_bytes());
+            h.root.record_premium_store_registration(operation, bound, Some(generation))
+                .await.map_err(debug)?.ok_or("retained delivery registration")?;
+            Ok(())
+        },
+        async || {
+            super::maintain_ready(&h.root).await?;
+            cursor = reconcile_delivery_status_page(&h.root, &mut client, &cursor).await.map_err(debug)?;
+            Ok(())
+        },
+        async || {
+            let history = exchanges.lock().map_err(|_| "delivery exchange history")?;
+            // Retained registrations are publication evidence. A refusal must
+            // have its own terminal state before the next sweep starts.
+            Ok(Observation {
+                poison: match history.last_poison_sweep {
+                    Some(last) if history.sweep > last => Disposition::Parked,
+                    _ => Disposition::Pending,
+                },
+                valid: if history.valid_receipt { Disposition::Completed } else { Disposition::Pending },
+                poison_attempts: history.poison_reads,
+            })
+        },
+    ).await?;
+    assert!(exchanges.lock().map_err(|_| "delivery exchange history")?.poison_reads > 0);
+    worker_liveness::assert_allowlisted("delivery-status-intent", outcome, Violations::POISON_PENDING);
+    Ok(())
+}

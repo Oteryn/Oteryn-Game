@@ -133,7 +133,7 @@ fn daily_boost_postgres_real_dispatch_restart_and_epoch_fence() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "daily boost PostgreSQL scenario panicked")??;
     Ok(())
@@ -146,7 +146,7 @@ fn selected_world_login_probe_returns_boost_and_online_before_admission() -> Tes
     };
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "world login probe PostgreSQL scenario panicked")?
         .map_err(Into::into)
@@ -270,7 +270,7 @@ async fn pre_admission_case(
     Ok(())
 }
 
-fn scenario(preadmission: bool) -> TestResult {
+fn scenario(preadmission: bool, respawn_liveness: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "daily_boost_wire", true, false).await?;
@@ -366,6 +366,14 @@ fn scenario(preadmission: bool) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
+        if respawn_liveness {
+            let result = respawn_liveness_case(&owner, &h).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            let cleanup = h.cleanup().await;
+            return result.and(cleanup);
+        }
         if preadmission {
             // The login fixture already placed the coin stack in backpack 70.
             // Add the target bag alongside it for the same-root item move.
@@ -671,4 +679,78 @@ fn scenario(preadmission: bool) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+#[test]
+fn daily_boost_worker_liveness_preserves_respawns_after_refused_enrichment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "daily-boost-respawn-liveness",
+        256 << 20,
+        || scenario(true, true),
+    )
+}
+
+async fn respawn_liveness_case(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult {
+    use crate::monster_owner_cycle::respawn_job::RespawnExit;
+    use std::time::Duration;
+
+    sqlx::raw_sql(
+        "CREATE SEQUENCE fixture_boost_attempts;
+         CREATE FUNCTION fixture_refuse_daily_boost() RETURNS trigger
+         LANGUAGE plpgsql SECURITY DEFINER AS $$
+         BEGIN
+             PERFORM pg_catalog.nextval('public.fixture_boost_attempts');
+             RAISE EXCEPTION 'fixture boost refused' USING ERRCODE='23514';
+         END $$;
+         CREATE TRIGGER fixture_refuse_daily_boost BEFORE INSERT ON game_world_daily_boosts
+         FOR EACH ROW EXECUTE FUNCTION fixture_refuse_daily_boost();",
+    ).execute(&h.pool).await?;
+
+    let cell = (111, 111, 7);
+    let original = {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.begin_activation_spawn_sources(vec![(
+            vec![(cell, 20, "oteryn:creature.rat".into(), 20, false)],
+            20,
+        )]).map_err(debug)?;
+        runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        let found = runtime.spawn_point_creatures().into_iter()
+            .find_map(|(_, position, live)| ((position.x, position.y, position.floor) == cell).then_some(live).flatten()).ok_or("original home spawn")?;
+        assert!(runtime.kill_creature_for_test(found));
+        found
+    };
+    super::maintain_ready(owner.root).await?;
+    let shutdown = oteryn_foundation::CancellationToken::new();
+    let worker = owner.run_world_respawns(&shutdown);
+    tokio::pin!(worker);
+    tokio::select! {
+        exit = &mut worker => return Err(format!("respawn owner exited before processing the queue: {exit:?}").into()),
+        observed = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if owner.runtime.lock().await.spawn_point_creatures().into_iter()
+                    .any(|(_, position, live)| (position.x, position.y, position.floor) == cell && live.is_some_and(|live| live != original))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }) => observed.map_err(|_| "the ordinary respawn must finish despite the refused boost")?,
+    }
+    shutdown.cancel();
+    assert_eq!(worker.await.1, RespawnExit::Shutdown);
+
+    let (attempts, called): (i64, bool) = sqlx::query_as(
+        "SELECT last_value,is_called FROM fixture_boost_attempts",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!((attempts, called), (1, true), "one refused boost attempt per owner startup");
+    let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM game_world_daily_boosts")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(retained, 0, "the refused boost must remain uninstalled");
+    Ok(())
 }
