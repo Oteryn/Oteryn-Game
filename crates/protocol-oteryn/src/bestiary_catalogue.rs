@@ -24,6 +24,8 @@ pub struct Card {
     pub outfit_look_type: u32,
     pub object_look_type: Option<u32>,
     pub race: u16,
+    /// Canonical tracker identity, present on opt-in creature detail replies.
+    pub tracker_key: Option<String>,
     pub name: String,
     pub category: String,
     pub detail: String,
@@ -54,8 +56,23 @@ pub fn encode_echo_request(request: Request) -> Result<Vec<u8>> {
     body.push(1);
     Ok(body)
 }
+/// Request the canonical tracker identity on a creature detail card.
+pub fn encode_tracker_detail_request(request: Request) -> Result<Vec<u8>> {
+    if request.race == 0 {
+        return Err(Error::Malformed);
+    }
+    let mut body = encode_request(request)?;
+    body.extend([1, 2]);
+    Ok(body)
+}
+
+pub fn requests_tracker_detail(body: &[u8]) -> bool {
+    matches!(body, [255, 1, _, _, lo, hi, _, 1, 2] if *lo != 0 || *hi != 0)
+}
+
 pub fn decode_request(body: &[u8]) -> Result<Request> {
     let body = match body {
+        value if requests_tracker_detail(value) => &value[..7],
         [255, 1, _, _, _, _, _, 1] => &body[..7],
         _ => body,
     };
@@ -130,6 +147,12 @@ pub fn encode_page(page: &Page) -> Result<Vec<u8>> {
         if let Some(completed) = card.echo_warden_completed {
             scalar(&mut row, 7, u64::from(completed));
         }
+        if let Some(key) = &card.tracker_key {
+            if !crate::cyclopedia_tracker::valid_key(key.as_bytes()) {
+                return Err(Error::Malformed);
+            }
+            bytes(&mut row, 8, key.as_bytes());
+        }
         bytes(&mut out, 2, &row);
     }
     for category in &page.categories {
@@ -191,12 +214,12 @@ pub fn decode_animus_xp_page(body: &[u8]) -> Result<(Page, Vec<u16>)> {
 }
 
 fn card(body: &[u8]) -> Result<Card> {
-    let (mut cursor, mut seen) = (0, 0u8);
+    let (mut cursor, mut seen) = (0, 0u16);
     let mut card = Card::default();
     while cursor < body.len() {
         let key = read_varint(body, &mut cursor)?;
         let tag = key >> 3;
-        if !(1..=7).contains(&tag) || seen & (1 << tag) != 0 {
+        if !(1..=8).contains(&tag) || seen & (1 << tag) != 0 {
             return Err(Error::Malformed);
         }
         seen |= 1 << tag;
@@ -227,6 +250,14 @@ fn card(body: &[u8]) -> Result<Card> {
                     1 => true,
                     _ => return Err(Error::Malformed),
                 });
+            }
+            66 => {
+                let key = read_bytes(body, &mut cursor)?;
+                if !crate::cyclopedia_tracker::valid_key(key) {
+                    return Err(Error::Malformed);
+                }
+                card.tracker_key =
+                    Some(text(key, crate::cyclopedia_tracker::MAX_KEY_BYTES, false)?);
             }
             _ => return Err(Error::Malformed),
         }
@@ -323,6 +354,38 @@ mod tests {
     }
 
     #[test]
+    fn tracker_detail_requires_opt_in_and_preserves_the_canonical_key() -> Result<()> {
+        let request = Request {
+            after: 0,
+            race: 7,
+            category: 0,
+        };
+        let encoded = encode_tracker_detail_request(request)?;
+        assert_eq!(decode_request(&encoded)?, request);
+        assert!(requests_tracker_detail(&encoded));
+        assert!(!requests_tracker_detail(&encode_echo_request(request)?));
+        assert!(encode_tracker_detail_request(Request { race: 0, ..request }).is_err());
+
+        let mut row = vec![8, 7, 18, 1, b'R', 26, 1, b'F', 34, 0];
+        assert_eq!(card(&row)?.tracker_key, None);
+        bytes(&mut row, 8, b"oteryn:creature.rat");
+        let card_value = card(&row)?;
+        assert_eq!(
+            card_value.tracker_key.as_deref(),
+            Some("oteryn:creature.rat")
+        );
+        let page = Page {
+            next: None,
+            categories: vec!["F".into()],
+            cards: vec![card_value],
+        };
+        assert_eq!(decode_page(&encode_page(&page)?)?, page);
+        bytes(&mut row, 8, b"oteryn:creature.wolf");
+        assert!(card(&row).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn echo_warden_boolean_is_optional_strict_and_not_duplicated() -> Result<()> {
         let prefix = [8, 7, 18, 1, b'R', 26, 1, b'F', 34, 0];
         assert_eq!(card(&prefix)?.echo_warden_completed, None);
@@ -370,6 +433,7 @@ mod tests {
             categories: vec!["Forest dwellers".into()],
             cards: vec![Card {
                 echo_warden_completed: None,
+                tracker_key: None,
                 outfit_look_type: 128,
                 object_look_type: None,
                 race: 7,
