@@ -239,12 +239,6 @@ pub struct EquipmentAuthority {
     character_revision: u64,
     account: [u8; 16],
 }
-impl EquipmentAuthority {
-    pub(super) fn character_revision(&self) -> u64 {
-        self.character_revision
-    }
-}
-
 fn rejected(message: &'static str) -> EquipmentError {
     EquipmentError::Rejected(message)
 }
@@ -2303,4 +2297,10 @@ async fn unhosted_timed_item<C: EquipmentMoveContent>(
     let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id JOIN game_floor_transform_recipes p ON p.recipe=r.recipe WHERE d.item_instance_id=encode($1,'hex')::uuid AND p.output_key=$2 AND $3='definition-r1') OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
         .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?;
     Ok(!hosted)
+}
+
+impl EquipmentAuthority {
+    pub(super) fn character_revision(&self) -> u64 {
+        self.character_revision
+    }
 }

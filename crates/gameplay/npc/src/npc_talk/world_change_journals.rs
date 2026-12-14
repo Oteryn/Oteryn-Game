@@ -53,7 +53,7 @@ pub(super) fn npc_keys(source: &str) -> Option<BTreeSet<String>> {
         if !slug(&programme.key)
             || !matches!(
                 programme.mode.as_str(),
-                "personal_on_demand" | "shared_escort"
+                "personal_on_demand" | "shared_escort" | "reset_bound"
             )
             || programme.repeat != "once"
             || !programme.quest.starts_with("oteryn:quest.")

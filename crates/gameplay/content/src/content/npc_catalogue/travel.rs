@@ -601,7 +601,7 @@ mod tests {
             ("captain_greyhound", "ab_dendriel", "ab'dendriel", false),
             ("captain_seahorse", "ab_dendriel", "ab'dendriel", false),
             ("junkar_mines", "robsons_isle", "robson's isle", true),
-            ("junkar_thais", "robsons_isle", "robson's isle", true),
+            ("junkar_thais", "robsons_isle", "robson's isle", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model

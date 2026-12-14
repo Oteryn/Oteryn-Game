@@ -1,4 +1,5 @@
 """Project the retained Spider Nest recipe into the existing World change content."""
+
 import json
 from pathlib import Path
 
@@ -13,13 +14,20 @@ def recipe(root):
 
 def project_layers(source):
     def tile(position, *appearances):
-        return {"position": position, "flags": None,
-                "entries": [[appearance, None, None] for appearance in appearances]}
+        return {
+            "position": position,
+            "flags": None,
+            "entries": [[appearance, None, None] for appearance in appearances],
+        }
 
     entry, arrival = source["entry"]
     exit_cell, return_cell = source["exit"]
-    pads = [tile(arrival, 432), tile(exit_cell, 432), tile(return_cell, 432),
-            tile(source["home"], 355)]
+    pads = [
+        tile(arrival, 432),
+        tile(exit_cell, 432),
+        tile(return_cell, 432),
+        tile(source["home"], 355),
+    ]
     return [
         {"key": source["open_layer"], "tiles": [tile(entry, 432), *pads]},
         # Web 12747 is decorative. A tile without walkable ground closes this entrance.
@@ -37,10 +45,16 @@ def donor_bytes(raw, source):
 def append_layers(raw, source):
     original = donor_bytes(raw, source).decode()
     append = ",\n" + ",\n".join(
-        "    " + json.dumps(layer, separators=(",", ":")) for layer in project_layers(source)
+        "    " + json.dumps(layer, separators=(",", ":"))
+        for layer in project_layers(source)
     )
-    return (original.removesuffix("\n  ]\n}\n") + append
-            + '\n  ],\n  "encounters": ' + json.dumps([source], indent=2) + "\n}\n").encode()
+    return (
+        original.removesuffix("\n  ]\n}\n")
+        + append
+        + '\n  ],\n  "encounters": '
+        + json.dumps([source], indent=2)
+        + "\n}\n"
+    ).encode()
 
 
 def main():
@@ -51,9 +65,14 @@ def main():
     path = DIRECTORY / "owner-catalogue.json"
     catalogue = json.loads(path.read_bytes())
     row = next(entry for entry in catalogue["entries"] if entry["key"] == source["key"])
-    row.update(status="QUALIFIED",
-               reason="The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
-               binding={"kind": "daily_encounter", "recipe": "content/encounters/world-changes/layers.json"})
+    row.update(
+        status="QUALIFIED",
+        reason="The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
+        binding={
+            "kind": "daily_encounter",
+            "recipe": "content/encounters/world-changes/layers.json",
+        },
+    )
     row.pop("missing_facts", None)
     path.write_text(json.dumps(catalogue, ensure_ascii=False, indent=2) + "\n")
 

@@ -71,8 +71,9 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
     // Both authored Drift Watch Warrens and both Quarry Survey Rat spawns are realized.
-    assert_eq!((report.sources, report.points), (55_134, 88_889));
-    assert_eq!(report.realized_points, 86_810);
+    // Includes the q115 Pirate lighthouse Spectral Scum source and its five points.
+    assert_eq!((report.sources, report.points), (55_135, 88_894));
+    assert_eq!(report.realized_points, 86_815);
     for (source, cell) in [
         (
             "oteryn:spawn.quarry_survey.x32532_y31026_z10",
