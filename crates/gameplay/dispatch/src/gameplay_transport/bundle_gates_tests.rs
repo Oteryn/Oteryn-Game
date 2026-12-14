@@ -1332,6 +1332,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
     ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
     ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+    // f-s13b, f-s13c and f-s16c coverage owners bind their PostgreSQL test rooms; they never
+    // build a bundle World.
+    ("gameplay_transport/postgres_tests/f_s13b_party_mana.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s13c_dispatch.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s16c_trial.rs", 1),
 ];
 
 #[test]
