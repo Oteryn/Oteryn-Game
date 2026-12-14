@@ -784,6 +784,17 @@
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
     },
     {
+      "event": "prey_store_delivery_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "operation",
+        "error"
+      ],
+      "codes": [],
+      "note": "S7-3: a Prey Store v2 outbox delivery did not resolve and stays pending for the next outbox pass. operation is the Store operation id; error is the durability error. No player identifiers or payloads."
+    },
+    {
       "event": "promotion_login_snapshot_unavailable",
       "level": "info",
       "span": false,

@@ -1201,6 +1201,10 @@ fn bound_without_action(attrs: &Attrs) -> bool {
 /// record is walkable or has no collision fact (Terrain).
 const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
 
+// The Faceless Bane return anchor has this walkable floor decoration over its ground
+// and no native Item solidity profile. Tibia Fandom archive: /wiki/Ornate_Carpet.
+const FACELESS_BANE_RETURN_CARPET: &str = "oteryn:item.tibia.i17396";
+
 // The WorldObject catalogue marks the Cursed Crystal stair decoration as non-solid.
 // Its floor changes are action callbacks, so the ordinary floor mask has no entry.
 const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
@@ -1332,12 +1336,18 @@ fn palette_facts(
                         .is_some_and(|terrain| terrain.kind == TerrainKind::Wall),
             );
         facts.pickupable = definition.pickupable;
-        solid = definition.solid.unwrap_or_else(|| {
-            entry.key != CURSED_CRYSTAL_STAIR
-                && !walkable_floor_change(&entry.key)
-                && !terrain_floor(entry)
-                && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
-        });
+        // The WorldObject record for Crystal's ladder 1968 states blocks_movement=false.
+        // It is a use ladder and has no native Item solidity profile to carry that fact.
+        solid = definition
+            .solid
+            .or_else(|| (entry.key == "oteryn:item.tibia.i1968").then_some(false))
+            .unwrap_or_else(|| {
+                entry.key != CURSED_CRYSTAL_STAIR
+                    && entry.key != FACELESS_BANE_RETURN_CARPET
+                    && !walkable_floor_change(&entry.key)
+                    && !terrain_floor(entry)
+                    && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
+            });
         let appearance = u32::from(facts.appearance_id);
         let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
@@ -2356,6 +2366,49 @@ mod tests {
         assert!(item_solid("oteryn:item.tibia.i100"));
         assert!(!item_solid("oteryn:item.tibia.i1950"));
         assert!(!item_solid("oteryn:item.tibia.i293"));
+    }
+
+    #[test]
+    fn ghostship_ladder_1968_is_walkable_without_an_item_solidity_profile() {
+        let ladder = "oteryn:item.tibia.i1968";
+        let (bytes, bundle) = fixture::bundle_with_items(ladder, "item:coin");
+        let base = crate::map::load(&bytes, &bundle).expect("base map");
+        let pins = crate::map::boot::BootPins {
+            map_revision: super::super::overlay::map_revision(&base),
+            bundle,
+            start: TilePos {
+                x: 2,
+                y: 0,
+                floor: -7,
+            },
+        };
+        let world_id = WorldId::decode(&[1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+            .expect("world");
+        let channel_id = ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2])
+            .expect("channel");
+        let landing = TilePos {
+            x: 6,
+            y: 0,
+            floor: -7,
+        };
+        for (solid, enterable) in [(None, true), (Some(true), false)] {
+            let world = boot(&bytes, &pins, world_id, channel_id, |key| {
+                if key == ladder {
+                    fixture::items("item:box").map(|definition| ItemDefinition {
+                        solid,
+                        ..definition
+                    })
+                } else {
+                    fixture::items(key)
+                }
+            })
+            .expect("bundle with ladder");
+            assert_eq!(
+                world.enterable(landing),
+                enterable,
+                "profile solidity {solid:?}"
+            );
+        }
     }
 
     /// An Item entry routed to a `ground` Terrain record, or to a `border` the terrain catalogue
