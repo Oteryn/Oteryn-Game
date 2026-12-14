@@ -215,11 +215,15 @@ impl DurabilityRoot {
                 return Ok(false);
             }
             let revision: String = root.try_get("character_revision")?;
+            // After restore `decide` keeps an expired cancel undecided, so its expiry
+            // cannot release the schedule it may already have consumed.
+            let restored = recovery.recovery_generation > 1;
             if pending_cancels.iter().any(|cancel| {
                 cancel.character_id == character && cancel.account_id == account
                     && cancel.deletion_operation_id == operation
                     && cancel.expected_character_revision == revision
-                    && cancel.issued_at < effective_at as u64 && cancel.expires_at > now as u64
+                    && cancel.issued_at < effective_at as u64
+                    && (restored || cancel.expires_at > now as u64)
             }) {
                 return Ok(false);
             }
