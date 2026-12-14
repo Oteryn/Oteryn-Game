@@ -248,7 +248,7 @@ fn button(
             source::button(skin.buttons.clone(), 155.),
             Action { generation, kind },
         ))
-        .insert(Node {
+        .try_insert(Node {
             width: px(155.),
             height: px(24.),
             flex_shrink: 0.,
@@ -443,7 +443,7 @@ fn project(
                     Kind::Colour(part, index),
                     &index.to_string(),
                 );
-                commands.entity(cell).remove::<ImageNode>().insert((
+                commands.entity(cell).remove::<ImageNode>().try_insert((
                     Node {
                         width: px(24.),
                         height: px(24.),

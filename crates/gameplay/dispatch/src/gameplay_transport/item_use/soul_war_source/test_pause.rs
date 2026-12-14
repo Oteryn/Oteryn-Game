@@ -72,6 +72,16 @@ pub(super) fn refuse_handoff(command: CommandRef) -> bool {
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn hold_source_use_gate_for_test(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<(), oteryn_protocol_oteryn::world_object::UseDisposition> {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        super::rotten_essence::gate(&mut states, &runtime, actor, session).start_drink(u64::MAX)
+    }
+
     pub(in crate::gameplay_transport) async fn with_issued_soul_war_source_for_test<
         F: std::future::Future,
     >(

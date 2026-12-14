@@ -195,7 +195,7 @@ fn setup(
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
             GlobalZIndex(120),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
 }
 fn activate(
     event: On<Activate>,

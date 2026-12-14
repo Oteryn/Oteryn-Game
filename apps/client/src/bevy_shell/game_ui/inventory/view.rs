@@ -288,7 +288,7 @@ fn titled_panel(
                 ..default()
             },
         ))
-        .insert(TextColor(color))
+        .try_insert(TextColor(color))
         .id();
     commands.entity(entity).add_child(title);
     entity
@@ -296,7 +296,7 @@ fn titled_panel(
 pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), true)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -371,7 +371,7 @@ fn art_button(
     let slot = super::super::art::fixed(commands, &skins.font, key, size);
     commands
         .entity(slot)
-        .insert((button, Button))
+        .try_insert((button, Button))
         .observe(widget_button);
     commands.entity(parent).add_child(slot);
 }

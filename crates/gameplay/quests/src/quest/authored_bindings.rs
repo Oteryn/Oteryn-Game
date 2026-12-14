@@ -735,3 +735,9 @@ mod task_board_use_tests;
 
 #[cfg(test)]
 mod tests;
+
+/// The quest definition documents compiled alongside the native bindings.
+#[cfg(any(test, feature = "test-support"))]
+pub fn compiled_quest_documents() -> impl Iterator<Item = (&'static str, &'static str)> {
+    embedded::quest_documents()
+}

@@ -34,7 +34,7 @@ pub(super) fn build(
         );
         commands
             .entity(button)
-            .insert(Action::Select(name.clone()))
+            .try_insert(Action::Select(name.clone()))
             .observe(activate);
     }
     section::label(
@@ -44,7 +44,7 @@ pub(super) fn build(
         "Set name (up to 32 characters; at most 8 sets)",
     );
     let field = section::field(commands, parent, skins, "hotkeys.set.name", &sets.selected);
-    commands.entity(field).insert(NameField);
+    commands.entity(field).try_insert(NameField);
     let bar = section::bar(commands, parent);
     for (caption, action, id) in [
         ("Add", Action::Add, "hotkeys.set.add"),
@@ -52,7 +52,7 @@ pub(super) fn build(
         ("Remove", Action::Remove, "hotkeys.set.remove"),
     ] {
         let button = section::action(commands, bar, skins, caption, 90., id, false);
-        commands.entity(button).insert(action).observe(activate);
+        commands.entity(button).try_insert(action).observe(activate);
     }
     section::label(
         commands,
@@ -73,7 +73,7 @@ pub(super) fn build(
         );
         commands
             .entity(button)
-            .insert(Action::Chat(chat_on))
+            .try_insert(Action::Chat(chat_on))
             .observe(activate);
     }
 }
