@@ -92,7 +92,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             )
             .await
             .unwrap_or(false);
-        return Some(Dispatch::Use(UseOutcome {
+        return Ok(Dispatch::Use(UseOutcome {
             disposition: if available {
                 oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
             } else {

@@ -689,7 +689,7 @@ async fn depot_move(
     use crate::foundation::{CommandId, CommandRef};
     use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
-    let permit = owner.spell_lane_permit().await.ok_or("depot permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("depot permit")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
