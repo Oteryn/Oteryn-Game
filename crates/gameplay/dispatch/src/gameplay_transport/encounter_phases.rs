@@ -475,6 +475,7 @@ pub(super) fn bind(
             cells,
             fire: None,
             arbaziloth_deadline: None,
+            library_deadline: None,
         });
     }
     if let Some(forms) = encounter
@@ -504,6 +505,7 @@ pub(super) fn bind(
             cells,
             fire: None,
             arbaziloth_deadline: None,
+            library_deadline: None,
         });
     }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
