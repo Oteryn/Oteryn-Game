@@ -904,6 +904,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        if encounter.skirmish.is_some()
+            && encounter.players.first().is_none_or(|first| {
+                !players.iter().any(|(who, s, at)| {
+                    *who == actor && *s == session && at.position() == local(first.from)
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
         let sequence_participants = if let Some(sequence) = &encounter.sequence {
             if self
                 .active_generation

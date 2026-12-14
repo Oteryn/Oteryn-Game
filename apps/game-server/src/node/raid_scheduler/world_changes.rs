@@ -10,6 +10,7 @@ pub(in crate::node) fn project(
     day: &DailyWorldChanges,
     ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
+    runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     if !day.world_counters {
         return Ok(());
     }
@@ -206,22 +207,11 @@ pub(in crate::node) fn project_map_parts(
 ) -> Result<(), crate::durability::DurabilityError> {
     use crate::map::view::MapFacts;
     use oteryn_gameplay_quests::quest::{
-        deepling_boss_access, fire_feathered_native as serpent, shared_world_progress as shared,
+        deepling_boss_access, fire_feathered_native as serpent, lightbearer,
+        shared_world_progress as shared,
     };
     use oteryn_gameplay_world_change::{counter::CounterKind as K, owner::counter_admitted};
     let refused = || crate::durability::DurabilityError::InvalidStoredState;
-    if !day.world_counters {
-        return Ok(());
-    }
-    // World decisions cover every Channel, including regional bundles. Only
-    // project physical sources on tiles this Channel actually loaded; a loaded
-    // source still has to satisfy its exact appearance/revision checks.
-    if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
-    {
-        return Err(refused());
-    }
     let install = |position: oteryn_gameplay_quests::quest::world_callbacks::Position,
                    appearance: u16,
                    active: bool| {
@@ -249,6 +239,32 @@ pub(in crate::node) fn project_map_parts(
         }
         Ok(())
     };
+    for callback in lightbearer::callbacks().map_err(|_| refused())? {
+        let active = match lightbearer::action(&callback.key) {
+            Some(lightbearer::Action::Basin(_)) => day.lightbearer_active,
+            Some(lightbearer::Action::Visit) => {
+                day.lightbearer_active || day.lightbearer_reward_until_ms > 0
+            }
+            _ => continue,
+        };
+        install(
+            callback.selector.position.ok_or_else(refused)?,
+            callback.selector.appearance.ok_or_else(refused)?,
+            active,
+        )?;
+    }
+    if !day.world_counters {
+        return Ok(());
+    }
+    // World decisions cover every Channel, including regional bundles. Only
+    // project physical sources on tiles this Channel actually loaded; a loaded
+    // source still has to satisfy its exact appearance/revision checks.
+    if counter_admitted(K::MagesTower)
+        && base.tile(33143, 31527, -2).is_some()
+        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+    {
+        return Err(refused());
+    }
     for callback in shared::callbacks() {
         let hive = callback.quest == shared::HIVE_QUEST;
         let kind = if hive { K::HiveBorn } else { K::Deeplings };

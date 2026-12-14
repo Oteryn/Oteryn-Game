@@ -185,6 +185,8 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             missions,
         });
     }
+    entries.retain(|entry| entry.key != super::super::lightbearer::QUEST);
+    entries.push(super::super::lightbearer::journal());
     if let Some(journal) = child_of_destiny_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);

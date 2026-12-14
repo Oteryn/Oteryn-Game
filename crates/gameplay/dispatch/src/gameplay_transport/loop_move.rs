@@ -1912,19 +1912,19 @@ async fn move_loop_item_attempt(
     };
     let arrival_result =
         if equipped_slot.is_none() && teleport_hops.is_none() && ground_add.is_none() {
-        admission
-            .commit_elemental_arrival(
-                &mut permit,
-                actor,
-                command,
-                native,
-                &loop_request,
-                ground.as_deref(),
-            )
-            .await
-    } else {
-        ground_add
-    };
+            admission
+                .commit_elemental_arrival(
+                    &mut permit,
+                    actor,
+                    command,
+                    native,
+                    &loop_request,
+                    ground.as_deref(),
+                )
+                .await
+        } else {
+            ground_add
+        };
     let ordinary_move = arrival_result.is_none();
     let mut ring_opened = false;
     let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {

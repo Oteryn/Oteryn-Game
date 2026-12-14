@@ -750,10 +750,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 command.command_id,
-                &Effect::Potion {
-                    restores: vec![restore],
-                    percent: 100,
-                },
+                (
+                    &Effect::Potion {
+                        restores: vec![restore],
+                        percent: 100,
+                    },
+                    false,
+                ),
                 self.owner_ms(),
             );
         }
@@ -1518,6 +1521,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
         }
+        let vintage_bonus = known_commit
+            && kind == ItemUseKind::Potion
+            && self
+                .root
+                .vintage_potion_bonus(self.world_id)
+                .await
+                .unwrap_or(false);
         if known_commit
             && let Some(Effect::Potion { percent, .. }) = &mut effect
             && self
@@ -1541,7 +1551,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     session,
                     command.command_id,
-                    effect,
+                    (effect, vintage_bonus),
                     self.owner_ms(),
                 );
             }
@@ -2355,7 +2365,7 @@ fn apply_effect(
     actor: ExactActorRef,
     session: GameSessionId,
     command_id: u64,
-    effect: &Effect,
+    (effect, vintage_bonus): (&Effect, bool),
     now_ms: u64,
 ) {
     match effect {
@@ -2375,7 +2385,10 @@ fn apply_effect(
                     i64::from(restore.min),
                     i64::from(restore.max),
                 );
-                let amount = u64::try_from(drawn).unwrap_or(0).saturating_mul(*percent) / 100;
+                let amount = crate::durability::world_event::vintage::restore(
+                    u64::try_from(drawn).unwrap_or(0).saturating_mul(*percent) / 100,
+                    vintage_bonus,
+                );
                 let _ = match restore.resource {
                     ReferenceRestoreResource::Health => {
                         states.apply_health_gain(runtime, actor, session, amount)

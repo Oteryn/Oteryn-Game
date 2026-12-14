@@ -543,11 +543,13 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fire_from_the_earth: false,
         world_counters: false,
         lumberjack: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        counter_stages: [0; 9],
+        counter_generations: [0; 9],
+        counter_quest_occurrences: [0; 9],
+        counter_progress: [[0; 3]; 9],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 pub(super) fn timed_npc_spawns(

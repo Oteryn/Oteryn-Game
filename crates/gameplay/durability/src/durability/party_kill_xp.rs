@@ -317,6 +317,18 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let lightbearer_bonus = input.shared
+        && super::world_event::timed_objects::status(
+            tx,
+            scope.runtime_scope().world_id(),
+            oteryn_gameplay_quests::quest::lightbearer::EVENT,
+            Some(
+                i64::try_from(input.died_at_unix_ms)
+                    .map_err(|_| CharacterProgressionError::InvalidInput)?,
+            ),
+        )
+        .await?
+        .0 == oteryn_gameplay_world_change::timed_objects::Phase::Reward;
     use super::world_event::competition::{colours_winner, colours_xp_percent};
     let colours = if input.died_at_unix_ms == 0 {
         None
@@ -411,8 +423,14 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             .ok_or(CharacterProgressionError::InvalidInput)?
             / 100;
         let cake_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let lightbearer = if lightbearer_bonus && member.shared {
+            neutral / 10
+        } else {
+            0
+        };
         let world_bonus = cake_bonus
             .checked_add(colours_bonus)
+            .and_then(|bonus| bonus.checked_add(lightbearer))
             .ok_or(CharacterProgressionError::InvalidInput)?;
         let amount = if event_xp_rate == NEUTRAL_RATE {
             hunting_experience(

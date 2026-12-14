@@ -1,0 +1,418 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/dream-courts/faceless-bane",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33637,
+            "y": 32562,
+            "floor": -13
+          },
+          "ordinal": 2,
+          "appearance": 9110
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/faceless_bane.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_faceless_tiles.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_faceless_bane.lua",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler?oldid=1197565"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33638,
+                "y": 32562,
+                "floor": -13
+              },
+              "to": {
+                "x": 33617,
+                "y": 32567,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33639,
+                "y": 32562,
+                "floor": -13
+              },
+              "to": {
+                "x": 33617,
+                "y": 32567,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33640,
+                "y": 32562,
+                "floor": -13
+              },
+              "to": {
+                "x": 33617,
+                "y": 32567,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33641,
+                "y": 32562,
+                "floor": -13
+              },
+              "to": {
+                "x": 33617,
+                "y": 32567,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33642,
+                "y": 32562,
+                "floor": -13
+              },
+              "to": {
+                "x": 33617,
+                "y": 32567,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.faceless_bane",
+              "position": {
+                "x": 33617,
+                "y": 32561,
+                "floor": -13
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33607,
+            "y": 32553,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33627,
+            "y": 32570,
+            "floor": -13
+          },
+          "phase": {
+            "timed_interaction": {
+              "exit": {
+                "x": 33616,
+                "y": 32523,
+                "floor": -15
+              },
+              "limit_ms": 900000,
+              "victory_grace_ms": 60000,
+              "mechanic": {
+                "tile_window": {
+                  "tiles": [
+                    {
+                      "x": 33614,
+                      "y": 32557,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33620,
+                      "y": 32557,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33611,
+                      "y": 32558,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33617,
+                      "y": 32558,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33623,
+                      "y": 32558,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33610,
+                      "y": 32561,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33624,
+                      "y": 32561,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33611,
+                      "y": 32563,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33623,
+                      "y": 32563,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33613,
+                      "y": 32567,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33615,
+                      "y": 32567,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33619,
+                      "y": 32567,
+                      "floor": -13
+                    },
+                    {
+                      "x": 33621,
+                      "y": 32567,
+                      "floor": -13
+                    }
+                  ],
+                  "presses": 6,
+                  "reuse_ms": 10000,
+                  "window_ms": 60000,
+                  "resets": 4,
+                  "reset_percent": 20
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/the-nightmare-beast",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32212,
+            "y": 32069,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 8911
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_nightmare_beast.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_dreamcatcher_curse.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_nightmare_curse.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/nightmare_beast_curse.lua",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler?oldid=1197565"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 32210,
+                "y": 32070,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32211,
+                "y": 32070,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32212,
+                "y": 32070,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32213,
+                "y": 32070,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32214,
+                "y": 32070,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32210,
+                "y": 32071,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32211,
+                "y": 32071,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32212,
+                "y": 32071,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32213,
+                "y": 32071,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32214,
+                "y": 32071,
+                "floor": -15
+              },
+              "to": {
+                "x": 32208,
+                "y": 32052,
+                "floor": -15
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.the_nightmare_beast",
+              "position": {
+                "x": 32208,
+                "y": 32046,
+                "floor": -15
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32195,
+            "y": 32035,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 32220,
+            "y": 32055,
+            "floor": -15
+          },
+          "phase": {
+            "timed_interaction": {
+              "exit": {
+                "x": 32211,
+                "y": 32084,
+                "floor": -15
+              },
+              "limit_ms": 1200000,
+              "victory_grace_ms": 60000,
+              "mechanic": {
+                "curse": {
+                  "pole": {
+                    "position": {
+                      "x": 32207,
+                      "y": 32040,
+                      "floor": -15
+                    },
+                    "ordinal": 1,
+                    "appearance": 23171
+                  },
+                  "eject": {
+                    "x": 32213,
+                    "y": 32083,
+                    "floor": -15
+                  },
+                  "first_ms": 15000,
+                  "second_ms": 10000,
+                  "cast_interval_ms": 2000,
+                  "pole_reuse_ms": 10000
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -949,6 +949,11 @@
       "key": "their_masters_voice",
       "kind": "their_masters_voice",
       "sources": []
+    },
+    {
+      "key": "roshamuul",
+      "kind": "roshamuul",
+      "sources": []
     }
   ],
   "spawn_rules": [

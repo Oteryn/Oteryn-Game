@@ -257,10 +257,10 @@ async fn run(h: &fixture::Harness) -> fixture::TestResult {
         );
     }
     let mut immutable_next = next;
-    immutable_next.counter_stages = [0; 8];
-    immutable_next.counter_generations = [0; 8];
-    immutable_next.counter_quest_occurrences = [0; 8];
-    immutable_next.counter_progress = [[0; 3]; 8];
+    immutable_next.counter_stages = [0; 9];
+    immutable_next.counter_generations = [0; 9];
+    immutable_next.counter_quest_occurrences = [0; 9];
+    immutable_next.counter_progress = [[0; 3]; 9];
     immutable_next.shared_used_sources_mask = 0;
     assert_eq!(
         serde_json::from_value::<oteryn_gameplay_world_change::daily::DailyWorldChanges>(day)?,

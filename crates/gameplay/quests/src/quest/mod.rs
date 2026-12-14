@@ -25,6 +25,7 @@ pub mod admission_binding;
 // Left out. These evaluators are not a second production conversation adapter.
 pub mod arena_completion;
 pub mod authored_bindings;
+pub mod autumn_vintage;
 pub mod barbarian_arena;
 pub mod barbarian_mead;
 #[cfg(test)]
@@ -62,6 +63,7 @@ pub mod item_disguises;
 pub mod kill_objectives;
 pub mod koshei_amulet;
 pub mod last_creep_native;
+pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
 pub mod loader;
