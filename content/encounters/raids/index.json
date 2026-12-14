@@ -1,7 +1,7 @@
 {
-  "active_count": 159,
+  "active_count": 161,
   "apply_plan_sha256": "968ac099fa52114bcb2c80754d19128d811a8e028a8fdeceba238df4c0b53093",
-  "catalogue_sha256": "479bf3d97abd699a010b4f48db53b7902907170c1b9f4daa221691f755316910",
+  "catalogue_sha256": "2963a57c48470db6de8ac38c309404790c4d2bafe67e904d515f47cc9fff61fd",
   "evidence_record_count": 122,
   "evidence_shards": [
     "content/encounters/raids/evidence-00000-00121.json"
@@ -9,7 +9,7 @@
   "family": "Encounter.Raid",
   "generator": "tools/content-migration/raid_catalogue.py",
   "population_state": "POPULATED",
-  "record_count": 241,
+  "record_count": 242,
   "schema": "OTERYN_FAMILY_INDEX/v1",
   "seasonal_source_capture_sha256": "2ca657c6f475b093923210e092d04e9ec38b8ed60c0d995671aae588403d261c",
   "shards": [
@@ -22,8 +22,8 @@
       "total": 100
     },
     "boss": {
-      "active": 73,
-      "total": 88
+      "active": 75,
+      "total": 89
     },
     "calendar": {
       "active": 4,

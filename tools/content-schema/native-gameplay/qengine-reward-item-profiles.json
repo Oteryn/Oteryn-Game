@@ -2105,8 +2105,11 @@
       "authoring": {
         "item": {
           "family": "Item",
-          "key": "candidate:item/939",
-          "revision": "spell-p2-r21"
+          "key": "oteryn:item.tibia.i939",
+          "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Tools"
         }
       },
       "semantics": {
@@ -2226,15 +2229,17 @@
         }
       },
       "attributes": {
-        "spell_augments": [],
-        "speed_bonus": 0,
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "immovable_block_solid": false,
-        "has_height": false,
-        "field_replaceable": null,
         "field_condition": null,
-        "rune_consumption": null
+        "field_replaceable": null,
+        "has_height": false,
+        "immovable_block_solid": false,
+        "rune_consumption": null,
+        "speed_bonus": null,
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -42578,6 +42583,9 @@
           "family": "Item",
           "key": "candidate:item/20029",
           "revision": "cloot3-crystal-201189f"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -42701,13 +42709,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
+        "field_condition": null,
+        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
+        "rune_consumption": null,
         "speed_bonus": 0,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -42740,8 +42748,11 @@
       "authoring": {
         "item": {
           "family": "Item",
-          "key": "candidate:item/20047",
-          "revision": "spell-p2-r21"
+          "key": "oteryn:item.tibia.i20047",
+          "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -42843,6 +42854,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -42850,7 +42863,7 @@
         "has_height": false,
         "immovable_block_solid": false,
         "rune_consumption": null,
-        "speed_bonus": 0,
+        "speed_bonus": null,
         "spell_augments": []
       },
       "admission": {
@@ -42884,8 +42897,11 @@
       "authoring": {
         "item": {
           "family": "Item",
-          "key": "candidate:item/20094",
-          "revision": "spell-p2-r21"
+          "key": "oteryn:item.tibia.i20094",
+          "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -42986,6 +43002,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -42993,7 +43011,7 @@
         "has_height": false,
         "immovable_block_solid": false,
         "rune_consumption": null,
-        "speed_bonus": 0,
+        "speed_bonus": null,
         "spell_augments": []
       },
       "admission": {
@@ -43027,8 +43045,11 @@
       "authoring": {
         "item": {
           "family": "Item",
-          "key": "candidate:item/20189",
-          "revision": "spell-p2-r21"
+          "key": "oteryn:item.tibia.i20189",
+          "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -43129,6 +43150,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -43136,7 +43159,7 @@
         "has_height": false,
         "immovable_block_solid": false,
         "rune_consumption": null,
-        "speed_bonus": 0,
+        "speed_bonus": null,
         "spell_augments": []
       },
       "admission": {
@@ -43170,8 +43193,11 @@
       "authoring": {
         "item": {
           "family": "Item",
-          "key": "candidate:item/20190",
-          "revision": "spell-p2-r21"
+          "key": "oteryn:item.tibia.i20190",
+          "revision": "definition-r1"
+        },
+        "taxonomy": {
+          "primary": "Quest Items"
         }
       },
       "semantics": {
@@ -43272,6 +43298,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -43279,7 +43307,7 @@
         "has_height": false,
         "immovable_block_solid": false,
         "rune_consumption": null,
-        "speed_bonus": 0,
+        "speed_bonus": null,
         "spell_augments": []
       },
       "admission": {

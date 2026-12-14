@@ -1831,7 +1831,7 @@
       "return_on_failure": false,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/blood_brothers_quest/actions_castle_book.lua:3-37",
-        "content/world/placements/region-z06-x128-y122.b3:1:sha256:0add815fd19e2c912f88fb1088b6a7f45e0906a644c89a38db061df7af6dc039"
+        "content/world/placements/region-z06-x128-y122.b3:1:sha256:90dd78781e0dbe5d936f26cfd85a2ed9fc8858141eebf3e6238d01628088aa91"
       ]
     },
     {
