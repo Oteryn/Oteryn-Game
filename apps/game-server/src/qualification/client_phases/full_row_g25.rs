@@ -161,8 +161,9 @@ async fn body(client: &mut DevClientSession, world: &BundleWorld, peer: &str) ->
     let quote_present = reviewed["quote"]
         .as_str()
         .is_some_and(|quote| !quote.is_empty());
+    let amount_text = amount.to_string();
     let recipient_matches =
-        reviewed["recipient"] == peer && reviewed["amount"] == amount.to_string();
+        reviewed["recipient"] == peer && reviewed["amount"] == amount_text.as_str();
     let unchanged = detail_before["result"] == "not_found"
         && detail_before == detail_after
         && balance_before == balance_after
