@@ -1264,14 +1264,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
+        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        Ok((
+            facts.name.as_str().to_owned(),
+            *facts.character.as_bytes(),
+            facts.level,
+        ))
+    }
+
+    pub(super) async fn chat_speaker_facts(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        crate::durability::character_chat_name::SessionChatSpeaker,
+        super::connection::AdmissionRefusal,
+    > {
+        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
+            .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
+        self.chat_speaker_facts_with_budget(session, &retry).await
+    }
+
+    async fn chat_speaker_facts_with_budget(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        crate::durability::character_chat_name::SessionChatSpeaker,
+        super::connection::AdmissionRefusal,
+    > {
         use super::connection::AdmissionRefusal;
         use crate::durability::character_authority::CharacterAuthorityError;
-        use crate::durability::character_progression::CharacterProgressionError;
 
-        let fence = retry
+        retry
             .retry_unavailable(async || {
                 self.root
-                    .observe_current_gameplay_fence(self.character, session, true)
+                    .observe_session_chat_speaker(self.character, session)
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error) => {
@@ -1288,42 +1315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             })
             .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let character_id = fence.character_id;
-        let character = *character_id.as_bytes();
-        let name = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_chat_name(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(error)
-                            if super::transient_preparation(&error) =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let level = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_progression(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(error)
-                            if super::transient_preparation(&error) =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .map_or(1, |progression| progression.level);
-        Ok((name.as_str().to_owned(), character, level))
+            .ok_or(AdmissionRefusal::Rejected)
     }
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).

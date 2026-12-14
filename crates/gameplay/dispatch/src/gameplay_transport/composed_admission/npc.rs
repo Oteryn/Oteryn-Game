@@ -9,19 +9,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         npc: bool,
     ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
         let session = admitted.game_session_id;
-        let speaker = if self.states.chat.knows(session) {
-            None
+        let (speaker, sex) = if self.states.chat.knows(session) {
+            let sex = if npc {
+                self.npc_speaker_sex(session).await
+            } else {
+                None
+            };
+            (None, sex)
         } else {
-            Some(
-                self.chat_speaker_name(session)
-                    .await
-                    .ok_or(AdmissionRefusal::Unavailable)?,
+            let facts = self
+                .chat_speaker_facts(session)
+                .await
+                .map_err(|_| AdmissionRefusal::Unavailable)?;
+            let sex = if npc { facts.sex } else { None };
+            (
+                Some((facts.name, *facts.character.as_bytes(), facts.level)),
+                sex,
             )
-        };
-        let sex = if npc {
-            self.npc_speaker_sex(session).await
-        } else {
-            None
         };
         // Keep the generation owner through every synchronous mutation. Recovery
         // publishes its successor generation under this same lock.
@@ -33,7 +37,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (name, character, level) = speaker.ok_or(AdmissionRefusal::Unavailable)?;
             self.states
                 .chat
-                .admit_as(session, &name, Some(character), self.owner_now());
+                .admit_as(session, name.as_str(), Some(character), self.owner_now());
             self.states.chat.admit_level(session, level);
         }
         if chat {

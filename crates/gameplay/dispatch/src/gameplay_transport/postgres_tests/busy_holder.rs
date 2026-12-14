@@ -573,3 +573,45 @@ fn hold_holder(
         })
     })))
 }
+#[test]
+fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestResult {
+    use super::fixture::id;
+    use crate::durability::DurabilityRoot;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-chat-identity", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "joined_chat_identity", true, false).await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            deps.initialize(&owner).await;
+            let session = deps.admitted.game_session_id;
+            let read = || owner.chat_speaker_name(session);
+            let expected = read().await.ok_or("baseline durable speaker")?;
+            let (name, level): (String, i64) = sqlx::query_as(
+                "SELECT r.name, p.level FROM game_character_roots r
+                 JOIN game_character_progression_state p USING (character_id)
+                 WHERE r.character_id = encode($1,'hex')::uuid",
+            ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(expected, (name, id(41), u32::try_from(level)?));
+            {
+                let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
+                let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("reserve next checkout for a different owner")?;
+                assert_eq!(reading.await, Some(expected));
+                drop(queued);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
