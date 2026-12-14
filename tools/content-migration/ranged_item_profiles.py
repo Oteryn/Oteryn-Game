@@ -25,9 +25,9 @@ CRYSTAL_SOURCE = "content/items/ranged-crystal-source.xml"
 CRYSTAL_REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 CRYSTAL_XML_SHA256 = "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
 CRYSTAL_EXCERPT_SHA256 = "14759602d92ad18193a7038de58d1023866c6da7d4f08db26f2a2ef9abaef2ed"
-# The qualified Arbaziloth policy owns this Crystal launcher value; the
-# Global capture must not replace it (crystal_equipment_slice_4).
-ARBAZILOTH_CRYSTAL_LAUNCHERS = frozenset({49522})
+# The qualified Arbaziloth policy owns this Crystal launcher; the sealed Global
+# attack owner must not replace it (crystal_equipment_slice_4).
+ARBAZILOTH_CRYSTAL_LAUNCHERS = frozenset({"oteryn:item.tibia.i49522"})
 PROFILES = "content/items/definitions/spell-native-profiles.json"
 RANGED_PROFILES = "content/items/ranged-profiles.json"
 MANIFEST = "content/spells.manifest.json"
@@ -279,7 +279,11 @@ def apply_authoring(root, document, *, retained_keys=()):
             raise ValueError("RANGED_PROFILE_TARGET")
     for record in document["records"]:
         key = record["production_binding"]["target"]["key"]
-        if key in profiles and key not in retained_keys:
+        if (
+            key in profiles
+            and key not in retained_keys
+            and key not in ARBAZILOTH_CRYSTAL_LAUNCHERS
+        ):
             row = rows[key]
             profile = resolved_profile(
                 profiles[key]["profile"], row.get("authoring", {})
@@ -325,9 +329,7 @@ def outputs(root=ROOT, *, source_root=None):
                 attack = capture.get(item_id, {}).get("basic", {}).get("Attack")
                 captured = (
                     launcher_fields(attack)
-                    if attack
-                    and not attack_fields(attack)
-                    and item_id not in ARBAZILOTH_CRYSTAL_LAUNCHERS
+                    if attack and not attack_fields(attack)
                     else None
                 )
                 records.append(profile_record(row, profiles[item_id], captured))

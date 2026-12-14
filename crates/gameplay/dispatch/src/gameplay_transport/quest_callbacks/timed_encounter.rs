@@ -397,6 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 participant: None,
                 reset_at,
                 spawned,
+                group: None,
                 latch: None,
                 merchant_loot: None,
             },
