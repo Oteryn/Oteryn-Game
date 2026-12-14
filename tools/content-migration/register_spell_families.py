@@ -1920,6 +1920,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    native_goal_loot_items.admit_native(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        item_ids=task_board_item_profiles.NEW_NATIVE_DELIVERIES,
+        qualified_profiles=task_board_item_profiles.portable_delivery_profiles(root),
+    )
     # T174: qualify boot slots only after every shop/loot Item cohort is present.
     imbuement_item_profiles.complete_boots(
         root,
@@ -2050,7 +2060,11 @@ def _outputs(
     )
     late_item_keys = protected_loot_yields.ARBAZILOTH_HARD_ITEMS | {
         f"oteryn:item.tibia.i{item_id}"
-        for item_id in late_item_ids | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+        for item_id in (
+            late_item_ids
+            | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+            | task_board_item_profiles.NEW_NATIVE_DELIVERIES
+        )
     }
     late_items = [
         row
@@ -2192,6 +2206,7 @@ def _outputs(
         ]
     }
     forge_item_profiles.project(forge_items, forge_item_profiles.owners(root))
+    task_board_item_profiles.validate_global_delivery_profiles(root, items)
     import equipped_combat_forge_profiles
 
     equipped_combat_forge_profiles.apply(
