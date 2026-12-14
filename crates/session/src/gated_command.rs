@@ -123,13 +123,24 @@ impl<S: SessionStream> Session<S> {
             self.legacy_result_gate(command_type)?;
         }
         // Foundation's generic busy refusal precedes every typed result contract: the server
-        // applied no effect, so no typed validator or projection reads its body.
+        // applied no effect, so no typed validator or projection reads its body. Typed adapters
+        // read only an empty Rejected body as the plain refusal, so the body is dropped except
+        // for the commands whose client handler shows the busy notice itself.
         if result.is_busy() && !house {
+            let busy_aware = matches!(
+                command_type,
+                oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_SUBAREA_QUERY
+                    | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+            );
             let result = GatedCommandResult {
                 command_id: result.command_id,
                 status: result.status,
                 server_sequence: result.server_sequence,
-                payload: result.payload,
+                payload: if busy_aware {
+                    result.payload
+                } else {
+                    Vec::new()
+                },
             };
             if parameter_cast {
                 let outcome = self.publish_parameter_spell_result(&result);
