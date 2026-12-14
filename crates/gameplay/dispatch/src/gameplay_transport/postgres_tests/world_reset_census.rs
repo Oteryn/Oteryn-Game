@@ -56,18 +56,18 @@ fn census_refusal_logs_named_condition() -> TestResult {
     );
     let world = format_connection_trace(id(42));
     let channel = format_connection_trace(id(43));
-    let session = format_connection_trace(id(50));
     let events: Vec<_> = stderr
         .lines()
-        .filter_map(|line| line.strip_prefix("event=world_reset_census_wait "))
+        .filter_map(|line| {
+            line.split_once(" module=durability event=world_reset_census_wait ")
+                .map(|(_, fields)| fields)
+        })
         .collect();
     assert_eq!(
         events,
         [
-            format!("reason=stale_generation world={world} channel={channel} session=- count=1"),
-            format!(
-                "reason=live_reconnect_session world={world} channel=- session={session} count=1"
-            ),
+            format!("world={world} channel={channel} reason=stale_generation count=1"),
+            format!("world={world} reason=live_reconnect_session count=1"),
         ]
     );
     eprintln!("POSTGRES_CASE_EXECUTED world_reset_census {events:?}");

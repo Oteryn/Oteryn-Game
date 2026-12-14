@@ -26,30 +26,35 @@ enum CensusWait {
     ChannelNotAssigned(Option<ChannelId>),
     StaleGeneration(ChannelId),
     GuardReady(ChannelId),
-    LiveReconnectSession { session: String, count: i64 },
+    LiveReconnectSession { count: i64 },
 }
 
 impl CensusWait {
     fn report(self, world: WorldId) -> WorldResetDrain {
-        let (reason, channel, session, count) = match self {
-            Self::ChannelNotAssigned(channel) => (
-                "channel_not_assigned",
-                channel,
-                None,
-                i64::from(channel.is_some()),
-            ),
-            Self::StaleGeneration(channel) => ("stale_generation", Some(channel), None, 1),
-            Self::GuardReady(channel) => ("guard_ready", Some(channel), None, 1),
-            Self::LiveReconnectSession { session, count } => {
-                ("live_reconnect_session", None, Some(session), count)
+        let (reason, channel, count) = match self {
+            Self::ChannelNotAssigned(channel) => {
+                ("channel_not_assigned", channel, u64::from(channel.is_some()))
+            }
+            Self::StaleGeneration(channel) => ("stale_generation", Some(channel), 1),
+            Self::GuardReady(channel) => ("guard_ready", Some(channel), 1),
+            Self::LiveReconnectSession { count } => {
+                ("live_reconnect_session", None, u64::try_from(count).unwrap_or(0))
             }
         };
         let world = format_uuid(world.as_bytes());
         let channel = channel.map(|id| format_uuid(id.as_bytes()));
-        let channel = channel.as_deref().unwrap_or("-");
-        let session = session.as_deref().unwrap_or("-");
-        eprintln!(
-            "event=world_reset_census_wait reason={reason} world={world} channel={channel} session={session} count={count}"
+        let mut line = oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "durability",
+            "world_reset_census_wait",
+        );
+        line.world = Some(&world);
+        line.channel = channel.as_deref();
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &line
+                .field("reason", oteryn_error_codes::FieldValue::Token(reason))
+                .field("count", oteryn_error_codes::FieldValue::U64(count)),
         );
         WorldResetDrain::NotCurrent
     }
@@ -166,15 +171,16 @@ pub(in crate::durability) async fn drained_channels(
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
         });
     }
-    let (session, count): (Option<String>, i64) = sqlx::query_as(
-        "SELECT min(game_session_id::text), count(*) FROM game_durability_reconnect_sessions \
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_durability_reconnect_sessions \
          WHERE world_id=encode($1,'hex')::uuid AND session_state<>3",
     )
     .bind(reset.world.as_bytes().as_slice())
     .fetch_one(&mut **tx)
     .await?;
-    if let Some(session) = session {
-        return Ok(CensusWait::LiveReconnectSession { session, count }.report(reset.world));
+    if count > 0 {
+        // The line carries the count only; a session identifier is player-linked.
+        return Ok(CensusWait::LiveReconnectSession { count }.report(reset.world));
     }
     Ok(WorldResetDrain::Drained(channels))
 }
