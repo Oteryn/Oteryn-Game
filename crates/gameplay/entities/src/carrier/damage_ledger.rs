@@ -538,6 +538,23 @@ impl ChannelActorCarrier {
                 return result;
             }
         }
+        if self
+            .linked_encounter_roster(ExactActorRef(actor_ref))
+            .is_some()
+        {
+            return self.commit_linked_encounter_damage(
+                continuity,
+                actor_ref,
+                command,
+                attacker,
+                fail_before_write,
+                max_sub_ordinal,
+                false,
+                now_ms,
+                source,
+                enqueue_us,
+            );
+        }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
             actor_ref,
@@ -684,6 +701,23 @@ impl ChannelActorCarrier {
         enqueue_us: Option<u64>,
     ) -> Result<OwnerDamageResult, CarrierError> {
         if self
+            .linked_encounter_roster(ExactActorRef(actor_ref))
+            .is_some()
+        {
+            return self.commit_linked_encounter_damage(
+                continuity,
+                actor_ref,
+                command,
+                attacker,
+                fail_before_write,
+                max_sub_ordinal,
+                deferred,
+                now_ms,
+                source,
+                enqueue_us,
+            );
+        }
+        if self
             .encounter_hooks
             .as_ref()
             .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
@@ -711,6 +745,81 @@ impl ChannelActorCarrier {
         }
         Ok(result)
     }
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "stage the same fenced damage command for every exact linked member"
+    )]
+    fn commit_linked_encounter_damage(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        actor_ref: ActorRef,
+        command: OwnerDamageCommand<'_>,
+        attacker: Option<AttackerCommand>,
+        fail_before_write: bool,
+        max_sub_ordinal: Option<u16>,
+        deferred: bool,
+        now_ms: Option<u64>,
+        source: Option<&super::soul_war_health::HealthSourceContext>,
+        enqueue_us: Option<u64>,
+    ) -> Result<OwnerDamageResult, CarrierError> {
+        let roster = self
+            .linked_encounter_roster(ExactActorRef(actor_ref))
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
+        let mut prepared = Vec::with_capacity(roster.len());
+        let mut notices = Vec::with_capacity(roster.len());
+        let mut hit = None;
+        for &member in roster {
+            let index = self.validate_ref(continuity, member.0)?;
+            let Slot::CreatureOccupied {
+                target_identity, ..
+            } = &self.slots[index]
+            else {
+                return Err(CarrierError::NotCreature);
+            };
+            let selected = member.0 == actor_ref;
+            let (index, next, result) = self.prepare_creature_damage_inner_bounded_source(
+                continuity,
+                member.0,
+                OwnerDamageCommand {
+                    target: if selected {
+                        command.target
+                    } else {
+                        target_identity.as_ref()
+                    },
+                    occurrence: command.occurrence,
+                    binding: command.binding,
+                    damage: command.damage,
+                },
+                attacker,
+                fail_before_write,
+                max_sub_ordinal,
+                deferred,
+                now_ms,
+                source,
+                false,
+            )?;
+            if selected {
+                hit = Some(result);
+            }
+            if let Some(next) = next {
+                notices.extend(self.native_death_notice_for_slot(member, &next, enqueue_us)?);
+                prepared.push((index, next, result));
+            }
+        }
+        let hit = hit.ok_or(CarrierError::PlanConflict)?;
+        if (!prepared.is_empty() && prepared.len() != roster.len())
+            || prepared.iter().any(|(_, _, result)| *result != hit)
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.reserve_native_death_capacity(&notices)?;
+        for (index, next, _) in prepared {
+            self.slots[index] = next;
+        }
+        self.install_native_death_events(notices);
+        Ok(hit)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_creature_damage_inner_bounded(
         &self,

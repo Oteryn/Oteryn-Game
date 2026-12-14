@@ -64,6 +64,8 @@ pub struct Rule {
     pub transition: String,
     pub effects: Vec<Effect>,
     pub room: Option<[i32; 5]>,
+    #[serde(default)]
+    pub reward_destination: Option<super::world_callbacks::Position>,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -200,6 +202,7 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/the-first-dragon.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.
@@ -254,6 +257,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -291,6 +295,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 raise_to: None,
             }],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
@@ -337,6 +342,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 },
             ],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
@@ -391,6 +397,7 @@ fn dark_trails_deaths() -> Document {
                 raise_to: None,
             }],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
@@ -439,6 +446,7 @@ fn feaster_of_souls_deaths() -> Document {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -489,6 +497,7 @@ fn kilmaresh_demon_deaths() -> Document {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
@@ -543,6 +552,7 @@ fn liquid_black_deaths() -> Document {
                         },
                     ],
                     room: None,
+                    reward_destination: None,
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
@@ -616,6 +626,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         transition: String::from(name),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -669,6 +680,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         transition: format!("oteryn:quest-transition/native/no_rest_for_the_wicked/{suffix}"),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -805,6 +817,7 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
         return Err("invalid source death mission guards".into());
     }
     if rule.effects.is_empty()
+        || (rule.reward_destination.is_some() && rule.room.is_none())
         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
     {
         return Err(format!("invalid source death rule: {}", rule.transition));
@@ -860,7 +873,11 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         |rules| {
             rules
                 .iter()
-                .filter(|r| r.creature != ARBAZILOTH_ENRAGED && r.active(tracks))
+                .filter(|r| {
+                    r.reward_destination.is_none()
+                        && r.creature != ARBAZILOTH_ENRAGED
+                        && r.active(tracks)
+                })
                 .map(|r| r.transition.as_str())
                 .collect()
         },
