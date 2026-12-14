@@ -500,11 +500,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.tool = Some(source);
                 request.station = Some(crusher.item.definition.clone());
             } else if let Some(entry) = entry {
-                consecration_feedback = used.and_then(|used| {
-                    sacred_antler_feedback(native, &used.item.definition, &entry.item.definition)
+                let retained_tool = used.filter(|tool| {
+                    oteryn_gameplay_items::item_craft::carried_tool_conversion(
+                        native,
+                        &tool.item.definition,
+                        &entry.item.definition,
+                    )
+                    .is_some()
                 });
-                request.ingredient = Some(ingredient);
-                request.station = Some(entry.item.definition.clone());
+                if let Some(tool) = retained_tool {
+                    request.source = ingredient;
+                    request.tool = Some(source);
+                    request.station = Some(tool.item.definition.clone());
+                } else {
+                    consecration_feedback = used.and_then(|used| {
+                        sacred_antler_feedback(
+                            native,
+                            &used.item.definition,
+                            &entry.item.definition,
+                        )
+                    });
+                    request.ingredient = Some(ingredient);
+                    request.station = Some(entry.item.definition.clone());
+                }
             } else {
                 let Some(placement) = sculpture_tile(self, actor).await else {
                     return disposition(UseDisposition::Rejected);

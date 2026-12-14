@@ -83,6 +83,8 @@ type CallbackGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
 );
+type FencedSceneReservation =
+    std::sync::Arc<std::sync::Mutex<Option<crate::map::facts::PreparedSceneClose>>>;
 
 #[derive(Clone)]
 struct Pending {
@@ -106,6 +108,7 @@ struct Pending {
     flame_effect_sent: bool,
     /// The exact carried tool bound into the durable World context, if any.
     selected_tool: Option<([u8; 16], Vec<u8>)>,
+    fenced_scene: Option<FencedSceneReservation>,
 }
 
 struct ReadOnlyGate {
@@ -145,6 +148,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
@@ -273,7 +277,12 @@ impl PendingCallbacks {
             .lock()
             .ok()
             .and_then(|visits| visits.next_due_us());
-        timed.into_iter().chain(returns).min()
+        let trials = self
+            .shared_trials
+            .lock()
+            .ok()
+            .and_then(|trials| trials.next_due());
+        timed.into_iter().chain(returns).chain(trials).min()
     }
 }
 
@@ -2991,6 +3000,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         tomb: None,
                         flame_effect_sent: false,
                         selected_tool: None,
+                        fenced_scene: None,
                     });
                     pending.origin = Some(origin);
                 }
@@ -3420,6 +3430,42 @@ fn world_requirements_match(map: &BundleMap, callback: &Callback) -> bool {
                         })
                 })
     })
+}
+
+fn visible_base_appearance(
+    map: &BundleMap,
+    position: crate::map::overlay::TilePos,
+    appearance: u16,
+    require_immovable: bool,
+) -> bool {
+    (!require_immovable || !map.facts.house_tile(position))
+        && map
+            .overlay
+            .base()
+            .tile(position.x, position.y, position.floor)
+            .is_some_and(|base| {
+                base.ids()
+                    .iter()
+                    .zip(base.depths())
+                    .filter(|(_, depth)| **depth == 0)
+                    .enumerate()
+                    .any(|(ordinal, (id, _))| {
+                        let Ok(ordinal) = u8::try_from(ordinal) else {
+                            return false;
+                        };
+                        let Some(key) = placement_key(position, ordinal) else {
+                            return false;
+                        };
+                        !map.facts.base_hidden(key)
+                            && map
+                                .facts
+                                .base_entry(position, ordinal, *id)
+                                .is_some_and(|entry| {
+                                    (!require_immovable || !entry.pickupable)
+                                        && entry.appearance_id == appearance
+                                })
+                    })
+            })
 }
 
 /// Literal fixed external reset under the retained origin scope owner. This is

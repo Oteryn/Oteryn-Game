@@ -700,7 +700,7 @@ mod main_native_contract {
         // Poacher Caves adds three journal tracks, the Oramond survey two and the
         // Horse Station its rental start.
         // Kilmaresh adds three investigation tracks.
-        assert_eq!(before.tracks.len(), 2_461);
+        assert_eq!(before.tracks.len(), 2_462);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

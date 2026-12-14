@@ -176,6 +176,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_trial: Option<SharedTrial>,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -552,6 +554,14 @@ impl Callback {
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {
+    if callback
+        .effects
+        .shared_trial
+        .as_ref()
+        .is_some_and(|trial| !trial.valid(callback))
+    {
+        return false;
+    }
     let effects = &callback.effects;
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
@@ -576,7 +586,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && (callback.trigger != Trigger::Use
                 || !callback.has_state()
                 || callback.is_read_only()
-                || effects.scene.is_some()
+                || (effects.scene.is_some() && !callback.has_fenced_scene())
                 || effects.portals.is_some()
                 || effects.encounter.is_some()
                 || effects.item_cycle.is_some()))
@@ -1181,12 +1191,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !callback.starts_merchant_wave()
+                && !callback.has_fenced_scene()
                 && (!lever
                     || (effects.scene.is_none()
                         && effects.party_transfer.is_none()
                         && callback.has_state())))
                 || !callback.passages.is_empty()
-                || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
+                || (callback.teleport.is_some()
+                    && !callback.starts_merchant_wave()
+                    && !callback.has_fenced_scene()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
     {
         return false;

@@ -32,6 +32,9 @@ const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
     hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
 const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
     hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
+// q115 Hero of Rathleton shared trials after the corrected reward.
+const HERO_OF_RATHLETON_SHARED_TRIALS: DefinitionHash =
+    hash(b"cf154cf0af0b471d681833d2df80ad7188100286514a354efdd822358d5e8691");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
 
@@ -540,8 +543,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
-        &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
+        HERO_OF_RATHLETON_SHARED_TRIALS,
+        &[
+            HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+            HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
+        ],
     ),
     // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
     (
@@ -896,6 +902,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"4c3fff8d01302e1c6854af72abc7bc65d369e6874890557088a53844da2cbe14"),
             hash(b"8a188b5b0b564e34830783f89b5b1a24cc00eb29a1639495bdfb8a7124b584af"),
         ],
+    ),
+    // Beregar railway extends the quest without changing its existing tracks.
+    (
+        "oteryn:quest.the_hidden_city_of_beregar_quest",
+        hash(b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397"),
+        &[hash(
+            b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
+        )],
     ),
     // Keep the Eclipse and Vampire Hunt saves, including saves from before the dust shortcut was removed.
     (
@@ -1255,7 +1269,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,
-        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        HERO_OF_RATHLETON_SHARED_TRIALS,
     ),
     (
         "oteryn:quest.mad_mage_room_quest",
@@ -1530,7 +1544,7 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        HERO_OF_RATHLETON_SHARED_TRIALS,
         HERO_OF_RATHLETON_PRE_NPC,
         hash(b"aec1fbb66d6cbb19a6d3d9fa5c3a51999d1f159c8d1cee8d427ad3075adea0a5"),
     ),
@@ -2094,6 +2108,7 @@ mod tests {
             ("questpc7/hero/constructs", -1),
             ("questpc7/hero/maxxen", -1),
             ("questpc7/hero/programme", -1),
+            ("questpc7/hero/shared-trials", -1),
             ("storage/24850", 0),
         ]
         .into_iter()
@@ -2418,7 +2433,7 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
     let hero = "oteryn:quest.hero_of_rathleton_quest";
     assert_eq!(
         catalogue.definition_hash(hero),
-        Some(HERO_OF_RATHLETON_WITH_CORRECT_REWARD)
+        Some(HERO_OF_RATHLETON_SHARED_TRIALS)
     );
     assert_eq!(
         super::npc_rules::legacy_defaults(

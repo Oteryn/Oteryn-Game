@@ -386,6 +386,7 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         projection_target: None,
         tomb: None,
         selected_tool: None,
+        fenced_scene: None,
     };
     let allowed = |pending: &Pending| {
         pending_encounter_matches(

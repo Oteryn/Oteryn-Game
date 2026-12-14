@@ -75,6 +75,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let beregar = name.starts_with("the_hidden_city_of_beregar/");
+    let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -550,7 +552,7 @@ fn scenario_case(
     let shared_rewards = regional_hunt_dialogue
         || name == "questpc7-grave"
         || name == "questpc7-ferumbras"
-        || name == "questpc7-hero"
+        || matches!(name, "questpc7-hero" | "questpc7-hero-shared")
         || name == "questpc7-hydra"
         || name == "questpc7-hoist-story"
         || name == "questpc7-tokens"
@@ -685,7 +687,7 @@ fn scenario_case(
         callback("questpc7-grave-entry")?
     } else if name == "questpc7-ferumbras" {
         callback("questpc7-ferumbras-entry")?
-    } else if name == "questpc7-hero" {
+    } else if matches!(name, "questpc7-hero" | "questpc7-hero-shared") {
         callback("questpc7-hero-entry")?
     } else if name == "questpc7-hydra" {
         callback("questpc7-hydra-entry")?
@@ -1112,6 +1114,8 @@ fn scenario_case(
             &super::super::questpc7_ferumbras_fixtures::objects(),
             &[],
         )?
+    } else if name == "questpc7-hero-shared" {
+        super::super::questpc7_hero_fixtures::shared_world(&callback, trigger)?
     } else if name == "questpc7-hero" {
         world_with_objects(
             &callback,
@@ -2034,7 +2038,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
-        } else if cursed_crystal_stairs {
+        } else if beregar_foundation {
+            super::super::source_world_crop::compiled_region(
+                crate::map::overlay::TilePos { x: start.x.min(trigger.x), y: start.y.min(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x.max(trigger.x), y: start.y.max(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Beregar policies")?,
+            )?
+        } else if cursed_crystal_stairs || beregar {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
                 x: position.x,
@@ -2289,7 +2300,7 @@ fn scenario_case(
             || name == "qengine-rewards-grimvale-story"
             || name == "questpc7-grave"
             || name == "questpc7-ferumbras"
-            || name == "questpc7-hero"
+            || matches!(name, "questpc7-hero" | "questpc7-hero-shared")
             || name == "questpc7-hydra"
             || name == "questpc7-hoist-story"
             || (name.starts_with("questpc7-eligibility-") && !name.ends_with("no-premium"))
@@ -3558,8 +3569,10 @@ fn scenario_case(
                 },
             )
             .await?;
-        } else if name == "questpc7-hero" {
-            super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if matches!(name, "questpc7-hero" | "questpc7-hero-shared") {
+            super::super::questpc7_hero_fixtures::exercise(
+                &mut owner, &mut admitted, &h, name == "questpc7-hero-shared",
+            ).await?;
         } else if name == "questpc7-hydra" {
             super::super::questpc7_hydra_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
             // An activated pointer is a boot/reset-consumer precondition, as in
@@ -4124,6 +4137,10 @@ fn scenario_case(
             );
             let map = owner.bundle_map().ok_or("Waterfall Cliff map")?;
             assert!(map.facts.movement_effects_since(0).is_empty());
+        } else if beregar_foundation {
+            Box::pin(super::super::beregar_railway_fixtures::exercise_foundation(
+                &mut owner, &mut admitted, &h, fence, &callback, trigger,
+            )).await?;
         } else if outfit_world
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()
