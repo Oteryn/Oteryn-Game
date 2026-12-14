@@ -133,7 +133,12 @@ async fn case(h: &Harness) -> TestResult {
                 break;
             }
         }
-        *probe.held.borrow_mut() = Some(h.root.try_issue_semantic_pass()?);
+        let crate::durability::CheckoutOutcome::Acquired(held) =
+            h.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("could not hold the PostgreSQL pass".into());
+        };
+        *probe.held.borrow_mut() = Some(held);
         let command = encode_client_command(
             admitted.continuity.connection_generation,
             &ClientCommandValue {

@@ -137,10 +137,14 @@ async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
 ) -> Result<(), ServeEnd> {
-    let notices = crate::durability::DurabilityRoot::with_background_holder(
+    // A busy holder keeps the notices queued for the next delivery.
+    let Some(notices) = crate::durability::DurabilityRoot::with_background_holder(
         authority.take_party_membership_notices(*admitted),
     )
-    .await;
+    .await
+    else {
+        return Ok(());
+    };
     let mut sequence = admitted.continuity.server_sequence;
     for notice in notices {
         let Some(member_handle) = crate::gameplay_transport::party_command::party_member_handle(

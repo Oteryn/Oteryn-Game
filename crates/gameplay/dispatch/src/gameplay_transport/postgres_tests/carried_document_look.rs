@@ -149,7 +149,8 @@ fn carried_document_look_includes_description_and_short_durable_text() -> TestRe
                     .ok_or("item handle")?;
                 Ok(owner
                     .look_item(deps.actor, session, Some(fence), &views, handle)
-                    .await)
+                    .await
+                    .result)
             };
             eprintln!(
                 "I03SRV PostgreSQL fixture ready: carried_document_look_includes_description_and_short_durable_text"

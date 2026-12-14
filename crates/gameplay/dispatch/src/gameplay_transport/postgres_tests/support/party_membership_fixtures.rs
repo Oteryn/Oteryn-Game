@@ -74,11 +74,11 @@ pub(super) fn run_invite_disband_notices(admin: String) -> TestResult {
 }
 
 pub(super) fn run_fanout_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::Fanout), None)
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::Fanout), None)
 }
 
 pub(super) fn run_leader_joined_notice(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::LeaderJoined), None)
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::LeaderJoined), None)
 }
 
 #[derive(Clone, Copy)]
