@@ -428,6 +428,11 @@ def requested_keys(root, extra_keys=()):
     return keys
 
 
+Q115_ROSHAMUUL_ITEMS = frozenset(
+    f"oteryn:item.tibia.i{number}" for number in (20029, 20047, 20094, 20189, 20190)
+)
+
+
 def _requested_inputs(root, extra_keys=()):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
@@ -507,6 +512,11 @@ def _requested_inputs(root, extra_keys=()):
                 items.discard(callback["give"]["item"])
             # The Writing provider already qualifies the Tactical Map.
             items.discard("oteryn:item.tibia.i637")
+            # The q115 Roshamuul tea and dream callbacks use Items that the
+            # global lowering and the QENGINE reward provider already qualify;
+            # sealing their headers here would drop that portable admission.
+            if callback.get("key", "").startswith("oteryn:quest-callback/authored-q115-"):
+                items.difference_update(Q115_ROSHAMUUL_ITEMS)
             authored_keys.update(items)
             keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
