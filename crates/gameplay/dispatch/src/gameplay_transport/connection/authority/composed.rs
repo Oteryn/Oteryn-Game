@@ -1155,6 +1155,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item_ref_admission::observe_character_inventory(self, game_session_id).await
     }
 
+    async fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &item_view::SessionItemView,
+    ) -> Option<item_view::InventoryItems> {
+        item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
+    }
+
     async fn observe_character_equipment(
         &self,
         actor: ExactActorRef,
