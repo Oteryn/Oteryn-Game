@@ -57,7 +57,10 @@ pub(super) async fn run_premium(
     stop: &CancellationToken,
 ) {
     loop {
-        let mut span = super::scheduler_diagnostics::job("guild_premium_pass");
+        let mut span = super::scheduler_diagnostics::job(
+            oteryn_error_codes::Level::Info,
+            "guild_premium_pass",
+        );
         match super::cancellation::first(
             super::guild_jobs::run_premium_pass(root, authority, node, world, premium),
             stop.cancelled(),
