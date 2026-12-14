@@ -27,7 +27,7 @@ fn cleansing_conqueror_uses_allocated_migration() {
         .filter(|migration| migration.description == "cleansing conqueror title")
         .map(|migration| migration.version)
         .collect();
-    assert_eq!(versions, [3833]);
+    assert_eq!(versions, [3937]);
 }
 
 #[test]

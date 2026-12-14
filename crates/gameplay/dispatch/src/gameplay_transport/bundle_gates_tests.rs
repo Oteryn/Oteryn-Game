@@ -1389,6 +1389,15 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
         2,
     ),
+    (
+        "gameplay_transport/postgres_tests/player_typing_relog.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/quest_skinning.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/step_personal_encounter.rs",
+        1,
+    ),
 ];
 
 #[test]
