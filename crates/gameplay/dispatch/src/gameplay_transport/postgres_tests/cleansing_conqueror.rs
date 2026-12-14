@@ -37,7 +37,7 @@ fn cleansing_conqueror_uses_durable_rotten_blood_completion() -> TestResult {
         );
         assert!(matches!(
             h.root
-                .select_character_title_at(&authority, &h.node, fence, Some(title), now)
+                .select_character_title_at(&authority, &h.node, fence, Some(title), now, None)
                 .await,
             Err(CharacterAuthorityError::Rejected)
         ));
@@ -59,7 +59,7 @@ fn cleansing_conqueror_uses_durable_rotten_blood_completion() -> TestResult {
                 .contains(&title)
         );
         h.root
-            .select_character_title_at(&authority, &h.node, fence, Some(title), now)
+            .select_character_title_at(&authority, &h.node, fence, Some(title), now, None)
             .await
             .map_err(debug)?;
         let read = h

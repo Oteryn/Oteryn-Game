@@ -434,6 +434,7 @@ fn request(
         epoch: 0,
         area,
         legacy_area: 1,
+        main_areas: [1, area].into_iter().collect(),
         subarea: Some(subarea),
         subareas: subareas.to_vec(),
         milestone_subareas: subareas.into(),

@@ -406,7 +406,6 @@ pub(super) async fn prepare_experience(
 #[derive(Debug, Clone)]
 pub(super) struct ForgeDeath {
     pub kind: crate::domain::forge_creature::ForgeCreature,
-    pub roll: u8,
     pub origin: crate::foundation::MovementLocalPosition,
     pub recipients: Vec<(
         ExactActorRef,
@@ -2738,7 +2737,6 @@ pub fn record_creature_kill(
         }
         Some(ForgeDeath {
             kind,
-            roll: facts.occurrence[15],
             origin,
             recipients,
         })

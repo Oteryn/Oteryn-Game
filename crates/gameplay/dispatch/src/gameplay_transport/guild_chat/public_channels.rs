@@ -224,6 +224,15 @@ impl ChatRuntime {
         CharacterName::parse(&entry.name).ok()
     }
 
+    fn public_mute_wait(&self, admitted: &AdmittedSession, now: SemanticTimeMicros) -> Option<u32> {
+        let sessions = self.sessions.lock().ok()?;
+        let entry = sessions.get(&admitted.game_session_id)?;
+        if !entry.public_rooms.matches(admitted) {
+            return None;
+        }
+        entry.limiter.mute_wait_seconds(now)
+    }
+
     fn public_send_gate(
         &self,
         admitted: &AdmittedSession,
@@ -380,9 +389,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => (self.states.chat.level(admitted.game_session_id), false),
             }
         };
-        let access = self
-            .root
-            .read_public_chat_access(self.character, self.holder, fence)
+        let access = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_command_guard(async || {
+                self.root
+                    .read_public_chat_access(self.character, self.holder, fence)
+                    .await
+            })
             .await
             .ok()??;
         let facts = PublicChatFacts {
@@ -517,6 +529,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result(ChatDisposition::Rejected));
         }
         let session = admitted.game_session_id;
+        // A restored mute applies before a relay or an access refresh can fail. Help
+        // moderation commands still go through their role and durable receipt owner.
+        if let ChatIntent::Room { text, .. } = intent
+            && help.is_none()
+            && let Some(wait_seconds) = self
+                .states
+                .chat
+                .public_mute_wait(&admitted, self.owner_now())
+            && ChatText::parse(text).is_ok()
+        {
+            return self
+                .persist_chat_mute(session)
+                .await
+                .then_some(ChatIntentResult {
+                    disposition: ChatDisposition::Muted,
+                    wait_seconds,
+                });
+        }
         let Some((fence, access, mut facts)) = self.public_facts(admitted).await else {
             self.states.chat.public_update(&admitted, None);
             // Without current role facts we cannot classify a command-looking Help line
@@ -561,6 +591,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let now = self.owner_now();
         if let Some(refused) = self.states.chat.public_send_gate(&admitted, room, now) {
+            if refused.disposition == ChatDisposition::Muted
+                && !self.persist_chat_mute(session).await
+            {
+                return None;
+            }
             return self
                 .public_help_refusal(fence, command_id, moderation, refused)
                 .await;

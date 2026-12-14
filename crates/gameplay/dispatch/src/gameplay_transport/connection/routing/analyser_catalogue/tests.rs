@@ -308,7 +308,7 @@ impl FreshAdmissionAuthority for SupplyAuthority {
         _: AdmittedSession,
         ids: &[u32],
         npc_sell_price: bool,
-    ) -> Option<Vec<u8>> {
+    ) -> Result<Vec<u8>, oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
         crate::gameplay_transport::analyser_catalogue::project_npc_prices(
             &self.index,
             &self.book,
