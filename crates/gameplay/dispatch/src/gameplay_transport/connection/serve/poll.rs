@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 7;
+const PERIODIC_REFRESHES: u8 = 8;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -12,6 +12,7 @@ pub(super) enum Next {
     Probe,
     ServerMessage,
     PartyIcons,
+    PartyNotice,
     Serene,
     QuestLog,
     Chat,
@@ -33,6 +34,7 @@ impl Next {
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
             Self::PartyIcons => "party_icons",
+            Self::PartyNotice => "party_notice",
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
@@ -126,6 +128,12 @@ pub(super) async fn next_with_held<
                 None => std::future::pending().await,
             }
         });
+        let mut party_notice_tick = std::pin::pin!(async {
+            match session.party_notice_refresh.as_mut() {
+                Some(refresh) => refresh.tick().await,
+                None => std::future::pending().await,
+            }
+        });
         let mut npc_tick = std::pin::pin!(async {
             match session.npc_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
@@ -190,7 +198,7 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within seven refresh selections, even when Serene is always overdue.
+            // a turn within eight refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
@@ -207,6 +215,10 @@ pub(super) async fn next_with_held<
                     ),
                     4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
                     5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
+                    6 => (
+                        Next::PartyNotice,
+                        party_notice_tick.as_mut().poll(context).is_ready(),
+                    ),
                     _ => (
                         Next::PartyIcons,
                         party_icons_changed.as_mut().poll(context).is_ready()
@@ -229,6 +241,7 @@ pub(super) async fn next_with_held<
             Next::Probe
                 | Next::ServerMessage
                 | Next::PartyIcons
+                | Next::PartyNotice
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
