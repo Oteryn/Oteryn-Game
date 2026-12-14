@@ -555,7 +555,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             return harness.cleanup().await;
         }
         if matches!(scenario, LootScenario::BundleFrame) {
-            use crate::durability::item_loop_move::{LoopMoveRefusal, QuickLootCommand, QuickLootInput};
+            use crate::durability::item_loop_move::{QuickLootCommand, QuickLootInput};
             use crate::foundation::{CommandId, CommandRef};
 
             let [first, second] = items.as_slice() else {
@@ -591,7 +591,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             tx.commit().await?;
             let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
             let click_wire = quick_loot_click_payload(std::num::NonZeroU64::MIN);
-            let execute = async |number, request: QuickLootRequest, selected_corpse| -> TestResult<Result<QuickLootResult, LoopMoveRefusal>> {
+            let execute = async |number, request: QuickLootRequest, selected_corpse| -> TestResult<Result<QuickLootResult, QuickLootRefusal>> {
                 let input = if request.action == QuickLootAction::Click {
                     QuickLootInput::Managed {
                         command_type: COMMAND_TYPE_QUICK_LOOT,

@@ -6,7 +6,7 @@ sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staf
 sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:881 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
-sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2241 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
+sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2297 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1137 game_proficiency_shaping_decision_root | Proficiency decisions use the configured decision root.
 sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations | Placement uses the recorded character reservation.
 sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1034 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.
@@ -35,7 +35,7 @@ sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/serv
 sql-read-05 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs:136 game_carried_step_recipes | Carried step actions use admitted recipes.
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:148 game_shared_switch_recipes | Shared switches use admitted recipes.
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes | Shared switches use admitted recipes.
-sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1421 game_control_activity_scope_grants | Activity scope checks use the recorded grants.
+sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1483 game_control_activity_scope_grants | Activity scope checks use the recorded grants.
 sql-read-07 C1-STATIC crates/gameplay/durability/src/durability/spell_privacy.rs:227 game_character_spell_access | Spell visibility follows the recorded access policy.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/inspect.rs:24 game_staff_rosters | Staff tools use the recorded roster.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/staff/tools/live.rs:101 game_staff_rosters | Staff tools use the recorded roster.

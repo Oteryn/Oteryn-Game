@@ -498,6 +498,11 @@ fn boss_death_freezes_two_dealers_after_fifty_one_bystanders() {
         .stack_size(64 << 20)
         .spawn(|| {
             let mut f = fixture_with_players(true, 53);
+            // The hit names the boss slot's own target identity, as a real swing does.
+            let target = f
+                .runtime
+                .creature_spell_target_atom(f.boss)
+                .expect("target atom");
             for (index, damage) in [(51, 9), (52, 11)] {
                 let (actor, session, _) = f.players[index];
                 let hit = f
@@ -509,7 +514,7 @@ fn boss_death_freezes_two_dealers_after_fifty_one_bystanders() {
                         CommandRef::new(session, CommandId::new(1).expect("command")),
                         0,
                         crate::foundation::OwnerDamageCommand {
-                            target: b"creature:boss-contribution",
+                            target: target.as_bytes(),
                             occurrence: b"crowded-boss",
                             binding: b"crowded-boss:player-hit",
                             damage,

@@ -885,8 +885,9 @@ async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
     let actor = ExactActorRef::transport_fixture(world_id, channel_id);
-    // Capability 14 also requires 12. Without it the production selector drops 14.
-    for supported in [&[4, 12, 14, 15][..], &[4, 12, 14, 15, 22][..]] {
+    // Capability 4 requires 6 and 14 also requires 12. Without them the production
+    // selector drops the dependants.
+    for supported in [&[4, 6, 12, 14, 15][..], &[4, 6, 12, 14, 15, 22][..]] {
         let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
             .ok_or("capability selection")?;
         assert_eq!(selected.as_slice(), supported);

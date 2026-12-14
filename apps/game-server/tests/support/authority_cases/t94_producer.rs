@@ -4,6 +4,9 @@ use crate::durability::world_event_outcomes::{Disposition, EventBinding};
 use crate::native_admission_source::world_event_outcomes::{Snapshot, digest};
 use sqlx::Row;
 
+/// The stored receipts of the refused and the valid correction.
+type ReceiptPair = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 #[test]
 fn t94_postgres_persistence_replay_fencing_and_commit_boundaries() -> TestResult {
     let Some(admin) = configured_admin() else {
@@ -588,7 +591,7 @@ async fn exercise_correction_liveness(
     .bind(serde_json::to_vec(correction)?)
     .fetch_one(&h.pool)
     .await?;
-    let receipts = async || -> TestResult<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+    let receipts = async || -> TestResult<ReceiptPair> {
         Ok(sqlx::query_as(
             "SELECT (SELECT receipt FROM game_t94_corrections WHERE request_id=$1::uuid),
                     (SELECT receipt FROM game_t94_corrections WHERE request_id=$2::uuid)",

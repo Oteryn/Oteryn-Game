@@ -100,6 +100,15 @@ pub(super) async fn routes(
     if !selected.contains(CAPABILITY_RUNE_USE_V1) || intent.use_with_map_item.is_some() {
         return false;
     }
+    // A targeted use goes to the authority, which refuses a missing or non-rune source.
+    if intent.use_with.is_some() || intent.use_with_position.is_some() {
+        return matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
+        );
+    }
+    // A plain use reaches the bridge only for a rune source, so other carried uses keep
+    // their own routes.
     let definition = match intent.target {
         UseTarget::Item(handle) => items.and_then(|items| {
             let key = items.resolve(handle)?;
@@ -107,11 +116,6 @@ pub(super) async fn routes(
                 .projected_definition(key)
                 .or_else(|| containers?.projected_definition(key))
         }),
-        UseTarget::ItemByDefinition(definition)
-            if intent.use_with.is_some() || intent.use_with_position.is_some() =>
-        {
-            Some(definition)
-        }
         _ => None,
     };
     match definition {
