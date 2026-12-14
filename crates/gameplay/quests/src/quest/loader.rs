@@ -357,6 +357,8 @@ pub(super) fn lower_embedded_quest_state(
                 .or_insert_with(|| callback.sources.join(";"));
         }
     }
+    // The Outfit NPC and reward predecessors were published before q115 Griffinclaw.
+    let late_outfit = take_late_outfit_transitions(&mut lowered.catalogue)?;
     let before_npc_rewards = lowered.catalogue.clone();
     lowered.catalogue = super::npc_rules::extend(lowered.catalogue, &lowered.source_tracks)
         .map_err(QuestLoadError::Json)?;
@@ -365,6 +367,7 @@ pub(super) fn lower_embedded_quest_state(
         &mut lowered.catalogue,
     )
     .map_err(QuestLoadError::Json)?;
+    restore_late_outfit_transitions(&mut lowered.catalogue, late_outfit);
     // Complete NPC reward activations and counters before validating native goals.
     lowered.catalogue =
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
@@ -416,6 +419,48 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+const OUTFIT_QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
+/// World callbacks added to the Outfit quest after its NPC and reward predecessors
+/// were published (q115 Druid Griffinclaw, 16fbd31e55).
+const LATE_OUTFIT_TRANSITIONS: [&str; 1] = ["oteryn:quest-callback/druid-griffinclaw"];
+
+fn take_late_outfit_transitions(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<Vec<QuestTransition>, QuestLoadError> {
+    let mut late = Vec::new();
+    for key in LATE_OUTFIT_TRANSITIONS {
+        if catalogue
+            .transitions
+            .get(key)
+            .is_none_or(|transition| transition.quest != OUTFIT_QUEST)
+        {
+            return Err(QuestLoadError::Json(format!(
+                "late Outfit transition {key}"
+            )));
+        }
+        late.extend(catalogue.transitions.remove(key));
+    }
+    rehash_outfit(catalogue);
+    Ok(late)
+}
+
+fn restore_late_outfit_transitions(
+    catalogue: &mut QuestStateCatalogue,
+    late: Vec<QuestTransition>,
+) {
+    for transition in late {
+        catalogue
+            .transitions
+            .insert(transition.key.clone(), transition);
+    }
+    rehash_outfit(catalogue);
+}
+
+fn rehash_outfit(catalogue: &mut QuestStateCatalogue) {
+    let hash = super::definition_hash(OUTFIT_QUEST, &catalogue.tracks, &catalogue.transitions);
+    catalogue.hashes.insert(OUTFIT_QUEST.into(), hash);
 }
 
 fn restrict_runtime_scope(
@@ -1597,6 +1642,16 @@ mod tests {
             assert!(expected.insert(format!(
                 "oteryn:quest-callback/royal-bounacean-advisor/{suffix}"
             )));
+        }
+        // q115 ports: the Calassa comb door, the Last Creep native winner and the
+        // Down the Drain mini World change passage.
+        for suffix in [
+            "calassa-comb-door",
+            "last-creep-native-winner",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
         assert_eq!(
             callbacks

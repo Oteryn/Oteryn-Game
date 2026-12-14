@@ -697,8 +697,9 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        // Q03 adds the Insectoid costume claims track.
-        assert_eq!(before.tracks.len(), 2_466);
+        // Q03 adds the Insectoid costume claims track; the q115 integration adds the
+        // tracks of every merged lane.
+        assert_eq!(before.tracks.len(), 2_473);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -766,6 +767,7 @@ mod main_native_contract {
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);
+        crate::quest::targuna_arrival::retain_predecessor(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
         assert_eq!(expected.hashes, after.hashes);
@@ -901,7 +903,8 @@ fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -
             _ => None,
         })
         .ok_or("Smaralda reward")?;
-    assert!(reward.per_occurrence_mint);
+    // The recipe repeats once, so the share is minted once per character.
+    assert!(!reward.per_occurrence_mint);
     assert_eq!(
         reward.give.as_ref().map(|give| give.item.as_str()),
         Some("oteryn:item.tibia.i5927")

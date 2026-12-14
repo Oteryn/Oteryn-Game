@@ -34,6 +34,9 @@ const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
     hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
+// q115 Druid Griffinclaw (16fbd31e55) adds one world transition; measured on #4030.
+const OUTFITS_WITH_DRUID_GRIFFINCLAW: DefinitionHash =
+    hash(b"8cda89e00ef93db039243d2a73e122442a6d1f38a33e5519b49a1e2eccc328bc");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -516,6 +519,87 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         ],
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
+    // q115 integration (#4030): the lanes' world-callbacks.json edits move the
+    // completion242 source-fix receipt digest cited by these unchanged definitions.
+    // Raw hashes measured with load_embedded_quest_state on this tree; precedent
+    // 50ef5550ef, 49a088f95b, 4699fb13f5.
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        &[hash(
+            b"4ccb3bab67ac74aeddbe242fa6d5d7aee7d9c0293d6f69553a0f1726d3d6c87d",
+        )],
+        hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        &[hash(
+            b"03226ee34abdf6c2fad233b6840a5291c49de8ddd0b53ec6f01d5052575e8bc6",
+        )],
+        hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d"),
+    ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        &[hash(
+            b"48bee6cfeb209e6cbc430b82746907fb4035f44bd6f8ad39929e735b1e2ac53e",
+        )],
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        &[hash(
+            b"2a0b2ae44a02ba022fcfe6f3a1558301193a776d7032c7cf7f197dad6b6fbff5",
+        )],
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        &[hash(
+            b"40729b6bcd122460cd4de30a08178fff6aa34761404dece333ed608ba1065077",
+        )],
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        &[hash(
+            b"da4e5fadb2f14614bf23fcbefae7efb298c275278766c1aebcc006baf434f9c9",
+        )],
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        &[hash(
+            b"5037b409c74078bda6a66bab2f1581d286be6edcb33ce8407be6fc6730e42fa6",
+        )],
+        hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        &[hash(
+            b"135332e5b78b929157f749d2e93b4ef57e642cb6267c836e0a6bc22a77848b55",
+        )],
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"185e6320663e03f4f5f2c8cdc1fd0ae974ae87e1c32755ffe14b2e4dfc6be80e",
+        )],
+        hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        &[hash(
+            b"750e8196c10ddd3c374f3e1dbf9852e4960b8f5b36a28a2e307018d807670901",
+        )],
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        &[hash(
+            b"f1822e6c5cee21874828135208b2ee3bb7f002e263cc0ffa52914b1efa2e40d9",
+        )],
+        hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
+    ),
 ];
 
 type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionHash]);
@@ -540,7 +624,7 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // The staging survey and chamber tracks keep their previous save identity.
 const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-    hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+    hash(b"8117124412f55078b97942eb7c7ecbc7796ffa2213019dd6f80fb5b8f453babf"),
     &[hash(
         b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4",
     )],
@@ -550,6 +634,19 @@ const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     CHAKOYA_ICEBERG_PREDECESSORS,
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        OUTFITS_WITH_DRUID_GRIFFINCLAW,
+        &[OUTFITS_BEFORE_SHAMAN_ADDONS],
+    ),
+    // q115 Kroazur entry adds one clock track and its transition; measured on #4030.
+    (
+        "oteryn:quest.threatened_dreams_quest",
+        hash(b"021a5d4e5eb4ed4c59741405e143b76e071e9bcfdbfaa7163a5f2b14f3f1d73f"),
+        &[hash(
+            b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a",
+        )],
+    ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
@@ -1405,6 +1502,17 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
         OUTFITS_BEFORE_SHAMAN_ADDONS,
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        OUTFITS_WITH_DRUID_GRIFFINCLAW,
+    ),
+    // q115 Queen of the Banshees adds the fourth seal; measured on #4030.
+    (
+        "oteryn:quest.the_queen_of_the_banshees_quest",
+        hash(b"32cdd6f504fc316133423cac07489eb9164f00ea9cd93e0c550eeb5efc66f488"),
+        hash(b"63cba0e4ca19cd51b1619cd4a5e05d7148e7dc214eea2ba856005a36b4b8b928"),
     ),
     (
         "oteryn:quest.the_ape_city_quest",
@@ -2596,9 +2704,14 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
         ),
         Some(&Default::default())
     );
+    let outfit = "oteryn:quest.outfit_and_addon_quests";
     assert_eq!(
-        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
-        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+        catalogue.definition_hash(outfit),
+        Some(OUTFITS_WITH_DRUID_GRIFFINCLAW)
+    );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(catalogue, outfit, &OUTFITS_BEFORE_SHAMAN_ADDONS),
+        Some(&Default::default())
     );
     Ok(())
 }

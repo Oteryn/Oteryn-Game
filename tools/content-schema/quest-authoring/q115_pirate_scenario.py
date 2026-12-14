@@ -89,8 +89,7 @@ def generate(root):
     bag_reward = next(r for r in recipe['reward_intents'] if r['name'] == 'Pirate Bag')
     coins = next(r for r in recipe['reward_intents'] if r['name'] == 'Platinum Coin')
     reward.update(give=dict(item=bag_reward['item']['key'], count=bag_reward['count'],
-                            contents=[dict(item=coins['item']['key'], count=coins['count'])]),
-                  per_occurrence_mint=True)
+                            contents=[dict(item=coins['item']['key'], count=coins['count'])]))
     stages = [
         stage('s1', 'npc_dialogue', starter),
         stage('s2', 'npc_dialogue', supplies),
