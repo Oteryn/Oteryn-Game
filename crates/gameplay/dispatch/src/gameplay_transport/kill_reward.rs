@@ -119,6 +119,7 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -330,6 +331,7 @@ impl PendingKillSettlement {
             activity_at_death: None,
             damage_shares: Vec::new(),
             boss_achievements: None,
+            seasonal_boss: None,
             world_change: None,
             prey_checkpoint: None,
             forge: None,
@@ -2036,6 +2038,18 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    record_quest_encounter_kill(runtime, sink, target, lethal, now_ms, observed_at, false);
+}
+
+fn record_quest_encounter_kill(
+    runtime: &mut ChannelRuntimeV1,
+    sink: KillSink<'_>,
+    target: ExactActorRef,
+    lethal: CapturedRewardPrincipal,
+    now_ms: u64,
+    observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    linked: bool,
+) {
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -2163,12 +2177,14 @@ pub fn record_creature_kill(
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);
     }
-    if let Some(states) = sink.prey {
-        states.encounter_phases.note_projected_death(
+    if let Some(states) = sink.prey
+        && let Some(peer) = states.encounter_phases.note_projected_death(
             runtime,
             target,
-            observed_at.map_or_else(|| now_ms.saturating_mul(1_000), |at| at.get()),
-        );
+            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
+        )
+    {
+        record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
     }
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
@@ -2252,6 +2268,20 @@ pub fn record_creature_kill(
     else {
         return;
     };
+    // Null-source linked damage does not turn the triggering player's hit into
+    // damage credit for a boss they never attacked.
+    if linked && untracked {
+        let entry = PendingKillSettlement::without_materialization(
+            facts,
+            creature,
+            None,
+            ground,
+            target,
+            observed_at,
+        );
+        accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
+        return;
+    }
     facts.bank_robbery = robbery;
     facts.died_at_unix_ms = u64::try_from(overlord_death_at.unwrap_or_else(|| {
         oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000)
@@ -2287,12 +2317,47 @@ pub fn record_creature_kill(
             receipts.kill = true;
         }
     }
+    let seasonal_boss = runtime
+        .world_spawn_cohort(target)
+        .and_then(|(cohort, year, _)| {
+            let (key, phase) = cohort.split_once('@')?;
+            let season = oteryn_gameplay_world_change::owner::seasonal::seasons()
+                .iter()
+                .find(|season| season.key == key)?;
+            let at_ms = i64::try_from(facts.died_at_unix_ms).ok()?;
+            let participants = damage_shares
+                .iter()
+                .filter(|share| {
+                    share.total > 0
+                        && share.last_damage_at_ms.is_some_and(|at| {
+                            at <= facts.death_at_ms
+                                && facts.death_at_ms - at <= season.recent_damage_ms
+                        })
+                })
+                .map(|share| share.character)
+                .collect();
+            Some(
+                crate::durability::world_event::changes::seasonal::BossDeath {
+                    season,
+                    cohort_year: year,
+                    phase: phase.parse().ok()?,
+                    boss: creature.clone(),
+                    at_ms,
+                    participants,
+                },
+            )
+        });
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
             let cohort = runtime.world_spawn_cohort(target);
-            use crate::durability::world_event::changes::counters::{CounterKind, Credit};
+            use crate::durability::world_event::changes::counters::{
+                self, COUNTER_COUNT, CounterKind, Credit,
+            };
             if let Some((key, _, home)) = cohort {
+                credits.extend(counters::bindings().ok().and_then(|bindings| {
+                    bindings.cohort_credit(key, &creature, (home.x, home.y, home.floor))
+                }));
                 if let Some(wave) = key
                     .strip_prefix("their_masters_voice.wave.")
                     .and_then(|wave| wave.parse::<u8>().ok())
@@ -2317,7 +2382,7 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; 9];
+            let mut generations = [0; COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
                 generations[kind.index()] = match cycles.get(kind.key()) {
                     Some(generation) => *generation,
@@ -2427,7 +2492,11 @@ pub fn record_creature_kill(
                 // donor. Missing a native corpse row must not lose these points.
                 // A missing native corpse cannot erase the independently frozen
                 // Prey kill counter. Its actual settled loot value remains zero.
-                if echo.is_some() || prey_checkpoint.is_some() || world_change.is_some() {
+                if echo.is_some()
+                    || prey_checkpoint.is_some()
+                    || world_change.is_some()
+                    || seasonal_boss.is_some()
+                {
                     accept_encounter_kill(
                         runtime,
                         sink.queue,
@@ -2448,6 +2517,7 @@ pub fn record_creature_kill(
                             activity_at_death: None,
                             damage_shares,
                             boss_achievements: None,
+                            seasonal_boss,
                             world_change,
                             prey_checkpoint,
                             forge: None,
@@ -2554,6 +2624,7 @@ pub fn record_creature_kill(
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
             entry.world_change = world_change;
+            entry.seasonal_boss = seasonal_boss;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
             accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
@@ -2855,6 +2926,7 @@ pub fn record_creature_kill(
         None
     };
     let entry = PendingKillSettlement {
+        seasonal_boss,
         world_change,
         boss_reward,
         activity_death,
@@ -3021,7 +3093,18 @@ fn accept_encounter_kill(
         }
     };
     if entry.soulpit_experience.is_none() {
-        super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
+        let room_source = states.and_then(|states| {
+            states
+                .encounter_phases
+                .room_source(runtime, entry.facts.death)
+        });
+        super::grizzly_kills::capture(
+            runtime,
+            queue,
+            &mut entry,
+            lethal_unix_micros,
+            room_source.as_deref(),
+        );
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
     }
     if matches!(
@@ -4180,6 +4263,42 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         inflight_before: usize,
     ) -> Result<SettleReport, DurabilityError> {
         let admission = self.admission;
+        if let Some(death) = &entry.seasonal_boss {
+            let (scope, generation) = {
+                let runtime = admission.runtime.lock().await;
+                if runtime.owner_fence().is_err()
+                    || runtime.binding().runtime_scope() != entry.facts.death.runtime_scope()
+                    || runtime.binding().scope_generation()
+                        != entry.facts.death.scope_ownership_generation()
+                {
+                    return Ok(SettleReport {
+                        verdict: SettleVerdict::Retry,
+                        no_progression: false,
+                    });
+                }
+                (
+                    runtime.binding().runtime_scope(),
+                    runtime.binding().scope_generation(),
+                )
+            };
+            if admission
+                .root
+                .credit_seasonal_boss(
+                    admission.character,
+                    admission.holder,
+                    scope,
+                    generation,
+                    death.clone(),
+                )
+                .await
+                .is_err()
+            {
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+        }
         if let Some((epoch, event)) = &entry.world_change {
             let current = {
                 let runtime = admission.runtime.lock().await;

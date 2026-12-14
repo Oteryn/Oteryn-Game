@@ -16,6 +16,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod seasonal;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -73,6 +74,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("twisted_waters") => continue,
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 stampede = entry["trigger"]["chance_permille"]
                     .as_u64()
@@ -212,6 +214,23 @@ pub(super) async fn record(
     )
     .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
+    let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT reset_epoch::text, decision FROM game_world_change_days
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
+         ORDER BY reset_epoch DESC LIMIT 1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((previous_epoch, decision)) = previous {
+        let previous_epoch = previous_epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+        let previous: DailyWorldChanges = serde_json::from_value(decision)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.lake_state = previous.lake_state.at_save(
+            tally(tx, world, previous_epoch, ContributionKind::Corpses).await?,
+        );
+    }
     counters::at_reset(
         tx,
         world,
@@ -293,6 +312,18 @@ pub async fn contribute(
     amount: u32,
 ) -> Result<ContributionWrite, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
+    contribute_fenced(tx, world, epoch, operation_id, kind, amount).await
+}
+
+/// The caller already holds the Character/session and admission relation fences.
+pub(in crate::durability) async fn contribute_fenced(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    operation_id: [u8; 16],
+    kind: ContributionKind,
+    amount: u32,
+) -> Result<ContributionWrite, DurabilityError> {
     if amount == 0 || operation_id == [0; 16] || load(tx, world, epoch).await?.is_none() {
         return Ok(ContributionWrite::Rejected);
     }

@@ -44,8 +44,8 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'QUESTPC7_CALLBACK_'):
                     audit.check_callback_inventory(root)
             else:
-                self.assertEqual(audit.check_callback_inventory(root), (137, 2, 139, 103))
-                self.assertEqual(audit.check_callback_inventory(root), (137, 2, 139, 103))
+                self.assertEqual(audit.check_callback_inventory(root), (182, 2, 184, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (182, 2, 184, 148))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 
@@ -100,13 +100,13 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
 
     def test_missing_commented_or_monolithic_runtime_guards_are_refused(self):
         guards = (
-            'assert_eq!((callbacks.len(), phase_callbacks.len()), (137, 2));',
+            'assert_eq!((callbacks.len(), phase_callbacks.len()), (182, 2));',
             'assert!(keys.is_disjoint(&phase_keys));',
-            'assert_eq!(keys.len() + phase_keys.len(), 139);',
+            'assert_eq!(keys.len() + phase_keys.len(), 184);',
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)
-            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 120);'):
+            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 165);'):
                 with self.subTest(guard=guard, replacement=replacement):
                     self.check(fixture=self.fixture.replace(guard, replacement), refused=True)
 

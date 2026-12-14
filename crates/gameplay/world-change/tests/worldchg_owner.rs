@@ -100,6 +100,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
+            if key == "twisted_waters" {
+                assert!(!is_active(&active, key));
+                active.lake_state = oteryn_gameplay_world_change::contribution::LakeState::Dirty;
+            }
             assert!(is_active(&active, key), "{key}");
         } else {
             assert_eq!(entry["status"], "HELD");
@@ -163,9 +167,9 @@ fn worldchg_selection_replays_and_snapshot_retains_the_committed_epoch()
     assert_eq!(select(7), select(7));
     let bytes = serde_json::to_vec(&select(7))?;
     let mut immutable = select(7);
-    immutable.counter_stages = [0; 9];
-    immutable.counter_generations = [0; 9];
-    immutable.counter_progress = [[0; 3]; 9];
+    immutable.counter_stages = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+    immutable.counter_generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+    immutable.counter_progress = [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     // The current phase projection is read separately from its durable owner.
     assert_eq!(
         serde_json::from_slice::<DailyWorldChanges>(&bytes)?,

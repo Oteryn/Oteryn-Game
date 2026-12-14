@@ -53,6 +53,7 @@ mod owner_tests;
 mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
+mod survey;
 mod timed_encounter;
 mod timed_passages;
 
@@ -83,6 +84,8 @@ type CallbackGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
 );
+type FencedSceneReservation =
+    std::sync::Arc<std::sync::Mutex<Option<crate::map::facts::PreparedSceneClose>>>;
 
 #[derive(Clone)]
 struct Pending {
@@ -106,6 +109,7 @@ struct Pending {
     flame_effect_sent: bool,
     /// The exact carried tool bound into the durable World context, if any.
     selected_tool: Option<([u8; 16], Vec<u8>)>,
+    fenced_scene: Option<FencedSceneReservation>,
 }
 
 struct ReadOnlyGate {
@@ -148,6 +152,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
@@ -281,7 +286,17 @@ impl PendingCallbacks {
             .ok()
             .map(|visits| (visits.next_due_us(), visits.next_recovery_due_us()))
             .unwrap_or_default();
-        timed.into_iter().chain(returns).chain(recovery).min()
+        let trials = self
+            .shared_trials
+            .lock()
+            .ok()
+            .and_then(|trials| trials.next_due());
+        timed
+            .into_iter()
+            .chain(returns)
+            .chain(recovery)
+            .chain(trials)
+            .min()
     }
 }
 
@@ -600,6 +615,9 @@ fn matches_legacy_chest_uid(
 }
 
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
+    if callback.effects.survey.is_some() {
+        return false;
+    }
     if callback.effects.loot_merchant
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
@@ -866,6 +884,21 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         // UID/AID bindings keep their existing source owner, including chests.
         return false;
     }
+    if callback.effects.reward_draw.is_some() && selector.position.is_none() {
+        return selector.appearance.is_some_and(|appearance| {
+            map.overlay
+                .base()
+                .tile(pos.x, pos.y, pos.floor)
+                .and_then(|base| {
+                    base.ids()
+                        .iter()
+                        .zip(base.depths())
+                        .filter(|(_, depth)| **depth == 0)
+                        .nth(usize::from(ordinal))
+                })
+                .is_some_and(|(id, _)| map.facts.quest_callback_native_object(key, *id, appearance))
+        });
+    }
     // A position-registered USE acts on the resolved object the player clicked;
     // its native placement may be above ground. STEP still selects the floor.
     selector.matches_position(Position {
@@ -1083,7 +1116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .callback_content()
                 .iter()
                 .find(|c| c.key == pending.callback)
-                .filter(|c| c.item_reward().is_some())
+                .filter(|c| c.has_item_reward())
                 .and_then(|_| native.zip(weights.as_ref()))
                 .map(|(native, weights)| {
                     crate::durability::reward_claim_mint::QuestRewardAdmission {
@@ -1852,6 +1885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                     })
                     && (!direct || c.effects.direct_use_area.is_some())
+                    && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && c.key != oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY
                     && (!oteryn_gameplay_quests::quest::bewitched::contribution(&c.key)
@@ -3229,6 +3263,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         tomb: None,
                         flame_effect_sent: false,
                         selected_tool: None,
+                        fenced_scene: None,
                     });
                     pending.origin = Some(origin);
                 }
@@ -3660,6 +3695,42 @@ fn world_requirements_match(map: &BundleMap, callback: &Callback) -> bool {
                         })
                 })
     })
+}
+
+fn visible_base_appearance(
+    map: &BundleMap,
+    position: crate::map::overlay::TilePos,
+    appearance: u16,
+    require_immovable: bool,
+) -> bool {
+    (!require_immovable || !map.facts.house_tile(position))
+        && map
+            .overlay
+            .base()
+            .tile(position.x, position.y, position.floor)
+            .is_some_and(|base| {
+                base.ids()
+                    .iter()
+                    .zip(base.depths())
+                    .filter(|(_, depth)| **depth == 0)
+                    .enumerate()
+                    .any(|(ordinal, (id, _))| {
+                        let Ok(ordinal) = u8::try_from(ordinal) else {
+                            return false;
+                        };
+                        let Some(key) = placement_key(position, ordinal) else {
+                            return false;
+                        };
+                        !map.facts.base_hidden(key)
+                            && map
+                                .facts
+                                .base_entry(position, ordinal, *id)
+                                .is_some_and(|entry| {
+                                    (!require_immovable || !entry.pickupable)
+                                        && entry.appearance_id == appearance
+                                })
+                    })
+            })
 }
 
 /// Literal fixed external reset under the retained origin scope owner. This is

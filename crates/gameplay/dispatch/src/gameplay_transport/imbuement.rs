@@ -974,6 +974,7 @@ mod knowledge_gate_tests {
         let mut copy = QuestStateCopy::default();
         let receipt = CommittedQuestTransition {
             hoard_reward: None,
+            reward_roll: None,
             character_id: CharacterId::from_bytes(id).map_err(|e| format!("{e:?}"))?,
             cause: QuestCause::Command(CommandRef::new(
                 GameSessionId::decode(&id).map_err(|e| format!("{e:?}"))?,

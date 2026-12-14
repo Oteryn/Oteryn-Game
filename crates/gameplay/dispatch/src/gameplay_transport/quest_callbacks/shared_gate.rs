@@ -56,6 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tomb: None,
                 flame_effect_sent: false,
                 selected_tool: None,
+                fenced_scene: None,
             });
             if pending.actor != actor
                 || pending.expected != expected

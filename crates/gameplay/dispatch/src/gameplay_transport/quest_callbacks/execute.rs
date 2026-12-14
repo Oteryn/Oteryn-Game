@@ -124,14 +124,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback<'a, 'map>(
+    pub(super) async fn execute_quest_callback<'a>(
         &'a self,
         permit: &SpellLanePermit,
         guards: &mut Option<CallbackGuards<'a>>,
         required_position: Option<MovementPositionSnapshot>,
         actor: ExactActorRef,
         session: GameSessionId,
-        map: &'map BundleMap,
+        map: &BundleMap,
         callback: &Callback,
         key: u64,
         expected_revision: u64,
@@ -142,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         optional_pvp: Option<bool>,
         read_only_gate: Option<&ReadOnlyGate>,
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
-        scene_publication: Option<&mut Option<super::scene_items::ScenePublication<'map>>>,
+        scene_publication: Option<&mut Option<super::scene_items::ScenePublication>>,
         publication: Option<&std::sync::atomic::AtomicBool>,
         ingress_settled: bool,
         final_position: Option<&mut Option<MovementPositionSnapshot>>,
@@ -475,11 +475,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let tree_reset = oteryn_gameplay_quests::quest::dreamer_death_ring::shared_reset(callback);
-        let close = tree_reset
-            || callback.trigger == Trigger::StepOut
-            || callback
-                .lever
-                .is_some_and(|pair| after.appearance_id == pair[1]);
+        let group_lease = callback
+            .effects
+            .encounter
+            .as_ref()
+            .is_some_and(|encounter| encounter.group_lease.is_some());
+        let lever_on = callback
+            .lever
+            .is_some_and(|pair| after.appearance_id == pair[1]);
+        let close =
+            tree_reset || callback.trigger == Trigger::StepOut || (!group_lease && lever_on);
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -555,7 +560,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let before = after;
         if let Some(pair) = callback.lever {
-            let appearance = pair[usize::from(!close)];
+            let appearance = pair[usize::from(!close && !lever_on)];
             if callback.effects.paired_transform.is_some() {
                 if !pair.contains(&before.appearance_id) || before.pickupable {
                     return UseDisposition::NothingToUse;
@@ -1072,31 +1077,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             destination = Some(Position { x, y, floor });
         }
         if let Some(remote) = &callback.remote_teleport {
-            let p = tile(remote.position);
-            let Some(base) = map.overlay.base().tile(p.x, p.y, p.floor) else {
-                return UseDisposition::Rejected;
-            };
-            let present = base
-                .ids()
-                .iter()
-                .zip(base.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .enumerate()
-                .any(|(ordinal, (id, _))| {
-                    let Ok(ordinal) = u8::try_from(ordinal) else {
-                        return false;
-                    };
-                    let Some(key) = placement_key(p, ordinal) else {
-                        return false;
-                    };
-                    !map.facts.base_hidden(key)
-                        && map
-                            .facts
-                            .base_entry(p, ordinal, *id)
-                            .is_some_and(|facts| facts.appearance_id == remote.appearance)
-                });
-            if present {
-                destination = Some(remote.destination);
+            let matched = remote.select_destination(|position, appearance| {
+                visible_base_appearance(
+                    map,
+                    tile(position),
+                    appearance,
+                    callback.trigger == Trigger::Use,
+                )
+            });
+            destination = matched.or(destination);
+            if destination.is_none() {
+                return UseDisposition::NothingToUse;
             }
         }
         let mut random_relocation = callback.effects.random_relocation;
@@ -1203,6 +1194,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection_target: None,
                     tomb: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 if !owns_reservation(pending) {
                     return UseDisposition::StaleState;
@@ -1458,6 +1450,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection_target: None,
                     tomb: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 if !owns_reservation(pending) {
                     return UseDisposition::StaleState;
@@ -1661,6 +1654,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if let Some(effect) = &callback.effects.shared_trial
+            && let Some(result) = self.shared_trial_gate(
+                runtime,
+                states,
+                map,
+                (actor, session),
+                key,
+                effect,
+                expected,
+            )
+        {
+            return result;
+        }
         let party = if let Some(party) = &callback.effects.party_transfer {
             if after.appearance_id != party.activation_appearance {
                 return if map.facts.apply_quest_callback(
@@ -1830,6 +1836,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ready;
             }
         }
+        let fenced_scene = if callback.has_fenced_scene() {
+            if !durable
+                || close
+                || !passages.is_empty()
+                || !replacements.is_empty()
+                || (teleport.is_some()
+                    && scene_observations
+                        .iter()
+                        .any(|(moving, _, _)| *moving == actor))
+            {
+                return UseDisposition::Rejected;
+            }
+            if let Some(proof) = scene_moves.as_ref()
+                && runtime
+                    .stage_source_scene_relocations(proof.clone())
+                    .is_err()
+            {
+                return UseDisposition::Rejected;
+            }
+            let held = self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .ok()
+                .and_then(|records| {
+                    records
+                        .get(&session)
+                        .filter(|record| record.cause == cause && record.callback == callback.key)
+                        .and_then(|record| record.fenced_scene.clone())
+                });
+            let reservation = match held {
+                Some(held) => held,
+                None => {
+                    let Some(scene) = map.facts.stage_fenced_scene(
+                        key,
+                        expected_revision,
+                        after,
+                        projection.as_ref(),
+                    ) else {
+                        return UseDisposition::Exhausted;
+                    };
+                    std::sync::Arc::new(std::sync::Mutex::new(Some(scene)))
+                }
+            };
+            Some(reservation)
+        } else {
+            None
+        };
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
         let paid_scene = if callback.key == super::paid_projection::DREAD_LORD_SCROLL {
@@ -1953,6 +2008,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection_target: None,
                     tomb: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 if let Some(actors) = tomb_turn.as_ref().and_then(|turn| turn.affected()) {
                     if record
@@ -1973,6 +2029,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::StaleState;
                 }
                 record.projection_target = projection_target;
+                record.fenced_scene.clone_from(&fenced_scene);
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
                 if record.context.is_none() {
@@ -2044,7 +2101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let reward_admission = if callback.item_reward().is_some()
+            let reward_admission = if callback.has_item_reward()
                 || callback.effects.requires_item_disguise.is_some()
             {
                 self.active_generation
@@ -2364,7 +2421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             let fresh = matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)));
-            if callback.item_reward().is_some()
+            if callback.has_item_reward()
                 && matches!(
                     &outcome,
                     Ok(QuestTransitionOutcome::Committed(_)
@@ -2397,6 +2454,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if fresh_effects {
                         committed_effect = callback.committed_effect(&committed.changes);
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
+                            .or_else(|| committed.reward_roll
+                                .and_then(|ticket| callback.effects.reward_draw.as_ref()?.outcome(ticket))
+                                .map(|entry| entry.message.clone()))
                             .or_else(|| callback.committed_message(&committed.changes).map(str::to_owned));
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -2721,7 +2781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
-            let personal_use_preserves_object = (callback.item_reward().is_some()
+            let personal_use_preserves_object = (callback.has_item_reward()
                 || callback.effects.transient_spawn.is_some()
                 || matches!(
                     callback.key.as_str(),
@@ -2744,6 +2804,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && projection.is_none()
                 && scene_moves.is_none();
             let apply_scene = || {
+                if let Some(reservation) = fenced_scene {
+                    let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
+                    else {
+                        return false;
+                    };
+                    scene.publish();
+                    return true;
+                }
                 map.facts.apply_quest_callback(
                     key,
                     expected_revision,

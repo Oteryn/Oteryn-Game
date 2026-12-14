@@ -194,7 +194,11 @@ mod tests {
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach, plus the four
         // Podzilla room actions, the four Sea Serpent and sixteen Spirithunters callbacks.
-        assert_eq!(base.len(), 2_008);
+        // Poacher Caves and the Oramond survey add two callbacks each,
+        // Wrath of the Emperor Payback adds its entrance, exit and lever,
+        // Liquid Black adds the seashell, the east shortcut and three stairs,
+        // and the q115 integration 6 batch adds its own callbacks.
+        assert_eq!(base.len(), 2_132);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -207,7 +211,9 @@ mod tests {
         // and the eleven Podzilla journey callbacks.
         assert_eq!(bindings.world_callbacks().count(), 148);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 2_156);
+        // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
+        // twelve callbacks; the q115 integration 6 batch adds its own.
+        assert_eq!(callbacks.len(), 2_280);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

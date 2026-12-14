@@ -296,6 +296,7 @@ fn freeze_at(
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
                         hunt_at: hunt_at.filter(|_| spike.is_some()),
+                        spawn_cohort: None,
                     };
                 }
                 native.push(super::quest_kills::Recipient {
@@ -426,6 +427,7 @@ pub(super) fn capture(
     queue: &KillSettlementQueue,
     entry: &mut PendingKillSettlement,
     lethal_unix_micros: Option<i64>,
+    room_source: Option<&str>,
 ) {
     let Ok(mut cache) = queue.1.lock() else {
         return;
@@ -513,32 +515,43 @@ pub(super) fn capture(
                     };
                 }
             }
+            let map_position = |at: crate::foundation::MovementLocalPosition| {
+                Some((
+                    u16::try_from(at.x).ok()?,
+                    u16::try_from(at.y).ok()?,
+                    i8::try_from(at.floor.checked_neg()?).ok()?,
+                ))
+            };
             let origin = runtime
                 .read_actor_position(entry.target)
                 .ok()
-                .and_then(|facts| {
-                    let at = facts.position();
-                    Some((
-                        u16::try_from(at.x).ok()?,
-                        u16::try_from(at.y).ok()?,
-                        i8::try_from(at.floor.checked_neg()?).ok()?,
-                    ))
-                });
+                .and_then(|facts| map_position(facts.position()));
             frozen.native.retain_mut(|recipient| {
                 if !oteryn_gameplay_quests::quest::world_change_journals::requires_death_position(
                     &recipient.death.transition,
                 ) {
                     return true;
                 }
-                if !oteryn_gameplay_quests::quest::world_change_journals::admits_position(
-                    &recipient.death.transition,
-                    origin,
-                ) {
+                use oteryn_gameplay_quests::quest::world_change_journals;
+                let (position, spawn_cohort) = if let Some(required) =
+                    world_change_journals::required_spawn_cohort(&recipient.death.transition)
+                {
+                    let Some((key, _, home)) = runtime.world_spawn_cohort(entry.target) else {
+                        return false;
+                    };
+                    if key != required {
+                        return false;
+                    }
+                    (map_position(home), Some(required))
+                } else {
+                    (origin, None)
+                };
+                if !world_change_journals::admits_position(&recipient.death.transition, position) {
                     return false;
                 }
                 use crate::durability::quest_state::native_kills::NativeDeathSource;
                 let (NativeDeathSource::Party(source), Some(position)) =
-                    (&recipient.death.source, origin)
+                    (&recipient.death.source, position)
                 else {
                     return false;
                 };
@@ -546,6 +559,7 @@ pub(super) fn capture(
                     source: Arc::clone(source),
                     position,
                     hunt_at: lethal_unix_micros.filter(|_| oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&recipient.death.transition)),
+                    spawn_cohort,
                 };
                 true
             });
@@ -553,6 +567,7 @@ pub(super) fn capture(
                 runtime,
                 entry,
                 principal_present,
+                room_source,
                 live.iter().map(|snapshot| super::quest_batch3_c::Snapshot {
                     actor: snapshot.actor,
                     session: snapshot.session,

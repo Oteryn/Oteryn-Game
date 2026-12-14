@@ -29,6 +29,9 @@ def qengine_speed_packet():
         20094: None,
         20189: None,
         20190: None,
+        9233: None,
+        9235: None,
+        9251: None,
         12178: None,
         12575: None,
         12576: None,
@@ -52,13 +55,13 @@ class EquipmentPinTests(unittest.TestCase):
         packet["records"].append(ordinary)
         source = TEST.read_text()
         fixed = source_speed_pin(source, packet)
-        self.assertIn('("qengine-reward-item-profiles.json", 20)', fixed)
+        self.assertIn('("qengine-reward-item-profiles.json", 23)', fixed)
         self.assertIn("expected_qengine_reward_speed(key)", fixed)
         self.assertIn("assert_eq!(actual.attributes.speed_bonus, expected", fixed)
         self.assertEqual(source_speed_pin(fixed, packet), fixed)
         invalid = [
             (0, 0), (1, 0), (1, 15.0), (2, 14), (3, 9),
-            (4, 0), (5, 0), (6, 0), (18, 0), (19, None), (19, 1), (19, False),
+            (4, 0), (5, 0), (6, 0), (13, 0), (21, 0), (22, None), (22, 1), (22, False),
         ]
         for index, speed in invalid:
             with self.subTest(index=index, speed=speed):
@@ -217,12 +220,12 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[("QNPCFX", 1)];
         qengine_keys = [row['production_definition']['production_key'] for row in qengine['records']]
         args = (document(*qengine_keys, 1, 2, 3), document(4), qengine, document(1))
         fixed, count = regenerate(source, *args)
-        self.assertEqual(count, 23)
-        self.assertIn("assert_eq!(added_keys.len(), 19);", fixed)
-        self.assertIn('("qengine-reward-item-profiles.json", 19)', fixed)
+        self.assertEqual(count, 26)
+        self.assertIn("assert_eq!(added_keys.len(), 22);", fixed)
+        self.assertIn('("qengine-reward-item-profiles.json", 22)', fixed)
         self.assertIn("assert_eq!(venison.attributes.speed_bonus, Some(0))", fixed)
         self.assertIn("assert_eq!(actual.attributes.speed_bonus, expected", fixed)
-        self.assertEqual(regenerate(fixed, *args), (fixed, 23))
+        self.assertEqual(regenerate(fixed, *args), (fixed, 26))
 
 
     def srx3_source(self):

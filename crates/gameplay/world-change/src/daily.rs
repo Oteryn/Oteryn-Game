@@ -184,25 +184,34 @@ pub struct DailyWorldChanges {
     #[serde(default)]
     pub stampede: bool,
     #[serde(default)]
+    pub lake_state: crate::contribution::LakeState,
+    #[serde(default)]
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// Admitted by a server save. Legacy immutable decisions omit this field.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub poacher_caves: bool,
     /// Committed reset selection. Zero is the legacy inactive decision.
     #[serde(default, skip_serializing_if = "thornfire_inactive")]
     pub thornfire_stage: u8,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
-    pub counter_stages: [u8; 9],
+    pub counter_stages: [u8; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
-    pub counter_generations: [u64; 9],
+    pub counter_generations: [u64; crate::counter::COUNTER_COUNT],
     /// Live personal-quest occurrence IDs for qualified counter lifecycles; zero is unbound.
     /// This projection never changes the immutable daily draw.
     #[serde(skip)]
-    pub counter_quest_occurrences: [u64; 9],
+    pub counter_quest_occurrences: [u64; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
-    pub counter_progress: [[u64; 3]; 9],
+    pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 const fn thornfire_inactive(stage: &u8) -> bool {
@@ -210,6 +219,11 @@ const fn thornfire_inactive(stage: &u8) -> bool {
 }
 
 impl DailyWorldChanges {
+    pub fn counter_enabled(&self, kind: crate::counter::CounterKind) -> bool {
+        self.world_counters
+            && (kind != crate::counter::CounterKind::PoacherCaves || self.poacher_caves)
+    }
+
     /// Rolls the day after the reset `reset_epoch`, on the UTC calendar `month` and `day`.
     /// `draw(purpose)` returns the uniform 64-bit draw of that purpose for this epoch.
     pub fn roll(reset_epoch: u64, month: u8, day: u8, draw: impl FnMut(&str) -> u64) -> Self {
@@ -270,10 +284,12 @@ impl DailyWorldChanges {
             world_counters: true,
             lumberjack: false,
             thornfire_stage: 0,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0],
-            counter_generations: [1; 9],
-            counter_quest_occurrences: [0; 9],
-            counter_progress: [[0; 3]; 9],
+            poacher_caves: true,
+            lake_state: Default::default(),
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 1, 0],
+            counter_generations: [1; crate::counter::COUNTER_COUNT],
+            counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
             reset_epoch,
             fury_gates,
@@ -437,10 +453,12 @@ mod tests {
                 world_counters: true,
                 lumberjack: false,
                 thornfire_stage: 0,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0],
-                counter_generations: [1; 9],
-                counter_quest_occurrences: [0; 9],
-                counter_progress: [[0; 3]; 9],
+                poacher_caves: true,
+                lake_state: Default::default(),
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 1, 0],
+                counter_generations: [1; crate::counter::COUNTER_COUNT],
+                counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+                counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
                 shared_used_sources_mask: 0,
             }
         );

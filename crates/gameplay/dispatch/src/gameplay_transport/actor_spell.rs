@@ -1575,6 +1575,31 @@ impl ChannelSpellStates {
         )
     }
 
+    pub(super) fn apply_received_damage_reflection(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        session: GameSessionId,
+        components: [u32; 2],
+        now: crate::foundation::owner_timer::SemanticTimeMicros,
+    ) {
+        for amount in components {
+            if amount > 0 {
+                self.apply_creature_damage_kind_inner(
+                    runtime,
+                    attacker,
+                    session,
+                    amount,
+                    crate::player_lethal::PlayerHitKind::from_element(None),
+                    now,
+                    oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                    PlayerHitOrigin::DirectHealth,
+                    None,
+                );
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn apply_creature_damage_kind_inner(
         &mut self,
@@ -2861,7 +2886,8 @@ impl ChannelSpellStates {
                     // creature hit.
                     if !tick.provenance.is_unattributed() && !tick.provenance.is_self_inflicted() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ) && (tick.provenance.source_kind != ConditionSourceKind::Creature
+                    ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance
                             .source

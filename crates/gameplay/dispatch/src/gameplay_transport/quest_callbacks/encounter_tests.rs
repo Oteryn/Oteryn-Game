@@ -103,6 +103,7 @@ impl RoomFixture {
             },
             spectator_bounds: None,
             return_after_ms: None,
+            group_lease: None,
             timing: None,
             phase: None,
         };
@@ -158,6 +159,7 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                lease: None,
                 recovery: None,
                 follow_up: None,
                 defeated: Vec::new(),
@@ -387,6 +389,7 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         projection_target: None,
         tomb: None,
         selected_tool: None,
+        fenced_scene: None,
     };
     let allowed = |pending: &Pending| {
         pending_encounter_matches(

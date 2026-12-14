@@ -288,6 +288,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_draw: Option<super::RewardDraw>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reward_chance: Option<RewardChance>,
     /// An existing, preserved local quest epoch; commands never create reward cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,6 +316,8 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survey: Option<super::survey::SurveyTool>,
     /// A successful selected weapon roll transforms the source and attempts this spawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_destruction: Option<EncounterMonster>,
@@ -364,6 +368,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_trial: Option<SharedTrial>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transient_spawn: Option<TransientSpawn>,
     /// A single portable Item minted into Ground custody on the native Use tile.
@@ -626,9 +632,42 @@ pub struct Encounter {
     /// A value-free source switch schedules native monsters without moving a party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<EncounterTiming>,
+    /// An exclusive room lease admits players from a rectangular staging area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_lease: Option<EncounterGroupLease>,
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+}
+
+impl Encounter {
+    pub fn overlaps_room(&self, other: &Self) -> bool {
+        self.room_min.floor == other.room_min.floor
+            && self.room_min.x <= other.room_max.x
+            && other.room_min.x <= self.room_max.x
+            && self.room_min.y <= other.room_max.y
+            && other.room_min.y <= self.room_max.y
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterGroupLease {
+    pub staging_min: Position,
+    pub staging_max: Position,
+    pub arrival: Position,
+    pub duration_ms: u32,
+    /// Optional ordered boss forms. Only the first is part of the initial roster.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boss_forms: Vec<String>,
+}
+
+impl EncounterGroupLease {
+    pub fn contains(&self, at: Position) -> bool {
+        at.floor == self.staging_min.floor
+            && (self.staging_min.x..=self.staging_max.x).contains(&at.x)
+            && (self.staging_min.y..=self.staging_max.y).contains(&at.y)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -704,6 +743,14 @@ pub enum EncounterPhase {
     SecretLibrary,
     #[serde(rename = "wave_sequence")]
     WaveSequence(EncounterWaveSequence),
+    #[serde(rename = "room_deaths")]
+    RoomDeaths {
+        #[serde(default)]
+        linked_spawn_after_ms: Option<u32>,
+        timeout_ms: u32,
+        after_kill_ms: u32,
+        exit: Position,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -730,6 +777,19 @@ pub struct EncounterCreatureMorph {
     pub creature: String,
     pub tile: Position,
     pub appearance: u16,
+}
+
+impl Encounter {
+    /// Linked rooms author the terminal first and the delayed lethal trigger last.
+    pub fn delayed_link_ms(&self) -> Option<u32> {
+        match self.phase {
+            Some(EncounterPhase::RoomDeaths {
+                linked_spawn_after_ms,
+                ..
+            }) => linked_spawn_after_ms,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -881,6 +941,14 @@ pub struct EncounterRecovery {
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {
+    if callback
+        .effects
+        .shared_trial
+        .as_ref()
+        .is_some_and(|trial| !trial.valid(callback))
+    {
+        return false;
+    }
     let effects = &callback.effects;
     if effects.paired_transform.is_some_and(|pair| {
         callback.trigger != Trigger::Use
@@ -993,7 +1061,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && ((callback.trigger != Trigger::Use && deployment.is_none())
                 || !callback.has_state()
                 || callback.is_read_only()
-                || effects.scene.is_some()
+                || (effects.scene.is_some() && !callback.has_fenced_scene())
                 || effects.portals.is_some()
                 || (effects.encounter.is_some() && deployment.is_none())
                 || effects.item_cycle.is_some()))
@@ -1098,6 +1166,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .iter()
                 .all(super::super::reward_callbacks::valid_item_reward))
     {
+        return false;
+    }
+    if !super::reward_draw::valid(callback) {
         return false;
     }
     if effects.achievement_at.as_ref().is_some_and(|guard| {
@@ -1572,6 +1643,16 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let room_lever = callback.trigger == Trigger::Use
+        && !callback.has_state()
+        && callback.selector.position.is_some()
+        && matches!(
+            effects
+                .encounter
+                .as_ref()
+                .and_then(|room| room.phase.as_ref()),
+            Some(EncounterPhase::RoomDeaths { .. })
+        );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1624,6 +1705,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
+                && !room_lever
                 && !super::personal_trial::admitted(callback)
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
@@ -1631,12 +1713,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !exact_library
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
+                && !callback.has_fenced_scene()
                 && (!lever
                     || (effects.scene.is_none()
                         && effects.party_transfer.is_none()
                         && callback.has_state())))
                 || !callback.passages.is_empty()
-                || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
+                || (callback.teleport.is_some()
+                    && !callback.starts_merchant_wave()
+                    && !callback.has_fenced_scene()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
     {
         return false;
@@ -1796,6 +1881,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .as_ref()
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
         if foreign_podzilla
+            || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
+            timeout_ms, after_kill_ms, exit, ..
+        }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
+            || encounter.delayed_link_ms().is_some_and(|delay| delay >= timeout_ms))
+            || (encounter.delayed_link_ms().is_some_and(|delay| {
+                encounter.monsters.len() != 2 || !(1..=60_000).contains(&delay)
+            }))
             || encounter.return_after_ms.is_some_and(|delay| {
                 !(1..=3_600_000).contains(&delay)
                     || source_party
@@ -1848,6 +1940,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (encounter.minimum_level == 0
                 && !source_party
                 && deployment.is_none()
+                && encounter.group_lease.is_none()
                 && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
                 !encounter.players.is_empty()
@@ -1867,6 +1960,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || (u64::from(encounter.room_max.x.saturating_sub(encounter.room_min.x)) + 1)
                         * (u64::from(encounter.room_max.y.saturating_sub(encounter.room_min.y)) + 1)
                         > 4096
+            } else if let Some(group) = &encounter.group_lease {
+                !encounter.players.is_empty()
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || callback.lever.is_none()
+                    || !callback.reversible
+                    || callback.has_state()
+                    || callback.native_rule.is_some()
+                    || callback.item_on_target.is_some()
+                    || !callback.offerings.is_empty()
+                    || source_party
+                    || group.boss_forms.len() > 8
+                    || group.boss_forms.iter().collect::<BTreeSet<_>>().len()
+                        != group.boss_forms.len()
+                    || group
+                        .boss_forms
+                        .iter()
+                        .any(|form| !super::super::valid_quest_key(form))
+                    || group.boss_forms.first().is_some_and(|first| {
+                        encounter
+                            .monsters
+                            .iter()
+                            .filter(|monster| monster.creature == *first)
+                            .count()
+                            != 1
+                            || encounter
+                                .monsters
+                                .iter()
+                                .any(|monster| group.boss_forms[1..].contains(&monster.creature))
+                    })
+                    || !pos(group.staging_min)
+                    || !pos(group.staging_max)
+                    || !group.contains(group.staging_max)
+                    || !in_room(group.arrival)
+                    || unique_monsters.contains(&group.arrival)
+                    || !(1..=3_600_000).contains(&group.duration_ms)
+                    || (group.staging_min.floor == encounter.room_min.floor
+                        && group.staging_min.x <= encounter.room_max.x
+                        && encounter.room_min.x <= group.staging_max.x
+                        && group.staging_min.y <= encounter.room_max.y
+                        && encounter.room_min.y <= group.staging_max.y)
             } else {
                 deployment.is_none()
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
@@ -1875,7 +2009,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !(usize::from(!delayed)..=if encounter.phase.is_some() { 16 } else { 8 })
                 .contains(&encounter.monsters.len())
             || (encounter.phase.is_some() && encounter.timing.is_some())
-            || (callback.reversible && !source_party)
+            || (encounter.group_lease.is_some() && encounter.timing.is_some())
+            || (callback.reversible && !source_party && encounter.group_lease.is_none())
             || unique_from.len() != encounter.players.len()
             || (unique_to.len() != encounter.players.len() && !source_party)
             || unique_monsters.len() != encounter.monsters.len()
@@ -2187,6 +2322,75 @@ mod tests {
                 .collect::<BTreeSet<_>>()
                 .len(),
             20
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod group_lease_tests {
+    #[test]
+    fn wrath_payback_group_lease_validates_source_and_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let document =
+            include_str!("../../../../../../content/quests/world-callbacks/wrath-payback.json");
+        let callback = super::super::parse_with_provenance(document, true)?
+            .into_iter()
+            .find(|callback| callback.key.ends_with("wrath-payback"))
+            .ok_or("Payback lever")?;
+        let encounter = callback
+            .effects
+            .encounter
+            .as_ref()
+            .ok_or("Payback encounter")?;
+        let group = encounter.group_lease.as_ref().ok_or("Payback lease")?;
+        assert!(group.contains(group.staging_min));
+        assert!(group.contains(group.staging_max));
+        assert!(!group.contains(group.arrival));
+        assert!(encounter.overlaps_room(encounter));
+
+        let malformed = [
+            ("duration_ms", serde_json::json!(0)),
+            ("staging_max", serde_json::json!(group.arrival)),
+            ("arrival", serde_json::json!(encounter.monsters[0].position)),
+            ("boss_forms", serde_json::json!([group.boss_forms.last()])),
+        ];
+        let source = serde_json::to_value(callback)?;
+        for (field, value) in malformed {
+            let mut bad = source.clone();
+            bad["effects"]["encounter"]["group_lease"][field] = value;
+            let bad = serde_json::json!({"schema": 1, "callbacks": [bad]});
+            assert!(
+                super::super::parse_with_provenance(&bad.to_string(), true).is_err(),
+                "{field}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wrath_payback_loads_with_existing_crystal_and_reward_tracks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let published = super::super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = published.catalogue();
+        let callbacks = super::super::load_for(catalogue)?;
+        for key in [
+            "authored-wrath-crystal-4",
+            "authored-wrath-payback-entrance",
+            "authored-wrath-payback",
+            "authored-wrath-payback-exit",
+            "l1-wayfarer-wardrobe",
+        ] {
+            assert!(callbacks.iter().any(|row| row.key.ends_with(key)), "{key}");
+        }
+        assert!(
+            super::super::super::death_objectives::load()?
+                .iter()
+                .any(|row| {
+                    row.key == "oteryn:quest-death/authored-wrath-payback-zalamon"
+                        && row.required == 2
+                })
         );
         Ok(())
     }

@@ -23,6 +23,8 @@ pub struct QuestWorldToolContext {
     pub(super) paid_arrivals: Vec<PaidArrival>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) selected_tool: Option<SelectedQuestTool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) survey: Option<SurveyUse>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,16 +40,30 @@ pub(crate) struct SelectedQuestTool {
     pub direct: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyUse {
+    pub source: [u8; 16],
+    pub position: super::Position,
+    pub intent: Vec<u8>,
+}
+
 impl From<QuestWorldContext> for QuestWorldToolContext {
     fn from(world: QuestWorldContext) -> Self {
         Self {
             world,
             paid_arrivals: Vec::new(),
             selected_tool: None,
+            survey: None,
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_survey(mut self, survey: SurveyUse) -> Self {
+        self.survey = Some(survey);
+        self
+    }
+
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
         self
@@ -98,6 +114,7 @@ impl QuestWorldContext {
                 target: None,
                 direct,
             }),
+            survey: None,
         })
     }
 }
@@ -145,6 +162,7 @@ impl QuestWorldContext {
                     target_position,
                 }),
             }),
+            survey: None,
         })
     }
 }

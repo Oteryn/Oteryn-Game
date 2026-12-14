@@ -11,16 +11,25 @@ tokio::task_local! {
     pub(super) static BEFORE_CONDITION_CHECKPOINT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-fn has_world_cake_regeneration(conditions: &ConditionStore<String>) -> bool {
+fn has_world_regeneration(conditions: &ConditionStore<String>) -> bool {
     conditions
         .get(ConflictKey::Recovery)
         .is_some_and(|condition| {
             condition.definition().key() == super::cake_event::CAKE_REGENERATION_KEY
         })
+        || conditions
+            .get(seasonal_regeneration_conflict())
+            .is_some_and(|condition| {
+                condition.definition().key() == super::cake_event::SEASON_REGENERATION_KEY
+            })
 }
 
 /// Validate durable data before creating any actor state: a refused retry cannot
 /// bypass restore merely because a prior attempt allocated an empty state entry.
+fn seasonal_regeneration_conflict() -> ConflictKey {
+    ConflictKey::SpellRegeneration(super::cake_event::SEASON_REGENERATION_SUB_ID)
+}
+
 pub(super) fn prepare(
     saved: Option<&CharacterConditionSnapshot>,
     lease_generation: u64,
@@ -73,7 +82,7 @@ pub(super) fn restore(
         }
         // The world clock continues during logout. Refresh this condition from
         // its authoritative remaining interval on the next live condition turn.
-        if has_world_cake_regeneration(&next) {
+        if has_world_regeneration(&next) {
             next.dispel_key(ConflictKey::Recovery);
         }
         // A qualified bed rest may have consumed food while the actor was offline.
@@ -201,9 +210,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let live = state.owned_conditions();
             // Only the durable world deadline controls how long Cake lasts.
-            let personal = has_world_cake_regeneration(live).then(|| {
+            let personal = has_world_regeneration(live).then(|| {
                 let mut personal = live.clone();
-                personal.dispel_key(ConflictKey::Recovery);
+                if live.get(ConflictKey::Recovery).is_some_and(|condition| {
+                    condition.definition().key() == super::cake_event::CAKE_REGENERATION_KEY
+                }) {
+                    personal.dispel_key(ConflictKey::Recovery);
+                }
+                if live
+                    .get(seasonal_regeneration_conflict())
+                    .is_some_and(|condition| {
+                        condition.definition().key() == super::cake_event::SEASON_REGENERATION_KEY
+                    })
+                {
+                    personal.dispel_key(seasonal_regeneration_conflict());
+                }
                 personal
             });
             let Ok(conditions) = personal

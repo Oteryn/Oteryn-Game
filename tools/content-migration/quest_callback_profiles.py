@@ -77,10 +77,14 @@ def callback_items(callback):
         or callback.get("item_reward")
         or effects.get("item_reward")
     )
-    if give:
-        yield give["item"]
+    rewards = [give] + [
+        entry.get("reward")
+        for entry in (effects.get("reward_draw") or {}).get("outcomes", [])
+    ]
+    for reward in filter(None, rewards):
+        yield reward["item"]
         for field in ("contents", "backpack_outputs", "additional"):
-            yield from (child["item"] for child in give.get(field, []))
+            yield from (child["item"] for child in reward.get(field, []))
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -433,7 +437,7 @@ Q115_ROSHAMUUL_ITEMS = frozenset(
 )
 
 
-def _requested_inputs(root, extra_keys=()):
+def _requested_inputs(root, extra_keys=(), railway=True):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     from quest_chest_bindings import (
@@ -486,6 +490,11 @@ def _requested_inputs(root, extra_keys=()):
     quest_content_items.difference_update(EXPLORER_WORLD_CHANGE_ITEMS)
     keys.update(quest_content_items)
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
+    if railway:
+        beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
+        beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
+        keys.update(beregar_inputs)
+        authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
     for relative in (
@@ -580,6 +589,10 @@ def _requested_inputs(root, extra_keys=()):
     }
     keys.update(extra_keys)
     for callback in callbacks["callbacks"]:
+        if callback.get("effects", {}).get("reward_draw"):
+            draw_items = set(callback_items(callback))
+            keys.update(draw_items)
+            authored_keys.update(draw_items)
         item = callback.get("item_on_target")
         if item:
             keys.add(item["item"])

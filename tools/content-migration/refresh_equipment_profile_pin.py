@@ -494,6 +494,10 @@ def source_speed_pin(source, qengine):
         for item, speed in {
             939: None,
             3456: None,
+            # Oramond survey rewards are not equipment and carry no speed.
+            9233: None,
+            9235: None,
+            9251: None,
             # Demon's Lullaby reward dolls are not equipment and carry no speed.
             12178: None,
             12575: None,

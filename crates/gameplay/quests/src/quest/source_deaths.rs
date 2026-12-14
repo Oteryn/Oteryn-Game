@@ -66,6 +66,16 @@ pub struct Rule {
     pub room: Option<[i32; 5]>,
     #[serde(default)]
     pub reward_destination: Option<super::world_callbacks::Position>,
+    /// Credit only an exact terminal from this admitted encounter callback.
+    #[serde(default)]
+    pub encounter_source: Option<String>,
+    /// Canonical account outfit grant for this qualified room death.
+    #[serde(default)]
+    pub base_outfit: Option<String>,
+    #[serde(default)]
+    pub achievement: Option<String>,
+    #[serde(default)]
+    requires_damage: bool,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -108,6 +118,9 @@ impl Rule {
         dealt_damage: bool,
         in_top_damage_party: bool,
     ) -> bool {
+        if self.requires_damage && !dealt_damage {
+            return false;
+        }
         if self.top_damage_party {
             return in_top_damage_party;
         }
@@ -203,6 +216,7 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
+    include_bytes!("../../../../../content/quests/native-death-bindings/q115-feaster.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/the-first-dragon.json"),
@@ -261,6 +275,10 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -299,6 +317,10 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             }],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
@@ -346,6 +368,10 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             ],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
@@ -401,6 +427,10 @@ fn dark_trails_deaths() -> Document {
             }],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
@@ -450,6 +480,10 @@ fn feaster_of_souls_deaths() -> Document {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -501,6 +535,10 @@ fn kilmaresh_demon_deaths() -> Document {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
@@ -556,6 +594,10 @@ fn liquid_black_deaths() -> Document {
                     ],
                     room: None,
                     reward_destination: None,
+                    encounter_source: None,
+                    base_outfit: None,
+                    achievement: None,
+                    requires_damage: false,
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
@@ -630,6 +672,10 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         effects,
         room: None,
         reward_destination: None,
+        encounter_source: None,
+        base_outfit: None,
+        achievement: None,
+        requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -684,6 +730,10 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         effects,
         room: None,
         reward_destination: None,
+        encounter_source: None,
+        base_outfit: None,
+        achievement: None,
+        requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -821,6 +871,20 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
     }
     if rule.effects.is_empty()
         || (rule.reward_destination.is_some() && rule.room.is_none())
+        || rule.encounter_source.as_ref().is_some_and(|source| {
+            rule.room.is_none() || !source.starts_with("oteryn:quest-callback/")
+        })
+        || rule.base_outfit.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_none()
+                || !key.strip_suffix("/quest-grant/0").is_some_and(|outfit| {
+                    outfit.starts_with("oteryn:outfit.") && super::valid_quest_key(outfit)
+                })
+        })
+        || rule.achievement.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_none()
+                || !key.starts_with("oteryn:achievement/")
+                || !super::valid_quest_key(key)
+        })
         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
     {
         return Err(format!("invalid source death rule: {}", rule.transition));
@@ -1328,4 +1392,52 @@ mod tests {
         tracks.insert(HARD_KILLS.into(), 10);
         assert_eq!(arbaziloth_hard_counter(&tracks), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(), String> {
+    use super::world_callbacks::EncounterPhase;
+
+    let loaded = super::loader::load_embedded_quest_state("q115-feaster")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = super::world_callbacks::load_for(loaded.catalogue())?;
+    let room_rules: Vec<_> = rules()?
+        .iter()
+        .filter(|rule| {
+            rule.quest == "oteryn:quest.feaster_of_souls_quest"
+                && rule
+                    .transition
+                    .starts_with("oteryn:quest-transition/native/feaster/")
+        })
+        .collect();
+    assert_eq!(room_rules.len(), 8);
+    for rule in room_rules {
+        let source = rule.encounter_source.as_deref().ok_or("room source")?;
+        let callback = callbacks
+            .iter()
+            .find(|row| row.key == source)
+            .ok_or(source)?;
+        let encounter = callback.effects.encounter.as_ref().ok_or(source)?;
+        assert!(matches!(
+            encounter.phase,
+            Some(EncounterPhase::RoomDeaths { .. })
+        ));
+        assert_eq!(encounter.monsters[0].creature, rule.creature);
+        assert!(loaded.catalogue().transition(&rule.transition).is_some());
+        if let Some(base) = &rule.base_outfit {
+            assert_eq!(base, "oteryn:outfit.poltergeist/quest-grant/0");
+            assert!(rule.recipient([33805, 31504, -14], false));
+            assert!(!rule.recipient([33805, 31504, -13], true));
+            assert!(!rule.recipient([33817, 31504, -14], true));
+        }
+        if let Some(delay) = encounter.delayed_link_ms() {
+            assert_eq!(delay, 20_000);
+            assert_eq!(
+                encounter.monsters[1].creature,
+                "oteryn:creature.brother_worm"
+            );
+        }
+    }
+    Ok(())
 }
