@@ -118,7 +118,7 @@ fn scenario_case(
     } else {
         name
     };
-    let foolish_basket = name == super::super::what_a_foolish_quest::BASKET;
+    let foolish_basket = name == super::super::what_a_foolish_quest_fixtures::BASKET;
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
     let classic_ice = classic_access.is_some_and(|access| {
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
@@ -3649,9 +3649,9 @@ fn scenario_case(
             )
             .await?;
         } else if foolish_basket && variant == "bozo" {
-            super::super::what_a_foolish_quest::exercise_bozo(&mut owner, &mut admitted, &h).await?;
+            super::super::what_a_foolish_quest_fixtures::exercise_bozo(&mut owner, &mut admitted, &h).await?;
         } else if foolish_basket {
-            super::super::what_a_foolish_quest::exercise(&mut owner, &mut admitted, &h, &callback).await?;
+            super::super::what_a_foolish_quest_fixtures::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,
