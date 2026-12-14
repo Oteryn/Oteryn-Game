@@ -606,3 +606,24 @@ impl ChannelRuntimeV1 {
 #[cfg(test)]
 #[path = "raid_spawn_tests.rs"]
 mod tests;
+
+/// Channel-local progress for one committed World creature cycle. Body
+/// admission and cleanup use the same exact raid identities as ordinary waves.
+#[derive(Debug, Clone, Copy)]
+pub struct CreatureCycleCursor {
+    pub generation: i64,
+    pub firing_id: [u8; 16],
+    pub projected_wave: Option<u16>,
+    pub escaped: bool,
+    pub qualifying_return: bool,
+}
+
+impl ChannelRuntimeV1 {
+    pub fn creature_cycle(&self, key: &str) -> Option<CreatureCycleCursor> {
+        self.creature_cycles.get(key).copied()
+    }
+
+    pub fn set_creature_cycle(&mut self, key: &'static str, cursor: CreatureCycleCursor) {
+        self.creature_cycles.insert(key, cursor);
+    }
+}

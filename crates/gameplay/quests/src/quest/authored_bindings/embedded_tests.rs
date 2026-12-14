@@ -697,8 +697,9 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        // Poacher Caves adds three journal tracks and the Oramond survey two.
-        assert_eq!(before.tracks.len(), 2_443);
+        // Poacher Caves adds three journal tracks, the Oramond survey two and the
+        // Horse Station its rental start.
+        assert_eq!(before.tracks.len(), 2_444);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

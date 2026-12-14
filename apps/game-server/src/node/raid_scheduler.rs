@@ -1,6 +1,7 @@
 //! World raid scheduling from the verified generated catalogue. Channel effects
 //! are consumed by the existing dispatch/monster owner after durable admission.
 pub(super) mod bank_robbery;
+mod creature_cycles;
 pub(super) mod world_changes;
 use super::{
     boot_report::{self, Step},
@@ -234,6 +235,7 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         if let Some(sites) = robbery_sites {
             bank_robbery::observe(&scheduler, generation, sites).await;
         }
+        creature_cycles::observe(&scheduler, generation).await;
         if scheduler.reset_epoch != 0 {
             let pass = pass(
                 Worker::WorldChanges,
