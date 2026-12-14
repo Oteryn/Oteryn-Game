@@ -268,6 +268,8 @@ fn admit_native_bindings(
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
+    super::npc_rules::retain_kilmaresh_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
