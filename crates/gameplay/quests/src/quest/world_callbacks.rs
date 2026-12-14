@@ -112,7 +112,8 @@ pub use effects::{
     EncounterWave, EncounterWaveSequence, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair,
     QuestCompletion, RewardDoor, SharedLatch, Skirmish, StepInTransition, TargetTransform,
-    TimedEncounterWave, TimedInteraction, TimedMechanic, TimedObstruction, WardWaves,
+    TimedEncounterWave, TimedInteraction, TimedMechanic, TimedObstruction, TransientSpawn,
+    WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -789,6 +790,20 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
     }
 }
 
+/// Ballot outcomes are mutually exclusive within one topic.
+pub fn civic_alternatives(left: &Callback, right: &Callback) -> bool {
+    use oteryn_gameplay_world_change::owner::civic::rathleton;
+    left.selector == right.selector
+        && left.trigger == Trigger::StepIn
+        && right.trigger == Trigger::StepIn
+        && !left.has_personal_state()
+        && !right.has_personal_state()
+        && rathleton().is_some_and(|election| {
+            matches!((election.route(&left.key), election.route(&right.key)),
+                (Some(a), Some(b)) if a.topic == b.topic && a.choice != b.choice)
+        })
+}
+
 /// Only these admitted map USE receipts contribute to the cooperative campaign.
 pub fn cooperative_contribution(key: &str) -> Option<(&'static str, u8)> {
     match key {
@@ -950,6 +965,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/gnome-dailies.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/gravedigger-of-drefia.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/great-dragon-hunt.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1035,6 +1053,9 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qm48-mammoth.json"
     ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/rathleton-civic.json"
+    ))?);
     callbacks.push(super::barbarian_mead::callback()?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qready1-clocks.json"
@@ -1050,6 +1071,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/what-a-foolish-quest.json"
     ))?);
     let (coffin_variants, quest_contacts): (Vec<_>, Vec<_>) = parse(include_str!(
         "../../../../../content/quests/world-callbacks/quest-contacts.json"
@@ -1390,6 +1414,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !separate_mounds
                     && !random_outcome::paired(peer, callback)
                     && !phase::exclusive(peer, callback)
+                    && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)
                     && !guarded_routes::disjoint(callback, peer)

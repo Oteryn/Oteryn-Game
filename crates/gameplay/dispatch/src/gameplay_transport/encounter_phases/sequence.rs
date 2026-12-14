@@ -193,17 +193,21 @@ impl Fight {
         now_us: u64,
     ) -> Result<bool, CarrierError> {
         let sequence = room.sequence.as_ref().ok_or(CarrierError::PlanConflict)?;
-        match self.victory {
-            Some((_, true)) => {
+        match settle_step(
+            self.victory.map(|(_, settled)| settled),
+            now_us,
+            self.deadline,
+        ) {
+            SettleStep::Victory => {
                 self.exit(runtime, room, cells, sequence.victory_exit)?;
                 return Ok(false);
             }
-            Some((_, false)) => return Ok(true),
-            None if now_us >= self.deadline => {
+            SettleStep::Hold => return Ok(true),
+            SettleStep::Timeout => {
                 self.exit(runtime, room, cells, sequence.timeout_exit)?;
                 return Ok(false);
             }
-            None => {}
+            SettleStep::Waves => {}
         }
 
         while sequence
@@ -310,5 +314,40 @@ pub(in crate::gameplay_transport) fn local(
         x: i32::from(at.x),
         y: i32::from(at.y),
         floor: -i16::from(at.floor),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SettleStep {
+    Victory,
+    Hold,
+    Timeout,
+    Waves,
+}
+
+/// A captured terminal death holds the arena for its settle only until the sequence
+/// deadline. A kill entry freed without a settle (`principal_gone`) never reports back,
+/// so the timeout exit then frees the arena instead of keeping it locked.
+fn settle_step(settled: Option<bool>, now_us: u64, deadline: u64) -> SettleStep {
+    match settled {
+        Some(true) => SettleStep::Victory,
+        _ if now_us >= deadline => SettleStep::Timeout,
+        Some(false) => SettleStep::Hold,
+        None => SettleStep::Waves,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SettleStep, settle_step};
+
+    #[test]
+    fn discarded_terminal_settle_frees_the_arena_at_the_deadline() {
+        // The last wave's kill is captured but its entry is discarded unsettled.
+        assert_eq!(settle_step(Some(false), 10, 20), SettleStep::Hold);
+        assert_eq!(settle_step(Some(false), 20, 20), SettleStep::Timeout);
+        assert_eq!(settle_step(Some(true), 30, 20), SettleStep::Victory);
+        assert_eq!(settle_step(None, 10, 20), SettleStep::Waves);
+        assert_eq!(settle_step(None, 20, 20), SettleStep::Timeout);
     }
 }

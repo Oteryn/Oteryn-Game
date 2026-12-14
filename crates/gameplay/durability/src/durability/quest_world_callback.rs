@@ -5,6 +5,7 @@ pub(crate) mod character_requirements;
 mod completed_quests;
 pub(super) mod completion;
 mod definition_target;
+pub(super) mod floor_reward;
 mod ground_read;
 pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
@@ -453,7 +454,9 @@ pub(super) async fn consume_reward_inputs(
             let mut total = 0_i64;
             for row in &rows {
                 if row.try_get::<&str, _>("definition_production_key")? == input.item
-                    && reward_input_subtype_matches(row, input.fluid_subtype)?
+                    && (input.fluid_subtype.is_none()
+                        || row.try_get::<Option<i16>, _>("fluid_subtype")?
+                            == input.fluid_subtype.map(i16::from))
                 {
                     total = total
                         .checked_add(row.try_get::<i64, _>("quantity")?)
@@ -482,7 +485,12 @@ pub(super) async fn consume_reward_inputs(
     let mut remaining: std::collections::BTreeMap<_, _> = callback
         .take
         .iter()
-        .map(|i| (i.item.as_str(), (i64::from(i.count), i.fluid_subtype)))
+        .map(|i| {
+            (
+                i.item.as_str(),
+                (i64::from(i.count), i.fluid_subtype.map(i16::from)),
+            )
+        })
         .collect();
     let mut inputs = Vec::new();
     for row in rows {
@@ -507,10 +515,10 @@ pub(super) async fn consume_reward_inputs(
         let Some((required, subtype)) = remaining.get_mut(key.as_str()) else {
             continue;
         };
-        let quantity: i64 = row.try_get("quantity")?;
-        if !reward_input_subtype_matches(&row, *subtype)? {
+        if subtype.is_some() && row.try_get::<Option<i16>, _>("fluid_subtype")? != *subtype {
             continue;
         }
+        let quantity: i64 = row.try_get("quantity")?;
         let count = (*required).min(quantity);
         if count == 0 {
             continue;
@@ -527,23 +535,10 @@ pub(super) async fn consume_reward_inputs(
         *required -= count;
         inputs.push(input);
     }
-    if remaining.values().any(|(count, _)| *count != 0) {
+    if remaining.values().any(|(n, _)| *n != 0) {
         return Ok(false);
     }
     reward_inputs::apply(tx, fence, request, callback, carried_use, &inputs).await
-}
-
-// An untyped hand-in retains the existing definition-only matching semantics.
-fn reward_input_subtype_matches(
-    row: &sqlx::postgres::PgRow,
-    required: Option<u8>,
-) -> Result<bool, sqlx::Error> {
-    match required {
-        None => Ok(true),
-        Some(subtype) => {
-            Ok(row.try_get::<Option<i16>, _>("fluid_subtype")? == Some(i16::from(subtype)))
-        }
-    }
 }
 
 #[allow(
