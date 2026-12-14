@@ -29,6 +29,7 @@ const CHEST: u32 = 6;
 const TABLE: u32 = 7;
 const BAG: u32 = 8;
 const PILLAR: u32 = 9;
+const EXERCISE_DUMMY: u32 = 10;
 
 const ACTOR: TilePos = TilePos {
     x: 20,
@@ -67,7 +68,11 @@ fn facts_of(id: u32) -> EntryFacts {
     let item = |pickupable, bound, blocks_projectile| EntryFacts {
         definition: MapDefinition::Item(nz(id)),
         terrain_kind: None,
-        appearance_id: 100 + id as u16,
+        appearance_id: if id == EXERCISE_DUMMY {
+            28558
+        } else {
+            100 + id as u16
+        },
         blocks_projectile,
         pickupable,
         bound,
@@ -185,6 +190,11 @@ fn bundle_bytes(
         id,
         terrain: None,
     };
+    // Only a World that places the exercise dummy catalogues it: every other fixture keeps the
+    // bundle bytes (and so the booted catalogue and seeded wire recordings) it had before.
+    let exercise_dummy = tiles
+        .iter()
+        .any(|(_, items)| items.iter().any(|item| item.palette == EXERCISE_DUMMY - 1));
     // Sectors ascend by (floor, sy, sx).
     let mut sectors: BTreeMap<(i8, u16, u16), Vec<Tile>> = BTreeMap::new();
     for (pos, items) in tiles {
@@ -237,7 +247,7 @@ fn bundle_bytes(
             max_y: 127,
             floors,
         },
-        palette: vec![
+        palette: [
             terrain("terrain:grass", GRASS, TerrainKind::Ground),
             terrain("terrain:wall", WALL, TerrainKind::Wall),
             terrain("terrain:roof", ROOF, TerrainKind::Roof),
@@ -247,7 +257,10 @@ fn bundle_bytes(
             plain("item:table", TABLE),
             plain("item:bag", BAG),
             plain("item:pillar", PILLAR),
-        ],
+        ]
+        .into_iter()
+        .chain(exercise_dummy.then(|| plain("oteryn:item.tibia.i28558", EXERCISE_DUMMY)))
+        .collect(),
         draft_areas: Vec::new(),
         skipped_provisional_keys: Vec::new(),
         dropped_teleports: Vec::new(),

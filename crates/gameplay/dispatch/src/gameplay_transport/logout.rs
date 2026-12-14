@@ -410,6 +410,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         let mut attempts = 0;
         let mut settled_death = None;
+        let mut retry_stage = None;
         loop {
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
@@ -465,12 +466,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
-                ReleaseAttempt::Retry => match self
+                ReleaseAttempt::Retry(stage) => match self
                     .settle_unended(&store, actor, &mut acknowledgement.hold)
                     .await
                 {
                     // Retry only with this attempt's write fence lifted.
                     UnendedSettle::Lifted => {
+                        retry_stage = Some(stage);
                         acknowledgement.finished = true;
                         drop(acknowledgement);
                         let remaining = budget
@@ -522,6 +524,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             started.elapsed().as_millis(),
             super::COMMAND_HOLDER_WINDOW.as_millis(),
         ));
+        if let Some(stage) = retry_stage {
+            operator_event(&format!("event=logout_busy stage={stage}"));
+        }
         Ok(LogoutReply::Result(LogoutResult::Busy))
     }
     /// Drive the original controller's terminal release before allowing

@@ -24,6 +24,12 @@ use tokio::sync::Mutex;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static TRAINING_RELEASE_FENCE_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
     pub(in crate::gameplay_transport) static LOGOUT_TRAINING_FENCE_BARRIER:
         Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -247,6 +253,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|state| state.selected);
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = TRAINING_RELEASE_FENCE_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         #[cfg(test)]
         if let Ok(barrier) = LOGOUT_TRAINING_FENCE_BARRIER.try_with(Arc::clone) {
