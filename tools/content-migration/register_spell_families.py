@@ -2039,6 +2039,9 @@ def _outputs(
     import protected_loot_yields
 
     protected_loot_yields.admit(root, items, provider_order)
+    import exact_item_custody_profiles
+
+    custody_items = exact_item_custody_profiles.admit(root, items, provider_order)
     # These late Item admissions belong to the base provider. Apply their
     # verified top-order facts before deriving the separate SRX-1 supplement.
     robbery_creatures = native_goal_corpse_items.bank_robbery_creatures(root)
@@ -2060,7 +2063,7 @@ def _outputs(
     house_top_order = json.loads(
         (root / house_decoration_actions.PROFILES).read_bytes()
     )
-    house_decoration_actions.apply_top_order(late_items, house_top_order)
+    house_decoration_actions.apply_top_order(late_items + custody_items, house_top_order)
     from import_cyclopedia_global import apply_profile_weights
 
     apply_profile_weights(
@@ -2077,6 +2080,12 @@ def _outputs(
 
     portable_container_profiles.admit(root, items, provider_order)
     item_detail_source_facts.apply(root, items, item_detail_weights)
+    starter_path = starting_loadout_profiles.FRAGMENT
+    starter_items = json.loads(generated[starter_path])
+    item_detail_source_facts.apply_elemental_bonds(root, items, starter_items)
+    generated[starter_path] = newhaven_starter_profiles.encode_fragment(
+        starter_items["records"]
+    )
     # These boss drops and corpse stages join after the main appearance pass.
     # Apply the same client top-order facts in the base Item provider so the
     # separate SRX update section remains reserved for its specialized rows.
@@ -2254,6 +2263,9 @@ def _outputs(
     import guild_bank_receipt_profiles
 
     guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    weapon_equip_requirements.apply_native(
+        root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
+    )
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
