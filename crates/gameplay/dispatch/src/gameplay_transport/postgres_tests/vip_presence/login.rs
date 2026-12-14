@@ -99,7 +99,7 @@ async fn exercise(h: &Harness, unconfirm: bool) -> TestResult {
     if unconfirm {
         // The logout hint arrives while the durability holder is busy. The
         // watcher must demote its prior Online without learning Offline.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = h.root.issue_ready_semantic_pass().await.map_err(debug)?;
         let failed = tokio::time::timeout(
             Duration::from_secs(3),
             drive(
@@ -134,7 +134,7 @@ async fn exercise(h: &Harness, unconfirm: bool) -> TestResult {
 
     if unconfirm {
         // Fail the first read triggered by the real login hint as well.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = h.root.issue_ready_semantic_pass().await.map_err(debug)?;
         let failed = tokio::time::timeout(
             Duration::from_secs(3),
             drive(
