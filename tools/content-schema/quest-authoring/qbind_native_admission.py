@@ -56,8 +56,13 @@ def _load_control(root, record, candidate):
     recipe = chosen["payload"]["recipe"]
     _require(owner["recipe_sha256"] == _digest(recipe), "registered recipe digest mismatch")
     req = recipe["requirements"]
-    _require(req["prerequisites"] == []
-             and owner["admission"] == {"minimum_level": req["min_level"], "premium": req["premium"]}
+    # The complete route requires Eremo's Premium blessing. Earlier stops
+    # have no account gate; the admitted owner binds Premium at Eremo.
+    _require(req["prerequisites"] == [] and req["premium"] is True
+             and owner["admission"] == {
+                 "minimum_level": req["min_level"], "premium": req["premium"],
+                 "premium_at": owner["stages"][-2]["trigger"]["callback"]["key"],
+             }
              and recipe["repeat"]["kind"] == "once" and not owner.get("occurrence"),
              "unsupported actor gate or occurrence")
 
@@ -113,6 +118,9 @@ def _load_control(root, record, candidate):
         _require(not callback["take"] and callback["outfit"] is None
                  and callback["achievement"] is None, "unqualified dialogue effect")
 
+    _require(sum(bool(stage["trigger"]["callback"]["requires_premium"]) for stage in native) == 1
+             and native[-2]["trigger"]["callback"]["requires_premium"],
+             "Premium must be bound at the final blessing")
     intents = record["reward_identity_associations"]
     chosen_rewards = recipe["reward_intents"]
     grant = native[-1]["trigger"]["callback"]["give"]

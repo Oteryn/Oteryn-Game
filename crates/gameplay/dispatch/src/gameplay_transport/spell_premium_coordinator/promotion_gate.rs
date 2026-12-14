@@ -30,6 +30,14 @@ impl NpcPurchaseGate for SpellPremiumCoordinator {
         })
         .await
     }
+    async fn authorize_quest_premium(
+        &self,
+        tx: &mut Type2Transaction<'_>,
+        account: [u8; 16],
+    ) -> Result<bool, DurabilityError> {
+        self.transaction_permission(tx, account, |status| status.gate().premium_current())
+            .await
+    }
 }
 
 impl crate::durability::character_wheel::WheelPremiumGate for SpellPremiumCoordinator {
