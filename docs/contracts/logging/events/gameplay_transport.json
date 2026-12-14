@@ -316,6 +316,19 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Familiar restore at login failed at a stage (write, final_fence, ...); kind is the closed error kind, attempt the retry count."
     },
     {
+      "event": "frame_error",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind",
+        "closed_by",
+        "bytes_read",
+        "frame_type"
+      ],
+      "codes": [],
+      "note": "b36-fe: the frame reader or envelope decoder ended the serve. kind is eof, reset, tls_alert, length_limit, decode, unknown_frame_type or unknown; closed_by is peer_eof, peer_reset, peer_tls_alert, local_refusal or unknown; bytes_read counts the frame including its 4-byte prefix; frame_type is the envelope message_type when readable. No payload bytes or secrets."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
@@ -661,6 +674,17 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "prey_store_delivery_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "operation",
+        "error"
+      ],
+      "codes": [],
+      "note": "S7-3: a Prey Store v2 outbox delivery did not resolve and stays pending for the next outbox pass. operation is the Store operation id; error is the durability error. No player identifiers or payloads."
     },
     {
       "event": "promotion_login_snapshot_unavailable",

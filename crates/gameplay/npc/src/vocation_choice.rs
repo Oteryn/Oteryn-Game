@@ -71,6 +71,18 @@ impl<O: Copy + PartialEq, R: Clone + PartialEq> NpcVocationConversation<O, R> {
             choice.retained = None;
         }
     }
+    /// A refusal before retention releases the confirmation and its quote; a retained request
+    /// may still be committing and stays for its retry.
+    pub fn cancel_unretained(&mut self, occurrence: O) {
+        if self
+            .confirmed
+            .as_ref()
+            .is_some_and(|choice| choice.occurrence == occurrence && choice.retained.is_none())
+        {
+            self.confirmed = None;
+            self.selected = None;
+        }
+    }
     #[allow(
         dead_code,
         reason = "D1220: A2 native NPC caller retains the exact build intent through this operation; D1173 integration is pending."

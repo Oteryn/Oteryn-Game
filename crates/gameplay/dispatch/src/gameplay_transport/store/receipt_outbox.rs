@@ -19,6 +19,21 @@ pub async fn run_store_receipt_outbox(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     mut client: StoreClient,
 ) {
+    if let Some(mut peer) = client.take_prey_v2() {
+        tokio::join!(
+            Box::pin(run_v1_receipt_outbox(root, authority, client)),
+            Box::pin(run_prey_outbox(root, authority, &mut peer, false)),
+        );
+    } else {
+        run_v1_receipt_outbox(root, authority, client).await;
+    }
+}
+
+async fn run_v1_receipt_outbox(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    mut client: StoreClient,
+) {
     let mut tick = worker_tick();
     let mut cursor = OperationCursor::default();
     loop {
@@ -42,6 +57,37 @@ pub async fn run_store_receipt_outbox(
             .entries
             .last()
             .map_or_else(OperationCursor::default, OperationCursor::from);
+    }
+}
+
+/// Process only surviving Prey decisions while the restore notice is pending.
+pub async fn run_prey_store_recovery(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    peer: &mut crate::native_admission_source::store::prey_v2::Client,
+) {
+    run_prey_outbox(root, authority, peer, true).await;
+}
+
+pub async fn drain_prey_store_recovery(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    peer: &mut crate::native_admission_source::store::prey_v2::Client,
+) -> Result<(), crate::durability::DurabilityError> {
+    super::prey_outbox::drain(root, authority, peer).await
+}
+
+async fn run_prey_outbox(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    peer: &mut crate::native_admission_source::store::prey_v2::Client,
+    recovery_only: bool,
+) {
+    let mut tick = worker_tick();
+    let mut prey = super::prey_outbox::Worker::default();
+    loop {
+        tick.tick().await;
+        prey.tick(root, authority, peer, recovery_only).await;
     }
 }
 

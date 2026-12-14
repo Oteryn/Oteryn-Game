@@ -111,7 +111,7 @@ async fn exercise(
                 .execute(&mut *tx)
                 .await?;
             // Bank shortfalls are payable only once the V2 fee tuple is active.
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&mut *tx)
                 .await?;
             seed_bank(&mut tx).await?;

@@ -267,18 +267,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return fallback;
         };
         let reject = |line: &str| answer(choice.npc, D::Rejected, line);
+        // A refusal before retention releases the confirmation: the conversation continues and
+        // no later line commits this choice without a new `yes`.
+        let cancel = |line: &str| {
+            self.states
+                .npc_conversations
+                .cancel_dawnport_choice(session, choice.occurrence);
+            reject(line)
+        };
         if choice.actor != actor || choice.npc != intent.npc_actor {
-            return reject("The confirmed NPC is no longer current.");
+            return cancel("The confirmed NPC is no longer current.");
         }
         let Some(formula) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|native| native.training_formula())
         else {
-            return reject("Vocation conversion is temporarily unavailable.");
+            return cancel("Vocation conversion is temporarily unavailable.");
         };
         let Some(initial_fence) = self.npc_vocation_fence(session).await else {
-            return reject("Your session is no longer current.");
+            return cancel("Your session is no longer current.");
         };
         let (retained, _slot) = if let Some(retained) = choice.retained.clone() {
             let mut slot = self
@@ -307,15 +315,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match self.save_spell_training(actor, session, true).await {
                 TrainingSave::Saved | TrainingSave::NotApplicable => {}
                 TrainingSave::Unknown => {
-                    return reject("Your training is still being saved. Please try again.");
+                    return cancel("Your training is still being saved. Please try again.");
                 }
-                TrainingSave::FencedOut => return reject("Your session is no longer current."),
+                TrainingSave::FencedOut => return cancel("Your session is no longer current."),
             }
             let Some(fence) = self.npc_vocation_fence(session).await else {
-                return reject("Your session is no longer current.");
+                return cancel("Your session is no longer current.");
             };
             if !same_authority(&initial_fence, &fence) {
-                return reject("Your session changed while training was saved.");
+                return cancel("Your session changed while training was saved.");
             }
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let Ok(before) = self
@@ -323,24 +331,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_character_build_state(self.character, fence.character_id)
                 .await
             else {
-                return reject("Your build is temporarily unavailable.");
+                return cancel("Your build is temporarily unavailable.");
             };
             let Ok(_stance) = self
                 .root
                 .read_character_stance(self.character, fence.character_id)
                 .await
             else {
-                return reject("Your stance is temporarily unavailable.");
+                return cancel("Your stance is temporarily unavailable.");
             };
             let Ok(Some(progress)) = self
                 .root
                 .read_character_progression(self.character, fence.character_id)
                 .await
             else {
-                return reject("Your progress is temporarily unavailable.");
+                return cancel("Your progress is temporarily unavailable.");
             };
             let Some(current) = self.npc_vocation_fence(session).await else {
-                return reject("Your session is no longer current.");
+                return cancel("Your session is no longer current.");
             };
             if !same_authority(&fence, &current)
                 || current.expected_character_revision != fence.expected_character_revision
@@ -348,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || progress.level < 8
                 || before.vocation() != NO_VOCATION
             {
-                return reject("Reach level 8 before making your first vocation choice.");
+                return cancel("Reach level 8 before making your first vocation choice.");
             }
             // Crystal ff7ede59 dawnport.lua:55 calls setVocation; player.cpp:125-134
             // leaves existing stance/conditions intact. Preserve the durable key as well.
@@ -358,7 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !current_npc_owner(self, &runtime, actor, session, &choice, &current)
                     || states.has_pending_spell_commit(actor, session)
                 {
-                    return reject("Your current action must finish first.");
+                    return cancel("Your current action must finish first.");
                 }
                 if states.is_dead(actor)
                     || states.get(&runtime, actor, session).is_none_or(|state| {
@@ -366,13 +374,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             || state.has_training_to_flush()
                     })
                 {
-                    return reject("The existing live build must be settled by its owner first.");
+                    return cancel("The existing live build must be settled by its owner first.");
                 }
             }
             let Ok(request) =
                 vocation_choice_request(choice.occurrence, before, choice.selected, formula, None)
             else {
-                return reject("This vocation cannot be converted with the current content.");
+                return cancel("This vocation cannot be converted with the current content.");
             };
             let retained = RetainedNpcVocation {
                 fence: current,

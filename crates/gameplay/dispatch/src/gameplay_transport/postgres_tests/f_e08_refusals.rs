@@ -289,7 +289,7 @@ async fn check_case(
     case: Case,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("depot search actor")?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&h.pool)
         .await?;
     seed_depot(h).await?;
