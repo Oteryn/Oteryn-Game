@@ -1111,11 +1111,7 @@
       "level": 400,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i34089",
@@ -1123,11 +1119,7 @@
       "level": 400,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i40531",
@@ -1213,11 +1205,7 @@
       "level": 600,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i43878",
@@ -1225,11 +1213,7 @@
       "level": 600,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i43879",
@@ -1237,11 +1221,7 @@
       "level": 600,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i43880",
@@ -1249,11 +1229,7 @@
       "level": 600,
       "vocations": [
         "PALADIN"
-      ],
-      "reserved_slots": [
-        "SHIELD"
-      ],
-      "exclusion_groups": []
+      ]
     },
     {
       "key": "oteryn:item.tibia.i50254",
