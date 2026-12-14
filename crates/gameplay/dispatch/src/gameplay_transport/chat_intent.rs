@@ -1332,18 +1332,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ))
     }
 
-    pub(super) async fn chat_speaker_facts(
-        &self,
-        session: GameSessionId,
-    ) -> Result<
-        crate::durability::character_chat_name::SessionChatSpeaker,
-        super::connection::AdmissionRefusal,
-    > {
-        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
-            .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
-        self.chat_speaker_facts_with_budget(session, &retry).await
-    }
-
     async fn chat_speaker_facts_with_budget(
         &self,
         session: GameSessionId,
