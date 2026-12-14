@@ -427,8 +427,9 @@ def generated(root):
     )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
-        len(raids) != 239 + 1 + 1
-        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1
+        # q115: Gaz'haragoth's prison raid and its Dreamcatcher Hill opening.
+        len(raids) != 239 + 1 + 1 + 1
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 2
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys

@@ -542,7 +542,7 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
             world, channel, generation, reset_epoch: 1, now_ms: fired_at, bundle_digest: digest,
             candidates: vec![RaidScheduleCandidate {
                 key: key.clone(), definition: definition.clone(), eligible: true, calendar: None,
-                firing_id: firing, global_margin_ms: 0, lua: None,
+                firing_id: firing, global_margin_ms: 0, lua: None, defeat_gate: None,
                 calendar_window: Some(CalendarRaidScheduleCandidate {
                     window: window.window(), cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
                 }),
@@ -922,6 +922,7 @@ async fn exercise_old_widow(h: &Harness) -> TestResult {
             definition,
             eligible: true,
             calendar: None,
+            defeat_gate: None,
             firing_id,
             global_margin_ms: 0,
             lua: Some(LuaRaidScheduleCandidate {

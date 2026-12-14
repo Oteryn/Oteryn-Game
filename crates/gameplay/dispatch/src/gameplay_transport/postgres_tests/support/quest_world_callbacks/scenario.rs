@@ -972,7 +972,7 @@ fn scenario_case(
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
     let world = if blood_brothers {
-        super::super::blood_brothers::world(&callback, trigger)?
+        super::super::blood_brothers_fixtures::world(&callback, trigger)?
     } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
@@ -4581,7 +4581,7 @@ fn scenario_case(
             ))
             .await?;
         } else if blood_brothers {
-            Box::pin(super::super::blood_brothers::exercise(
+            Box::pin(super::super::blood_brothers_fixtures::exercise(
                 &mut owner, &mut admitted, &h, &callback, trigger,
             )).await?;
         } else if callback.item_on_target.is_some()

@@ -54,6 +54,21 @@ def check_callback_inventory(root=ROOT):
     if main & phase:
         raise ValueError('QUESTPC7_CALLBACK_OWNER_OVERLAP')
     present = main | phase
+    # q115 Blood Brothers callbacks join the main owner as one exact cohort;
+    # the accepted legacy union below is checked without them.
+    blood_brothers = {
+        'oteryn:quest-callback/blood-brothers-arthei-tear',
+        'oteryn:quest-callback/blood-brothers-blood-crystal',
+        *(f'oteryn:quest-callback/blood-brothers-boreth-plant-{i}-{step}'
+          for i in range(1, 4) for step in ('first', 'second', 'last')),
+        'oteryn:quest-callback/blood-brothers-castle-book',
+        *(f'oteryn:quest-callback/blood-brothers-lersatio-mirror-{i}-{side}'
+          for i in range(1, 4) for side in (0, 1)),
+        'oteryn:quest-callback/blood-brothers-marziel-blood',
+    }
+    if len(blood_brothers) != 19 or not blood_brothers <= main:
+        raise ValueError('QUESTPC7_CALLBACK_BLOOD_BROTHERS')
+    present = present - blood_brothers
     sign_keys = {f'oteryn:quest-callback/questpc7-goblin-sign-{i}' for i in range(1, 4)}
     pond_keys = {'oteryn:quest-callback/questpc7-goblin-pond'} & present
     trunk_keys = {f'oteryn:quest-callback/questpc7-goblin-trunk-{i}{suffix}'
@@ -67,7 +82,7 @@ def check_callback_inventory(root=ROOT):
     }
     expected = 106 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main), len(phase), len(present)) != (118, 2, expected)
+            or (len(main) - len(blood_brothers), len(phase), len(present)) != (118, 2, expected)
             or expected != 120):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
@@ -97,13 +112,13 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (118, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (137, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 120);',
+        'assert_eq!(keys.len() + phase_keys.len(), 139);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')
-    return len(main), len(phase), len(present), len(residual)
+    return len(main), len(phase), len(present) + len(blood_brothers), len(residual)
 
 
 def main():
