@@ -195,7 +195,13 @@ def build():
     recipes.append(tainted_souls.consecration_row(
         item, operand, fixed, MESSAGES, snapshot["sources"]["tainted_holy_water"]))
     import thornfire_item_profiles
-    recipes.append(load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"])
+    bucket = load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"]
+    # Crystal's Medusa oil action ignores the bucket's fluid subtype; the item_conversion
+    # contract needs an exact subtype on a fluid container, so the empty bucket (0) is encoded.
+    (target,) = [o for o in bucket["recipe"]["operands"] if o["role"] == "TARGET"]
+    target["sub_type"] = 0
+    target["output_sub_type"] = 0
+    recipes.append(bucket)
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 
