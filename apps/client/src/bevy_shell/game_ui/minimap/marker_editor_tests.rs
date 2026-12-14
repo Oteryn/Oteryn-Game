@@ -260,27 +260,85 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
         .satellite_map(|_, marks| assert!(marks.is_empty()));
     Ok(())
 }
-#[test]
-fn create_mark_key_marks_the_player_position_through_the_router() -> TestResult {
+fn route_create_mark(app: &mut App) -> TestResult {
     use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
-    let (link, _, _) = play_channel();
-    let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
-    let mut owner = HostOwner::new(None)?;
-    owner.play = Some(ActivePlay { view, link });
-    owner.phase = Phase::Playing;
     let key = NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(16)?,
         state: ButtonState::Pressed,
         modifiers: Modifiers::one(Modifier::Alt).with(Modifier::Shift),
         repeat: false,
     };
-    owner.route_input(&[key], false);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .route_input(&[key], false);
+    app.update();
+    Ok(())
+}
+
+type MarkPosition = (i32, i32, i16);
+
+fn local_marks(app: &App) -> Result<Vec<MarkPosition>, Box<dyn std::error::Error>> {
+    let owner = app.world().non_send::<HostOwner>();
     let play = owner.play.as_ref().ok_or("play")?;
-    assert!(play.view.satellite_map(|_, marks| {
+    Ok(play.view.satellite_map(|_, marks| {
         marks
             .iter()
-            .any(|mark| (mark.x, mark.y, mark.floor) == (100, 200, 7))
-    }));
+            .map(|mark| (mark.x, mark.y, mark.floor))
+            .collect()
+    }))
+}
+
+fn player_position(app: &App) -> Result<(i32, i32, i16), Box<dyn std::error::Error>> {
+    let owner = app.world().non_send::<HostOwner>();
+    Ok(owner.play.as_ref().ok_or("play")?.view.satellite_player())
+}
+
+#[test]
+fn create_mark_opens_editor_at_character_position() -> TestResult {
+    let mut app = fixture()?;
+    let (x, y, floor) = player_position(&app)?;
+    route_create_mark(&mut app)?;
+    assert!(local_marks(&app)?.is_empty());
+    let caption = format!("Map mark: {x}, {y}, floor {floor}");
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == caption)
+    );
+    Ok(())
+}
+
+#[test]
+fn create_mark_saves_only_on_confirm() -> TestResult {
+    let mut app = fixture()?;
+    let at = player_position(&app)?;
+    route_create_mark(&mut app)?;
+    assert!(local_marks(&app)?.is_empty());
+    activate(&mut app, "Save mark")?;
+    assert_eq!(local_marks(&app)?, vec![at]);
+    Ok(())
+}
+
+#[test]
+fn create_mark_cancel_saves_nothing() -> TestResult {
+    let mut app = fixture()?;
+    route_create_mark(&mut app)?;
+    let cancel = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Cancel mark").then_some(entity))
+        .ok_or("missing Cancel mark")?;
+    app.world_mut().trigger(Activate { entity: cancel });
+    app.update();
+    assert!(local_marks(&app)?.is_empty());
+    assert!(
+        !app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.starts_with("Map mark: "))
+    );
     Ok(())
 }
 
