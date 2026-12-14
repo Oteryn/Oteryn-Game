@@ -567,6 +567,7 @@ database = "oteryn_login_local"
 username = "ll_control"
 password_file = "$BASE/ops/pg-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -581,6 +582,7 @@ database = "oteryn_login_local"
 username = "oteryn_login_local_admin"
 password_file = "$BASE/ops/pg-admin-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
+holder_slot = 2
 TOML
 sudo install -o root -m 0600 "$WORK/ops.toml" "$BASE/ops/ops.toml"
 # assignment_epoch is declared (positive) and never raised by ops; node and report config must agree.
@@ -628,6 +630,7 @@ database = "oteryn_login_local"
 username = "ll_runtime"
 password_file = "$BASE/node/secrets/pg-password"
 root_ca_file = "$BASE/node/secrets/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"

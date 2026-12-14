@@ -116,6 +116,14 @@ The references point here instead of repeating these.
   (`*.tar.gz`), stay out of git; every clone and cloud session pays for them.
 - Claims need fresh evidence (`oteryn-verify`); another agent's report is a
   claim.
+- Branches are cleaned up by the lane that made them (owner 2026-12-14).
+  Merging a PR deletes only its head. When a PR or train merges or closes,
+  the lane lists its other branches for that work (sub, pair, bak, wip,
+  test vehicles, train units, closed drafts) and checks that each one's
+  work is on `staging` or no longer needed. It sends the coordinator a
+  `suffix sha` list, and the coordinator deletes them from the PC with an
+  archive ref. A branch whose work is not on `staging` stays, and goes to
+  the owner.
 
 ## Scripts
 

@@ -2498,6 +2498,7 @@ database = "oteryn"
 username = "node_login"
 password_file = "{path}/pg-password"
 root_ca_file = "{path}/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "{path}/character-fence"
 authority_scope_id = "character-primary"
@@ -2831,7 +2832,7 @@ node_identities = ["status.test"]
                 "transport_ip = \"127.0.0.1\"\nport = 5432\ntls_server_name = \"db.internal\"\n\
                  database = \"oteryn\"\nusername = \"{username}\"\n\
                  password_file = \"/etc/oteryn/ops/{password}\"\n\
-                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\n"
+                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n"
             )
         };
         let document = format!(
@@ -2892,7 +2893,7 @@ node_identities = ["status.test"]
                 "transport_ip = \"127.0.0.1\"\nport = 5432\ntls_server_name = \"db.internal\"\n\
                  database = \"oteryn\"\nusername = \"{username}\"\n\
                  password_file = \"/etc/oteryn/ops/{password}\"\n\
-                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\n"
+                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n"
             )
         };
         let document = format!(

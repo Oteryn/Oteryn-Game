@@ -62,6 +62,7 @@ pub(super) async fn prepare<'a>(
     scope: &Scope<'_>,
     input: &Validated,
     params: &StaffRenameParams,
+    deadline: tokio::time::Instant,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
     let window = authority::request_window(request, params)?;
@@ -79,7 +80,9 @@ pub(super) async fn prepare<'a>(
         world: &scope.world,
     };
 
-    let mut tx = holder.begin().await.map_err(read_error)?;
+    let mut tx = crate::durability::begin_semantic_transaction(holder, deadline)
+        .await
+        .map_err(super::admin_begin_reply)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
         .execute(&mut *tx)
         .await

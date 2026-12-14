@@ -57,6 +57,9 @@ pub struct DatabaseConfig {
     pub username: String,
     pub password_file: PathBuf,
     pub root_ca_file: PathBuf,
+    /// Stable logical slot in the database's durability holder namespace. Required: every
+    /// root sharing one database (node, ops, projection ops) needs its own slot.
+    pub holder_slot: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -1495,6 +1498,7 @@ database = "oteryn"
 username = "node_login"
 password_file = "/etc/oteryn/node/pg-password"
 root_ca_file = "/etc/oteryn/node/db-ca.pem"
+holder_slot = 0
 
 [character]
 fence_directory = "/var/lib/oteryn/character-fence"
@@ -2807,6 +2811,7 @@ database = "oteryn"
 username = "control_login"
 password_file = "/etc/oteryn/ops/pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 1
 
 [character]
 fence_directory = "/var/lib/oteryn/character-fence"
@@ -2833,6 +2838,7 @@ database = "oteryn"
 username = "projection_owner"
 password_file = "/etc/oteryn/ops/projection-pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 2
 "#
         );
         assert!(
@@ -2878,6 +2884,7 @@ database = "oteryn"
 username = "projection_owner"
 password_file = "/etc/oteryn/ops/projection-pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 2
 "#
         );
         assert!(

@@ -136,7 +136,8 @@ pub async fn connect_root(
         password,
         &root_ca,
     )
-    .map_err(|_: DurabilityError| StartupError::Invalid { key: "database" })?;
+    .map_err(|_: DurabilityError| StartupError::Invalid { key: "database" })?
+    .with_holder_slot(database.holder_slot);
     let root = DurabilityRoot::new(config).map_err(|_| StartupError::Database("root"))?;
     match root.maintain_ready_once().await {
         Ok(true) => Ok(root),
