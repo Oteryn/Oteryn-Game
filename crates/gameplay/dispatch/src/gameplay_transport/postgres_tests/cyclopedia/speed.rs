@@ -69,7 +69,7 @@ pub(super) async fn verify(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE game_character_cyclopedia SET progress='{\"legacy\":{\"discovered\":false,\"exploration\":null},\"subareas\":{\"2\":{\"discovered\":true,\"exploration\":null},\"3\":{\"discovered\":true,\"exploration\":null}}}'")
+    sqlx::query("UPDATE game_character_cyclopedia SET progress='{\"legacy\":{\"discovered\":false,\"exploration\":null},\"subareas\":{\"2\":{\"discovered\":true,\"exploration\":null}}}'")
         .execute(&mut *tx).await?;
     tx.commit().await?;
     prepare_steps(admitted, h, authority, generation, frame).await?;
@@ -143,6 +143,22 @@ pub(super) async fn verify(
         195,
         "T187: contribution reloads from PostgreSQL"
     );
+    use oteryn_protocol_oteryn::character_info::CharacterTitle;
+    let titles = [CharacterTitle::DedicatedEntrepreneur, CharacterTitle::Globetrotter];
+    for title in titles {
+        let unlock = [2, title.id()];
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            support::exchange(owner, admitted, command, 113, &unlock).await?,
+            (CommandStatus::Accepted, unlock.to_vec()),
+            "completing the required subareas qualifies for {title:?}"
+        );
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            support::exchange(owner, admitted, command, 113, &[3, title.id()]).await?.0,
+            CommandStatus::Accepted
+        );
+    }
     let query_id = admitted.continuity.next_command_id;
     let (status, value) = support::exchange(owner, admitted, query_id, 6178, &[]).await?;
     assert_eq!(status, CommandStatus::Accepted);
@@ -155,6 +171,20 @@ pub(super) async fn verify(
         0,
         "T187: reset immediately removes bonus"
     );
+    for title in titles {
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            support::exchange(owner, admitted, command, 113, &[3, title.id()]).await?.0,
+            CommandStatus::Rejected,
+            "resetting the required subarea immediately blocks selecting {title:?}"
+        );
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            support::exchange(owner, admitted, command, 113, &[2, title.id()]).await?.0,
+            CommandStatus::Rejected,
+            "resetting a required subarea removes {title:?} qualification"
+        );
+    }
     let stored: bool = sqlx::query_scalar(
         "SELECT (progress->'subareas'->'2'->>'discovered')::boolean FROM game_character_cyclopedia",
     )

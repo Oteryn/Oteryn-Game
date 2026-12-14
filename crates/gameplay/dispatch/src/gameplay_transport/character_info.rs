@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_fence,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await;
         // PAR-P12b: badges share the title refresh triggers and use the World clock.
@@ -240,7 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         title,
                         now,
                         self.appearance_context().map(|(_, content)| content),
-                        self.bundle_map().map(|map| &map.overlay.base().subareas),
+                        self.bundle_map().map(super::cyclopedia::discovery_roster),
                     )
                     .await
                 {
@@ -250,7 +250,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             CharacterInfoOperation::Select(title) => match self
                 .root
-                .select_character_title_at(self.character, self.holder, fence, title, now)
+                .select_character_title_at(
+                    self.character, self.holder, fence, title, now,
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
+                )
                 .await
             {
                 Ok(revision) => {
@@ -307,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     now,
                     self.appearance_context().map(|(_, content)| content),
-                    self.bundle_map().map(|map| &map.overlay.base().subareas),
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
                 )
                 .await
                 .is_err()
@@ -337,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await
         {

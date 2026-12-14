@@ -65,9 +65,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y: position.at.y,
                 floor: position.at.floor,
             };
-            content::admit_at(self, at).map(|area| (area, at))
+            content::admit_at(self, at).map(|area| (area, at, position.map))
         };
-        let Some((area, at)) = area_at else {
+        let Some((area, at, map)) = area_at else {
             return Ok(());
         };
         let binding: [u8; 32] = Sha256::new()
@@ -97,6 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             main_areas: area.main_areas,
             subarea: area.subarea,
             subareas: area.subareas,
+            milestone_subareas: discovery_roster(map),
             pool: area.pool,
             at,
             fee: None,
@@ -104,8 +105,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             event: occurrence,
             now: super::super::npc_trade_command::unix_ms_now(),
         };
-        let before = match slot.cursor(self.root, self.character).await {
-            Ok(before) => before,
+        match slot.cursor(self.root, self.character).await {
+            Ok(_) => {}
             Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
                 error,
             )) => {
@@ -124,10 +125,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(bytes) => {
-                if wire::decode_retained_result(&bytes).is_ok_and(|result| {
-                    result.discovered && result.found == 7 && result.revision > before.get()
-                }) {
+            Ok(commit) => {
+                if commit.discovered_now {
                     self.states.tutorial_sessions.notice(
                         session,
                         oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
