@@ -38,6 +38,13 @@ fn quick_loot_pouch_postgres_dispatch_unlimited_slots_coin_only_and_weight() -> 
     })
 }
 
+#[test]
+fn gold_pouch_first_assignment_from_fulfilment_id_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-pouch-fulfilment", || {
+        scenario_with_loot(LootScenario::PouchFulfilment)
+    })
+}
+
 fn scenario() -> TestResult {
     scenario_with_loot(LootScenario::Ordinary)
 }
@@ -138,6 +145,7 @@ enum LootScenario {
     Ordinary,
     BundleFrame,
     Pouch,
+    PouchFulfilment,
     Single,
     Handle,
     Nested,
@@ -151,7 +159,7 @@ enum LootScenario {
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
-    let pouch = matches!(scenario, LootScenario::Pouch);
+    let pouch = matches!(scenario, LootScenario::Pouch | LootScenario::PouchFulfilment);
     let nested = matches!(scenario, LootScenario::Nested | LootScenario::NestedDecay);
     let decay = matches!(scenario, LootScenario::NestedDecay);
     let cutoff = matches!(scenario, LootScenario::FeatherweightCutoff);
@@ -866,6 +874,13 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                     .await
                     .premium_current()
             );
+            if matches!(scenario, LootScenario::PouchFulfilment) {
+                pouch_fulfilment_cases(&owner, &mut admitted, &harness.pool).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             assert_eq!(
                 wire_requests(&owner, &mut admitted, &[(5, assign)]).await?[0].0,
                 CommandStatus::Accepted
@@ -2349,6 +2364,80 @@ async fn quick_loot_receipt_guard(
         owner, admitted, &[wire_command], false, false,
     ).await?;
     assert_eq!(replies, [(CommandStatus::Rejected, Vec::new())]);
+    Ok(())
+}
+
+/// The Inbox shows a Store-delivered pouch by its fulfilment ID: a first assignment by that ID
+/// resolves to the delivered item only for this character's own committed delivery.
+async fn pouch_fulfilment_cases(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+) -> TestResult {
+    let uuid = |seed| sqlx::types::Uuid::from_bytes(id(seed));
+    let pouch = uuid(71);
+    let fulfilment = uuid(240);
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // The row shape matches the Store Inbox projection, with a distinct item and fulfilment ID;
+    // the account is first another one, so the delivery is not this character's.
+    sqlx::query(
+        "INSERT INTO store_delivery_receipts
+           (operation_id, account_id, character_id, world_id, fulfilment_unit_id,
+            result, recovery_generation, decided_at, item_instance_id, receipt)
+         SELECT $1, $2, character_id, world_id, $3, 'COMMITTED', 1, 1, $4, decode('01','hex')
+         FROM game_character_roots WHERE character_id=$5",
+    )
+    .bind(uuid(242))
+    .bind(uuid(98))
+    .bind(fulfilment.to_string())
+    .bind(pouch)
+    .bind(uuid(41))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let assign = |target: sqlx::types::Uuid| QuickLootRequest {
+        recipient: Some(QuickLootRecipient::GoldPouch),
+        recipient_id: Some(*target.as_bytes()),
+        ..request(QuickLootAction::Assign)
+    };
+    assert_eq!(
+        wire_requests(owner, admitted, &[(5, assign(fulfilment))]).await?[0].0,
+        CommandStatus::Rejected
+    );
+    // Switch only the receipt's account before the first successful assignment.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE store_delivery_receipts r SET account_id=c.account_id
+         FROM game_character_roots c WHERE r.operation_id=$1 AND c.character_id=r.character_id",
+    )
+    .bind(uuid(242))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    assert_eq!(
+        wire_requests(owner, admitted, &[(6, assign(fulfilment))]).await?[0].0,
+        CommandStatus::Accepted
+    );
+    let saved: (sqlx::types::Uuid, bool) = sqlx::query_as(
+        "SELECT unassigned_container_id, unassigned_gold_pouch
+         FROM game_character_quick_loot_settings WHERE character_id=$1",
+    )
+    .bind(uuid(41))
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(saved, (pouch, true));
+    // The exact item ID keeps its meaning.
+    assert_eq!(
+        wire_requests(owner, admitted, &[(7, assign(pouch))]).await?[0].0,
+        CommandStatus::Accepted
+    );
+    println!("POSTGRES_CASE_EXECUTED gold_pouch_fulfilment_assignment");
     Ok(())
 }
 
