@@ -1,0 +1,16 @@
+{
+  "basis": "ORIGINAL_OTERYN",
+  "coordinate_frame": "global-target-2026-09-27",
+  "creature": "oteryn:creature.venerable_foam_stalker",
+  "direction": "north",
+  "respawn_ms": 90000,
+  "cells": [
+    [
+      33762,
+      32776,
+      9
+    ]
+  ],
+  "location_source": "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Coral_Vow_Flower",
+  "timing_basis": "The walkthrough places this quest creature in the Great Pearl Fan Reef. Use the ordinary reef respawn interval where the solo source has no published timing."
+}

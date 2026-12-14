@@ -2,6 +2,8 @@
 import copy
 import json
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import quest_loot_profiles as loot
 import build_full_spell_artifact as artifact
@@ -20,6 +22,26 @@ class NativeQuestLootFacts(unittest.TestCase):
         cls.native = {row['production_definition']['production_key']: row for row in cls.profiles['records']}
         cls.bindings = {row['target']['key']: row for row in json.loads(
             (loot.ROOT / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']}
+
+    def test_conditional_native_drops_preserve_the_ordinary_loot_cohort(self):
+        root = loot.ROOT
+        requirements_path = root / loot.corpse.REQUIREMENTS
+        rules_path = root / loot.corpse.RULES
+        requirements = json.loads(requirements_path.read_bytes())
+        native_drops = requirements.pop("native_drop_corpses")
+        self.assertTrue(native_drops)
+        rules = json.loads(rules_path.read_bytes())
+        rules["rules"] = [rule for rule in rules["rules"] if rule["objective"] not in native_drops]
+        read = Path.read_bytes
+        without_conditional_drops = {
+            requirements_path: json.dumps(requirements).encode(),
+            rules_path: json.dumps(rules).encode(),
+        }
+        with patch.object(Path, "read_bytes", lambda path: (
+            without_conditional_drops[path] if path in without_conditional_drops else read(path)
+        )):
+            baseline = loot.required_items(root, self.creatures, self.tables)
+        self.assertEqual(loot.required_items(root, self.creatures, self.tables), baseline)
 
     def test_quest_loot_bridge_applies_pinned_rates_and_preserves_one_count_ring(self):
         required = loot.required_items(loot.ROOT, self.creatures, self.tables)

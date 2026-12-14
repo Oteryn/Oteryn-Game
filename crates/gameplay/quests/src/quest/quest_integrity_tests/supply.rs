@@ -201,9 +201,11 @@ impl Supply {
                     );
                 }
                 Trigger::Hit { objective } => {
-                    let (HitSource::Weapon { item } | HitSource::Rune { item, .. }) =
-                        &objective.source;
-                    require("item-without-source", item, &self.items);
+                    if let HitSource::Weapon { item } | HitSource::Rune { item, .. } =
+                        &objective.source
+                    {
+                        require("item-without-source", item, &self.items);
+                    }
                     require(
                         "creature-without-source",
                         &objective.creature,

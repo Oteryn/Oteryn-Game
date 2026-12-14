@@ -34,3 +34,19 @@ fn train5_staging_make_believe_confirmation_opens_passage() -> TestResult {
     };
     passage_scenario(PassageCase::StagingConfirmed)
 }
+
+#[test]
+fn wayland_sends_a_disguised_player_on_the_timed_supply_voyage() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    passage_scenario(PassageCase::CrateDisguise)
+}
+
+#[test]
+fn warehouse_grate_and_web_eject_and_wayland_charges_each_retry() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    passage_scenario(PassageCase::WarehouseHazards)
+}

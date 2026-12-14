@@ -165,6 +165,7 @@
     "oteryn:npc.busty_bonecrusher",
     "oteryn:npc.cael",
     "oteryn:npc.cameron",
+    "oteryn:npc.candra",
     "oteryn:npc.captain_bluebear",
     "oteryn:npc.captain_breezelda",
     "oteryn:npc.captain_chelop",
@@ -352,7 +353,9 @@
     "oteryn:npc.george_the_boyscout",
     "oteryn:npc.gewen",
     "oteryn:npc.ghost_of_a_priest",
+    "oteryn:npc.ghostly_wolf",
     "oteryn:npc.ghouliver",
+    "oteryn:npc.gilmak_copperbeard",
     "oteryn:npc.giri",
     "oteryn:npc.gladys",
     "oteryn:npc.gnomadness",
@@ -489,6 +492,7 @@
     "oteryn:npc.karith",
     "oteryn:npc.karl",
     "oteryn:npc.kasmir",
+    "oteryn:npc.kaumudi",
     "oteryn:npc.kawill",
     "oteryn:npc.kazzan",
     "oteryn:npc.kendra",
@@ -600,6 +604,7 @@
     "oteryn:npc.nezil",
     "oteryn:npc.nicholas",
     "oteryn:npc.nielson",
+    "oteryn:npc.nihaka",
     "oteryn:npc.nilavarna",
     "oteryn:npc.nilsor",
     "oteryn:npc.ninev",
@@ -846,6 +851,7 @@
     "oteryn:npc.uzon",
     "oteryn:npc.uzon_back",
     "oteryn:npc.vad_inchi",
+    "oteryn:npc.valindara",
     "oteryn:npc.vanys",
     "oteryn:npc.vascalir",
     "oteryn:npc.velvet",
@@ -854,6 +860,7 @@
     "oteryn:npc.viola",
     "oteryn:npc.virgil",
     "oteryn:npc.vladruc",
+    "oteryn:npc.vrisaki",
     "oteryn:npc.vulturenose",
     "oteryn:npc.wally",
     "oteryn:npc.walter_jaeger",
@@ -897,31 +904,7 @@
     "oteryn:npc.zoltan",
     "oteryn:npc.zora"
   ],
-  "position_conflicts": [
-    {
-      "npc": "oteryn:npc.doctor_marrow",
-      "evidence": [
-        {
-          "source": "crystal:summer-update:data-global/world/world-npc.xml",
-          "position": {
-            "x": 34010,
-            "y": 32641,
-            "z": 6
-          },
-          "evidence": "OTS_HYPOTHESIS_ONLY"
-        },
-        {
-          "source": "make-believe-reference",
-          "position": {
-            "x": 33992,
-            "y": 32662,
-            "z": 6
-          },
-          "evidence": "REFERENCE_PRISON_CELL"
-        }
-      ]
-    }
-  ],
+  "position_conflicts": [],
   "placement_cells": {
     "oteryn:npc.a_swan": [
       {
@@ -1033,6 +1016,7 @@
     "oteryn:npc.chuck_the_worker",
     "oteryn:npc.corym_butler",
     "oteryn:npc.corym_worker_5",
+    "oteryn:npc.doctor_marrow",
     "oteryn:npc.doubleday",
     "oteryn:npc.dream_butterfly",
     "oteryn:npc.eclesius",
@@ -1081,6 +1065,7 @@
     "oteryn:npc.sholley",
     "oteryn:npc.silas",
     "oteryn:npc.sinatuki",
+    "oteryn:npc.smaralda",
     "oteryn:npc.talesia",
     "oteryn:npc.telas",
     "oteryn:npc.the_first_dragon",
@@ -1090,6 +1075,7 @@
     "oteryn:npc.umar",
     "oteryn:npc.uncle",
     "oteryn:npc.vescu",
+    "oteryn:npc.vrisaki",
     "oteryn:npc.wally",
     "oteryn:npc.wyrdins_apprentice",
     "oteryn:npc.yawno",
@@ -1101,6 +1087,7 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.gilmak_copperbeard",
     "oteryn:npc.gnomystery",
     "oteryn:npc.minzy",
     "oteryn:npc.yeo"
@@ -10739,10 +10726,35 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.candra": {
+      "x": 33729,
+      "y": 32828,
+      "z": 4
+    },
+    "oteryn:npc.doctor_marrow": {
+      "x": 34008,
+      "y": 32640,
+      "z": 6
+    },
+    "oteryn:npc.kaumudi": {
+      "x": 33704,
+      "y": 32765,
+      "z": 7
+    },
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,
       "z": 7
+    },
+    "oteryn:npc.nihaka": {
+      "x": 33721,
+      "y": 32769,
+      "z": 3
+    },
+    "oteryn:npc.vrisaki": {
+      "x": 33780,
+      "y": 32734,
+      "z": 2
     }
   },
   "new_placement_overrides": [

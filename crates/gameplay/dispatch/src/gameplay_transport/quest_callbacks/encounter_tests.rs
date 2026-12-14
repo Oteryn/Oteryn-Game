@@ -103,6 +103,7 @@ impl RoomFixture {
             },
             spectator_bounds: None,
             return_after_ms: None,
+            return_position: None,
             timing: None,
             phase: None,
         };
@@ -149,6 +150,7 @@ impl RoomFixture {
             timer: RoomReturn {
                 exit: local(self.room.players[0].from),
                 entrant: (self.actor, self.session),
+                party: Vec::new(),
                 lease_generation: 1,
                 scope: self.runtime.encounter_owner_scope(),
             },
@@ -158,6 +160,11 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                moonsnow: None,
+                mimar: None,
+                timira_wave: None,
+                access: None,
+                phosphorus: false,
             },
         }
     }
@@ -382,7 +389,7 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         flame: None,
         flame_effect_sent: false,
         projection_target: None,
-        tomb: None,
+        ground_actors: None,
         selected_tool: None,
     };
     let allowed = |pending: &Pending| {

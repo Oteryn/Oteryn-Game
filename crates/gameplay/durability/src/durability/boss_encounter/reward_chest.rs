@@ -86,6 +86,7 @@ pub struct BossDeathAtomicPlan {
     pub boss_key: String,
     pub minted_at_unix_ms: u64,
     pub rewards: Option<BossRewardDeath>,
+    pub phosphorus_difficulty: Option<([u8; 16], u8)>,
 }
 impl From<BossRewardDeath> for BossDeathAtomicPlan {
     fn from(rewards: BossRewardDeath) -> Self {
@@ -94,6 +95,7 @@ impl From<BossRewardDeath> for BossDeathAtomicPlan {
             boss_key: rewards.boss_key.clone(),
             minted_at_unix_ms: rewards.minted_at_unix_ms,
             rewards: Some(rewards),
+            phosphorus_difficulty: None,
         }
     }
 }

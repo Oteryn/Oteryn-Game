@@ -264,43 +264,47 @@ pub(super) async fn prepare_player_with_operation(
             operation,
         )
         .await
-        .map_err(debug)?;
+        .map_err(|error| format!("initialize fixture equipment: {error:?}"))?;
     let formula = native.training_formula().ok_or("actual training formula")?;
     let before = h
         .root
         .read_character_build_state(owner.character, fence.character_id)
         .await
         .map_err(debug)?;
-    let after = convert_vocation(formula, &before, vocation).map_err(debug)?;
-    let quest = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "Character fence")?
-        .ok_or("current Character")?;
-    // Receipt occurrence identities are global, including independently
-    // admitted Party members prepared by this same fixture.
-    let mut build_occurrence = *fence.character_id.as_bytes();
-    build_occurrence[14] = 211;
-    h.root
-        .commit_character_build(
-            owner.character,
-            owner.holder,
-            quest,
-            BuildChangeRequest {
-                occurrence: BuildOccurrence::from_bytes(build_occurrence).map_err(debug)?,
-                cause: if before.vocation() == "none" {
-                    BuildCause::VocationChoice
-                } else {
-                    BuildCause::VocationTrial
+    // The independent bootstrap already selected a vocation for an existing peer.
+    if before.vocation() != vocation {
+        let after = convert_vocation(formula, &before, vocation)
+            .map_err(|error| format!("convert fixture vocation from {} to {vocation}: {error:?}", before.vocation()))?;
+        let quest = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|_| "Character fence")?
+            .ok_or("current Character")?;
+        // Receipt occurrence identities are global, including independently
+        // admitted Party members prepared by this same fixture.
+        let mut build_occurrence = *fence.character_id.as_bytes();
+        build_occurrence[14] = 211;
+        h.root
+            .commit_character_build(
+                owner.character,
+                owner.holder,
+                quest,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(build_occurrence).map_err(debug)?,
+                    cause: if before.vocation() == "none" {
+                        BuildCause::VocationChoice
+                    } else {
+                        BuildCause::VocationTrial
+                    },
+                    before,
+                    after,
+                    pruned_stance: None,
                 },
-                before,
-                after,
-                pruned_stance: None,
-            },
-            formula,
-        )
-        .await
-        .map_err(debug)?;
+                formula,
+            )
+            .await
+            .map_err(|error| format!("commit fixture vocation: {error:?}"))?;
+    }
     let progression = owner
         .progression_binding(admitted.game_session_id)
         .ok_or("native progression binding")?;
@@ -342,7 +346,7 @@ pub(super) async fn prepare_player_with_operation(
             },
         )
         .await
-        .map_err(debug)?;
+        .map_err(|error| format!("commit fixture experience: {error:?}"))?;
     admitted.item_fence = item_fence_of(
         FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)

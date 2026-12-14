@@ -49,6 +49,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/within-the-tides.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 

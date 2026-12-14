@@ -10,10 +10,112 @@
       },
       "tracks": [
         {
+          "key": "oteryn:quest-progress/make-believe/castle-entered",
+          "minimum": 0,
+          "maximum": 1,
+          "initial": 0
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/departed-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/gong-attempt",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/gong-input",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/gong-pattern",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 242
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/gong-started",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/juggernaut",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/maior-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/maior-fight",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+          "minimum": 0,
+          "maximum": 1,
+          "initial": 0
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-defeated",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-fight",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/mimar-floor-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse-attempt",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9999999999
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/storehouse-caught",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/make-believe/story",
           "initial": 0,
           "minimum": 0,
           "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/thalassara",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 18
         }
       ],
       "stages": [
@@ -216,8 +318,5235 @@
                 "failure_reply": [
                   "You need level 300 and Premium to take this assignment."
                 ]
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-offer",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "infiltration"
+                ],
+                "topic": 0,
+                "next_topic": 110,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "You have returned. Are you ready for your infiltration mission? {Yes} or {no}?"
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-fee",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 110,
+                "next_topic": 111,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "After the commotion you caused, I must make arrangements and pay bribes. Will you pay 500 gold? {Yes} or {no}?"
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-pay",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 111,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 0,
+                    "preserve": false
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                    "minimum": 0,
+                    "maximum": 9999999999,
+                    "set": 0,
+                    "preserve": false
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "The arrangements are made. Take the passage back into the storehouse."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "The arrangements cost 500 gold. Come back when you can cover the fee."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                },
+                "fee": {
+                  "gold": 500,
+                  "include_bank": true
+                },
+                "failure_topic": 111
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-decline",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 110,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Speak to me when you are ready to try again."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
+              },
+              {
+                "key": "oteryn:quest-reward/make-believe/storehouse-retry-payment-decline",
+                "quest": "oteryn:quest.authored.make_believe_quest",
+                "npc": "oteryn:npc.wayland_smythers",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 111,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/make-believe/story",
+                    "minimum": 2,
+                    "maximum": 2,
+                    "set": 2,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "requires_premium": true,
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Speak to me when you are ready to try again."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                  "content/world/npc-placements/placements-01000-01173.json"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32960,
+                    "y": 32075,
+                    "floor": -6
+                  }
+                }
               }
             ]
+          }
+        },
+        {
+          "key": "s2-disguise",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-crate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32949,
+                  "y": 32102,
+                  "floor": -7
+                },
+                "appearance": 2471,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32949,
+                    "y": 32102,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 2471
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 120
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "condition": {
+                  "apply_together": [
+                    {
+                      "ItemOutfit": {
+                        "item": "oteryn:item.tibia.i2471",
+                        "duration_ms": 120000
+                      }
+                    },
+                    {
+                      "Powerless": {
+                        "duration_ms": 120000
+                      }
+                    },
+                    {
+                      "Speed": {
+                        "paralysis": true,
+                        "duration_ms": 120000,
+                        "minimum": {
+                          "numerator": -1,
+                          "denominator": 2,
+                          "offset": 0
+                        },
+                        "maximum": {
+                          "numerator": -1,
+                          "denominator": 2,
+                          "offset": 0
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "success_message": "You hide inside the cargo crate. Keep away from the guards, grates and webs.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5020-5024"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-grate",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-grate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32953,
+                  "y": 32104,
+                  "floor": -7
+                },
+                "appearance": 4971,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32953,
+                    "y": 32104,
+                    "floor": -7
+                  },
+                  "ordinal": 0,
+                  "appearance": 4971
+                }
+              },
+              "teleport": {
+                "x": 32959,
+                "y": 32075,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                },
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "The grate rattles and the guards send you back to Wayland.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-web",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/storehouse-web",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32954,
+                  "y": 32104,
+                  "floor": -7
+                },
+                "appearance": 12747,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32954,
+                    "y": 32104,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 12747
+                }
+              },
+              "teleport": {
+                "x": 32959,
+                "y": 32075,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "state_ops": [],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                },
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "You sneeze in the web and the guards send you back to Wayland.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-board",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/board-supply-ship",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32956,
+                  "y": 32103,
+                  "floor": -7
+                },
+                "appearance": 1949,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32956,
+                    "y": 32103,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 1949
+                }
+              },
+              "teleport": {
+                "x": 34011,
+                "y": 32475,
+                "floor": -6
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-caught",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse-attempt",
+                  "from": {
+                    "kind": "elapsed_less_than",
+                    "seconds": 114
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/departed-at",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 0
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "requires_item_disguise": {
+                  "item": "oteryn:item.tibia.i2471",
+                  "condition": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "Stowed away and hidden aboard the ship, your journey begins!",
+              "failure_message": "Use a cargo crate to hide before you board the supply ship.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-disembark",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/disembark-in-salgadora",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 34009,
+                  "y": 32476,
+                  "floor": -6
+                },
+                "appearance": 486,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 34009,
+                    "y": 32476,
+                    "floor": -6
+                  },
+                  "ordinal": 0,
+                  "appearance": 486
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/storehouse",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/departed-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 6
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ],
+              "effects": {
+                "condition": {
+                  "remove_source": "oteryn:quest-callback/authored-make-believe/storehouse-crate"
+                }
+              },
+              "success_message": "You reached Salgadora. Find Mayor Pocaro.",
+              "failure_message": "You must complete the voyage before disembarking.",
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z06-x132-y126.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/pocaro-enlist",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "help"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Stand with us when the moonspawn attack. Return after you have struck a Juggernaut."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:59-83",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735",
+                "content/world/npc-placements/placements-00500-00999.json"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": false,
+          "trigger": {
+            "kind": "hit",
+            "objective": {
+              "key": "oteryn:quest-transition/native-hits/make-believe-salgadora-defence",
+              "creature": "oteryn:creature.moonspawn_juggernaut",
+              "source": {
+                "kind": "raid",
+                "raid": "oteryn:raid.salgadora_moonspawn_invasion"
+              },
+              "track": "oteryn:quest-progress/make-believe/juggernaut",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 1,
+              "advance_gate_to": 2
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/pocaro-report",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "success"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You have earned our trust. Search Recifar for the white-robed cult and find a disguise."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:59-83",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735",
+                "content/world/npc-placements/placements-00500-00999.json"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "cult-disguise",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/cult-initiate-corpse",
+              "selector": {
+                "target_definition": "oteryn:item.tibia.i54568"
+              },
+              "use_range": 1,
+              "success_message": "You put on the Cult Initiate’s robes.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/cult_initiate.lua:1-21",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-monster.xml:47679-47681",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult"
+              ],
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false
+            }
+          }
+        },
+        {
+          "key": "recifar-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-portal",
+              "selector": {
+                "position": {
+                  "x": 34107,
+                  "y": 32621,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 34107,
+                    "y": 32621,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "teleport": {
+                "x": 34093,
+                "y": 32372,
+                "floor": -8
+              },
+              "return_on_failure": true,
+              "failure_message": "The cult will only admit one of its own.",
+              "success_message": "A gong and three coloured mechanisms lie ahead.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult"
+              ],
+              "effects": {
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34090,
+                      "y": 32370,
+                      "floor": -8
+                    }
+                  }
+                },
+                "restore_disguise": true
+              },
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "reversible": false,
+              "passages": [],
+              "offerings": []
+            }
+          }
+        },
+        {
+          "key": "recifar-gong",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-gong",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 34091,
+                  "y": 32367,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 34091,
+                    "y": 32367,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 53781
+                }
+              },
+              "reversible": false,
+              "teleport": null,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-attempt",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-started",
+                  "minimum": 0,
+                  "maximum": 9999999999,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-pattern",
+                  "minimum": 0,
+                  "maximum": 242,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-input",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:2026-06-24_151454827_Sosseguilda_Hotkey.png"
+              ],
+              "requires_world_admission": true,
+              "native_rule": {
+                "kind": "make_believe_gong",
+                "interaction": "ring"
+              }
+            }
+          }
+        },
+        {
+          "key": "recifar-green",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-green",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 34088,
+                  "y": 32365,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 34088,
+                    "y": 32365,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 8649
+                }
+              },
+              "reversible": false,
+              "teleport": null,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-attempt",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-started",
+                  "minimum": 0,
+                  "maximum": 9999999999,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-pattern",
+                  "minimum": 0,
+                  "maximum": 242,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-input",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:2026-06-24_151454827_Sosseguilda_Hotkey.png"
+              ],
+              "requires_world_admission": true,
+              "native_rule": {
+                "kind": "make_believe_gong",
+                "interaction": "green"
+              }
+            }
+          }
+        },
+        {
+          "key": "recifar-red",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-red",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 34091,
+                  "y": 32365,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 34091,
+                    "y": 32365,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 8646
+                }
+              },
+              "reversible": false,
+              "teleport": null,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-attempt",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-started",
+                  "minimum": 0,
+                  "maximum": 9999999999,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-pattern",
+                  "minimum": 0,
+                  "maximum": 242,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-input",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:2026-06-24_151454827_Sosseguilda_Hotkey.png"
+              ],
+              "requires_world_admission": true,
+              "native_rule": {
+                "kind": "make_believe_gong",
+                "interaction": "red"
+              }
+            }
+          }
+        },
+        {
+          "key": "recifar-blue",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-blue",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 34094,
+                  "y": 32365,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 34094,
+                    "y": 32365,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 8647
+                }
+              },
+              "reversible": false,
+              "teleport": null,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-attempt",
+                  "minimum": 0,
+                  "maximum": 1000000000,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-started",
+                  "minimum": 0,
+                  "maximum": 9999999999,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-pattern",
+                  "minimum": 0,
+                  "maximum": 242,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/gong-input",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:2026-06-24_151454827_Sosseguilda_Hotkey.png"
+              ],
+              "requires_world_admission": true,
+              "native_rule": {
+                "kind": "make_believe_gong",
+                "interaction": "blue"
+              }
+            }
+          }
+        },
+        {
+          "key": "recifar-excavation-gate",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/recifar-excavation-gate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 34138,
+                  "y": 32634,
+                  "floor": -7
+                },
+                "native": {
+                  "position": {
+                    "x": 34138,
+                    "y": 32634,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "teleport": {
+                "x": 34138,
+                "y": 32647,
+                "floor": -7
+              },
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 18,
+                  "set": 6,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735#Infiltrate_the_cult",
+                "https://www.tibiawiki.com.br/wiki/Arquivo:2026-06-24_151454827_Sosseguilda_Hotkey.png"
+              ],
+              "failure_message": "The path is secured. Solve the gong sequence inside Recifar.",
+              "effects": {
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34138,
+                      "y": 32647,
+                      "floor": -7
+                    }
+                  }
+                }
+              },
+              "actor_kind": "player"
+            }
+          }
+        },
+        {
+          "key": "marrow-castle-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-castle-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 34054,
+                  "y": 32655,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 34054,
+                    "y": 32655,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33988,
+                "y": 32640,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 18,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-castle-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-castle-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33988,
+                  "y": 32639,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33988,
+                    "y": 32639,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 34054,
+                "y": 32656,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": false,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34054,
+                      "y": 32656,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-prison-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/marrow-prison-portal",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33993,
+                  "y": 32662,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33993,
+                    "y": 32662,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 36973
+                }
+              },
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 34006,
+                "y": 32640,
+                "floor": -6
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 18,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 34006,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "marrow-capable",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-capable",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "capable"
+              ],
+              "topic": 0,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Now that you have arrived: Welcome to my rather opulent {prison}, my reluctant allies. You may wonder what all of this is about."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-prison",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-prison",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "prison"
+              ],
+              "topic": 1,
+              "next_topic": 2,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "A pity you cannot reach me. I imagine that would be tempting. I suppose I cannot deny that I had a hand in the mess we are currently facing. Unfortunate, really. But let me {explain}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-explain",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-explain",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "explain"
+              ],
+              "topic": 2,
+              "next_topic": 3,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Before that delightful chunk of moonrock graced Thalassara with its presence, smaller fragments had already fallen. I managed to acquire a few {samples} before the less capable minds even took interest."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-samples",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-samples",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "samples"
+              ],
+              "topic": 3,
+              "next_topic": 4,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Fascinating material. Truly fascinating. The properties of moonsilver are... extensive. I have only begun to scratch the surface. Yet one aspect stood out above all: its {interaction} with the mind."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-interaction",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-interaction",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "interaction"
+              ],
+              "topic": 4,
+              "next_topic": 5,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Moonsilver does not respond to just anyone. It requires focus. Simplicity. A certain... purity of purpose. Something most people sorely lack. I found it, however, in the minds of devoted {believers}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-believers",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-believers",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "believers"
+              ],
+              "topic": 5,
+              "next_topic": 6,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "So I located a most convenient cult. Infiltrated it. Improved it. Elevated it. In time, I became its prophet and guided it toward a more useful {purpose}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-purpose",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-purpose",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "purpose"
+              ],
+              "topic": 6,
+              "next_topic": 7,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "When the larger fragment fell upon Thalassara, I was, naturally, among the first to act. I led my followers there, secured the site, and began to harvest the moonsilver. What followed was CREATION!"
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-creation",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-creation",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "creation"
+              ],
+              "topic": 7,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Marvels. Wonders. This palace of air, moonsilver and belief you see around you was merely the beginning. I was on the verge of something truly extraordinary, until {failure} struck."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-failure",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-failure",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "failure"
+              ],
+              "topic": 8,
+              "next_topic": 9,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "I miscalculated one variable. The devotion of my followers. Their belief was not merely useful, it was absolute. And in that blind certainty, they achieved something I had not intended. They gave form to their very own {god}."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-god",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-god",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "god"
+              ],
+              "topic": 9,
+              "next_topic": 10,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Yes. An actual manifestation of a being that was never meant to exist. A construct of belief, now very real, and utterly convinced that all of Tibia belongs to it. Its ambitions can only be described as {unpleasant} at best."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-unpleasant",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-unpleasant",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "unpleasant"
+              ],
+              "topic": 10,
+              "next_topic": 11,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "It has imprisoned me, deeming me 'useful'. The audacity of that insolent construct. But this is no longer about me. If this entity is not {stopped}, its influence will spread far beyond this place. It must be stopped."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-stopped",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-stopped",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "stopped"
+              ],
+              "topic": 11,
+              "next_topic": 12,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "I can guide you. Its defences are not impenetrable. You must confront its most devoted servant, the majordomo. A {traitor} of the highest order towards my cause."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-traitor",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-traitor",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "traitor"
+              ],
+              "topic": 12,
+              "next_topic": 13,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "He holds the spiritual key to the inner sanctum. Slay him, and you will gain access to the heart of this {abomination}. There, you may face the so-called god itself."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-abomination",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-abomination",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "abomination"
+              ],
+              "topic": 13,
+              "next_topic": 14,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Do not {hesitate}. This is a perversion of will and reality alike. End it, and perhaps we can still salvage what remains of this unfortunate... experiment."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-hesitate",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-hesitate",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "hesitate"
+              ],
+              "topic": 14,
+              "next_topic": 15,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Fear not, as I blinded his perception towards your intrusion, I will shield you from his supposedly all seeing eye while you venture through his palace. God or not, he is no match for my scientific genius. ...",
+                "As you see, we will be {helping} each other for our mutual benefit."
+              ]
+            }
+          }
+        },
+        {
+          "key": "marrow-helping",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/marrow-helping",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.doctor_marrow",
+              "keywords": [
+                "helping"
+              ],
+              "topic": 15,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/castle-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/marrow-cell-entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "npc_area": {
+                "minimum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34008,
+                  "y": 32640,
+                  "floor": -6
+                }
+              },
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?title=Doctor_Marrow_(NPC)&oldid=440529",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Find_Doctor_Marrow",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doctor_marrow.lua:54-95",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "reply": [
+                "Let us not confuse this situation with a plea. You need me just as much as I require your mobility and your talent for savage destructiveness. Our cooperation is simply the most efficient outcome."
+              ]
+            }
+          }
+        },
+        {
+          "key": "mimar-lobby",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-lobby",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 34144,
+                  "y": 32672,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 34144,
+                    "y": 32672,
+                    "floor": -6
+                  },
+                  "ordinal": 1,
+                  "appearance": 36973
+                }
+              },
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "read_only": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33805,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33805,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-ascend",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-ascend",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33872,
+                  "y": 32696,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33872,
+                    "y": 32696,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33871,
+                "y": 32695,
+                "floor": -14
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33871,
+                      "y": 32695,
+                      "floor": -14
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-descend-south",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-descend-south",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33871,
+                  "y": 32696,
+                  "floor": -14
+                },
+                "native": {
+                  "position": {
+                    "x": 33871,
+                    "y": 32696,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33872,
+                "y": 32695,
+                "floor": -15
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33872,
+                      "y": 32695,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-descend-north",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-descend-north",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33871,
+                  "y": 32679,
+                  "floor": -14
+                },
+                "native": {
+                  "position": {
+                    "x": 33871,
+                    "y": 32679,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 25056
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "preserve": true
+                }
+              ],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33871,
+                "y": 32683,
+                "floor": -15
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-floor-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 30
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33871,
+                      "y": 32683,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-fight",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/mimar-fight",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33810,
+                  "y": 32690,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33810,
+                    "y": 32690,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 8911
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Mimar_Haffar",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/mimar_haffar_33086_32689_15_1530.otbm"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/mimar-fight",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false
+                }
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "to": {
+                        "x": 33869,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33806,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33870,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33807,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33871,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33808,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33872,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33809,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33873,
+                        "y": 32693,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33810,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.mimar_haffar",
+                      "position": {
+                        "x": 33871,
+                        "y": 32688,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.energy_cannon",
+                      "position": {
+                        "x": 33864,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.energy_cannon_right",
+                      "position": {
+                        "x": 33878,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.trapped_soul",
+                      "position": {
+                        "x": 33870,
+                        "y": 32682,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.trapped_soul",
+                      "position": {
+                        "x": 33872,
+                        "y": 32682,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33858,
+                    "y": 32675,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33884,
+                    "y": 32698,
+                    "floor": -15
+                  },
+                  "return_after_ms": 900000,
+                  "return_position": {
+                    "x": 33805,
+                    "y": 32685,
+                    "floor": -15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "mimar-defeated",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/make-believe-mimar",
+              "creature": "oteryn:creature.mimar_haffar",
+              "track": "oteryn:quest-progress/make-believe/mimar-defeated",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 6,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-make-believe/mimar-fight",
+              "advance_gate_to": 7
+            }
+          }
+        },
+        {
+          "key": "maior-fight",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/maior-fight",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32686,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32686,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 8911
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Defeat_The_Majordomo",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/maior-fight",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": false
+                }
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "to": {
+                        "x": 33738,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32687,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33739,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32688,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33740,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32689,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33741,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32690,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "to": {
+                        "x": 33743,
+                        "y": 32692,
+                        "floor": -15
+                      },
+                      "from": {
+                        "x": 33679,
+                        "y": 32691,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.maior_domus",
+                      "position": {
+                        "x": 33745,
+                        "y": 32690,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33731,
+                    "y": 32683,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33755,
+                    "y": 32699,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000,
+                  "return_position": {
+                    "x": 33681,
+                    "y": 32685,
+                    "floor": -15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "maior-defeated",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/make-believe-maior",
+              "creature": "oteryn:creature.maior_domus",
+              "track": "oteryn:quest-progress/make-believe/maior-defeated",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 8,
+              "minimum": 0,
+              "maximum": 1,
+              "encounter_source": "oteryn:quest-callback/authored-make-believe/maior-fight",
+              "advance_gate_to": 9
+            }
+          }
+        },
+        {
+          "key": "step-into-light-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33743,
+                  "y": 32686,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33743,
+                    "y": 32686,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 9,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33998,
+                "y": 32632,
+                "floor": -8
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33998,
+                      "y": 32632,
+                      "floor": -8
+                    }
+                  }
+                },
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33743,
+                        "y": 32686,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33998,
+                        "y": 32632,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32623,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32623,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32627,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32627,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32631,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32631,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33997,
+                        "y": 32626,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33999,
+                        "y": 32628,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33992,
+                    "y": 32620,
+                    "floor": -8
+                  },
+                  "room_max": {
+                    "x": 34004,
+                    "y": 32633,
+                    "floor": -8
+                  },
+                  "return_position": {
+                    "x": 33681,
+                    "y": 32685,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "step-into-light-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33998,
+                  "y": 32633,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33998,
+                    "y": 32633,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 34111
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 9,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33681,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33681,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "step-into-light-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-portal",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33998,
+                  "y": 32620,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33998,
+                    "y": 32620,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 10,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-lever",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-lever",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "use",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32749,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32749,
+                    "floor": -15
+                  },
+                  "ordinal": 2,
+                  "appearance": 8911
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 10,
+                  "maximum": 18,
+                  "set": 11,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33679,
+                        "y": 32750,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33743,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33677,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33742,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33678,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33744,
+                        "y": 32753,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33680,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33742,
+                        "y": 32754,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "from": {
+                        "x": 33681,
+                        "y": 32751,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33744,
+                        "y": 32754,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.phosphorus",
+                      "position": {
+                        "x": 33743,
+                        "y": 32749,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33739,
+                        "y": 32748,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33747,
+                        "y": 32748,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33739,
+                        "y": 32757,
+                        "floor": -15
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.moonsilver_protector",
+                      "position": {
+                        "x": 33747,
+                        "y": 32757,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33732,
+                    "y": 32744,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33753,
+                    "y": 32761,
+                    "floor": -15
+                  },
+                  "return_position": {
+                    "x": 33679,
+                    "y": 32752,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-retreat",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-retreat",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33749,
+                  "y": 32745,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33749,
+                    "y": 32745,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 10,
+                  "maximum": 18,
+                  "set": 12,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33807,
+                "y": 32754,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33807,
+                      "y": 32754,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-maior-passage",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-maior-passage",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33817,
+                  "y": 32756,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33817,
+                    "y": 32756,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 12,
+                  "maximum": 18,
+                  "set": 13,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33865,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33865,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-mimar-passage",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-mimar-passage",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33879,
+                  "y": 32752,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33879,
+                    "y": 32752,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 13,
+                  "maximum": 18,
+                  "set": 14,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33743,
+                "y": 32754,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33743,
+                      "y": 32754,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-victory-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-victory-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33749,
+                  "y": 32746,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33749,
+                    "y": 32746,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 39238
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 14,
+                  "maximum": 18,
+                  "set": 15,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Twilight_of_the_God",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/summer-update-2026/final.otbm",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/phosphorus.lua:1-84"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "phosphorus-return-to-castle",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/phosphorus-return-to-castle",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33679,
+                  "y": 32754,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33679,
+                    "y": 32754,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33988,
+                "y": 32640,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32640,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-forge-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/wayland-forge-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33987,
+                  "y": 32641,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33987,
+                    "y": 32641,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33954,
+                "y": 32642,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33954,
+                      "y": 32642,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-forge-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/wayland-forge-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33954,
+                  "y": 32643,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33954,
+                    "y": 32643,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 16,
+                  "set": 15,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33988,
+                "y": 32641,
+                "floor": -6
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33988,
+                      "y": 32641,
+                      "floor": -6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "wayland-fate-forge",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/wayland-fate-forge",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "hi"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 15,
+                  "maximum": 15,
+                  "set": 16,
+                  "preserve": false
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Ah, it is you. As you may have noticed, Doctor Marrow has already taken his leave. Likely for the best.",
+                "There is little to be gained from pursuing the matter further. He was, however, quite insistent on one point: that I remain here to assist those whose efforts made all of this possible.",
+                "So, as a gesture of goodwill, I place my services at your disposal. Should you require it, I now oversee the forge."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:88856-89337,90133"
+              ]
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-phosphorus",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-phosphorus",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32641,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32641,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-maior",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-maior",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32642,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33681,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33681,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-shortcut-mimar",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/forge-shortcut-mimar",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33960,
+                  "y": 32643,
+                  "floor": -6
+                },
+                "native": {
+                  "position": {
+                    "x": 33960,
+                    "y": 32643,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "read_only": true
+                }
+              ],
+              "requires_world_admission": false,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "content/world/npc-placements/placements-01000-01179.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/castle_33986_32637_6_1530.otbm"
+              ],
+              "teleport": {
+                "x": 33805,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33805,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-epee",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-epee",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge epee"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34082",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43864",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53207",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53208",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver epee."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-claymore",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-claymore",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge claymore"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34083",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43870",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53209",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53210",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver claymore."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-axe",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-axe",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge axe"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34084",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43868",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53211",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53212",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver axe."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-chopper",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-chopper",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge chopper"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34085",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43874",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53213",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53214",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver chopper."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-crusher",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-crusher",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge crusher"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34087",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43872",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53215",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53216",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver crusher."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-mace",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-mace",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge mace"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34086",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43866",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53217",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53218",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver mace."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-channeler",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-channeler",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge channeler"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34090",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43882",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53219",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53220",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver channeler."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-specre",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-specre",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge specre"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34091",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43885",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53221",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53222",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver specre."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-katar",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-katar",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge katar"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i50159",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i50157",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53223",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53224",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver katar."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-bow",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-bow",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge bow"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34088",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43877",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53225",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53226",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver bow."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
+          }
+        },
+        {
+          "key": "forge-stellar-crossbow",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/forge-stellar-crossbow",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.wayland_smythers",
+              "keywords": [
+                "forge crossbow"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16,
+                  "preserve": true
+                }
+              ],
+              "requires_premium": true,
+              "npc_area": {
+                "minimum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 33955,
+                  "y": 32642,
+                  "floor": -6
+                }
+              },
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i54480",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i34089",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i43879",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i53227",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i53228",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The Fate Forge has crafted your stellar moonsilver crossbow."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Return_to_Wayland",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Forja_das_Armas_Stellar_Moonsilver",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:64163-64430,76045-76639,84521-84587,88856-89337,90096"
+              ],
+              "repeatable": true
+            }
           }
         }
       ],

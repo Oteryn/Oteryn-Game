@@ -53,12 +53,12 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "provenance/imports.json",
         6_777_747,
-        "cca7ed6d698b687157fa2076eeb97158d683c3830f90e6436958f884ee89434a",
+        "240d7c8caff406dc53393a2d18d899f74959677e303062cb00fdb5b334ff9d57",
     ),
     (
         "provenance/sources.json",
-        1_759_115,
-        "6d5b18b84d4bca0be79bf1cb57ad5a82a197ae0c96e46703b8936958b97ebdb7",
+        1_759_710,
+        "547b884c8c2e88e7afd948a9a80d65b28f37bd6da7091551463d0a594bf587a4",
     ),
     (
         "worlds/world.json",
@@ -155,12 +155,12 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 2_136;
+const CREATURES: usize = 2_138;
 // Shared Creature definitions retain every distinct source receipt.
 const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 17;
 const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
-const CREATURE_RECORDS: usize = 28_206;
-const CREATURE_PROFILES: usize = 26_996;
+const CREATURE_RECORDS: usize = 28_215;
+const CREATURE_PROFILES: usize = 27_005;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1296;
 const NPC_RECORDS: usize = 2_589;

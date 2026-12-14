@@ -1,0 +1,194 @@
+//! Step into the Light opens when the eight native statues occupy eight distinct floors.
+use super::*;
+use crate::map::view::MapFacts;
+use oteryn_gameplay_entities::carrier::thalassara_fanatic::PETRIFIED_FANATIC;
+
+pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-make-believe/step-into-light-entry";
+pub(in crate::gameplay_transport::quest_callbacks) const PORTAL: &str =
+    "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
+const ORNAMENTED_FLOOR: u16 = 51636;
+const CLOSED_PORTAL: u16 = 39238;
+const OPEN_PORTAL: u16 = 37000;
+const SEALED_PASSAGE: u16 = 53841;
+const PORTAL_ORDINAL: u8 = 2;
+const SEAL_ORDINAL: u8 = 3;
+const NORTH: TilePos = TilePos {
+    x: 33998,
+    y: 32620,
+    floor: -8,
+};
+const RAW_EXIT: TilePos = TilePos {
+    x: 33990,
+    y: 32617,
+    floor: -1,
+};
+
+pub(in crate::gameplay_transport::quest_callbacks) fn matches_open_portal(
+    map: &BundleMap,
+    key: u64,
+    id: u32,
+) -> bool {
+    placement_key(NORTH, PORTAL_ORDINAL) == Some(key)
+        && map
+            .facts
+            .quest_callback_native_teleport(key, OPEN_PORTAL, RAW_EXIT)
+        && map
+            .facts
+            .base_entry(NORTH, PORTAL_ORDINAL, id)
+            .is_some_and(|entry| entry.appearance_id == OPEN_PORTAL)
+}
+
+pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
+    let appearance = if opened { OPEN_PORTAL } else { CLOSED_PORTAL };
+    let Some(key) = placement_key(NORTH, PORTAL_ORDINAL) else {
+        return false;
+    };
+    let Some(seal) = placement_key(NORTH, SEAL_ORDINAL) else {
+        return false;
+    };
+    let Some(tile) = map.overlay.base().tile(NORTH.x, NORTH.y, NORTH.floor) else {
+        return false;
+    };
+    let Some(&id) = tile.ids().get(usize::from(PORTAL_ORDINAL)) else {
+        return false;
+    };
+    let Some(&seal_id) = tile.ids().get(usize::from(SEAL_ORDINAL)) else {
+        return false;
+    };
+    if map
+        .facts
+        .quest_callback_base_appearance(NORTH, PORTAL_ORDINAL, id)
+        != Some(OPEN_PORTAL)
+        || map
+            .facts
+            .quest_callback_base_appearance(NORTH, SEAL_ORDINAL, seal_id)
+            != Some(SEALED_PASSAGE)
+    {
+        return false;
+    }
+    if map
+        .facts
+        .base_entry(NORTH, PORTAL_ORDINAL, id)
+        .is_some_and(|facts| facts.appearance_id == appearance)
+        && map.facts.base_hidden(seal) == opened
+    {
+        return true;
+    }
+    let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    // The solid seal shares the forcefield's tile and returns when the room resets.
+    map.facts.apply_quest_callback(
+        key,
+        map.facts.object_revision(key),
+        after,
+        &[seal],
+        &[(key, after, opened)],
+        !opened,
+        None,
+    )
+}
+const STATUE_HEALTH: u64 = 2_000;
+const PETRIFIED_US: u64 = 40_000_000;
+const WATCH_US: u64 = 250_000;
+const PADS: [(u16, u16); 8] = [
+    (33995, 32623),
+    (34001, 32623),
+    (33995, 32627),
+    (34001, 32627),
+    (33995, 32631),
+    (34001, 32631),
+    (33997, 32625),
+    (33999, 32629),
+];
+
+pub(super) struct Access {
+    statues: [ExactActorRef; PADS.len()],
+    until: [Option<u64>; PADS.len()],
+    next: u64,
+    opened: bool,
+}
+
+impl Access {
+    pub(super) fn arm(
+        runtime: &mut ChannelRuntimeV1,
+        actors: &[ExactActorRef],
+        now: u64,
+    ) -> Result<Self, crate::foundation::CarrierError> {
+        let statues: [ExactActorRef; PADS.len()] = actors
+            .try_into()
+            .map_err(|_| crate::foundation::CarrierError::PlanConflict)?;
+        for actor in statues {
+            runtime.arm_thalassara_fanatic(actor)?;
+        }
+        Ok(Self {
+            statues,
+            until: [None; PADS.len()],
+            next: now,
+            opened: false,
+        })
+    }
+
+    pub(super) fn opened(&self) -> bool {
+        self.opened
+    }
+
+    pub(super) fn next_due(&self) -> Option<u64> {
+        (!self.opened).then_some(self.next)
+    }
+
+    pub(super) fn tick(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        now: u64,
+    ) -> bool {
+        if self.opened || self.next > now {
+            return false;
+        }
+        self.next = now.saturating_add(WATCH_US);
+        for (actor, until) in self.statues.into_iter().zip(&mut self.until) {
+            match *until {
+                None if runtime.live_creature_health(actor) == Some(STATUE_HEALTH) => {
+                    if runtime.petrify_thalassara_fanatic(actor).is_ok() {
+                        *until = Some(now.saturating_add(PETRIFIED_US));
+                    }
+                }
+                Some(due) if due <= now && runtime.restore_thalassara_fanatic(actor).is_ok() => {
+                    *until = None;
+                }
+                _ => {}
+            }
+        }
+        let at = |actor| {
+            let position = runtime.read_actor_position(actor).ok()?.position();
+            runtime
+                .matches_live_creature_identity(actor, PETRIFIED_FANATIC.as_bytes())
+                .then_some(position)
+        };
+        // A statue on a neighbouring tile, one out of its timer window, or a
+        // different actor's appearance cannot witness an occupied source floor.
+        let complete = PADS.into_iter().all(|(x, y)| {
+            let tile = TilePos { x, y, floor: -8 };
+            let Some(base) = map.overlay.base().tile(x, y, -8) else {
+                return false;
+            };
+            base.ids()
+                .first()
+                .and_then(|id| map.facts.base_entry(tile, 0, *id))
+                .is_some_and(|entry| entry.appearance_id == ORNAMENTED_FLOOR)
+                && self
+                    .statues
+                    .into_iter()
+                    .zip(self.until)
+                    .any(|(actor, until)| {
+                        until.is_some_and(|due| due > now)
+                            && at(actor).is_some_and(|position: MovementLocalPosition| {
+                                position == local(Position { x, y, floor: -8 })
+                            })
+                    })
+        });
+        self.opened = complete && project_portal(map, true);
+        self.opened
+    }
+}

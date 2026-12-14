@@ -519,6 +519,8 @@ const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
     hash(b"2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0");
+const ICE_ISLANDS_WITH_SVEN_ROUND: DefinitionHash =
+    hash(b"e6b0b286b245f5d8ed85d2abe62746268e3eedfcd73cbca71adb579d7e093279");
 // The native route is also loaded without authored bindings. Keep its exact predecessor.
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
@@ -534,13 +536,25 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
         &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
     ),
-    // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
-        &[hash(
-            b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c",
-        )],
+        hash(b"649c365591d76be1aedab36653b3bc3ecada1f8f85bfdff829e74f021c252604"),
+        &[
+            hash(b"ef1d939e05c8ebddf929540df52d6f8f5b801207e88df1723988114d2c38593d"),
+            hash(b"aa48e6693ae776c9a17a32d3e14f9d9afcf3aac7cbc3ffa3c768bb813e2633a8"),
+            hash(b"2f62060bd76b8d626c63d7faea1e4e6ef8b2d02e103c2d4fb9bd237784971165"),
+            hash(b"583bb3a6d1f8211d3fea3f29e3d8d6c77aba577f71091419ba9b2a89b80ad51e"),
+            hash(b"f69ca63c3e0dd3c6ba09b8831cced8b0272dc904c053032df6cc33b69eaecb3b"),
+            hash(b"4d672a1f2dd702ba0d71de0335bedae44cc507deee3e71d89ec76c7dada93b5f"),
+            hash(b"1bc31aa32ad3e8bc0c7ba289567b682e503737c9f3c27edf69155dd11101da5b"),
+            hash(b"409363e607ddbe3fbc6be45852fe346419917e85a041ba6657443c5672a00c0c"),
+            hash(b"c6d486964965bc123a93b8695d55813af650bae8a1f21da0460e9446cbdc7546"),
+            hash(b"0136ec43f5ce512d13466ccd897d39973cefa0358d2ebb0a6fa15dabeb4cbea3"),
+            // The active staging quest before the Salgadora defence.
+            hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
+            hash(b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c"),
+            hash(b"346014718f0b1abfc8061d8d1943820e41a713328e5ecfa4a75cd4cf6d8c0bc4"),
+        ],
     ),
     (
         "oteryn:quest.cradle_of_monsters",
@@ -1416,6 +1430,22 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
         ICE_ISLANDS_TRAIN_PIN,
     ),
+    // Sven preserves the streak without adding or changing any track defaults.
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
+    ),
+    (
+        "oteryn:quest.the_ice_islands_quest",
+        hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
+        ICE_ISLANDS_WITH_SVEN_ROUND,
+    ),
     (
         "oteryn:quest.the_secret_library_quest",
         hash(b"22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b"),
@@ -1466,6 +1496,15 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 
 // Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    (
+        "oteryn:quest.authored.20_years_a_cook_quest",
+        hash(b"ee04c4810f9f9ad71b7f9c8f4d11bb6ad4a587ad2bdce736e30baa0837f2633b"),
+        &[
+            hash(b"4f354e31f4908326c9fb3556d1eeb140aa7ae883a9744a819b7f164a4fe8531c"),
+            hash(b"58ca1f06f33535fdb30bd452ec611868d9cedf6032e1282a38dbd28d860f72e1"),
+            hash(b"0d9fe1e470b811daf3fe73c547b53d893c45814e1cff922cc08b82a5a32eba71"),
+        ],
+    ),
     // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
     (
         "oteryn:quest.25_years_of_tibia_quest",
@@ -1473,6 +1512,42 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         &[hash(
             b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
         )],
+    ),
+    (
+        "oteryn:quest.authored.a_pirate_s_death_to_me",
+        hash(b"0f91145ddd22c4f055fcfacd8f0ed0e95cf2a48001ed034cc120dcc32c960a02"),
+        &[
+            hash(b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a"),
+            hash(b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3"),
+        ],
+    ),
+    (
+        "oteryn:quest.authored.annual_autumn_vintage",
+        hash(b"c7a6dfad08de46ac0428dd10e67261da718c4fba10362397977c6abd7fdc4c5e"),
+        &[hash(
+            b"1a9ca6c544b24963d11d56f936af1d755b7a095bf07abe7301e462711d5a89bb",
+        )],
+    ),
+    (
+        "oteryn:quest.authored.bewitched",
+        hash(b"4e1ef9979b720f6fc3e4e2b39db3166194e40210174acd7e7c8319e832301ceb"),
+        &[hash(
+            b"91e2de0e2916705a84f22deaf7d1cd97c44a1dc9b46df674883fe19954532c61",
+        )],
+    ),
+    (
+        "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+        hash(b"aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7"),
+        &[
+            hash(b"a3afb008a2249c7ddf2e2241cc399103f3733e17a71931d0dab07524006f30bb"),
+            hash(b"017c824cbd2082d9c6e569b838d7fd95e3e1110bca61807de40c6ed3421f941f"),
+            hash(b"174480a6427e71eb80bf8078f1ff4bc900c65e10068cc5a5ba5938f6be072acf"),
+            hash(b"efc05e3c220c5d79f6824505f76c2dad3dffa5894fb7eca021000a4c764bc73a"),
+            hash(b"9577ffdd3f3106926a9f10e282a3c327261aebc9c9deced85ec5ef80cd6612c1"),
+            hash(b"251591457f8e61fa3865d346cc2731394984b5c96ed10b3da8f89b8deedd3cec"),
+            hash(b"8f92193dbdf0c3337315bd43d198ca2e1b54f33263079891e6c1309f11290801"),
+            hash(b"f23a1d3e7cc93f2df8ee8d83b3cb530c7fa4ebddf917327e6214a8505f25e558"),
+        ],
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
@@ -1491,6 +1566,39 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
             hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
+        ],
+    ),
+    // Preserve Threatened Dreams saves from before the Swan Feather Cloak trade.
+    (
+        "oteryn:quest.threatened_dreams_quest",
+        hash(b"76158cbe5243c93cfad4168c3760527c5936f294848e3583af1f74e27a2598ad"),
+        &[
+            hash(b"a0a6f7fd39f20e35036eb9c202674b86e286ac5d87dc1fb00641cad25b8df0e4"),
+            hash(b"478a0f2b0931b6cbe833639175463833379228326e07cabb52ef521fdaf6f356"),
+            hash(b"336c2775a763ae75629ef88a71507507c49cae97e4d0187230f8b0f5c827935a"),
+            hash(b"17e20baa75f9e647e62fa2182e8daed4eed2377ddee554651493e0d5be6df40a"),
+            hash(b"a806becff3e5c37fbe977b4b56e2cd23c0f80fc34f91a3f25aec5f519c66971c"),
+            hash(b"35612757baaef03c4aff76cead8a8b4a1523a5f958f715bcf275aca8662b02d9"),
+            hash(b"f7cb4cd099cf8375db64f7a1b09c540c9af27edd7d8224563bca97f6c76f7c2d"),
+            hash(b"6b607c13c25624eca1a845f79957af6f0dbb916a99c78048ed4b6a7f9b52089e"),
+            hash(b"32d7ffe9008340c7fe3638089a1f0186da829aa9aff67084e7b15840b4fb6752"),
+            hash(b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a"),
+        ],
+    ),
+    (
+        "oteryn:quest.within_the_tides_quest",
+        hash(b"657b8e8dbd31ff178af68ace8f069f6999de3dc3210658332a937e990f9a78a7"),
+        &[
+            hash(b"9e38d1d1bc32f5814b054dead83c97d2d19f9c1b2311cc58c023ea2527104fda"),
+            hash(b"800e9e4d82e51a3ad714100d0ee2da070d0ccc602a8f11192a328b7c15ee7f90"),
+            hash(b"a6b494de0c85fbfe39c3c3b6f7518673ce8a19714ac72fd770e797dc181aa28d"),
+            hash(b"2e833dd50075afb13127cc96fd75d66207aa05826a371b0aebd61080e381f42e"),
+            hash(b"8c975a1e11f5848369cc150aaac3d56c06841e2e97a1ad283af4dd3afe00d6f3"),
+            hash(b"83a3f490f7e4ee2ee9afe7a3014896a6e78dad249185cbc66cfdf82e08d91c99"),
+            hash(b"f6963bf765edc9b07529feb17953db9550edaed5016e5147c1ad149d8590f0a8"),
+            hash(b"1cc07b2d2fcb9c3f1a67a58adab38f4a0f204867393fae99856272e286a7ed09"),
+            hash(b"6f7c47def86e30909140a92a75bd59d76bee484539381c04e503b04c666d6dff"),
+            hash(b"639417cc001c96dece15b0ffa9566805cc8d38f1d12e85ba3a239e67f48e07e5"),
         ],
     ),
 ];

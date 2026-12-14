@@ -28,6 +28,21 @@ impl TimedEncounter {
         self.key == key && self.merchant_loot.is_none()
     }
 
+    pub(in crate::gameplay_transport) fn owns_lured_damselfly(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        entrant: (ExactActorRef, GameSessionId),
+        creature: ExactActorRef,
+        now: u64,
+    ) -> bool {
+        oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(
+            &self.callback,
+        ) && self.scope == runtime.encounter_owner_scope()
+            && self.participant == Some(entrant)
+            && now < self.reset_at
+            && self.spawned.contains(&creature)
+    }
+
     pub(super) fn overlaps_merchant_wave(&self, callback: &Callback) -> bool {
         if !self.callback.starts_merchant_wave()
             || !callback.starts_merchant_wave()

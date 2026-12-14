@@ -128,10 +128,10 @@ impl StepPublications {
         {
             if step.generation != generation
                 && step.phase <= StepCallback::Quest
-                && let (Some((callback, _)), Some(origin)) = (step.blocked_stateless, step.origin)
+                && let (Some((callback, _)), Some(origin)) = (step.blocked_callback, step.origin)
             {
                 stranded.push((callback, origin, step.translated));
-                step.blocked_stateless = None;
+                step.blocked_callback = None;
             }
             if step.generation != generation
                 && step.phase <= StepCallback::Door
@@ -140,7 +140,7 @@ impl StepPublications {
                 step.kind = PublicationKind::DepartedDoor;
                 step.phase = StepCallback::Door;
                 step.generation = generation;
-                step.blocked_stateless = None;
+                step.blocked_callback = None;
             }
         }
         stranded
@@ -155,7 +155,7 @@ struct PendingStepPublication {
     origin: Option<MovementPositionSnapshot>,
     translated: MovementPositionSnapshot,
     at: MovementPositionSnapshot,
-    blocked_stateless: Option<(usize, u64)>,
+    blocked_callback: Option<(usize, u64)>,
     kind: PublicationKind,
     /// The departed doorway as it read at the commit; its close acts on this identity only.
     doorway: Option<special_movement::DepartedDoorway>,
@@ -222,7 +222,7 @@ pub(super) struct StepPublication<'a> {
     now: u64,
     optional_pvp: Option<bool>,
     hicks: bool,
-    blocked_stateless: Option<(MovementLocalPosition, usize, u64)>,
+    blocked_callback: Option<(MovementLocalPosition, usize, u64)>,
 }
 
 impl StepPublication<'_> {
@@ -275,7 +275,7 @@ impl StepPublication<'_> {
             origin: self.origin,
             translated,
             at: translated,
-            blocked_stateless: self.blocked_stateless.and_then(|(source, callback, key)| {
+            blocked_callback: self.blocked_callback.and_then(|(source, callback, key)| {
                 (source == translated.position()).then_some((callback, key))
             }),
             kind: PublicationKind::Step(self.direction),
@@ -497,6 +497,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
+        if position.is_some_and(|at| self.make_believe_awaits_arrival(session, at.position())) {
+            return (StepOutcome::rejected(), None);
+        }
         let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
             Some("event=step_rejected_source_map".into())
         } else {
@@ -814,9 +817,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             inner: &pvp_blocking,
             map: self.bundle_map(),
             callbacks: self.callback_content(),
-            blocked_stateless: None,
+            blocked_callback: None,
         };
-        let blocked_stateless = origin.and_then(|origin| {
+        let blocked_callback = origin.and_then(|origin| {
             use crate::content::{CollisionClass, LogicalCell};
             let map = self.bundle_map()?;
             let position = origin.position();
@@ -835,13 +838,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if cells.index().lookup(cells.scope(), cell) != Ok(CollisionClass::Blocked) {
                 return None;
             }
-            let (callback, key) = callback_portals.stateless_step(source)?;
-            let landing = super::quest_callbacks::waterfall_step_destination(callback)?;
+            let (callback, key) = callback_portals.blocked_step(source)?;
+            let landing = super::quest_callbacks::blocked_step_destination(callback)?;
             if special_movement::ghost_swimming_blocked(&runtime, map, actor, landing) {
                 return None;
             }
             let doors = crate::map::floor::BundleDoors(&map.facts);
-            crate::map::floor::prepare_quest_callback_teleport_facing(
+            crate::map::floor::prepare_scripted_quest_teleport_facing(
                 &runtime,
                 cells,
                 actor,
@@ -851,12 +854,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pvp_blocking.blocked,
                 &doors,
                 None,
+                callback.effects.scripted_teleport,
             )
             .ok()?;
             Some((source, callback, key))
         });
-        callback_portals.blocked_stateless = blocked_stateless;
-        let blocked_stateless = blocked_stateless.and_then(|(source, callback, key)| {
+        callback_portals.blocked_callback = blocked_callback;
+        let blocked_callback = blocked_callback.and_then(|(source, callback, key)| {
             self.callback_content()
                 .iter()
                 .position(|candidate| std::ptr::eq(candidate, callback))
@@ -963,7 +967,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now,
             optional_pvp,
             hicks,
-            blocked_stateless,
+            blocked_callback,
         };
         let outcome = if ordinary_step {
             let snow = self
@@ -1065,7 +1069,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.read_actor_position(actor) == Ok(at)
                 && let Some((outcome, _)) = moved.as_mut()
             {
-                outcome.moved_to = self.wire_observation(&runtime, at.position());
+                let portal_refused = origin.is_some_and(|start| {
+                    start.position() == at.position()
+                        && (blocked_callback
+                            .and_then(|(_, index, _)| self.callback_content().get(index))
+                            .is_some_and(
+                                oteryn_gameplay_quests::quest::world_callbacks::marapur_dive,
+                            )
+                            || self.is_mimar_floor_step(start.position(), cardinal))
+                });
+                if portal_refused {
+                    outcome.disposition = StepDisposition::Blocked;
+                    outcome.moved_to = None;
+                } else {
+                    outcome.moved_to = self.wire_observation(&runtime, at.position());
+                }
             }
         }
         moved.take().unwrap_or_else(|| {
@@ -1151,7 +1169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin: None,
             translated: committed,
             at: committed,
-            blocked_stateless: None,
+            blocked_callback: None,
             kind: PublicationKind::DepartedDoor,
             doorway: Some(doorway),
             now: self.owner_now().get(),
@@ -1221,7 +1239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if step.phase > StepCallback::Quest {
                         return None;
                     }
-                    let (index, _) = step.blocked_stateless?;
+                    let (index, _) = step.blocked_callback?;
                     let callback = self.callback_content().get(index)?;
                     let origin = step.origin?;
                     let at = self
@@ -1413,7 +1431,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         }
                         match step.kind {
-                            PublicationKind::Step(_) if step.blocked_stateless.is_some() => {
+                            PublicationKind::Step(_) if step.blocked_callback.is_some() => {
                                 StepCallback::Quest
                             }
                             PublicationKind::Step(_) => StepCallback::Citizen,
@@ -1446,7 +1464,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.try_spell_lane_permit().await.checkout_outcome(),
                         )?;
                         if let Some(origin) = step.origin {
-                            if let Some((index, key)) = step.blocked_stateless {
+                            if let Some((index, key)) = step.blocked_callback {
                                 let callback = self.callback_content().get(index)?;
                                 step.at = self
                                     .step_blocked_quest_callback(

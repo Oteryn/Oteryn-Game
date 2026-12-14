@@ -201,6 +201,7 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.
 const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len() + 7;

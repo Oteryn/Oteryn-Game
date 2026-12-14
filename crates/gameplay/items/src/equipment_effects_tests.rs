@@ -281,3 +281,52 @@ fn equipment_effects_every_equip_permutation_is_identical() {
     }
     assert_eq!(expected.map(|effects| effects.light), Some(Some((5, 1))));
 }
+
+#[test]
+fn permanent_feyrist_light_protects_only_in_its_extra_slot() -> Result<(), &'static str> {
+    for (key, element) in [
+        ("oteryn:item.tibia.i25975", ReferenceResistanceKind::Death),
+        (
+            "oteryn:item.tibia.i25976",
+            ReferenceResistanceKind::ManaDrain,
+        ),
+        ("oteryn:item.tibia.i25977", ReferenceResistanceKind::Fire),
+    ] {
+        let mut vessel = input(
+            EquipmentSlot::Ammo,
+            vec![
+                ItemAbility::Protection {
+                    element,
+                    percent: percent(5, 1),
+                    field_only: false,
+                },
+                ItemAbility::Speed(50),
+            ],
+        );
+        vessel.definition_key = (key, "definition-r1");
+        let effects = derive_equipment_effects(vec![vessel]).ok_or("equipped light effects")?;
+        assert_eq!(
+            effects.protections.get(&element),
+            Some(&percent(5, 1)),
+            "{key}"
+        );
+        assert_eq!(effects.speed, 0);
+        let mut misplaced = input(
+            EquipmentSlot::Head,
+            vec![ItemAbility::Protection {
+                element,
+                percent: percent(5, 1),
+                field_only: false,
+            }],
+        );
+        misplaced.definition_key = (key, "definition-r1");
+        misplaced.in_own_slot = false;
+        assert!(
+            derive_equipment_effects(vec![misplaced])
+                .ok_or("misplaced light effects")?
+                .protections
+                .is_empty()
+        );
+    }
+    Ok(())
+}

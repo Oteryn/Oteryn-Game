@@ -393,7 +393,15 @@ fn plan_with_teleport(
             }
             let mut eligible = true;
             for guard in &rule.guards {
+                let cellar_inventory_guard = allow_teleport
+                    && rule.quest == super::teleport::ANNUAL_AUTUMN_VINTAGE
+                    && rule.npc == super::teleport::EMILIE
+                    && matches!(guard, NpcRuleGuard::Item {
+                        item, count: 3, subtype: None,
+                        op: super::NpcComparison::Ge | super::NpcComparison::Lt,
+                    } if item == super::teleport::WINTERBERRY_BUNCH);
                 if storage_only
+                    && !cellar_inventory_guard
                     && !matches!(
                         guard,
                         NpcRuleGuard::Storage { .. }

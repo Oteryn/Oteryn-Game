@@ -10914,18 +10914,127 @@
       "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
     },
     {
-      "key": "oteryn:quest-callback/threatened-dreams-kroazur-exit",
+      "key": "oteryn:quest-callback/threatened-dreams-kroazur-entry",
       "quest": "oteryn:quest.threatened_dreams_quest",
       "trigger": "step_in",
       "selector": {
         "position": {
-          "x": 33591,
-          "y": 32321,
-          "floor": -10
+          "x": 33619,
+          "y": 32304,
+          "floor": -9
         },
-        "unique": null,
-        "action": 25029,
-        "appearance": null
+        "appearance": 10840,
+        "native": {
+          "position": {
+            "x": 33619,
+            "y": 32304,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "failure_message": "The room is occupied or you cannot challenge Kroazur yet.",
+      "success_message": "You have ten minutes to kill and loot this boss, else you will lose that chance and will be kicked out.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33619,32304,9",
+        "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "return_after_ms": 600000,
+          "return_position": {
+            "x": 33619,
+            "y": 32306,
+            "floor": -9
+          },
+          "players": [
+            {
+              "from": {
+                "x": 33619,
+                "y": 32304,
+                "floor": -9
+              },
+              "to": {
+                "x": 33591,
+                "y": 32315,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33591,
+                "y": 32305,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.kroazur"
+            }
+          ],
+          "room_min": {
+            "x": 33571,
+            "y": 32285,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33611,
+            "y": 32325,
+            "floor": -10
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 33591,
+            "y": 32315,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/threatened-dreams/kroazur-cooldown",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/threatened-dreams-kroazur-exit",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33591,
+            "y": 32321,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
       },
       "lever": null,
       "reversible": false,
@@ -10942,8 +11051,12 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-35",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32321,10"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949",

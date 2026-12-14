@@ -710,6 +710,7 @@ impl RewardCallback {
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
             "requires": self.requires, "requires_premium": self.requires_premium,
+            "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
         }));
@@ -1233,6 +1234,10 @@ fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
                 && left.corpse_target.is_some() == right.corpse_target.is_some()
                 && left.self_target.is_some() == right.self_target.is_some()
                 && left.peer_requires.is_some() == right.peer_requires.is_some()
+                && areas_overlap(
+                    left.survey.as_ref().and_then(Survey::constellation_site),
+                    right.survey.as_ref().and_then(Survey::constellation_site),
+                )
                 && areas_overlap(left.self_target.as_ref(), right.self_target.as_ref());
         }
         (Some(_), None) | (None, Some(_)) => return false,
@@ -1649,6 +1654,7 @@ fn validate_document_with_capacity(
                     )))
             || c.survey.as_ref().is_some_and(|survey| {
                 !survey.valid()
+                    || !survey.valid_constellation(c)
                     || c.carried_item.is_none()
                     || c.carried_exchange
                     || c.carried_target.is_some()

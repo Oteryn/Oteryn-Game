@@ -385,10 +385,16 @@ pub(super) fn prepare(
     } else {
         None
     };
-    let teleport =
-        npc_program::teleport::preview_teleport(&request, &tracks, catalogue, now, &eligibility)
-            .ok()
-            .flatten();
+    let teleport = npc_program::teleport::preview_teleport_with_inventory(
+        &request,
+        &tracks,
+        catalogue,
+        now,
+        &eligibility,
+        inventory,
+    )
+    .ok()
+    .flatten();
     if teleport.as_ref().is_some_and(|p| {
         !matches!(
             p.source.quest.as_str(),
@@ -397,6 +403,7 @@ pub(super) fn prepare(
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
+                | oteryn_gameplay_quests::quest::npc_rules::teleport::ANNUAL_AUTUMN_VINTAGE
         )
     }) {
         return Some(Step::Refused);
