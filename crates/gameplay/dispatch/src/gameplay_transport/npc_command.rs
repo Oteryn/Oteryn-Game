@@ -837,7 +837,7 @@ impl NpcConversations {
                 .then_some(&hireling_bank)
             })
         }) else {
-            // A placed NPC with no talk entry (a Dialogue-backed NPC) is silent.
+            // A placed NPC without an admitted talk entry is silent.
             return NpcTalkOutcome::only(Disposition::NoConversation);
         };
         if at
@@ -854,7 +854,9 @@ impl NpcConversations {
                 conversation: end(chat, session, intent).map(|mut closed| {
                     let line = oteryn_gameplay_npc::quest_greetings::walkaway(&npc.key)
                         .unwrap_or(entry.walkaway());
-                    if let Some(name) = chat.speaker_name(session) {
+                    if !line.is_empty()
+                        && let Some(name) = chat.speaker_name(session)
+                    {
                         closed.lines.push(
                             oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name),
                         );

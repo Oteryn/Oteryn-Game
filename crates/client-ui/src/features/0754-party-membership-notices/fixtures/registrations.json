@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0754-party-membership-notices",
+    "kind": "handlers",
+    "id": "0754-party-membership-notices-push",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 754,
+    "entry_owner": "native",
+    "entry": "play/mailbox/events.rs::Mailbox::push_events",
+    "push_messages": [
+      "SessionEvent::PartyMembershipNotice"
+    ],
+    "reducer": "features/0042-party/registered.rs::refresh_notice",
+    "test": "features/0042-party/tests/play.rs::party_invitation_and_disband_notices_refresh_the_party_view",
+    "not_applicable": {
+      "state": "Invitation and disband notices owe one refresh of the existing Party window state.",
+      "protocol": "The capability 576 delta additionally carries invitation and disband changes.",
+      "view": "The existing Party window shows the refreshed invitations and membership.",
+      "input": "This capability carries unsolicited server output.",
+      "settings": "The capability has no client setting."
+    }
+  }
+]

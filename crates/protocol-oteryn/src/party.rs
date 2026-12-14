@@ -6,6 +6,8 @@ type Result<T> = std::result::Result<T, PartyWireError>;
 pub const CAPABILITY_PARTY_V1: u32 = 42;
 pub const CAPABILITY_PARTY_LIST_V1: u32 = 461;
 pub const CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1: u32 = 576;
+/// Adds invitation (3) and disband (4) notices to the 576 delta (requires 576).
+pub const CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2: u32 = 754;
 pub const DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1: u32 = 2;
 #[path = "party_list.rs"]
 mod list;
@@ -80,6 +82,8 @@ impl PartyResult {
 pub enum PartyMembershipChange {
     Joined = 1,
     Left = 2,
+    Invited = 3,
+    Disbanded = 4,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +102,17 @@ pub fn encode_party_membership_notice(notice: PartyMembershipNotice) -> Result<V
     Ok(payload)
 }
 
+/// Capability 576 alone: join (1) and leave (2).
 pub fn decode_party_membership_notice(payload: &[u8]) -> Result<PartyMembershipNotice> {
+    decode_membership_notice(payload, false)
+}
+
+/// Capability 754 also admits invitation (3) and disband (4).
+pub fn decode_party_membership_notice_v2(payload: &[u8]) -> Result<PartyMembershipNotice> {
+    decode_membership_notice(payload, true)
+}
+
+fn decode_membership_notice(payload: &[u8], v2: bool) -> Result<PartyMembershipNotice> {
     bounded(payload, 13)?;
     let mut cursor = 0;
     if read_varint(payload, &mut cursor)? != 0x08 {
@@ -111,6 +125,8 @@ pub fn decode_party_membership_notice(payload: &[u8]) -> Result<PartyMembershipN
     let change = match read_varint(payload, &mut cursor)? {
         1 => PartyMembershipChange::Joined,
         2 => PartyMembershipChange::Left,
+        3 if v2 => PartyMembershipChange::Invited,
+        4 if v2 => PartyMembershipChange::Disbanded,
         _ => return bad(),
     };
     if cursor != payload.len() {
