@@ -81,6 +81,591 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/authored-annual-vintage-azure_frog",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.azure_frog",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-badger",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.badger",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-bat",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.bat",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-bonelord",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.bonelord",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-crystal_spider",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.crystal_spider",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-deepling_guard",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.deepling_guard",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-deepling_scout",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.deepling_scout",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-deepling_spellsinger",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.deepling_spellsinger",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-deepling_worker",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.deepling_worker",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-dire_penguin",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.dire_penguin",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-dragon",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.dragon",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-dragon_lord",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.dragon_lord",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-elder_bonelord",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.elder_bonelord",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-frost_dragon",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.frost_dragon",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-frost_dragon_hatchling",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.frost_dragon_hatchling",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-frost_giant",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.frost_giant",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-frost_giantess",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.frost_giantess",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-frost_troll",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.frost_troll",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-ice_witch",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.ice_witch",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-island_troll",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.island_troll",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-killer_caiman",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.killer_caiman",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-lancer_beetle",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.lancer_beetle",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-lizard_chosen",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.lizard_chosen",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-lizard_high_guard",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.lizard_high_guard",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-lizard_legionnaire",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.lizard_legionnaire",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-mutated_bat",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.mutated_bat",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-orchid_frog",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.orchid_frog",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-penguin",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.penguin",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-polar_bear",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.polar_bear",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-quara_constrictor",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.quara_constrictor",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-quara_mantassin",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.quara_mantassin",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-quara_mantassin_scout",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.quara_mantassin_scout",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-sandcrawler",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.sandcrawler",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-squirrel",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.squirrel",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-terror_bird",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.terror_bird",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-thornback_tortoise",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.thornback_tortoise",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-tortoise",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.tortoise",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-winter_wolf",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.winter_wolf",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/authored-annual-vintage-yeti",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "creature": "oteryn:creature.yeti",
+      "stage": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "required": 10,
+      "allow_any_position": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
       "key": "oteryn:quest-death/authored-kormarak-guardian",
       "quest": "oteryn:quest.authored.kingdom_of_kormarak_quest",
       "creature": "oteryn:creature.demon_skeleton",

@@ -1,0 +1,241 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "display_name": "Fryclops",
+      "flags": {
+        "illusionable": false,
+        "attackable": false,
+        "health_hidden": true
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "damage_types": [
+          "physical",
+          "earth",
+          "fire",
+          "death",
+          "energy",
+          "holy",
+          "ice",
+          "life_drain",
+          "drowning"
+        ],
+        "conditions": [
+          "invisible",
+          "paralyze"
+        ]
+      },
+      "inspection": {
+        "description": "Fryclops"
+      },
+      "stats": {
+        "max_health": 100,
+        "initial_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "movement": {
+        "pushable": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.fryclops.fire_wave",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 40
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.fryclops",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1700",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.fryclops.fire_wave",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "range_tiles": 0,
+        "needs_target": false,
+        "needs_direction": true,
+        "area": {
+          "length_tiles": 4,
+          "spread_tiles": 1
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.fryclops.fire_wave",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.fryclops.fire_wave",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "fire",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.fryclops.fire_wave",
+          "revision": "definition-r1"
+        },
+        "presentation": {}
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.fryclops.fire_wave",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 120,
+          "maximum": 240
+        }
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/1700"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {
+        "kind": "mediawiki",
+        "api": "https://www.tibiawiki.com.br/api.php",
+        "title": "Fryclops",
+        "page_id": 61339,
+        "revision_id": 409497,
+        "content_sha256": "480fdd56b19c8a678001c164c5f95ad4287277c51a06bfd00adc9c23f2da9153"
+      },
+      {
+        "repository": "https://github.com/Oteryn/Oteryn-Game",
+        "revision": "5fd6fcc113811cdd3d979cb6ffb570065519885b"
+      }
+    ],
+    "entries": [
+      {
+        "source_index": 0,
+        "source_file": "Fryclops",
+        "source_line": 2,
+        "source_field": "Infobox Creature.name",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/display_name",
+        "resolution": "Archived TibiaWiki name."
+      },
+      {
+        "source_index": 0,
+        "source_file": "Fryclops",
+        "source_line": 17,
+        "source_field": "Infobox Creature.immunities",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/immunities/conditions",
+        "resolution": "Archived invisibility and paralysis immunities."
+      },
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat",
+        "source_line": 1,
+        "source_field": "Outfit 1700",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/asset_binding",
+        "resolution": "Pinned client appearance identified against the archived Creature sprite."
+      },
+      {
+        "source_index": 1,
+        "source_file": "20 Years a Cook Quest",
+        "source_line": 140,
+        "source_field": "Fryclops wave",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/behavior/attacks/0",
+        "resolution": "A short fire wave for the chosen solo catapult approach."
+      }
+    ]
+  }
+}

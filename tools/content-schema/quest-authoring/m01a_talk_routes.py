@@ -17,6 +17,108 @@ ROUTES = [
     ('barbarian_test', 'sven', 'barbarian test'),
 ]
 
+SPAN = "content/quests/definitions/quests-00200-00299.json"
+QUEST = "oteryn:quest.authored.annual_autumn_vintage"
+PROGRESS = "oteryn:quest-progress/authored/annual_autumn_vintage/"
+WIKI = "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+BR_WIKI = "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757"
+SOURCE_REGION = "content/world/placements/region-z08-x127-y123.b3"
+SOURCES = [
+    "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+    "canonical:" + SPAN + ":sha256:" + hashlib.sha256((ROOT / SPAN).read_bytes()).hexdigest(),
+    WIKI, BR_WIKI, SOURCE_REGION,
+]
+BERRIES = "oteryn:item.tibia.i12252"
+POTIONS = ["oteryn:item.tibia.i266", "oteryn:item.tibia.i268"]
+
+def track(suffix, initial, maximum):
+    return {"key": PROGRESS + suffix, "initial": initial,
+            "minimum": initial, "maximum": maximum}
+
+def gate(suffix, minimum, maximum, target, preserve=False):
+    row = {"track": PROGRESS + suffix, "minimum": minimum, "maximum": maximum, "set": target}
+    if preserve:
+        row["preserve"] = True
+    return row
+
+def position(x, y):
+    return {"x": x, "y": y, "floor": -8}
+
+def site(key, trigger, x, y, appearance, ordinal, storage):
+    pos = position(x, y)
+    return {
+        "key": "oteryn:quest-callback/authored-annual-vintage/" + key,
+        "quest": QUEST, "trigger": trigger,
+        "selector": {"position": pos, "appearance": appearance, "unique": None, "action": None,
+                     "native": {"position": pos, "ordinal": ordinal, "appearance": appearance}},
+        "lever": None, "reversible": False, "passages": [], "teleport": None,
+        "requires_world_admission": True, "storage": storage, "offerings": [],
+        "return_on_failure": False, "sources": SOURCES,
+    }
+
+def complete_stage(key, trigger, callback, completes=False):
+    return {"key": key, "completes": completes,
+            "trigger": {"kind": trigger, "callback": callback}}
+
+def extend_annual_vintage(quest):
+    assert quest["quest"] == QUEST
+    quest["tracks"] += [
+        track("collected", 0, 10), track("batch", 0, 12),
+        track("settled-at", 0, 9_223_372_036_854_775_807),
+    ]
+    for index, x in enumerate([32573, 32575, 32577], 1):
+        mould = site(f"mould-{index}", "use", x, 31563, 7818, 1,
+                     [gate("s1", 1, 1, 1, True)])
+        mould["item_on_target"] = {
+            "item": BERRIES, "count": 1, "selected_instance": True,
+            "replacement": None, "target_replacement": None,
+        }
+        mould["state_ops"] = [{
+            "track": PROGRESS + "batch",
+            "from": {"kind": "between", "minimum": 0, "maximum": 9},
+            "effect": {"kind": "add", "value": 1},
+        }]
+        mould["success_message"] = "Squish!"
+        quest["stages"].append(complete_stage(f"s3-mould-{index}", "map_use", mould))
+    for index, (x, y) in enumerate([(32574,31570),(32574,31571),(32576,31570)], 1):
+        press = site(f"vat-{index}", "step_in", x, y, 12258, 0, [gate("batch", 10, 10, 11)])
+        press["success_message"] = "The vintage is ready. Speak to Gruffy."
+        quest["stages"].append(complete_stage(f"s4-vat-{index}", "step_in", press))
+    reward = {
+        "key": "oteryn:quest-reward/authored-annual-vintage/gruffy",
+        "quest": QUEST, "npc": "oteryn:npc.gruffy", "keywords": ["vintage"],
+        "topic": 0, "next_topic": 0,
+        "storage": [gate("batch",11,11,12)],
+        "state_ops": [{
+            "track": PROGRESS + "settled-at",
+            "from": {"kind":"elapsed_at_least","seconds":86_400},
+            "effect":{"kind":"set_now"},
+        }],
+        "take": [], "give": {"item":POTIONS[0], "count":3,
+                             "additional":[{"item":POTIONS[1],"count":3}]},
+        "outfit": None, "achievement": None, "per_occurrence_mint": True,
+        "completes": True, "reply": ["The vintage is complete. Here are your potions."],
+        "sources": SOURCES,
+    }
+    quest["stages"].append(complete_stage("s5", "npc_dialogue", reward, True))
+    repeat = {
+        "key": "oteryn:quest-reward/authored-annual-vintage/gruffy-next-day",
+        "quest": QUEST, "npc": "oteryn:npc.gruffy", "keywords": ["next vintage"],
+        "topic": 0, "next_topic": 0,
+        "storage": [gate("batch",12,12,0), gate("collected",0,10,0)],
+        "state_ops": [{
+            "track": PROGRESS + "settled-at",
+            "from": {"kind":"elapsed_at_least","seconds":86_400},
+            "effect":{"kind":"add","value":0},
+        }],
+        "take": [], "give": None, "outfit": None, "achievement": None,
+        "reply": ["Gather ten bunches for today's vintage."],
+        "sources": SOURCES,
+    }
+    quest["stages"].append(complete_stage("next-day", "npc_dialogue", repeat))
+
+
+
 def build():
     index = json.loads((ROOT / 'content/quests/definitions/index.json').read_text())
     definitions = {row['definition']['identity']['key']: (path, row['definition'])
@@ -65,6 +167,9 @@ def build():
                        'stages': [{'key': 's1', 'completes': False,
                                    'trigger': {'kind': 'npc_dialogue', 'callback': callback}}],
                        'sources': sources})
+    for quest in quests:
+        if quest['quest'] == QUEST:
+            extend_annual_vintage(quest)
     return (json.dumps({'schema': 1, 'quests': quests}, indent=2, ensure_ascii=False) + '\n').encode()
 
 def main():

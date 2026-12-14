@@ -20,6 +20,7 @@ pub struct NativeRaidSpawnSpec {
     revision: Box<str>,
     content: [u8; 32],
     boss: bool,
+    raid_key: Option<Box<str>>,
 }
 
 impl NativeRaidSpawnSpec {
@@ -37,7 +38,13 @@ impl NativeRaidSpawnSpec {
             revision: copy_native_summon_key(revision)?,
             content,
             boss,
+            raid_key: None,
         })
+    }
+
+    pub fn with_raid_key(mut self, key: &str) -> Result<Self, CarrierError> {
+        self.raid_key = Some(copy_native_summon_key(key)?);
+        Ok(self)
     }
 }
 
@@ -90,6 +97,27 @@ pub(super) struct RaidSpawnLedger {
 }
 
 impl RaidSpawnLedger {
+    pub(super) fn placement_for_actor(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<Option<(RaidSpawnIdentity, Option<&str>)>, CarrierError> {
+        let mut matches = self.receipts.iter().filter_map(|(identity, receipt)| {
+            let (outcome, spec) = self
+                .bodies
+                .get(identity)
+                .map_or((receipt.outcome, &receipt.spec), |body| {
+                    (RaidSpawnOutcome::Placed(body.actor), &body.spec)
+                });
+            (outcome == RaidSpawnOutcome::Placed(actor))
+                .then_some((*identity, spec.raid_key.as_deref()))
+        });
+        let first = matches.next();
+        if matches.next().is_some() {
+            return Err(CarrierError::InvalidSpawnDefinition);
+        }
+        Ok(first)
+    }
+
     fn limit(&self) -> usize {
         #[cfg(test)]
         if let Some(limit) = self.test_limit {
@@ -436,23 +464,23 @@ impl ChannelRuntimeV1 {
         if self.companion_snapshot_including_dead(actor).is_err() {
             return Ok(None);
         }
-        let mut rows = self
-            .raid_spawns
-            .receipts
-            .iter()
-            .filter_map(|(identity, receipt)| {
-                let current = self
-                    .raid_spawns
-                    .bodies
-                    .get(identity)
-                    .map_or(receipt.outcome, |body| RaidSpawnOutcome::Placed(body.actor));
-                (current == RaidSpawnOutcome::Placed(actor)).then_some(*identity)
-            });
-        let first = rows.next();
-        if rows.next().is_some() {
-            return Err(CarrierError::InvalidSpawnDefinition);
+        self.raid_spawns
+            .placement_for_actor(actor)
+            .map(|source| source.map(|(identity, _)| identity))
+    }
+
+    /// Exact current raid body and the verified source recorded on its admission.
+    pub fn live_quest_raid_source(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<Option<(RaidSpawnIdentity, &str)>, CarrierError> {
+        self.owner_fence()?;
+        if !self.contains_live_creature(actor) {
+            return Ok(None);
         }
-        Ok(first)
+        self.raid_spawns
+            .placement_for_actor(actor)
+            .map(|entry| entry.and_then(|(identity, raid)| Some((identity, raid?))))
     }
 
     /// Whether the raid source qualified this exact current body as a boss.

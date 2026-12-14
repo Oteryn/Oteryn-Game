@@ -122,6 +122,8 @@ pub(crate) async fn grant_content_outfit_targets(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuestOutfitGrant {
+    /// Ancient Aucar Outfits Quest, TibiaWiki BR revision 409735.
+    AncientAucarSecondAddon,
     /// Crystal 201189f data-global/npc/flickering_soul.lua:122-138.
     Revenant,
     /// PR2784 answer6547536027: base only; no unverified addon.
@@ -133,6 +135,7 @@ pub(crate) enum QuestOutfitGrant {
 impl QuestOutfitGrant {
     fn key(self) -> &'static str {
         match self {
+            Self::AncientAucarSecondAddon => "oteryn:outfit.ancient_aucar/quest-grant/2",
             Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
             Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
             Self::DecayingDefender => {
@@ -143,7 +146,7 @@ impl QuestOutfitGrant {
 
     fn provenance(self) -> &'static str {
         match self {
-            Self::FiendSlayer => PROVENANCE,
+            Self::AncientAucarSecondAddon | Self::FiendSlayer => PROVENANCE,
             Self::Revenant => "crystal-201189f-soul-war-revenant-v1",
             Self::DecayingDefender => "owner-pr2784-decaying-defender-base-v1",
         }

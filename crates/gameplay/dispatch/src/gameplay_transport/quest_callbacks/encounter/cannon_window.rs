@@ -1,0 +1,84 @@
+//! Mimar's two independent cannon banks and the bounded exposure after firing.
+use std::time::Duration;
+
+use crate::foundation::{CommandRef, ExactActorRef};
+
+const CHARGE_PER_CRYSTAL: u16 = 10;
+const FULL_CHARGE: u16 = 100;
+const EXPOSURE: Duration = Duration::from_secs(40);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Charge {
+    Loading(u16),
+    Firing,
+}
+
+#[derive(Clone)]
+pub(super) struct Battery {
+    cannons: [ExactActorRef; 2],
+    charge: [u16; 2],
+    exposed_through: Option<u64>,
+    last_commands: [Option<CommandRef>; 2],
+}
+
+impl Battery {
+    pub(super) fn new(cannons: [ExactActorRef; 2]) -> Self {
+        Self {
+            cannons,
+            charge: [0; 2],
+            exposed_through: None,
+            last_commands: [None; 2],
+        }
+    }
+
+    fn index(&self, cannon: ExactActorRef) -> Option<usize> {
+        self.cannons.iter().position(|actor| *actor == cannon)
+    }
+
+    pub(super) fn can_load(&self, cannon: ExactActorRef) -> bool {
+        self.exposed_through.is_none()
+            && self
+                .index(cannon)
+                .is_some_and(|index| self.charge[index] < FULL_CHARGE)
+    }
+
+    /// The active encounter calls this only after a selected unexpired Crystal
+    /// has been spent by the fenced Item writer. A recovered receipt is idempotent.
+    pub(super) fn load(
+        &mut self,
+        cannon: ExactActorRef,
+        command: CommandRef,
+        now: u64,
+    ) -> Option<Charge> {
+        let index = self.index(cannon)?;
+        if self.last_commands[index] == Some(command) || !self.can_load(cannon) {
+            return None;
+        }
+        self.last_commands[index] = Some(command);
+        self.charge[index] = (self.charge[index] + CHARGE_PER_CRYSTAL).min(FULL_CHARGE);
+        if self.charge == [FULL_CHARGE; 2] {
+            self.exposed_through = Some(now.saturating_add(EXPOSURE.as_micros() as u64));
+            Some(Charge::Firing)
+        } else {
+            Some(Charge::Loading(self.charge[index]))
+        }
+    }
+
+    /// The shared encounter clock first re-arms protection and then resets both bars.
+    pub(super) const fn deadline(&self) -> Option<u64> {
+        self.exposed_through
+    }
+
+    pub(super) fn reset_due(&self, now: u64) -> bool {
+        self.exposed_through.is_some_and(|deadline| deadline <= now)
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.charge = [0; 2];
+        self.exposed_through = None;
+    }
+
+    pub(super) const fn cannons(&self) -> [ExactActorRef; 2] {
+        self.cannons
+    }
+}

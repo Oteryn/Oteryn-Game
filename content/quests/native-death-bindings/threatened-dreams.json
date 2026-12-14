@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.threatened_dreams_quest",
+  "rules": [
+    {
+      "creature": "oteryn:creature.enfeebled_silencer",
+      "transition": "oteryn:quest-transition/threatened-dreams/enfeebled-silencer-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
+          "default": 0,
+          "add": 1,
+          "from": {
+            "kind": "lt",
+            "value": 2147483647
+          }
+        }
+      ],
+      "room": null,
+      "top_damage_party": true,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/nightmare_monsters_kills.lua:9-25"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.kroazur",
+      "transition": "oteryn:quest-transition/threatened-dreams/kroazur-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          }
+        }
+      ],
+      "room": null,
+      "top_damage_party": true,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/nightmare_monsters_kills.lua:9-25"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.weakened_frazzlemaw",
+      "transition": "oteryn:quest-transition/threatened-dreams/weakened-frazzlemaw-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
+          "default": 0,
+          "add": 1,
+          "from": {
+            "kind": "lt",
+            "value": 2147483647
+          }
+        }
+      ],
+      "room": null,
+      "top_damage_party": true,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/nightmare_monsters_kills.lua:9-25"
+      ]
+    }
+  ],
+  "tracks": []
+}

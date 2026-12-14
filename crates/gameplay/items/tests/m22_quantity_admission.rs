@@ -15,6 +15,7 @@ fn conversion(captured: bool, debit: u32) -> CarriedCookingConversion {
             )],
         },
         target_debit: debit,
+        consumes_source: true,
         requires_quantity_witness: captured,
     }
 }

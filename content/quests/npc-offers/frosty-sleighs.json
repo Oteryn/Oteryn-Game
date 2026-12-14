@@ -51,7 +51,8 @@
       "next_topic": 4,
       "storage": [],
       "reply": [
-        "So, you got one? Well, give it to me then! Come on! Don't you want your reward...? Just tell me which type of sleigh you want: dark, bright or cold."
+        "So, you got one? Well, give it to me then! Come on! Don't you want your reward...? Just tell me which type of sleigh you want: dark, bright or cold.",
+        "Or do you want to add a variation to one you already have or add a finish to an existing variant?"
       ]
     },
     {
@@ -104,6 +105,31 @@
         "You do not have needed items!"
       ],
       "failure_topic": 0
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "finish"
+      ],
+      "topic": 4,
+      "next_topic": 6,
+      "storage": [],
+      "reply": [
+        "Do you want a finish for the dark, bright or cold sleigh?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "variant",
+        "variation"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [],
+      "reply": [
+        "Do you want a variation for the dark, bright or cold sleigh?"
+      ]
     }
   ]
 }

@@ -75,14 +75,14 @@ pub(super) async fn prepare_chain_map(
     runtime: &ChannelRuntimeV1,
     map: &mut CurrentMonsterMap<'_, '_>,
     reader: &CurrentTarget<'_>,
-    proposal: &ProfileAbilityProposal,
+    trace_paths: bool,
     stamp: RuntimeWorkStamp,
     attack: &mut ChannelAttackStates,
     now: u64,
 ) -> Result<CurrentChainMap, PreparationError> {
     let mut positions = vec![
         runtime
-            .read_actor_position(proposal.issuer)
+            .read_actor_position(reader.issuer)
             .map_err(|_| PreparationError::Refused)?
             .position(),
     ];
@@ -104,14 +104,16 @@ pub(super) async fn prepare_chain_map(
     for from in &positions {
         // Reuse the existing bounded Movement search for presentation traces. Its cardinal
         // geometry is the repository's explicit projection, not Crystal's diagonal trace.
-        for dx in -distance..=distance {
-            for dy in -distance..=distance {
-                let at = MovementLocalPosition {
-                    x: from.x.checked_add(dx).ok_or(PreparationError::Refused)?,
-                    y: from.y.checked_add(dy).ok_or(PreparationError::Refused)?,
-                    floor: from.floor,
-                };
-                map.read(runtime, at).await;
+        if trace_paths {
+            for dx in -distance..=distance {
+                for dy in -distance..=distance {
+                    let at = MovementLocalPosition {
+                        x: from.x.checked_add(dx).ok_or(PreparationError::Refused)?,
+                        y: from.y.checked_add(dy).ok_or(PreparationError::Refused)?,
+                        floor: from.floor,
+                    };
+                    map.read(runtime, at).await;
+                }
             }
         }
         for to in &positions {
@@ -126,6 +128,9 @@ pub(super) async fn prepare_chain_map(
                     .await
                     .ok_or(PreparationError::Unavailable)?,
             );
+            if !trace_paths {
+                continue;
+            }
             let mut path = Vec::new();
             if from != to {
                 let waiting = attack.players_waiting(now);

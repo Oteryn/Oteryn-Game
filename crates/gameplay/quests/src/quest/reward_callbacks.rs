@@ -49,6 +49,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
+pub const GNOMADNESS_RIPPTOR: &str = "oteryn:quest-reward/gnomadness-ripptor";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -710,6 +711,7 @@ impl RewardCallback {
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
             "requires": self.requires, "requires_premium": self.requires_premium,
+            "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
         }));
@@ -778,7 +780,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m20-cursed-crystal-recipes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m56-cursed-crystal-wax.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
+    NOMADS_LAND,
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
@@ -795,6 +797,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -816,18 +819,44 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+const NOMADS_LAND: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json");
 
 /// The two completion branches add transitions without changing any prior track defaults.
 pub(super) fn retain_warrior_reward_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    let quest = "oteryn:quest.outfit_and_addon_quests";
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.outfit_and_addon_quests",
+        parse(WARRIOR_COMPLETIONS)?,
+    )
+}
+
+/// Arito adds two transitions to the existing shared Tibia Tales state.
+pub(super) fn retain_arito_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.tibia_tales",
+        parse(NOMADS_LAND)?
+            .into_iter()
+            .filter(|row| row.npc == "oteryn:npc.arito"),
+    )
+}
+
+fn retain_additive_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+    quest: &str,
+    callbacks: impl IntoIterator<Item = RewardCallback>,
+) -> Result<(), String> {
     let mut previous = catalogue.transitions.clone();
-    for callback in parse(WARRIOR_COMPLETIONS)? {
+    for callback in callbacks {
         if previous.remove(&callback.key).is_none()
             || previous.remove(&reward_rule_key(&callback)?).is_none()
         {
-            return Err(format!("missing Warrior completion {}", callback.key));
+            return Err(format!("missing additive reward callback {}", callback.key));
         }
     }
     let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
@@ -1234,6 +1263,10 @@ fn same_callback_event(left: &RewardCallback, right: &RewardCallback) -> bool {
                 && left.corpse_target.is_some() == right.corpse_target.is_some()
                 && left.self_target.is_some() == right.self_target.is_some()
                 && left.peer_requires.is_some() == right.peer_requires.is_some()
+                && areas_overlap(
+                    left.survey.as_ref().and_then(Survey::constellation_site),
+                    right.survey.as_ref().and_then(Survey::constellation_site),
+                )
                 && areas_overlap(left.self_target.as_ref(), right.self_target.as_ref());
         }
         (Some(_), None) | (None, Some(_)) => return false,
@@ -1545,6 +1578,15 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
+        if c.key == GNOMADNESS_RIPPTOR
+            && (c.npc != "oteryn:npc.gnomadness"
+                || c.mount.as_deref() != Some("oteryn:content.mount.noxious_ripptor")
+                || c.carried_item.is_some()
+                || !c.take.is_empty()
+                || c.fee.is_some())
+        {
+            return Err(format!("invalid hazard reward {}", c.key));
+        }
         if c.mount.as_ref().is_some_and(|mount| {
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
@@ -1556,7 +1598,7 @@ fn validate_document_with_capacity(
                 || if c.carried_item.is_some() {
                     !c.retains_carried_source() || c.requires_completed_quests.is_empty()
                 } else {
-                    c.take.is_empty()
+                    c.take.is_empty() && c.key != GNOMADNESS_RIPPTOR
                 }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()
@@ -1650,6 +1692,7 @@ fn validate_document_with_capacity(
                     )))
             || c.survey.as_ref().is_some_and(|survey| {
                 !survey.valid()
+                    || !survey.valid_constellation(c)
                     || c.carried_item.is_none()
                     || c.carried_exchange
                     || c.carried_target.is_some()

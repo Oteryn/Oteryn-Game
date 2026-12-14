@@ -132,7 +132,7 @@ fn exercise_native_step(
             inner: &doors,
             map: Some(map),
             callbacks,
-            blocked_stateless: None,
+            blocked_callback: None,
         };
         let before = runtime.read_actor_position(actor)?;
         let proof = prepare_bundle_step(

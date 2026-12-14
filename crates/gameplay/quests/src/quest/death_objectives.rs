@@ -25,6 +25,9 @@ pub struct DeathObjective {
     state_ops: Vec<StateOperation>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub party_credit: bool,
+    /// A personal ingredient drop can use the ordinary creature population.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    allow_any_position: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     minimum: Option<Position>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -118,7 +121,7 @@ impl DeathObjective {
                         && (i32::from(min.x)..=i32::from(max.x)).contains(&x)
                         && (i32::from(min.y)..=i32::from(max.y)).contains(&y)
                 }
-                (None, None) => self.party_credit,
+                (None, None) => self.party_credit || self.allow_any_position,
                 _ => false,
             }
     }
@@ -131,12 +134,15 @@ impl DeathObjective {
     fn valid_area(&self) -> bool {
         match (self.minimum, self.maximum) {
             (Some(min), Some(max)) => {
-                (-15..=0).contains(&min.floor)
+                !self.allow_any_position
+                    && (-15..=0).contains(&min.floor)
                     && min.floor == max.floor
                     && max.x.checked_sub(min.x).is_some_and(|span| span <= 64)
                     && max.y.checked_sub(min.y).is_some_and(|span| span <= 64)
             }
-            (None, None) => self.party_credit && self.guardian.is_none(),
+            (None, None) => {
+                (self.party_credit ^ self.allow_any_position) && self.guardian.is_none()
+            }
             _ => false,
         }
     }
@@ -365,7 +371,7 @@ mod tests {
                     .any(|row| row.key == key && row.guardian.is_some())
             );
         }
-        assert_eq!(objectives.len(), 69);
+        assert_eq!(objectives.len(), 108);
         assert_eq!(
             objectives
                 .iter()

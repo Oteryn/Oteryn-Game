@@ -196,6 +196,7 @@ impl NativeFixture {
                 position: target_position,
                 eligible: true,
                 invisible: false,
+                recifar_disguise: false,
                 health: 100,
                 damage: 0,
             }]

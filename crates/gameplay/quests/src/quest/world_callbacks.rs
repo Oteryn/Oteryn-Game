@@ -50,7 +50,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::CharacterRequirements;
+pub use character_requirements::{CharacterRequirements, marapur_dive};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -99,6 +99,9 @@ mod selected_tool_tests;
 mod solid_repair_tests;
 mod solid_repairs;
 mod state_operations;
+pub mod timira_chest;
+pub mod timira_group;
+pub mod timira_water;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
@@ -1367,16 +1370,19 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
-            callback.quest != "oteryn:quest.dangerous_depths_quest"
-                || !callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
-                || callback.trigger != Trigger::Use
-                || callback.actor_kind != ActorKind::Player
-                || !callback.requires_world_admission
-                || !callback.item_on_target.as_ref().is_some_and(|tool| {
+            let gnome_survey = callback.quest == "oteryn:quest.dangerous_depths_quest"
+                && callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+                && callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.reusable
                         && tool.selected_instance
                         && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
-                })
+                });
+            !(gnome_survey
+                || super::threatened_dreams::retains_panpipes(callback)
+                || super::threatened_dreams::fills_light_vessel(callback))
+                || callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !callback.requires_world_admission
                 || !valid_pos(minimum)
                 || minimum.floor != maximum.floor
                 || minimum.x > maximum.x
@@ -1440,7 +1446,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
                     || !callback.requires_world_admission
-                    || !callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                    || !(callback.item_on_target.as_ref().is_some_and(|item| item.selected_instance)
+                        || super::make_believe::qualifies_corpse_use(callback))
                     || callback.reversible
                     || callback.opening_only
                     || callback.activation.is_some()
@@ -1520,8 +1527,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && (!callback.has_state_writes()
-                    || callback.native_rule.is_some()))
+                && (!callback.has_state_writes() || callback.native_rule.is_some())
+                && !match callback.native_rule {
+                    Some(NativeRule::CitadelCrystals { interaction }) => interaction.accepts(callback),
+                    Some(NativeRule::MakeBelieveGong { interaction }) => interaction.accepts(callback),
+                    _ => false,
+                })
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
@@ -1627,6 +1638,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
                         && !callback.effects.force_failure_teleport
+                        && !(callback.trigger == Trigger::Use
+                            && super::threatened_dreams::repeats_fairy_release(callback))
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()
@@ -1742,6 +1755,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     !requirements.valid()
                         || !callback.requires_world_admission
                         || callback.actor_kind != ActorKind::Player
+                        || (requirements.diving_helmet && !character_requirements::marapur_dive(callback))
                 })
             || callback.present.len() > MAX_EFFECTS
             || callback

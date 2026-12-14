@@ -119,6 +119,24 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 10
+        },
+        {
+          "key": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 12
+        },
+        {
+          "key": "oteryn:quest-progress/authored/annual_autumn_vintage/settled-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
         }
       ],
       "stages": [
@@ -154,6 +172,516 @@
               "sources": [
                 "content/quests/definitions/quests-00200-00299.json: selected recipe s1",
                 "tools/content-schema/quest-authoring/m01a_talk_routes.py: authored briefing choices"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3-mould-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/mould-1",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32573,
+                  "y": 31563,
+                  "floor": -8
+                },
+                "appearance": 7818,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32573,
+                    "y": 31563,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 7818
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i12252",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": null,
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ],
+              "success_message": "Squish!"
+            }
+          }
+        },
+        {
+          "key": "s3-mould-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/mould-2",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32575,
+                  "y": 31563,
+                  "floor": -8
+                },
+                "appearance": 7818,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32575,
+                    "y": 31563,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 7818
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i12252",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": null,
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ],
+              "success_message": "Squish!"
+            }
+          }
+        },
+        {
+          "key": "s3-mould-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/mould-3",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32577,
+                  "y": 31563,
+                  "floor": -8
+                },
+                "appearance": 7818,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32577,
+                    "y": 31563,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 7818
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i12252",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": null,
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ],
+              "success_message": "Squish!"
+            }
+          }
+        },
+        {
+          "key": "s4-vat-1",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/vat-1",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32574,
+                  "y": 31570,
+                  "floor": -8
+                },
+                "appearance": 12258,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32574,
+                    "y": 31570,
+                    "floor": -8
+                  },
+                  "ordinal": 0,
+                  "appearance": 12258
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 11
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "success_message": "The vintage is ready. Speak to Gruffy."
+            }
+          }
+        },
+        {
+          "key": "s4-vat-2",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/vat-2",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32574,
+                  "y": 31571,
+                  "floor": -8
+                },
+                "appearance": 12258,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32574,
+                    "y": 31571,
+                    "floor": -8
+                  },
+                  "ordinal": 0,
+                  "appearance": 12258
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 11
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "success_message": "The vintage is ready. Speak to Gruffy."
+            }
+          }
+        },
+        {
+          "key": "s4-vat-3",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-annual-vintage/vat-3",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32576,
+                  "y": 31570,
+                  "floor": -8
+                },
+                "appearance": 12258,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32576,
+                    "y": 31570,
+                    "floor": -8
+                  },
+                  "ordinal": 0,
+                  "appearance": 12258
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 11
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ],
+              "success_message": "The vintage is ready. Speak to Gruffy."
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-annual-vintage/gruffy",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "npc": "oteryn:npc.gruffy",
+              "keywords": [
+                "vintage"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "minimum": 11,
+                  "maximum": 11,
+                  "set": 12
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/settled-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 86400
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i266",
+                "count": 3,
+                "additional": [
+                  {
+                    "item": "oteryn:item.tibia.i268",
+                    "count": 3
+                  }
+                ]
+              },
+              "outfit": null,
+              "achievement": null,
+              "per_occurrence_mint": true,
+              "completes": true,
+              "reply": [
+                "The vintage is complete. Here are your potions."
+              ],
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "next-day",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-annual-vintage/gruffy-next-day",
+              "quest": "oteryn:quest.authored.annual_autumn_vintage",
+              "npc": "oteryn:npc.gruffy",
+              "keywords": [
+                "next vintage"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/batch",
+                  "minimum": 12,
+                  "maximum": 12,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+                  "minimum": 0,
+                  "maximum": 10,
+                  "set": 0
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/annual_autumn_vintage/settled-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 86400
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Gather ten bunches for today's vintage."
+              ],
+              "sources": [
+                "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774",
+                "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+                "content/world/placements/region-z08-x127-y123.b3"
               ]
             }
           }

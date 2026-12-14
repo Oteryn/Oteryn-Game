@@ -238,6 +238,7 @@ fn base_zero_stands_before_admitting_a_search_or_step_timer() {
         position: channel.position(channel.player),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }];
