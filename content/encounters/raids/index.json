@@ -1,7 +1,7 @@
 {
   "active_count": 160,
   "apply_plan_sha256": "968ac099fa52114bcb2c80754d19128d811a8e028a8fdeceba238df4c0b53093",
-  "catalogue_sha256": "d8ab25bb6c8a84443f6012643f70837c039dfd341577c27587bee8de1e35b466",
+  "catalogue_sha256": "3b16540940ac3df9e01eb82ef6c8cacc188ebcd693da3e780746568ed7691215",
   "evidence_record_count": 122,
   "evidence_shards": [
     "content/encounters/raids/evidence-00000-00121.json"

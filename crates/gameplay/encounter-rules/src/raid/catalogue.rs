@@ -566,8 +566,8 @@ mod tests {
         // plus Blightfather, Kazordoon Goblins, Liberty Bay Quaras, Port Hope Serpent Spawns,
         // Svargrond Barbarians, Ghazbaran, Thais Orcs, Venore Hunters and Old Widow (9).
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
-        assert_eq!(catalogue.records().len(), 240);
-        assert_eq!(catalogue.active().count(), 158);
+        assert_eq!(catalogue.records().len(), 242);
+        assert_eq!(catalogue.active().count(), 160);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;
