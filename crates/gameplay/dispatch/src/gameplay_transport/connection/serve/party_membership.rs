@@ -28,9 +28,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     };
     let write = async {
         for notice in notices {
-            let Some(member_handle) = crate::gameplay_transport::party_command::party_member_handle(
+            let Some(member_handle) = crate::gameplay_transport::party_command::party_notice_handle(
                 session.admitted,
-                notice.character,
+                &notice,
             ) else {
                 continue;
             };

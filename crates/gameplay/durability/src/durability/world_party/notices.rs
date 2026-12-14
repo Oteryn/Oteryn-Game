@@ -2,6 +2,7 @@ use super::*;
 use oteryn_protocol_oteryn::party::PartyMembershipChange;
 
 pub struct MembershipNotice {
+    /// The changed member, the former leader for a disband, or the Party for an invitation.
     pub character: [u8; 16],
     pub change: PartyMembershipChange,
 }

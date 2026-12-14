@@ -22,7 +22,7 @@ pub(super) async fn check(
         let inviter_handle =
             crate::gameplay_transport::party_command::party_member_handle(b.session, leader_id)
                 .ok_or("inviter handle")?;
-        assert_eq!(b.notice(3, "invited").await?.member_handle, inviter_handle);
+        let invited = b.notice(3, "invited").await?;
         a.check_quiet().await?;
         c.check_quiet().await?;
 
@@ -30,6 +30,8 @@ pub(super) async fn check(
         let [invitation] = invitation.invitations.as_slice() else {
             return Err("expected one invitation in the party query".into());
         };
+        // The invitee has no leader handle yet; the notice names the invitation entry.
+        assert_eq!(invited.member_handle, invitation.handle);
         b.command(Some(PartyIntent::Accept(invitation.handle)))
             .await?;
         a.notice(1, "joined").await?;
@@ -187,9 +189,19 @@ fn select_notices(
 ) -> TestResult {
     let selected = SelectedCapabilities::select(
         owner.offered_capabilities(),
-        &[6, 21, 42, 92, CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1],
+        &[
+            6,
+            21,
+            42,
+            92,
+            CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+            CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+        ],
     )
-    .filter(|caps| caps.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1))
+    .filter(|caps| {
+        caps.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1)
+            && caps.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2)
+    })
     .ok_or("party membership notice offer")?;
     for peer in &mut *admitted {
         peer.continuity.selected_capabilities = selected;
@@ -250,12 +262,14 @@ pub(super) async fn check_fanout(
             None
         };
 
-        for (peer, character, change) in [
-            (&mut a, member_id, PartyMembershipChange::Joined),
-            (&mut b, leader_id, PartyMembershipChange::Invited),
-        ] {
-            assert_notice(peer, character, change).await?;
-        }
+        assert_notice(&mut a, member_id, PartyMembershipChange::Joined).await?;
+        assert_eq!(
+            b.notice(PartyMembershipChange::Invited as u8, "Invited")
+                .await?
+                .member_handle,
+            invitation.handle,
+            "Invited subject"
+        );
         assert_notice(&mut b, member_id, PartyMembershipChange::Joined).await?;
         if let Some(tx) = unrelated_lock {
             tx.rollback().await?;

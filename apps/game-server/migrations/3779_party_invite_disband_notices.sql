@@ -1,5 +1,5 @@
 -- Keep the existing connection-fenced mailbox and its bound. For an invite,
--- p_character is the invitee and the event subject is the inviting leader.
+-- p_character is the invitee and the event subject is the inviting Party.
 CREATE OR REPLACE FUNCTION game_enqueue_party_membership_notice(
     p_party uuid, p_character uuid, p_kind smallint
 )
@@ -13,9 +13,8 @@ RETURNS void LANGUAGE sql SET search_path = pg_catalog, public AS $$
               WHERE changed.party_id = p_party AND changed.character_id = p_character
           )
         UNION ALL
-        SELECT i.invitee, p.leader_character_id
+        SELECT i.invitee, i.party_id
         FROM game_party_invitations i
-        JOIN game_parties p USING (party_id)
         WHERE i.party_id = p_party AND i.invitee = p_character AND p_kind = 3
           AND i.expires_at > clock_timestamp()
     )

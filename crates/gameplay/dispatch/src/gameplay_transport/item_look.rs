@@ -14,7 +14,9 @@ use crate::content::{
 use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemTransferError};
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, VisibleRuntimeCorpse};
+use crate::foundation::{
+    ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1, VisibleRuntimeCorpse,
+};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
 use crate::spell::Vocation;
@@ -698,39 +700,56 @@ async fn observe_look_item(
             })
             .ok_or(unavailable);
     }
-    // Only equipped items and the carried tree get a negative LOOK distance.
+    // A House resident's item fence names the House Instance while this runtime is bound to
+    // its origin Channel; the live House custody proves that owner instead.
+    let carried_owner = |runtime: &ChannelRuntimeV1, fence: CurrentCharacterItemFence| {
+        if owner_is_current(runtime, fence) {
+            return Some(None);
+        }
+        let state = runtime.house_actor_state(actor, session).ok()?;
+        (fence.game_session_id == session
+            && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+            && state.scope == fence.runtime_scope
+            && state.generation == fence.scope_ownership_generation
+            && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            && state.lease.generation() == fence.character_lease_generation
+            && runtime.owner_fence().is_ok())
+        .then_some(Some(*admission.channel_id.as_bytes()))
+    };
+    // Only equipped items and the carried tree get a negative LOOK distance. The durable text is
+    // an addition: when its owner cannot be proven the ordinary description is the reply.
     if distance < 0
         && let ItemKey::Instance(instance) = key
         && is_readable_document(admission.active_generation, &definition)
         && let ItemLookResult::Text(text) = &ordinary.result
+        && let Some(item_fence) = fence
+        && let Some(origin) = carried_owner(&runtime, item_fence)
     {
         let shown = text.len();
-        let item_fence = fence
-            .filter(|fence| owner_is_current(&runtime, *fence))
-            .ok_or(unavailable)?;
         let pin = content_generation(&runtime);
         drop(runtime);
-        let (current_definition, inscription) = admission
+        let Ok(Some((current_definition, inscription))) = admission
             .root
             .read_carried_item_text(
                 admission.character,
                 admission.holder,
                 item_fence,
-                None,
+                origin,
                 instance,
             )
             .await
-            .map_err(|_| unavailable)?
-            .ok_or(unavailable)?;
+        else {
+            return Ok(ordinary);
+        };
         let runtime = admission
             .root
             .without_holder_reservation(admission.runtime.lock())
             .await;
         if current_definition != definition
             || content_generation(&runtime) != pin
-            || !owner_is_current(&runtime, item_fence)
+            || carried_owner(&runtime, item_fence) != Some(origin)
         {
-            return Err(unavailable);
+            return Ok(ordinary);
         }
         let reading = format!("You read: {}", inscription.text);
         // The private text follows one separator; an inscription that would not fit is omitted.

@@ -342,7 +342,7 @@ fn party_notice(
         if delta.domain_id == oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
             && delta.delta_type == DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1
         {
-            return Ok(Some(decode_party_membership_notice(delta.payload).map_err(debug)?));
+            return Ok(Some(decode_party_membership_notice_v2(delta.payload).map_err(debug)?));
         }
     }
     Ok(None)

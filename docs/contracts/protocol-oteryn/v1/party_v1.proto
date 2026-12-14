@@ -39,15 +39,17 @@ message PartyResultV1 {
 
 // Global reference: https://www.tibiawiki.com.br/wiki/Party
 // Domain 57 delta type 2, only with capability 576 (requires 42 and 92).
+// Changes 3 and 4 are sent only with capability 754 (requires 576); a
+// connection without it receives joins and leaves only.
 // Each active member at a committed join or leave (including the changed
 // member) and each active former member at disband receives the change on
 // its own connection, including in an activity or House. A kick is a leave.
 // A committed invitation goes only to the active invitee. Receipts and
 // rejected mutations do not emit another notice.
 // Field 1 is the recipient-local opaque handle of the changed member, the
-// inviter for an invitation, or the former leader for a disband. This handle
-// alone does not authorize an action. Query 46 refreshes the roster and
-// returns the accept handle for a pending invitation.
+// former leader for a disband, or for an invitation the invitation handle
+// that query 46 returns for accepting it. This handle alone does not
+// authorize an action. Query 46 refreshes the roster.
 // Live delivery is bounded to the latest 64 pending changes per connection.
 message PartyMembershipNoticeV1 {
   uint64 member_handle = 1; // Required, nonzero.
