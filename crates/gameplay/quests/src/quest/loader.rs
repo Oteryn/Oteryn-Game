@@ -266,6 +266,8 @@ fn admit_native_bindings(
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
@@ -1560,6 +1562,9 @@ mod tests {
             assert!(expected.insert(format!(
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
+        }
+        for key in ["shadows-m02-cannon", "shadows-m02-dispenser"] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{key}")));
         }
         assert_eq!(
             callbacks

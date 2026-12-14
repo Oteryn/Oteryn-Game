@@ -1,3 +1,4 @@
+use crate::quest::world_callbacks::CorpseTransform;
 use serde::{Deserialize, Serialize};
 
 /// A source corpse appearance is insufficient without its immutable minted species.
@@ -6,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct CorpseTarget {
     pub appearance: u32,
     pub maximum_age_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<CorpseTransform>,
 }
 
 impl CorpseTarget {
@@ -15,5 +18,19 @@ impl CorpseTarget {
             && callback.creature_target.is_some()
             && callback.carried_item.is_some()
             && !callback.capture_creature
+            && self.transform.as_ref().is_none_or(|transform| {
+                transform.valid(self.appearance)
+                    && !callback.fresh_corpse
+                    && callback.give.is_none()
+                    && callback.weighted_rewards.is_empty()
+                    && callback.take.is_empty()
+                    && callback.storage.iter().any(|storage| storage.preserve)
+                    && callback.carried_item.as_ref().is_some_and(|tool| {
+                        callback
+                            .present
+                            .iter()
+                            .any(|input| input.item == *tool && input.count == 1)
+                    })
+            })
     }
 }
