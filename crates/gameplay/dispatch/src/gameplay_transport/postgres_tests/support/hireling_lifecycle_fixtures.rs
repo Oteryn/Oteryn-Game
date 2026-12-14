@@ -115,6 +115,7 @@ pub(super) enum Case {
     LegacyClient,
     LegacyClientWithExercise(LegacyHirelingClient),
     Trader,
+    BuyWeight,
     MaximumSellAll,
     ShopReceipt,
     Gourmet,
@@ -151,7 +152,7 @@ pub(super) fn bed_rest_case() -> TestResult {
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
-    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+    let Some(admin) = super::fixture::configured_admin()? else {
         return Ok(());
     };
     run_case_with_admin(case, admin)
@@ -161,22 +162,37 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
     run_with_client_exercise(case, admin, None)
 }
 
+pub(super) fn scenario_stack(case: Case) -> usize {
+    if matches!(
+        case,
+        Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
+    ) {
+        64 << 20
+    } else {
+        256 << 20
+    }
+}
+
 pub(super) fn run_with_client_exercise(
     case: Case,
     admin: String,
     client: Option<super::ClientExercise>,
 ) -> TestResult {
+    run_scenario(case, admin, client, None)
+}
+
+pub(super) fn guildhall_bed_case(admin: String, rank: i16) -> TestResult {
+    run_scenario(Case::BedRest, admin, None, Some(rank))
+}
+
+fn run_scenario(
+    case: Case,
+    admin: String,
+    client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
+) -> TestResult {
     std::thread::Builder::new()
-        .stack_size(
-            if matches!(
-                case,
-                Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
-            ) {
-                64 << 20
-            } else {
-                256 << 20
-            },
-        )
+        .stack_size(scenario_stack(case))
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
@@ -189,7 +205,7 @@ pub(super) fn run_with_client_exercise(
                     false,
                 )
                 .await?;
-                let result = boxed_scenario(&h, case, client).await;
+                let result = boxed_scenario(&h, case, client, guild_rank).await;
                 h.cleanup().await?;
                 result?;
                 println!("HIRELING_LIFECYCLE POSTGRES_CASE_COMPLETED");
@@ -208,11 +224,17 @@ fn boxed_scenario(
     h: &Harness,
     case: Case,
     client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = TestResult>>> {
-    Box::pin(scenario(h, case, client))
+    Box::pin(scenario(h, case, client, guild_rank))
 }
 
-async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    case: Case,
+    client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
+) -> TestResult {
     super::reset();
     if matches!(
         case,
@@ -606,14 +628,18 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
             )
             .map_err(debug)?;
     }
-    sqlx::query(include_str!(
-        "../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
-    ))
-    .bind(id(42).as_slice())
-    .bind(HOUSE)
-    .bind(id(41).as_slice())
-    .execute(&h.pool)
-    .await?;
+    if let Some(rank) = guild_rank {
+        super::bed_sleep_dispatch_fixtures::guildhall(h, HOUSE, rank).await?;
+    } else {
+        sqlx::query(include_str!(
+            "../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
+        ))
+        .bind(id(42).as_slice())
+        .bind(HOUSE)
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
+    }
     // Genuine empty House cell for source-wrapped furniture. The fixture uses
     // the same spatial-position bytes as the native House wrap PostgreSQL test.
     let furniture_position: Vec<u8> = [32311_i32, 32804, 7]
@@ -883,6 +909,13 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     if matches!(case, Case::BedRest) {
         if let Some(exercise) = client {
             return exercise(h, &owner, admitted).await;
+        }
+        super::bed_sleep_dispatch_fixtures::prepare_sleeper(h, &owner, admitted, deps.actor).await?;
+        if let Some(rank) = guild_rank {
+            return super::bed_sleep_dispatch_fixtures::guildhall_sleep(
+                h, &owner, admitted, HOUSE, rank,
+            )
+            .await;
         }
         return super::bed_sleep_dispatch_fixtures::production_rest(
             h, &owner, admitted, deps.actor,
@@ -1183,6 +1216,9 @@ async fn remaining_hireling_cases(
     let authority = owner.character;
     let origin = admitted.channel_id;
     let hireling = placement.hireling;
+    if matches!(case, Case::BuyWeight) {
+        return trader::buy_weight(h, &owner, admitted, actor, hireling).await;
+    }
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, actor, hireling).await;
     }

@@ -69,6 +69,9 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
                     "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$"
                 };
                 sqlx::query(clock_sql).execute(&h.pool).await?;
+            } else if clock == Some("Christmas with three changes") {
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-13 06:00 Europe/Berlin'; NEW.reset_month='2025-12'; RETURN NEW; END $$")
+                    .execute(&h.pool).await?;
             } else if clock == Some("Christmas") {
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
@@ -236,6 +239,39 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
             .await
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        if seasonal == Some("Christmas with three changes") {
+            let names = [("fury_gates", "Fury Gates"), ("grimvale", "Grimvale"), ("their_masters_voice", "Their Master's Voice")];
+            // Exercise every subset through the real query at the same holiday reset.
+            // The test admin sets the daily inputs independently of the seeded draw.
+            for mask in (0_u8..8).rev() {
+                for (index, (key, _)) in names.iter().enumerate() {
+                    let write = sqlx::query("UPDATE game_world_change_states SET active=$1 WHERE world_id=encode($2,'hex')::uuid AND reset_epoch=1 AND change_key=$3")
+                        .bind(mask & (1 << index) != 0).bind(world.as_bytes().as_slice()).bind(key).execute(&h.pool).await?;
+                    assert_eq!(write.rows_affected(), 1, "{key}");
+                }
+                let command = crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: u64::from(mask) + 1,
+                    item_fence: Some(item_fence),
+                };
+                let reply = crate::gameplay_transport::world_event::dispatch(&owner, command, &[]).await;
+                assert!(matches!(&reply, Some(Ok(_))), "world-event query reply for mask {mask}: {reply:?}");
+                let bytes = reply.ok_or("world-event reply")?.map_err(|()| "world-event refusal")?;
+                let state = wire::decode_world_event_state(&bytes).map_err(debug)?;
+                assert_eq!((state.reset_epoch, state.active), (1, true));
+                assert!(state.announcement.len() <= wire::MAX_ANNOUNCEMENT_BYTES);
+                assert!(state.announcement.contains("Christmas"));
+                for (index, (_, name)) in names.iter().enumerate() {
+                    assert_eq!(state.announcement.contains(name), mask & (1 << index) != 0, "{name}");
+                }
+                assert_eq!(crate::gameplay_transport::world_event::dispatch(&owner, command, &[]).await, Some(Ok(bytes)));
+            }
+            assert_eq!(receipt_count(&h).await?, 8);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if seasonal == Some("Christmas") {
             santa_present_scenario(&h, &owner, actor, admitted.game_session_id, item_fence).await?;
         }
@@ -620,7 +656,7 @@ async fn exchange_with_end(
     Ok(results)
 }
 
-struct T94Bootstrap;
+pub(super) struct T94Bootstrap;
 
 impl crate::native_admission_source::account_characters::EpochFence for T94Bootstrap {
     fn read(

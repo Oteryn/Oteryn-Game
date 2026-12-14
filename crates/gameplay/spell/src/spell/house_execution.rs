@@ -49,6 +49,31 @@ impl CurrentHousePresence<'_> {
     pub fn has_door(&self, id: u32) -> bool {
         self.house.has_door(id)
     }
+    /// Source door IDs are presented to the client; coordinates identify
+    /// the particular door in the management ACL.
+    fn targeted_door(&self) -> Result<(LogicalCell, u32), Error> {
+        let position = self.current.position();
+        let (dx, dy) = match self.current.facing().ok_or(Error::FacingUnknown)? {
+            MovementFacing::North => (0, -1),
+            MovementFacing::East => (1, 0),
+            MovementFacing::South => (0, 1),
+            MovementFacing::West => (-1, 0),
+        };
+        let forward = LogicalCell {
+            x: position.x.checked_add(dx).ok_or(Error::Authority)?,
+            y: position.y.checked_add(dy).ok_or(Error::Authority)?,
+            z: i32::from(position.floor),
+        };
+        let current = LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        };
+        [forward, current]
+            .into_iter()
+            .find_map(|cell| self.house.door_at(cell).map(|id| (cell, id)))
+            .ok_or(Error::NoDoor)
+    }
     pub fn current_position(&self) -> MovementPositionSnapshot {
         self.current
     }
@@ -79,6 +104,10 @@ impl crate::durability::spell_house_abi::HousePresenceProof for CurrentHousePres
     }
     fn has_door(&self, id: u32) -> bool {
         CurrentHousePresence::has_door(self, id)
+    }
+    fn targeted_door_cell(&self, id: u32) -> Option<LogicalCell> {
+        let (cell, targeted_id) = self.targeted_door().ok()?;
+        (targeted_id == id).then_some(cell)
     }
 }
 pub fn current_house_presence<'owner>(
@@ -151,31 +180,7 @@ pub async fn open_aleta_editor_in_transaction(
     let list = match behavior["parameters"]["list"].as_str() {
         Some("guest") => HouseList::Guest,
         Some("subowner") => HouseList::Subowner,
-        Some("door") => {
-            let position = expected.position();
-            let (dx, dy) = match expected.facing().ok_or(Error::FacingUnknown)? {
-                MovementFacing::North => (0, -1),
-                MovementFacing::East => (1, 0),
-                MovementFacing::South => (0, 1),
-                MovementFacing::West => (-1, 0),
-            };
-            let forward = LogicalCell {
-                x: position.x.checked_add(dx).ok_or(Error::Authority)?,
-                y: position.y.checked_add(dy).ok_or(Error::Authority)?,
-                z: i32::from(position.floor),
-            };
-            let current = LogicalCell {
-                x: position.x,
-                y: position.y,
-                z: i32::from(position.floor),
-            };
-            let door = presence
-                .house
-                .door_at(forward)
-                .or_else(|| presence.house.door_at(current))
-                .ok_or(Error::NoDoor)?;
-            HouseList::Door(door)
-        }
+        Some("door") => HouseList::Door(presence.targeted_door()?.1),
         _ => return Err(Error::InvalidProfile),
     };
     open_editor_in_transaction(tx, authority, &presence, list)

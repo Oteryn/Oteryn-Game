@@ -90,9 +90,13 @@ async fn capture_raid_inner(
     let (world,key,content):(String,String,String)=sqlx::query_as("SELECT world_id::text,raid_key,encode(bundle_digest,'hex') FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid")
         .bind(id.firing_id.as_slice()).fetch_one(&mut **tx).await?;
     let channel = uuid_text(id.channel.as_bytes())?;
+    let occurrence = uuid_text(&id.firing_id)?;
+    let step = format!("{channel}/{}/{}", id.generation.get(), id.ordinal);
+    let cut = format!("{occurrence}/{step}/{phase}");
     if phase == "completed" {
-        let cancelled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_t94_native_receipts WHERE world_id=$1::uuid AND kind='RAID' AND occurrence_id=$2::uuid AND source_cut=$3 AND recovery_generation=(SELECT recovery_generation FROM game_t94_control WHERE singleton))")
-            .bind(&world).bind(uuid_text(&id.firing_id)?).bind(format!("{channel}/{}/{}/cancelled",id.generation.get(),id.ordinal)).fetch_one(&mut **tx).await?;
+        // Keep cancellation evidence from before the firing-qualified cut readable.
+        let cancelled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_t94_native_receipts WHERE world_id=$1::uuid AND kind='RAID' AND occurrence_id=$2::uuid AND source_cut IN ($3,$4) AND recovery_generation=(SELECT recovery_generation FROM game_t94_control WHERE singleton))")
+            .bind(&world).bind(&occurrence).bind(format!("{occurrence}/{step}/cancelled")).bind(format!("{step}/cancelled")).fetch_one(&mut **tx).await?;
         if cancelled {
             return Ok(Disposition::Replayed);
         }
@@ -116,11 +120,11 @@ async fn capture_raid_inner(
                 "RAID"
             }
             .into(),
-            occurrence: uuid_text(&id.firing_id)?,
+            occurrence,
             key,
             channel: channel.clone(),
             phase: native_phase.into(),
-            cut: format!("{channel}/{}/{}/{phase}", id.generation.get(), id.ordinal),
+            cut,
             generation: 0,
             proof: wire::digest(&proof),
             content_sha256: content,

@@ -544,8 +544,17 @@ async fn drive(
                 .carrier
                 .retire_soulpit(kernel.continuity, binding.handoff_id)?)
         })?;
-        owner.return_participants(phase).await?;
-        return Ok(None);
+        return match owner.return_participants(phase).await {
+            Ok(()) => Ok(None),
+            Err(SoulpitRuntimeError::At("return_due_activity", error))
+                if matches!(*error, SoulpitRuntimeError::AdapterUnavailable) =>
+            {
+                // A full destination is a deadline for this room. A successful
+                // pass result lets the owner advance its cursor to other rooms.
+                Ok(Some(now_micros.saturating_add(1_000_000)))
+            }
+            Err(error) => Err(error),
+        };
     }
     // Oppressor's own two-second cadence is in its actual actor tag. The source AI selects
     // its target; the shared map supplies current wall, life and combat legality.

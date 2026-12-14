@@ -50,6 +50,124 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class ReadyActivationTests(unittest.TestCase):
+    local_query = """
+import os
+import sqlite3
+import sys
+
+bindings = dict(arg.split('=', 1) for arg in sys.argv[1:] if '=' in arg)
+query = sys.stdin.read()
+db = sqlite3.connect(':memory:')
+db.executescript(os.environ['FIXTURE_SETUP'])
+for key, value in bindings.items():
+    query = query.replace(f":'{key}'::uuid", f":{key}")
+print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
+"""
+
+    def check_ready(self, extra_log='', setup=None, first_read=''):
+        start = '  local ready_deadline=$((SECONDS + 60))'
+        end = '  if [[ -n "$w19a" ]]; then'
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'node.log'
+            log.write_text(extra_log + 'event=readiness ready=true ownership_generation=1\n')
+            return bash(
+                function('fail') + '\n' + function('assert_ready_activation') + '\n' + '''
+                set -Eeuo pipefail
+                await_log() { grep -Eq "$1" "$node_log"; }
+                psql_admin() {
+                    [[ $1 == oteryn_node_boot ]] || return 1
+                    shift
+                    if [[ -n "$FIRST_READ" && ! -e "$node_log.attempt" ]]; then
+                        touch "$node_log.attempt"
+                        cat >/dev/null
+                        case "$FIRST_READ" in
+                            missing) echo f; return 0 ;;
+                            error) return 2 ;;
+                        esac
+                    fi
+                    if [[ -z "$FIXTURE_SETUP" ]]; then
+                        cat >/dev/null
+                        printf 't\n'
+                    elif [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
+                        # The workflow self-tests run before PostgreSQL starts.
+                        # Exercise the same predicate and psql bindings on SQLite.
+                        python3 -c "$LOCAL_QUERY" "$@"
+                    else
+                        { printf '%s\n' "$FIXTURE_SETUP"; cat; } |
+                            psql -XAtq -v ON_ERROR_STOP=1 "$OTERYN_TEST_POSTGRES_ADMIN_URL" "$@"
+                    fi
+                }
+                ready_stage() {
+                ''' + section(start, end).replace('SECONDS + 60', 'SECONDS + 2') + '}\nready_stage',
+                {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                 'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
+                 'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
+            )
+
+    def test_ready_retries_a_transient_activation_query_or_late_row(self):
+        for response in ('missing', 'error'):
+            with self.subTest(response=response):
+                recovered = self.check_ready(first_read=response)
+                self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+
+    def test_stalled_readback_only_gets_remaining_readiness_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'node.log'
+            log.write_text('event=readiness ready=true\n')
+            docker = root / 'docker'
+            docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
+            docker.chmod(0o755)
+            script = '\n'.join(function(name) for name in (
+                'fail', 'psql_admin', 'assert_ready_activation',
+            ))
+            stage = section('  local ready_deadline=$((SECONDS + 60))', '  if [[ -n "$w19a" ]]; then')
+            started = time.monotonic()
+            result = bash(script + """
+                set -Eeuo pipefail
+                PG_CONTAINER=game-pg
+                WORLD_ID=world
+                CHANNEL_ID=channel
+                await_log() { SECONDS=$((ready_deadline - 1)); }
+                ready_stage() {
+                """ + stage + '}\nready_stage', {
+                    'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
+                })
+            elapsed = time.monotonic() - started
+            self.assertTrue((root / 'node.log.attempt').exists(), result.stderr)
+            self.assertLess(elapsed, 3, 'readback outlived the remaining second')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn('content activation readback failed', result.stdout)
+
+    def test_ready_refuses_terminal_content_activation_log(self):
+        denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('content activation refused', denied.stdout)
+
+    def test_ready_accepts_optional_template_diagnostic_with_issuance(self):
+        accepted = self.check_ready(
+            'event=activity_template state=unavailable reason=SourceHookUnavailable\n',
+        )
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_ready_requires_activation_for_exact_world_and_channel(self):
+        setup = '''
+            CREATE TEMP TABLE game_content_activations (world_id uuid, channel_id uuid);
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0003'),
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0003', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        '''
+        denied = self.check_ready(setup=setup)
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('no content activation for the ready World and Channel', denied.stdout)
+        accepted = self.check_ready(setup=setup + '''
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        ''')
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+
 class ClassARowWiringTests(unittest.TestCase):
     phases = Path(os.environ.get(
         'NODE_BOOT_ROW_SOURCE',
