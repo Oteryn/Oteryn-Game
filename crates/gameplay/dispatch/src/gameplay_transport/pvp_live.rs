@@ -5,13 +5,16 @@ use super::{
     actor_spell::{
         ChannelSpellStates, PlayerBatchPreflight, check_owner_batch, install_owner_batch,
     },
+    attack::HitModifiers,
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment::{self, EquipmentAuthority, EquipmentSnapshot};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, StagedSpellBatch};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, MovementLocalPosition, StagedSpellBatch,
+};
 use crate::spell::combat_batch::OwnerCombatBatch;
 use crate::world_runtime::LocalObjectRuntime;
 use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget, WorldPvpType, check_pvp_legality};
@@ -200,6 +203,8 @@ pub struct PendingPvpHit {
     player: PlayerBatchPreflight,
     target_character: [u8; 16],
     expired_equipment_of: Option<GameSessionId>,
+    modifiers: HitModifiers,
+    impact_position: Option<MovementLocalPosition>,
     ordinal: u16,
     binding: [u8; 32],
 }
@@ -393,6 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::foundation::ConditionDefinition,
             oteryn_simulation_determinism::DecisionOccurrenceId,
         )>,
+        modifiers: HitModifiers,
     ) -> Result<bool, DurabilityError> {
         let Some(effect) = batch.effects.first() else {
             return Ok(false);
@@ -467,6 +473,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             player,
             target_character,
             expired_equipment_of: None,
+            modifiers,
+            impact_position: runtime
+                .read_actor_position(target)
+                .ok()
+                .map(|at| at.position()),
             ordinal,
             binding,
         };
@@ -730,6 +741,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let applied =
             install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied;
+        if applied
+            && let Some(effect) = hit.batch.effects.first()
+            && matches!(effect.change, crate::spell::combat_batch::OwnerCombatChange::Damage { magnitude, .. } if magnitude > 0)
+        {
+            self.publish_hit_modifiers(
+                runtime,
+                states,
+                (hit.batch.caster, hit.batch.command.game_session_id()),
+                (effect.target, hit.impact_position),
+                &hit.batch.occurrence.id,
+                hit.modifiers,
+            );
+        }
         if applied && let Some(session) = hit.expired_equipment_of {
             self.states.tutorial_sessions.inventory_changed(session);
         }
