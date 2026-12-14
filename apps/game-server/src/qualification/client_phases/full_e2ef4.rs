@@ -199,15 +199,7 @@ pub(super) async fn run(
         return;
     };
     // Restore the entry position expected by the pre-existing world phases.
-    let restore: TestResult = async {
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("E2EF4 return route unavailable")?;
-        walk(client, world, &path).await
-    }
-    .await;
-    if let Err(error) = restore {
+    if let Err(error) = town(client, world).await {
         evidence(&format!("E2EF4_GAP return {error}"));
     }
 }
@@ -287,13 +279,22 @@ async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResul
     walk(client, world, &path).await
 }
 
-/// Walks back to the entry tile before S01 approaches its peer from there.
+/// Returns to the entry tile shared by the town journeys.
 async fn town(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("E2EF4 town route unavailable")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = town_return_route(world, from)
+        .ok_or_else(|| format!("E2EF4 town route unavailable from {from:?}"))?;
+    walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    if arrived != TOWN {
+        return Err(format!("E2EF4 town return reached {arrived:?} from {from:?}").into());
+    }
+    Ok(())
+}
+
+fn town_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+    // A rat hunt can leave the character below the town's STEP routes.
+    rat_followup_route(world, from, |at| at == TOWN)
 }
 
 /// Sam's authored wander radius: `oteryn:behavior.npc.sam` movement.wander.radius_tiles in
@@ -1861,6 +1862,30 @@ async fn wait_heard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn economy_journey_can_leave_the_rat_sewer_through_the_authored_exit() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+                let sewer = TilePos {
+                    x: 32369,
+                    y: 32212,
+                    floor: -8,
+                };
+                assert!(route(&world, sewer, |at| at == TOWN).is_none());
+                let actions = town_return_route(&world, sewer).ok_or("no sewer return route")?;
+                assert!(actions.iter().any(|action| matches!(
+                    action,
+                    TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor
+                )));
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "economy sewer return check panicked")??;
+        Ok(())
+    }
 
     #[test]
     fn speech_requires_fresh_login_evidence() {
