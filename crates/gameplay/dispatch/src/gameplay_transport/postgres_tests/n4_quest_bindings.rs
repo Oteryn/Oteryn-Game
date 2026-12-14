@@ -333,7 +333,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let before = owner.observe_quest_log(deps.actor, session, None).await;
     let mut continuity = admitted.continuity.quest_log;
     let (mut journal, _) =
-        QuestLogState::snapshot(&mut continuity, before.clone(), false).map_err(debug)?;
+        QuestLogState::snapshot(&mut continuity, before.clone(), false, false).map_err(debug)?;
     let listed = journal
         .query(&mut continuity, &QuestLogQuery::List, before)
         .ok_or("journal list")?
@@ -710,7 +710,7 @@ async fn relocate(
     admitted: AdmittedSession,
     destination: Position,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
@@ -903,7 +903,7 @@ async fn wrath_display_replay(
         };
         // Commit only the first phase of a pre-upgrade MOVE, then retry via the current owner.
         let committed = {
-            let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let mut frozen = h
                 .root
                 .freeze_map_item_mint(owner.character, owner.holder, fence, mint)

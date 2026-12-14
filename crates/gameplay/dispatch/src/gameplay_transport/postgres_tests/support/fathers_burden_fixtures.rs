@@ -164,7 +164,7 @@ async fn claim_material(
     command: u64,
 ) -> TestResult {
     let (creature, body, material) = source;
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use crate::gameplay_transport::connection::UseCommand;
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -198,7 +198,7 @@ async fn claim_material(
         (2, UseDisposition::NothingToUse),
     ] {
         let outcome = owner
-            .use_quest_corpse(
+            .use_quest_corpse_reward(
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,

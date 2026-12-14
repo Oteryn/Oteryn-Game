@@ -112,6 +112,7 @@ async fn exercise(h: &Harness) -> TestResult {
         chance: 90,
         group: 6,
         gift: Some(RewardClaimMintRequest {
+            cooldown_hours: None,
             command,
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),

@@ -54,9 +54,12 @@ impl TimedEncounter {
             scope: runtime.encounter_owner_scope(),
             participant: Some(participant),
             reset_at: due,
+            offering_count: None,
+            despawn_at: None,
             spawned,
             latch: None,
             merchant_loot: None,
+            ritual_waves: VecDeque::new(),
         }
     }
 
