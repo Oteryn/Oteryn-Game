@@ -35,7 +35,14 @@ async fn world_period(owner: &ComposedFreshAdmission<'_, '_, '_>, minute: u64) -
         stop: stop.clone(),
     };
     assert_eq!(
-        crate::gameplay_transport::world_respawns::drive(&owner.runtime, &wake, &stop, owner.bundle_map()).await,
+        crate::gameplay_transport::world_respawns::drive(
+            &owner.runtime,
+            &wake,
+            &stop,
+            |_, _| Ok(()),
+            owner.bundle_map(),
+        )
+        .await,
         crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown
     );
     Ok(())

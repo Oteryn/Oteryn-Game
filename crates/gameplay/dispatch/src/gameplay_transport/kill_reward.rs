@@ -737,12 +737,11 @@ impl KillSettlementQueue {
         }
         let creature = begin.definition_key().to_owned();
         let exclusion = runtime.world_loot_exclusion(&creature);
-        let row = native.reward_table().row(&creature).ok().map(|mut row| {
+        let rewards = native.reward_table();
+        let row = rewards.row(&creature).ok().map(|mut row| {
             exclude_world_loot(&mut row, exclusion);
             row
         });
-        let rewards = native.reward_table();
-        let row = rewards.row(&creature).ok();
         let progression = row
             .clone()
             .or_else(|| rewards.corpse_free_progression(&creature));

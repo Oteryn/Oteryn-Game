@@ -290,20 +290,29 @@ def bind_marapur_foam_stalker(creatures):
     ordinary, venerable = (profiles[key] for key in keys)
     shared = ordinary["profile"]["data"]["profile"]["details"]["corpse_item"]
     source_profile = venerable["profile"]
-    (attack_profile,) = (
-        profile
-        for profile in venerable["attack_definitions"]["profiles"]
-        if profile["target"] == source_profile["target"]
+    # A freshly admitted row has no attack closure yet; bind_attack_definitions
+    # later copies this same root profile into it, so the corpse carries over.
+    closure = venerable.get("attack_definitions")
+    attack_profiles = (
+        []
+        if closure is None
+        else [
+            profile
+            for profile in closure["profiles"]
+            if profile["target"] == source_profile["target"]
+        ]
     )
+    if closure is not None and len(attack_profiles) != 1:
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
     # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
     # source bind the retained corpse. Global names the quest variant's spume
     # but does not publish a distinct body for it.
-    details = [profile["data"]["profile"]["details"] for profile in (source_profile, attack_profile)]
+    details = [profile["data"]["profile"]["details"] for profile in (source_profile, *attack_profiles)]
     if item_id(shared) != 39344 or any(body.get("corpse_item") not in (None, shared) for body in details):
         raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
     for body in details:
         body["corpse_item"] = shared.copy()
-    if source_profile != attack_profile:
+    if any(source_profile != attack_profile for attack_profile in attack_profiles):
         raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
 
 

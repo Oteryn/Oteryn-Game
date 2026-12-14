@@ -521,7 +521,7 @@ pub(super) async fn change_active(
         // seasonal NPCs. The active day stays locked through the transaction.
         return Ok(active_server_save_day(tx, world)
             .await?
-            .is_some_and(|(_, (month, day))| TIBIA_ANNIVERSARY_WINDOW.contains(month, day)));
+            .is_some_and(|(_, _, (month, day))| TIBIA_ANNIVERSARY_WINDOW.contains(month, day)));
     }
     let row: Option<(String,bool)> = sqlx::query_as("SELECT s.reset_epoch::text,s.active FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.change_key=$2 FOR SHARE OF s")
         .bind(world.as_bytes().as_slice()).bind(key).fetch_optional(&mut **tx).await?;

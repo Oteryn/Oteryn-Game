@@ -12,8 +12,9 @@ async fn drive(
     runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
+    map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
-    super::drive(runtime, wake, shutdown, |_, _| Ok(())).await
+    super::drive(runtime, wake, shutdown, |_, _| Ok(()), map).await
 }
 
 struct Wake {

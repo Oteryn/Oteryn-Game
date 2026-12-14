@@ -171,7 +171,7 @@ impl ContributionRule {
 }
 
 #[cfg(test)]
-mod contribution_tests {
+mod swamp_fever_contribution_tests {
     use super::*;
 
     #[test]
