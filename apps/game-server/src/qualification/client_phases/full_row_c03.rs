@@ -20,6 +20,9 @@
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
+use oteryn_protocol_oteryn::analyser::{
+    AnalyserDamageSource, AnalyserFact, AnalyserImpact, CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
+};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
 use oteryn_protocol_oteryn::item_view as items;
@@ -431,8 +434,34 @@ async fn visible_monster(
 type Seen = (u32, EntityRef, Option<EntityRef>, u64);
 
 #[derive(Default)]
+struct BaselineHits {
+    outgoing: Vec<u64>,
+    taken: usize,
+}
+
+impl BaselineHits {
+    fn collect(&mut self, event: &SessionEvent, target: EntityRef) {
+        let SessionEvent::AnalyserAttributedFacts(delta) = event else { return };
+        for entry in &delta.value {
+            match &entry.fact {
+                AnalyserFact::Impact(AnalyserImpact::Damage { value, .. }) => {
+                    self.outgoing.push(u64::from(value.get()));
+                }
+                AnalyserFact::DamageInput { source: AnalyserDamageSource::Creature(_), .. }
+                    if entry.attacker == Some(target) =>
+                {
+                    self.taken += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+#[derive(Default)]
 struct Fight {
     seen: Vec<Seen>,
+    baseline: BaselineHits,
     health_up: u64,
     mana_up: u64,
     seconds: f64,
@@ -473,7 +502,19 @@ async fn idle_rate(client: &mut DevClientSession, seconds: u64) -> TestResult<(f
     Ok((hp as f64 / seconds as f64, mp as f64 / seconds as f64))
 }
 
-async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, hits_wanted: usize) -> TestResult<Fight> {
+#[derive(Clone, Copy)]
+enum FightEvidence {
+    Baseline,
+    Presentation,
+}
+
+async fn fight(
+    client: &mut DevClientSession,
+    target: EntityRef,
+    seconds: u64,
+    hits_wanted: usize,
+    evidence_source: FightEvidence,
+) -> TestResult<Fight> {
     let me = own(client)?;
     client.take_events();
     let reply = client.session_mut().attack_target(Some(&target)).await?;
@@ -483,15 +524,23 @@ async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, h
     let mut log = Fight { flank: monsters_near(client, 1).into_iter().find(|m| *m != target), ..Fight::default() };
     let began = tokio::time::Instant::now();
     let mut last = *client.actor_vitals().ok_or("vitals-absent")?;
-    while began.elapsed() < Duration::from_secs(seconds) && log.own_hits(me).len() < hits_wanted {
+    let mut hits = 0;
+    while began.elapsed() < Duration::from_secs(seconds) && hits < hits_wanted {
         client.service_liveness(Duration::from_millis(50)).await?;
         let now = *client.actor_vitals().ok_or("vitals-absent")?;
         log.health_up += u64::from(now.health.saturating_sub(last.health));
         log.mana_up += u64::from(now.mana.saturating_sub(last.mana));
         last = now;
         for event in client.take_events() {
-            collect(&event, &mut log.seen);
+            match evidence_source {
+                FightEvidence::Baseline => log.baseline.collect(&event, target),
+                FightEvidence::Presentation => collect(&event, &mut log.seen),
+            }
         }
+        hits = match evidence_source {
+            FightEvidence::Baseline => log.baseline.outgoing.len(),
+            FightEvidence::Presentation => log.own_hits(me).len(),
+        };
         if log.flank.is_none() {
             log.flank = monsters_near(client, 1).into_iter().find(|m| *m != target);
         }
@@ -605,18 +654,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // Clean baseline: the same fight with every strippable source out of the equipment.
     let (stripped, clean) = if with.offence_sources() > 0 { strip(&mut client).await? } else { (Vec::new(), true) };
     let (idle_hp, idle_mp) = idle_rate(&mut client, 8).await?;
+    if !client.selected_capabilities().contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1) {
+        return Err("C03 baseline requires negotiated Analyser hit attribution".into());
+    }
     let creatures = CombatCreatures::authored()?;
     let mut base_hits = Vec::new();
     let mut base_taken = 0;
     for _ in 0..3 {
         let target = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
-        let base = fight(&mut client, target, FIGHT_SECONDS, 12).await?;
-        base_hits.extend(base.own_hits(me));
-        base_taken += base
-            .seen
-            .iter()
-            .filter(|seen| seen.1 == me && seen.2 == Some(target))
-            .count();
+        let base = fight(&mut client, target, FIGHT_SECONDS, 12, FightEvidence::Baseline).await?;
+        base_hits.extend(base.baseline.outgoing);
+        base_taken += base.baseline.taken;
         if base_hits.len() >= 6 && base_taken > 0 {
             break;
         }
@@ -636,7 +684,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let base_max = base_hits.iter().copied().max().unwrap_or(0);
 
     let engaged = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
-    let hunt = fight(&mut client, engaged, FIGHT_SECONDS * 2, 40).await?;
+    let hunt = fight(&mut client, engaged, FIGHT_SECONDS * 2, 40, FightEvidence::Presentation).await?;
     let hits = hunt.own_hits(me);
 
     // critical: a hit marked critical by the server while the projection is positive.
@@ -795,6 +843,44 @@ mod tests {
         row.fail("leech", "no vitals increase");
         row.pass("leech", "late");
         assert!(row.passed.is_empty() && row.failures.len() == 1);
+    }
+
+    #[test]
+    fn baseline_counts_outgoing_damage_and_hits_from_the_exact_creature() {
+        use oteryn_dev_client::AppliedDelta;
+        use oteryn_protocol_oteryn::{analyser::AttributedFact, damage_element::DamageElement};
+        use std::num::NonZeroU32;
+
+        let target = EntityRef { identity: [1; 16], generation: 1 };
+        let another_generation = EntityRef { generation: 2, ..target };
+        let damage = AnalyserFact::Impact(AnalyserImpact::Damage {
+            value: NonZeroU32::MIN,
+            element: DamageElement::Physical,
+        });
+        let incoming = |attacker| AttributedFact {
+            fact: AnalyserFact::DamageInput {
+                value: NonZeroU32::MIN,
+                element: DamageElement::Physical,
+                source: AnalyserDamageSource::Creature(None),
+            },
+            attacker,
+        };
+        let event = SessionEvent::AnalyserAttributedFacts(AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: vec![
+                AttributedFact { fact: damage, attacker: None },
+                incoming(Some(target)),
+                incoming(Some(another_generation)),
+                incoming(None),
+            ],
+        });
+
+        let mut baseline = BaselineHits::default();
+        baseline.collect(&event, target);
+        assert_eq!(baseline.outgoing, [1]);
+        assert_eq!(baseline.taken, 1);
     }
 
     #[test]
