@@ -437,11 +437,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let tree_reset = oteryn_gameplay_quests::quest::dreamer_death_ring::shared_reset(callback);
-        let close = tree_reset
-            || callback.trigger == Trigger::StepOut
-            || callback
-                .lever
-                .is_some_and(|pair| after.appearance_id == pair[1]);
+        let close = match super::scene::closes_scene(map, callback, after.appearance_id) {
+            Ok(close) => tree_reset || callback.trigger == Trigger::StepOut || close,
+            Err(disposition) => return disposition,
+        };
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {

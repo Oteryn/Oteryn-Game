@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct NativeDecision {
     epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
     nightmare_isles: String,
@@ -14,12 +16,15 @@ pub struct NativeDecision {
     oriental_trader: Option<u8>,
     grimvale_full_moon: bool,
     flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seasonal_hatch_date: Option<(u8, u8)>,
 }
 
 impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
@@ -32,6 +37,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            seasonal_hatch_date: day.seasonal_hatch_date,
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
@@ -63,6 +69,7 @@ impl NativeDecision {
         };
         Ok(DailyWorldChanges {
             reset_epoch: self.epoch,
+            nomads: self.nomads,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
             nightmare_isles,
@@ -71,6 +78,7 @@ impl NativeDecision {
             oriental_trader,
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
+            seasonal_hatch_date: self.seasonal_hatch_date,
             stampede: false,
             fire_from_the_earth: false,
             world_counters: false,

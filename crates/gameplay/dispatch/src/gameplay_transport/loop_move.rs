@@ -17,6 +17,7 @@
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod ground_add;
 mod ground_teleport;
 mod house_container;
 #[cfg(test)]
@@ -1893,7 +1894,24 @@ async fn move_loop_item_attempt(
         None
     };
     let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
-    let elemental_result = if equipped_slot.is_none() && teleport_hops.is_none() {
+    let ground_add = if teleport_hops.is_none()
+        && let LoopTarget::Ground(to) = request.target
+    {
+        ground_add::commit(
+            admission,
+            &permit,
+            fence,
+            command_ref,
+            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &loop_request,
+            to,
+        )
+        .await
+    } else {
+        None
+    };
+    let arrival_result =
+        if equipped_slot.is_none() && teleport_hops.is_none() && ground_add.is_none() {
         admission
             .commit_elemental_arrival(
                 &mut permit,
@@ -1905,11 +1923,11 @@ async fn move_loop_item_attempt(
             )
             .await
     } else {
-        None
+        ground_add
     };
-    let ordinary_move = elemental_result.is_none();
+    let ordinary_move = arrival_result.is_none();
     let mut ring_opened = false;
-    let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
+    let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
             admission
                 .root
@@ -1927,7 +1945,7 @@ async fn move_loop_item_attempt(
         }
         _ => Ok(None),
     };
-    let seed_result = match elemental_result {
+    let seed_result = match arrival_result {
         Some(result) => result.map(Some),
         None => match ring_result {
             Ok(Some(Ok((receipt, opened)))) => {

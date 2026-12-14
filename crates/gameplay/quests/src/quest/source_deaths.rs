@@ -32,6 +32,8 @@ pub struct Comparison {
     kind: String,
     #[serde(default)]
     value: i64,
+    #[serde(default)]
+    maximum: i64,
 }
 impl Comparison {
     fn comparison(&self) -> Result<QuestComparison, String> {
@@ -41,6 +43,9 @@ impl Comparison {
             "ne" => Ok(QuestComparison::Ne(self.value)),
             "lt" => Ok(QuestComparison::Lt(self.value)),
             "ge" => Ok(QuestComparison::Ge(self.value)),
+            "between" if self.value <= self.maximum => {
+                Ok(QuestComparison::Between(self.value, self.maximum))
+            }
             _ => Err("unknown source death comparison".into()),
         }
     }
@@ -51,6 +56,7 @@ impl Comparison {
             "ne" => value != self.value,
             "lt" => value < self.value,
             "ge" => value >= self.value,
+            "between" => (self.value..=self.maximum).contains(&value),
             _ => false,
         }
     }
@@ -73,6 +79,10 @@ pub struct Rule {
     define_transition: bool,
     #[serde(default)]
     completes: bool,
+    #[serde(default)]
+    pub encounter_only: bool,
+    #[serde(default)]
+    pub achievement: Option<String>,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
@@ -200,7 +210,11 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.
 const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len() + 7;
@@ -248,6 +262,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -258,6 +273,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 top_damage_party: false,
                 define_transition: true,
                 completes: false,
+                encounter_only: false,
+                achievement: None,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -285,6 +302,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 from: Comparison {
                     kind: "lt".into(),
                     value: 1,
+                    maximum: 0,
                 },
                 set: Some(1),
                 add: None,
@@ -295,6 +313,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_party: false,
             define_transition: false,
             completes: false,
+            encounter_only: false,
+            achievement: None,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -319,6 +339,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "eq".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -330,6 +351,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 5,
+                        maximum: 0,
                     },
                     set: None,
                     add: Some(1),
@@ -341,6 +363,8 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             top_damage_party: true,
             define_transition: true,
             completes: false,
+            encounter_only: false,
+            achievement: None,
             epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -385,6 +409,7 @@ fn dark_trails_deaths() -> Document {
                 from: Comparison {
                     kind: "lt".into(),
                     value: 1,
+                    maximum: 0,
                 },
                 set: Some(1),
                 add: None,
@@ -395,6 +420,8 @@ fn dark_trails_deaths() -> Document {
             top_damage_party: party,
             define_transition: true,
             completes: false,
+            encounter_only: false,
+            achievement: None,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -433,6 +460,7 @@ fn feaster_of_souls_deaths() -> Document {
                     from: Comparison {
                         kind: "any".into(),
                         value: 0,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -443,6 +471,8 @@ fn feaster_of_souls_deaths() -> Document {
                 top_damage_party: false,
                 define_transition: true,
                 completes: false,
+                encounter_only: false,
+                achievement: None,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -483,6 +513,7 @@ fn kilmaresh_demon_deaths() -> Document {
                     from: Comparison {
                         kind: "eq".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(2),
                     add: None,
@@ -493,6 +524,8 @@ fn kilmaresh_demon_deaths() -> Document {
                 top_damage_party: false,
                 define_transition: false,
                 completes: false,
+                encounter_only: false,
+                achievement: None,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -508,6 +541,7 @@ fn liquid_black_deaths() -> Document {
     let any = || Comparison {
         kind: "any".into(),
         value: 0,
+        maximum: 0,
     };
     let (tracks, rules) = [("jaul", 2), ("obujos", 4), ("tanjis", 3)]
         .into_iter()
@@ -547,6 +581,8 @@ fn liquid_black_deaths() -> Document {
                     top_damage_party: false,
                     define_transition: true,
                     completes: false,
+                    encounter_only: false,
+                    achievement: None,
                     // Another boss can raise the shared stage while this death is queued.
                     epoch_tracks: Some(vec![flag]),
                     _sources: IgnoredAny,
@@ -605,6 +641,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set: Some(set),
         add: None,
@@ -620,6 +657,8 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_party: false,
         define_transition: true,
         completes: false,
+        encounter_only: false,
+        achievement: None,
         epoch_tracks: None,
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,
@@ -658,6 +697,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set,
         add,
@@ -673,6 +713,8 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_party: false,
         define_transition: true,
         completes: false,
+        encounter_only: false,
+        achievement: None,
         epoch_tracks: Some(vec![DOOR.into()]),
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,
@@ -828,7 +870,11 @@ pub fn rule(key: &str) -> Option<&'static Rule> {
     rules().ok()?.iter().find(|rule| rule.transition == key)
 }
 pub fn tracks_creature(creature: &str) -> bool {
-    rules().is_ok_and(|rules| rules.iter().any(|rule| rule.matches_creature(creature)))
+    rules().is_ok_and(|rules| {
+        rules
+            .iter()
+            .any(|rule| !rule.encounter_only && rule.matches_creature(creature))
+    })
 }
 
 #[cfg(test)]
@@ -860,7 +906,9 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         |rules| {
             rules
                 .iter()
-                .filter(|r| r.creature != ARBAZILOTH_ENRAGED && r.active(tracks))
+                .filter(|r| {
+                    !r.encounter_only && r.creature != ARBAZILOTH_ENRAGED && r.active(tracks)
+                })
                 .map(|r| r.transition.as_str())
                 .collect()
         },

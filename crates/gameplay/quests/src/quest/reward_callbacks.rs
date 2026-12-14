@@ -666,10 +666,14 @@ impl RewardCallback {
         self.recovery_item().is_some()
             || temporal_payment::guarded(self)
             || (self.per_occurrence_mint
-                && self.state_ops.iter().any(|operation| {
+                && (self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
                         && matches!(operation.effect, StateMutation::SetNow)
-                }))
+                }) || oteryn_gameplay_world_change::owner::timed_hatch::reward(&self.key, &self.quest)
+                    .is_some_and(|event| self.npc == event.hatch.npc
+                        && self.give.as_ref().is_some_and(|give| give.item == event.hatch.reward_item
+                            && give.count == 1 && give.contents.is_empty()
+                            && give.additional.is_empty() && give.backpack_outputs.is_empty()))))
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())
                 && (self.give.is_some() || self.experience.is_some()))
@@ -804,6 +808,7 @@ const DOCUMENTS: &[&str] = &[
     // Append Explorer Society so its corpse targets follow the retained live creature callbacks.
     include_str!("../../../../../content/quests/npc-callbacks/explorer-society.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/too-hot-finale.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
     include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
@@ -1158,6 +1163,14 @@ pub fn accepts_parcel(site: &str, tracks: &BTreeMap<String, i64>) -> bool {
     ) && tracks.get(site).copied().unwrap_or(0) == 0
 }
 
+pub use colours_peer::ColoursFaction;
+
+/// The event vote belongs to a successful native pairing callback.
+pub fn colours_competition_entrant(key: &str) -> Option<ColoursFaction> {
+    colours_peer::entrant(key)
+}
+
+/// Authored reward callbacks and their retained source owners.
 pub fn load() -> Result<Vec<RewardCallback>, String> {
     Ok(embedded_callbacks()?.to_vec())
 }
@@ -2291,6 +2304,7 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
     let document = load_document()?;
     // Keep published quest snapshots readable after the dialogue and selector changes.
     for (quest, hash) in [
+        (colours_peer::QUEST, colours_peer::OPENING_PIN),
         (
             "oteryn:quest.citizen_outfits_quest_on_rook",
             ROOK_CITIZEN_BEFORE_NORMA_RESTART,

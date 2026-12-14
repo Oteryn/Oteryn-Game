@@ -3,6 +3,7 @@
 pub mod benevola;
 mod fire_earth;
 pub(crate) mod fire_feathered;
+pub mod ordered_use;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
 
@@ -439,7 +440,7 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         epoch: u64,
         context: &mut C,
-        project: fn(&mut C, &DailyWorldChanges) -> Result<(), DurabilityError>,
+        project: fn(&mut C, &DailyWorldChanges, ordered_use::Projection) -> Result<(), DurabilityError>,
     ) -> Result<bool, DurabilityError> {
         let recovery = authority
             .record_for(self)
@@ -477,7 +478,11 @@ impl DurabilityRoot {
                     let Some(day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
-                    project(context, &day)?;
+                    let ordered_use = ordered_use::Projection {
+                        state: ordered_use::projection(&mut tx, scope, epoch).await?,
+                        now_ms: now,
+                    };
+                    project(context, &day, ordered_use)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)
                 })

@@ -1010,6 +1010,11 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        if matches!(request.cause, QuestCause::GroundAdd(_))
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX)
+        {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         let source_key = request
             .transition_key
             .starts_with(oteryn_gameplay_quests::quest::soul_war::source_items::TRANSITION_PREFIX)
@@ -1053,6 +1058,10 @@ impl DurabilityRoot {
                     if matches!(input.as_ref(), super::soul_war_source::SoulWarSourceAction::Step(_))
             ) && !soul_step
             || matches!(request.cause, QuestCause::SourceStep(_)) != soul_step
+            || matches!(request.cause, QuestCause::MonsterStep(_))
+            || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
+                .map_err(|_| CharacterProgressionError::InvalidInput)?
+                .iter().any(|rule| rule.transition == request.transition_key)
             || matches!(request.cause, QuestCause::SourceThink(_)) && !area_input
             || source_action.is_some()
                 && ((context.is_some() && !soul_step)
@@ -2250,7 +2259,7 @@ impl DurabilityRoot {
                         }
                     }
                     if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
+                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, now, (&recovery, &node)).await?
                     { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     let mut hoard_reward = None;
                     if native_claim {
@@ -2263,7 +2272,7 @@ impl DurabilityRoot {
                     if let (Some(callback), Some(admission), Some(tuple)) = (&reward_callback, *reward_admission, reward_tuple)
                         && let Err(mut reason) = super::super::reward_claim_mint::quest::apply(
                             &mut tx, tuple, (&reward_root, &recovery), &node, fence, &request,
-                            callback, admission, reward_achievement.as_ref(), &catalogue, stored_state.is_none(),
+                            callback, admission, reward_achievement.as_ref(), &catalogue, now, stored_state.is_none(),
                         ).await?
                     {
                         // Gnomally reports a missing payment before a destination problem.
@@ -2417,6 +2426,17 @@ impl DurabilityRoot {
                         if !matches!(credited,super::super::world_event::changes::counters::CreditOutcome::Applied{..}) {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
+                    }
+                    if let Some(super::native_events::NativeQuestEvent::Death(death)) = &native
+                        && let Some(achievement) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.achievement.as_deref())
+                    {
+                        let QuestCause::CreatureDeath(occurrence) = request.cause else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        super::super::account_achievement::grant_missing(
+                            &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", occurrence.as_bytes(),
+                        ).await?;
                     }
                     if let Some(world) = &callback && !world.achievements.is_empty()
                         && world.effects.achievement_at.as_ref().is_none_or(|guard| changes.iter().any(|change|

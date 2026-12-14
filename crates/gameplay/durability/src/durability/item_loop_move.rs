@@ -37,6 +37,8 @@ pub use elemental_summons::{
 
 pub(super) mod first_move_decay;
 mod floor_assembly;
+mod ground_add;
+pub use ground_add::{GroundAddReceipt, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 

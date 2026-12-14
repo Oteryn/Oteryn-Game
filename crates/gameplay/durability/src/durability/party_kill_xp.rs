@@ -317,6 +317,14 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    use super::world_event::competition::{colours_winner, colours_xp_percent};
+    let colours = if input.died_at_unix_ms == 0 {
+        None
+    } else {
+        let at_ms = i64::try_from(input.died_at_unix_ms)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        colours_winner(tx, scope.runtime_scope().world_id(), at_ms).await?
+    };
     let (event_xp_rate, neutral_shares) = event.unwrap_or((NEUTRAL_RATE, &[]));
     let mut awards = Vec::with_capacity(input.members.len());
     for (index, member) in input.members.into_iter().enumerate() {
@@ -397,7 +405,15 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         use oteryn_gameplay_characters::hunting_experience::{
             hunting_experience, hunting_experience_for_shares,
         };
-        let world_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let colours_percent = colours_xp_percent(colours, member.shared, &input.creature);
+        let colours_bonus = neutral
+            .checked_mul(colours_percent)
+            .ok_or(CharacterProgressionError::InvalidInput)?
+            / 100;
+        let cake_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let world_bonus = cake_bonus
+            .checked_add(colours_bonus)
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         let amount = if event_xp_rate == NEUTRAL_RATE {
             hunting_experience(
                 raw.checked_add(world_bonus)
@@ -436,7 +452,7 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    (cake_applied, event_xp_rate, neutral),
+                    (cake_applied, event_xp_rate, neutral, colours_percent),
                 )),
             )
             .await??;
@@ -469,7 +485,7 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share): (bool, u32, i64),
+    (cake_applied, event_xp_rate, event_neutral_share, colours_percent): (bool, u32, i64, i64),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -494,6 +510,10 @@ fn hunting_binding(
         binding.extend_from_slice(b"scheduled-xp-rate");
         binding.extend_from_slice(&event_xp_rate.to_be_bytes());
         binding.extend_from_slice(&event_neutral_share.to_be_bytes());
+    }
+    if colours_percent != 0 {
+        binding.extend_from_slice(b"colours-world-bonus");
+        binding.extend_from_slice(&colours_percent.to_be_bytes());
     }
     Sha256::digest(binding).into()
 }

@@ -425,7 +425,10 @@ pub(super) fn hireling_refusal(
 #[derive(Clone)]
 pub(super) enum Effect {
     Food(u16),
-    Potion(Vec<ReferencePotionRestore>),
+    Potion {
+        restores: Vec<ReferencePotionRestore>,
+        percent: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -747,7 +750,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 command.command_id,
-                &Effect::Potion(vec![restore]),
+                &Effect::Potion {
+                    restores: vec![restore],
+                    percent: 100,
+                },
                 self.owner_ms(),
             );
         }
@@ -1256,7 +1262,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return self.drink(permit, actor, &command, fence, change).await;
         }
-        let (kind, effect, flask) = match record.map(|record| &record.semantics.consumption) {
+        let (kind, mut effect, flask) = match record.map(|record| &record.semantics.consumption) {
             _ if promotion_scroll::points(
                 &item.definition.family,
                 &item.definition.production_key,
@@ -1280,7 +1286,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
                     let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
-                    let effect = Some(Effect::Potion(potion.restores.clone()));
+                    let effect = Some(Effect::Potion {
+                        restores: potion.restores.clone(),
+                        percent: 100,
+                    });
                     (ItemUseKind::Potion, effect, flask)
                 }
                 _ => return Err(UseDisposition::NothingToUse),
@@ -1508,6 +1517,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The live routes leave this command outstanding. Resume probes the
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
+        }
+        if known_commit
+            && let Some(Effect::Potion { percent, .. }) = &mut effect
+            && self
+                .root
+                .colours_potion_bonus(fence.runtime_scope.world_id(), occurred_at_unix_ms)
+                .await
+                .unwrap_or(false)
+        {
+            *percent = 110;
         }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -2344,7 +2363,7 @@ fn apply_effect(
             // Checked FULL at PREPARE; with one use in flight it cannot have filled since.
             let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
         }
-        Effect::Potion(restores) => {
+        Effect::Potion { restores, percent } => {
             let root =
                 GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
             let decision = DecisionOccurrenceId::from_bytes(occurrence(actor, session, command_id));
@@ -2356,7 +2375,7 @@ fn apply_effect(
                     i64::from(restore.min),
                     i64::from(restore.max),
                 );
-                let amount = u64::try_from(drawn).unwrap_or(0);
+                let amount = u64::try_from(drawn).unwrap_or(0).saturating_mul(*percent) / 100;
                 let _ = match restore.resource {
                     ReferenceRestoreResource::Health => {
                         states.apply_health_gain(runtime, actor, session, amount)

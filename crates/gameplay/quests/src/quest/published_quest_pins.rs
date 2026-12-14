@@ -511,7 +511,10 @@ type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionH
 
 const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
     hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
+// The Mortal Combat arena sequence follows the authored passage pin.
 const NEW_FRONTIER_AUTHORED_PIN: DefinitionHash =
+    hash(b"681e73c68604d4488d59e5b6007e1db4aa297a234a7820b9b1d6bbe79f517407");
+const NEW_FRONTIER_PRE_ARENA_PIN: DefinitionHash =
     hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
     hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0");
@@ -933,10 +936,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
         "oteryn:quest.too_hot_to_handle_quest",
-        hash(b"f61af94ff30ae403c700fe861ecc1282bd6eaeb5dd7e0bf9af0e596a0edd295d"),
-        &[hash(
-            b"c37288dbe48d92cf0b1ba0bb0a108d5690393d564beed3775be9b55583e0f2ae",
-        )],
+        hash(b"c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0"),
+        &[
+            hash(b"c37288dbe48d92cf0b1ba0bb0a108d5690393d564beed3775be9b55583e0f2ae"),
+            hash(b"f61af94ff30ae403c700fe861ecc1282bd6eaeb5dd7e0bf9af0e596a0edd295d"),
+        ],
     ),
     (
         "oteryn:quest.tower_defence_quest",
@@ -1146,6 +1150,9 @@ const BIGFOOT_DAILY_PIN: DefinitionHash =
     hash(b"df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf");
 const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
 const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
+    hash(b"1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110");
+/// The Gnomus ordnance escort adds its tracks after the daily pin.
+const DANGEROUS_DEPTHS_PRE_ESCORT: DefinitionHash =
     hash(b"44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863");
 const BIGFOOT_CRYSTAL_PACKAGES: &str =
     "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
@@ -1179,6 +1186,7 @@ const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87"),
             hash(b"b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"),
             hash(b"7fa750757e1538451eef088596b846c0bd4369b78b40a0c57efdbcb047ee6830"),
+            DANGEROUS_DEPTHS_PRE_ESCORT,
         ],
     ),
     (
@@ -1491,6 +1499,7 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
             hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
+            NEW_FRONTIER_PRE_ARENA_PIN,
         ],
     ),
 ];
@@ -1705,7 +1714,7 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         (
             DANGEROUS_DEPTHS,
             DANGEROUS_DEPTHS_DAILY_PIN,
-            hash(b"7eeeb51a19ab487323a17ca610d6c4add87a0497a2ad0afe6f40c05cd22d1b73"),
+            hash(b"e5858e053f87e18aff3b8719ad1e6631264aa546ce702be8a27dd36e9ec9c8ea"),
             hash(b"b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722"),
             &[],
         ),

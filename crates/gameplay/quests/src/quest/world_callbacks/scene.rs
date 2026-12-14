@@ -35,6 +35,9 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    /// Multiple unchanged controls can toggle the same scene by its physical object.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub toggle_by_presence: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -118,8 +121,22 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
+    let valid_control = if scene.toggle_by_presence {
+        callback.reversible
+            && callback.lever.is_none()
+            && callback.selector.native.is_some()
+            && matches!(
+                (scene.open.as_slice(), scene.close.as_slice()),
+                ([open], [close]) if open.position == close.position
+                    && open.remove.is_some() && open.remove == close.create
+                    && open.create.is_none() && close.remove.is_none()
+                    && !open.allow_missing && close.passable == Some(false)
+            )
+    } else {
+        callback.lever.is_some()
+    };
     callback.trigger == Trigger::Use
-        && callback.lever.is_some()
+        && valid_control
         && callback.passages.is_empty()
         && callback.teleport.is_none()
         && (callback.offerings.is_empty() || offering_scene)
