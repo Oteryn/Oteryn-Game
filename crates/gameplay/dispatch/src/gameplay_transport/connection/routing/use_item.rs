@@ -117,7 +117,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if !carried_use
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
-                authority.use_map_item(actor, use_command, key),
+                authority.use_map_item(actor, *admitted, use_command, key),
             )
             .await
             .map_err(|_| issued_unknown)?
@@ -275,6 +275,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
                 actor,
+                *admitted,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: command.command_id,
