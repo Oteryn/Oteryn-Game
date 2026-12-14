@@ -53,11 +53,15 @@ admission or the canonical terminal session row. Publication does not depend on
 the target selecting CHAT or having a local chat entry. A missed advisory hint
 is repaired by the existing bounded reconciliation.
 
-A login/logout notice is sent only if an entry has notifications enabled, a
-previous confirmed ONLINE/OFFLINE state actually changes, and the authoritative
-read agrees with the hint. Initial snapshots, reconnects, missed-hint correction,
-consent changes and visibility changes do not announce. Text follows Crystal
-`player_vip.cpp:48-66`: `<name> has logged in.` / `<name> has logged out.`
+A fresh-login hint carries the committed GameSessionId inside the sealed relay
+payload. A visible, previously watched contact with notifications enabled
+announces once when the fenced read confirms that exact session. A quiet Online
+update can precede the hint, and a temporary failed read can leave the hint
+pending for up to ten seconds. Logout notices still require the confirmed
+Online-to-Offline transition and a matching hint. Initial snapshots, reconnects,
+missed-hint correction, consent changes and visibility changes stay silent.
+Text follows Crystal `player_vip.cpp:48-66`: `<name> has logged in.` /
+`<name> has logged out.`
 
 The server refreshes ONLINE confirmation every 10 seconds and the full view at
 least every 60 seconds, as VIP0-RL-16/-09 require. Local list/consent writes mark

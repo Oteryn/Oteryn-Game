@@ -19,6 +19,8 @@ pub struct SessionChatSpeaker {
     pub character: CharacterId,
     pub level: u32,
     pub sex: Option<crate::domain::appearance::Sex>,
+    /// Database clock (µs), spam offence times and mute deadline (CHAT-0 §6).
+    pub spam_mute: (u64, Vec<u64>, Option<u64>),
 }
 
 impl DurabilityRoot {
@@ -70,9 +72,12 @@ impl DurabilityRoot {
                         Some(2) => Some(crate::domain::appearance::Sex::Male),
                         _ => None,
                     };
+                    let spam_mute =
+                        super::chat_public::read_chat_spam_mute(&mut tx, character.as_bytes())
+                            .await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(SessionChatSpeaker {
-                        name, character, level, sex,
+                        name, character, level, sex, spam_mute,
                     })))
                 })
             })

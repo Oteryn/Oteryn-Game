@@ -19,6 +19,12 @@ fn has_world_cake_regeneration(conditions: &ConditionStore<String>) -> bool {
         })
 }
 
+#[derive(Default)]
+pub(super) struct PreparedConditions {
+    pub(super) conditions: Option<ConditionStore<String>>,
+    cooldowns: crate::spell::Cooldowns,
+}
+
 /// Validate durable data before creating any actor state: a refused retry cannot
 /// bypass restore merely because a prior attempt allocated an empty state entry.
 pub(super) fn prepare(
@@ -26,9 +32,9 @@ pub(super) fn prepare(
     lease_generation: u64,
     content_digest: [u8; 32],
     now: u64,
-) -> Option<Option<ConditionStore<String>>> {
+) -> Option<PreparedConditions> {
     let Some(saved) = saved else {
-        return Some(None);
+        return Some(PreparedConditions::default());
     };
     if saved.lease_generation >= lease_generation {
         return None;
@@ -47,19 +53,71 @@ pub(super) fn prepare(
     {
         return None;
     }
-    Some(Some(next))
+    Some(PreparedConditions {
+        conditions: Some(next),
+        cooldowns: prepare_cooldowns(&saved.spell_cooldowns, now, Instant::now())?,
+    })
+}
+
+/// Rebase durable deadlines onto the admitting runtime's semantic clock.
+fn prepare_cooldowns(
+    saved: &[(String, Instant)],
+    owner_now: u64,
+    captured_at: Instant,
+) -> Option<crate::spell::Cooldowns> {
+    use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+    let mut cooldowns = crate::spell::Cooldowns::default();
+    for (key, deadline) in saved {
+        let remaining =
+            u64::try_from(deadline.saturating_duration_since(captured_at).as_micros()).ok()?;
+        if remaining == 0 {
+            continue;
+        }
+        let deadline = SemanticTimeMicros::from_micros(owner_now.checked_add(remaining)?);
+        match key.split_once(':')? {
+            ("spell", key) => cooldowns.spells.insert(key.into(), deadline),
+            ("group", key) if key != STAIRHOP_COOLDOWN_KEY => {
+                cooldowns.groups.insert(key.into(), deadline)
+            }
+            _ => return None,
+        };
+    }
+    Some(cooldowns)
+}
+
+/// Active cooldowns as durable deadlines on this process's clock. The movement
+/// stair-hop guard is a transient runtime group and never survives a relog.
+fn checkpoint_cooldowns(
+    cooldowns: &crate::spell::Cooldowns,
+    owner_now: u64,
+    captured_at: Instant,
+) -> Option<Vec<(String, Instant)>> {
+    use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+    cooldowns
+        .canonical_deadlines()
+        .into_iter()
+        .filter(|(key, deadline)| {
+            *deadline > owner_now && key.strip_prefix("group:") != Some(STAIRHOP_COOLDOWN_KEY)
+        })
+        .map(|(key, deadline)| {
+            Some((
+                key,
+                captured_at.checked_add(Duration::from_micros(deadline - owner_now))?,
+            ))
+        })
+        .collect()
 }
 
 pub(super) fn restore(
     state: &mut crate::spell::cast::PlayerSpellState,
-    prepared: Option<&ConditionStore<String>>,
+    prepared: PreparedConditions,
     gourmet: oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
     now_us: u64,
     bed_rest: Option<[u32; 4]>,
 ) -> Option<()> {
     use oteryn_gameplay_domain::domain::condition::ConditionType;
-    if let Some(prepared) = prepared {
-        let mut next = prepared.clone();
+    if let Some(mut next) = prepared.conditions {
         // These two families already have a durable native USE/checkpoint owner.
         // A prior logout snapshot cannot resurrect or refresh their source rows.
         for key in [ConflictKey::Attributes, ConflictKey::Speed] {
@@ -86,7 +144,9 @@ pub(super) fn restore(
             state.restore_bed_rest(rest, now_us)?;
         }
     }
-    crate::spell::actor_conditions::restore_gourmet_food(state, gourmet, now_us / 1000).ok()
+    crate::spell::actor_conditions::restore_gourmet_food(state, gourmet, now_us / 1000).ok()?;
+    state.cooldowns = prepared.cooldowns;
+    Some(())
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -181,6 +241,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             drop(attack);
             let now = now.get();
+            let Some(spell_cooldowns) = checkpoint_cooldowns(&state.cooldowns, now, captured_at)
+            else {
+                return false;
+            };
             let native = if dead {
                 // The spell owner has settled death. The native slot may still
                 // hold pre-death conditions until its respawn step clears them.
@@ -218,6 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content_digest: runtime.content_pin().server_artifact_digest(),
                 conditions,
                 pve_logout_deadline,
+                spell_cooldowns,
             }
         };
         // Never retain runtime/player locks across the database await. The release
@@ -257,6 +322,7 @@ mod tests {
                 .persistent_snapshot(0)
                 .map_err(|_| "snapshot")?,
             pve_logout_deadline: None,
+            spell_cooldowns: Vec::new(),
         };
         assert!(prepare(Some(&saved), 3, [7; 32], 1).is_some());
         assert!(prepare(Some(&saved), 2, [7; 32], 1).is_none());
@@ -331,6 +397,7 @@ mod tests {
                 .persistent_snapshot(0)
                 .map_err(|_| "saved")?,
             pve_logout_deadline: None,
+            spell_cooldowns: Vec::new(),
         };
         for current in [
             GourmetConditions::default(),
@@ -347,7 +414,7 @@ mod tests {
         ] {
             let mut fresh = actor()?;
             let prepared = prepare(Some(&saved), 3, [7; 32], 123).ok_or("prepared")?;
-            restore(&mut fresh, prepared.as_ref(), current, 123, None).ok_or("restored")?;
+            restore(&mut fresh, prepared, current, 123, None).ok_or("restored")?;
             assert_eq!(
                 crate::spell::actor_conditions::gourmet_conditions(&fresh, 0),
                 current,
@@ -374,26 +441,65 @@ mod tests {
                 .persistent_snapshot(0)
                 .map_err(|_| "saved food")?,
             pve_logout_deadline: None,
+            spell_cooldowns: Vec::new(),
         };
         for food_ms in [0, 9_000] {
             let rest = [20, food_ms, 500, 400];
             let mut fresh = actor()?;
             fresh.restore_bed_rest(rest, 123).ok_or("bed admission")?;
             let prepared = prepare(Some(&saved), 3, [7; 32], 123).ok_or("prepared food")?;
-            restore(
-                &mut fresh,
-                prepared.as_ref(),
-                Default::default(),
-                123,
-                Some(rest),
-            )
-            .ok_or("restored bed")?;
+            restore(&mut fresh, prepared, Default::default(), 123, Some(rest))
+                .ok_or("restored bed")?;
             assert_eq!(
                 fresh.bed_rest_snapshot(0),
                 rest,
                 "a stale logout cannot undo durable offline food consumption"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn spell_cooldown_checkpoint_rebases_active_deadlines_and_drops_stairhop()
+    -> Result<(), &'static str> {
+        use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+        use oteryn_simulation_determinism::SemanticTimeMicros as T;
+        let mut live = crate::spell::Cooldowns::default();
+        live.spells
+            .insert("exura".into(), T::from_micros(5_000_000));
+        live.spells
+            .insert("expired".into(), T::from_micros(1_000_000));
+        live.groups
+            .insert("healing".into(), T::from_micros(2_000_000));
+        live.groups
+            .insert(STAIRHOP_COOLDOWN_KEY.into(), T::from_micros(1_500_000));
+        let saved_at = Instant::now();
+        let saved = checkpoint_cooldowns(&live, 1_000_000, saved_at).ok_or("checkpoint")?;
+        assert_eq!(
+            saved,
+            vec![
+                (
+                    "group:healing".to_owned(),
+                    saved_at + Duration::from_secs(1)
+                ),
+                ("spell:exura".to_owned(), saved_at + Duration::from_secs(4)),
+            ]
+        );
+        // Two seconds later on a runtime whose semantic clock reads 9s.
+        let restored = prepare_cooldowns(&saved, 9_000_000, saved_at + Duration::from_secs(2))
+            .ok_or("prepare")?;
+        assert!(restored.groups.is_empty(), "elapsed group cooldown");
+        assert_eq!(
+            restored.spell_ready_at("exura"),
+            Some(T::from_micros(11_000_000))
+        );
+        let before = saved_at
+            .checked_sub(Duration::from_secs(1))
+            .ok_or("earlier instant")?;
+        assert!(
+            prepare_cooldowns(&[("item:x".into(), saved_at)], 0, before).is_none(),
+            "an unknown family is refused"
+        );
         Ok(())
     }
 }
