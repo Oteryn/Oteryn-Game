@@ -331,6 +331,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     achievement_notice_revision: selected_capabilities.contains(
                         oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1,
                     ).then_some(0),
+                    // A fresh login has no House destination receipt to acknowledge.
+                    house_input_pending: Some(false),
                     ..SessionContinuity::FRESH
                 },
                 item_fence: source_fence,

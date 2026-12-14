@@ -411,23 +411,22 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
 }
 
 /// Read a required projection again before any of it is published. Trade opening
-/// is also replay-safe for the same connection generation.
+/// is also replay-safe for the same connection generation. The recovery window
+/// bounds only further attempts: a slow read in progress keeps the join's own deadline.
 pub(super) async fn retry_projection<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
     let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-    tokio::time::timeout_at(deadline, async {
-        let mut value = observe().await;
-        for _ in 0..2 {
-            if value.is_some() {
-                break;
-            }
-            tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
-            value = observe().await;
+    let mut value = observe().await;
+    for _ in 0..2 {
+        if value.is_some()
+            || tokio::time::Instant::now() + crate::gameplay_transport::RECONCILE_BACKOFF
+                >= deadline
+        {
+            break;
         }
-        value
-    })
-    .await
-    .ok()
-    .flatten()
+        tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+        value = observe().await;
+    }
+    value
 }
 
 pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> ServeEnd {
@@ -437,7 +436,8 @@ pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> Se
         admitted.continuity.next_command_id,
         error.code(),
     ));
-    ServeEnd::Closed(error)
+    // The join path sends SESSION_JOIN_UNAVAILABLE itself; the serve end stays a disconnect.
+    ServeEnd::Disconnected
 }
 
 /// Logs the failed join phase with the code the client is sent.

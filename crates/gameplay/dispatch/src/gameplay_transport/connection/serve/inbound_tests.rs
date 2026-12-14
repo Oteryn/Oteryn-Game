@@ -56,14 +56,17 @@ fn frame_error_classifies_serve_termination() -> TestResult {
                 .map_err(|_| "prepare connection")?;
 
             const COMMAND: u8 = MessageType::ClientCommand as u8;
-            let cases: [(std::io::Result<&[u8]>, &str); 8] = [
+            // The serve end follows the read-error classification in `receive`.
+            let cases: [(std::io::Result<&[u8]>, &str, &str); 8] = [
                 (
                     Ok(&[0, 0, 0, 8, 8, COMMAND, 0xff]),
                     "kind=eof closed_by=peer_eof bytes_read=7 frame_type=7",
+                    "closed:MalformedFrame",
                 ),
                 (
                     Err(ErrorKind::ConnectionReset.into()),
                     "kind=reset closed_by=peer_reset bytes_read=0",
+                    "read_failed:ConnectionReset",
                 ),
                 (
                     Err(Error::new(
@@ -71,29 +74,35 @@ fn frame_error_classifies_serve_termination() -> TestResult {
                         TlsError::AlertReceived(AlertDescription::DecodeError),
                     )),
                     "kind=tls_alert closed_by=peer_tls_alert bytes_read=0",
+                    "read_failed:InvalidData",
                 ),
                 (
                     Ok(&[0, 0, 0, 0]),
                     "kind=length_limit closed_by=local_refusal bytes_read=4",
+                    "closed:MalformedFrame",
                 ),
                 (
                     Err(Error::new(ErrorKind::InvalidData, TlsError::DecryptError)),
                     "kind=decode closed_by=local_refusal bytes_read=0",
+                    "read_failed:InvalidData",
                 ),
                 (
                     Ok(&[0, 0, 0, 4, 8, COMMAND, 0x22, 0xff]),
                     "kind=decode closed_by=local_refusal bytes_read=8 frame_type=7",
+                    "closed",
                 ),
                 (
                     Ok(&[0, 0, 0, 4, 8, 0x7f, 0x22, 0]),
                     "kind=unknown_frame_type closed_by=local_refusal bytes_read=8 frame_type=127",
+                    "closed",
                 ),
                 (
                     Err(ErrorKind::BrokenPipe.into()),
                     "kind=unknown closed_by=unknown bytes_read=0",
+                    "read_failed:BrokenPipe",
                 ),
             ];
-            for (input, expected) in cases {
+            for (input, expected, expected_end) in cases {
                 session.frames = FrameReader::default();
                 let frame = match input {
                     Ok(mut bytes) => runtime.block_on(session.frames.next(&mut bytes)),
@@ -109,16 +118,32 @@ fn frame_error_classifies_serve_termination() -> TestResult {
                         Next::Frame(frame),
                     )));
                 });
-                assert!(matches!(
-                    (read_failed, end),
-                    (true, Some(Err(ServeEnd::Disconnected)))
-                        | (false, Some(Err(ServeEnd::Closed(_))))
-                ));
+                let end = match end {
+                    Some(Err(ServeEnd::Closed(error))) if read_failed => {
+                        format!("closed:{error:?}")
+                    }
+                    Some(Err(ServeEnd::Closed(_))) => "closed".to_owned(),
+                    Some(Err(ServeEnd::FrameReadFailed(kind))) if read_failed => {
+                        format!("read_failed:{kind:?}")
+                    }
+                    Some(Err(ServeEnd::Disconnected)) => "disconnected".to_owned(),
+                    _ => "other".to_owned(),
+                };
+                assert_eq!(end, expected_end, "{expected}");
                 let mut events = lines.iter().filter_map(|line| {
                     line.split_once(" event=frame_error ")
                         .map(|(_, fields)| fields)
                 });
-                assert_eq!(events.next(), Some(expected));
+                // A read failure also names the pending command and frame length.
+                let event = events.next().ok_or("frame_error event")?;
+                if read_failed {
+                    assert!(
+                        event.starts_with(&format!("{expected} command_type=")),
+                        "{event}"
+                    );
+                } else {
+                    assert_eq!(event, expected);
+                }
                 assert_eq!(events.next(), None);
             }
             Ok(())
@@ -1329,6 +1354,34 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
                 let authority = SlowOwner::default();
                 let (mut server, client) = tokio::io::duplex(1 << 20);
                 let mut admitted = admitted(false)?;
+                // Select the query so it reaches result publication, not the unselected refusal.
+                let query = oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY;
+                let mut supported = vec![6];
+                supported.extend(
+                    oteryn_protocol_oteryn::capability_tables::GATED
+                        .iter()
+                        .filter(|(_, commands, _)| commands.contains(&query))
+                        .map(|&(id, _, _)| id),
+                );
+                supported.sort_unstable();
+                let offered: Vec<_> = supported
+                    .iter()
+                    .map(
+                        |&id| crate::gameplay_transport::capabilities::OfferedCapability {
+                            id,
+                            requires: &[],
+                        },
+                    )
+                    .collect();
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(&offered, &supported)
+                        .ok_or("select query capabilities")?;
+                assert!(
+                    admitted
+                        .continuity
+                        .selected_capabilities
+                        .command_selected(query)
+                );
                 let actor = admitted.runtime_actor.ok_or("fixture actor")?;
                 let mut session = runtime
                     .block_on(setup::prepare(

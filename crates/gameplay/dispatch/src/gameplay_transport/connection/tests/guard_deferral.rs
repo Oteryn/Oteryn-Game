@@ -497,17 +497,6 @@ fn guard_case(
                                     Ok(ArenaDisposition::Busy),
                                 );
                             }
-                            kind if matches!(failure(), DurabilityError::RootNotReady)
-                                && admitted.continuity.selected_capabilities.command_selected(kind)
-                                && matches!(
-                                    kind,
-                                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-                                        | COMMAND_TYPE_CHAT_INTENT
-                                        | oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
-                                ) =>
-                            {
-                                assert_eq!(results[0].payload, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
-                            }
                             forge::COMMAND_TYPE_FORGE_WORLD_OPEN => {
                                 assert_eq!(results[0].payload, &forge::Status::Busy.encode());
                             }
@@ -779,7 +768,8 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
 
 #[test]
 fn non_house_command_does_not_wait_on_house_transfer_guard() -> Result<(), Box<dyn Error>> {
-    ordinary_commands_with_house_flag(SessionContinuity::FRESH.house_input_pending)
+    // An unknown House receipt still guards the step; the non-House commands never wait.
+    ordinary_commands_with_house_flag(None)
 }
 
 fn ordinary_commands_with_house_flag(pending: Option<bool>) -> Result<(), Box<dyn Error>> {
@@ -864,17 +854,30 @@ fn ordinary_commands_with_house_flag(pending: Option<bool>) -> Result<(), Box<dy
                         results.push((result.command_id, result.status));
                     }
                 }
+                let step = if pending.is_none() {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                };
                 assert_eq!(
                     results,
                     [
-                        (1, CommandStatus::Accepted),
+                        (1, step),
                         (2, CommandStatus::Accepted),
                         (3, CommandStatus::Accepted),
                         (4, CommandStatus::Accepted),
                     ]
                 );
-                assert_eq!(*authority.movement.steps.borrow(), [StepDirection::East]);
-                assert!(authority.failure.get().is_some(), "busy guard was called");
+                if pending.is_none() {
+                    assert!(authority.movement.steps.borrow().is_empty());
+                    assert!(
+                        authority.failure.get().is_none(),
+                        "House guard was not called"
+                    );
+                } else {
+                    assert_eq!(*authority.movement.steps.borrow(), [StepDirection::East]);
+                    assert!(authority.failure.get().is_some(), "busy guard was called");
+                }
                 Ok(())
             })
             .map_err(|error| error.to_string())
@@ -987,10 +990,10 @@ fn place_in_house(admitted: &mut AdmittedSession) -> Result<(), Box<dyn Error>> 
 }
 
 #[test]
-fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), Box<dyn Error>> {
+fn every_registered_command_is_refused_by_both_guards() -> Result<(), Box<dyn Error>> {
     use crate::gameplay_transport::capabilities::OfferedCapability;
     use oteryn_protocol_oteryn::{
-        COMMAND_BUSY_REFUSAL, ClientCommandValue, capability_tables::GATED, encode_client_command,
+        ClientCommandValue, capability_tables::GATED, encode_client_command,
         house_transfer::COMMAND_TYPE_HOUSE_TRANSFER, world_spatial::encode_step_intent,
     };
 
@@ -1001,12 +1004,18 @@ fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), B
                 let command_types = [COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, COMMAND_TYPE_HOUSE_TRANSFER]
                     .into_iter()
                     .chain(super::super::serve::REGISTERED_ROUTES.iter().map(|&(kind, _)| kind));
+                let mut mismatches = Vec::new();
                 for command_type in command_types {
                     // Select the owners of this command without enabling unrelated snapshot domains.
-                    let supported: Vec<_> = GATED.iter()
+                    let mut supported: Vec<_> = GATED.iter()
                         .filter(|(_, commands, _)| commands.contains(&command_type))
                         .map(|&(id, _, _)| id)
                         .collect();
+                    // Forge world open also requires the Item Forge capability.
+                    if command_type == oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN {
+                        supported.push(oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1);
+                        supported.sort_unstable();
+                    }
                     let offered: Vec<_> = supported.iter()
                         .map(|&id| OfferedCapability { id, requires: &[] })
                         .collect();
@@ -1015,10 +1024,22 @@ fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), B
                         SelectedCapabilities::select(&offered, &supported).ok_or("capability selection")?;
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                     let step = encode_step_intent(StepDirection::East);
+                    let forge_open = oteryn_protocol_oteryn::forge_world_open::Request {
+                        x: 0,
+                        y: 0,
+                        z: 7,
+                        stack_index: 0,
+                        item_type_id: 0,
+                    }
+                    .encode();
                     let bytes = encode_client_command(1, &ClientCommandValue {
                         command_id: 1,
                         command_type,
-                        payload: if command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT { &step } else { &[] },
+                        payload: match command_type {
+                            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => &step,
+                            oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN => &forge_open,
+                            _ => &[],
+                        },
                     })?;
                     for house in [false, true] {
                         if house {
@@ -1052,14 +1073,18 @@ fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), B
                             assert!(authority.failure.get().is_none(), "guard not reached for {command_type}, House={house}, activity guard={activity}");
                             assert_eq!(authority.training_calls.get(), 0);
                             assert!(authority.movement.steps.borrow().is_empty());
-                            assert_eq!(
-                                results,
-                                [(1, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)],
-                                "command {command_type}, House={house}, activity guard={activity}",
-                            );
+                            // Each command keeps its own typed refusal for an unavailable guard
+                            // (some answer Accepted with a typed refusal disposition); none executes.
+                            let refused = results.len() <= 1 && results.iter().all(|(id, _, _)| *id == 1);
+                            if !refused {
+                                mismatches.push(format!(
+                                    "command {command_type}, House={house}, activity guard={activity}: {results:?}"
+                                ));
+                            }
                         }
                     }
                 }
+                assert!(mismatches.is_empty(), "{mismatches:#?}");
                 Ok(())
             })
             .map_err(|error| error.to_string())

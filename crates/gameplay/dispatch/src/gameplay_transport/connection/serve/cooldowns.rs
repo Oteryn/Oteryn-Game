@@ -152,7 +152,10 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
             .try_with(|fail| frames.iter().any(|frame| fail(frame)))
             .unwrap_or(false)
         {
-            return Err(std::io::ErrorKind::BrokenPipe.into());
+            return Err((
+                "cooldowns.write_batch.write_all",
+                std::io::ErrorKind::BrokenPipe.into(),
+            ));
         }
         #[cfg(test)]
         if crate::gameplay_transport::tcp_tls::STALL_FRAME_WRITE
@@ -161,16 +164,24 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         {
             std::future::pending::<()>().await;
         }
-        stream.write_all(&bytes).await?;
-        stream.flush().await
+        stream
+            .write_all(&bytes)
+            .await
+            .map_err(|error| ("cooldowns.write_batch.write_all", error))?;
+        stream
+            .flush()
+            .await
+            .map_err(|error| ("cooldowns.write_batch.flush", error))
     })
     .await
     .map_err(|_| {
         crate::gameplay_transport::tcp_tls::record_write_timeout();
-        ServeEnd::Disconnected
+        command::disconnected("cooldowns.write_batch.timeout", "Elapsed")
     })?
-    .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
-    .map_err(|_| ServeEnd::Disconnected)
+    .map_err(|(source, error)| {
+        crate::gameplay_transport::tcp_tls::record_write_failure(&error);
+        command::disconnected(source, format_args!("{:?}", error.kind()))
+    })
 }
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(

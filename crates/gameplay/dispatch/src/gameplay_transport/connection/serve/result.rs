@@ -545,7 +545,7 @@ pub(super) fn next_sequence(session: &ServeState) -> Result<u64, ServeEnd> {
     session
         .sequence
         .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)
+        .ok_or_else(|| super::command::disconnected("command.execute.result_sequence", "none"))
 }
 
 // A decoded read of a missing handle is a typed observation. It has no

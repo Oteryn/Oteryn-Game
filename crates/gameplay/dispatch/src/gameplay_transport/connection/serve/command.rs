@@ -785,7 +785,10 @@ where
         )
         .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(disconnected(
+            "command.execute.receipt_read",
+            "ReceiptReadFailed",
+        ));
     }
     if !begin_command(stream, authority, session, command, buffered_original).await? {
         return Ok(());
@@ -1977,11 +1980,8 @@ pub(super) fn busy_guard_reply(
             | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
             | oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
     );
-    (core
-        || oteryn_protocol_oteryn::capability_tables::GATED
-            .iter()
-            .any(|(_, commands, _)| commands.contains(&command.command_type)))
-    .then(|| {
+    // Gated commands keep their own typed refusal contracts.
+    core.then(|| {
         (
             CommandStatus::Rejected,
             oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
@@ -1989,16 +1989,22 @@ pub(super) fn busy_guard_reply(
     })
 }
 
-/// The typed busy refusal for a selected command deferred by a busy input-guard holder.
+/// The busy refusal for a selected command deferred by a busy input-guard holder.
+/// A command with its own typed unavailable refusal keeps that contract; Item Forge
+/// answers without detail unless Refusal Detail is selected, and Forge world open
+/// keeps its typed status.
 pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
     (selected.command_selected(command_type)
+        && !crate::gameplay_transport::item_forge::is_command(command_type)
+        && command_type != COMMAND_TYPE_FORGE_WORLD_OPEN
         && (matches!(
             command_type,
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
                 | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
         ) || route::REGISTERED_ROUTES
             .iter()
-            .any(|&(kind, _)| kind == command_type)))
+            .any(|&(kind, _)| kind == command_type))
+        && result::unavailable_payload(command_type, selected).is_ok_and(|typed| typed.is_empty()))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 
