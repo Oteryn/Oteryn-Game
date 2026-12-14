@@ -6,6 +6,7 @@ use super::{
 };
 mod admission;
 mod amphoras;
+mod annihilator;
 mod conditional_cells;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
@@ -22,6 +23,7 @@ pub(super) use court_warlock::{
 #[path = "daily_world_gates.rs"]
 mod daily_world_gates;
 mod definition_target;
+mod demon_helmet_plates;
 mod dreamer_carrot;
 mod effects;
 mod encounter;
@@ -1754,6 +1756,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         pending.ingress_settled,
                         None,
                         None,
+                        None,
                     ));
                     encounter::STEP_ORIGIN
                         .scope(pending.origin.map(|origin| origin.position()), execution)
@@ -2572,6 +2575,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &directional
             } else { callback };
             drop(runtime);
+            let stations = if annihilator::owns(callback) {
+                if map.facts.object_revision(resolved.placement_key) != target.expected_revision {
+                    return UseDisposition::StaleState;
+                }
+                if annihilator::lever_spent(map, callback, &resolved) {
+                    return UseDisposition::NothingToUse;
+                }
+                match self
+                    .observe_annihilator_stations(callback, (actor, command.game_session_id))
+                    .await
+                {
+                    Ok(stations) => Some(stations),
+                    Err(disposition) => return disposition,
+                }
+            } else {
+                None
+            };
             let scene_items = match self.prepare_scene_items(
                 &permit, actor, command, map, callback, resolved.placement_key, target.expected_revision, fence,
             ).await {
@@ -2607,6 +2627,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
                 None,
                 Some(&mut source_boss_use),
+                stations.as_ref(),
             ));
             let result = execution.await;
             drop(guards);
@@ -2817,16 +2838,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, entered)
             .await;
-        self.step_quest_trigger(
-            permit,
-            actor,
-            session,
-            origin,
-            entered,
-            Trigger::StepIn,
-            None,
-        )
-        .await
+        let entered = self
+            .step_quest_trigger(
+                permit,
+                actor,
+                session,
+                origin,
+                entered,
+                Trigger::StepIn,
+                None,
+            )
+            .await;
+        self.step_demon_helmet_plates(actor, session, origin, entered)
+            .await;
+        entered
     }
 
     #[allow(
@@ -3243,6 +3268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         false,
                         Some(&mut final_position),
+                        None,
                         None,
                     ))
                     .await

@@ -10,9 +10,12 @@ pub(super) async fn observe(
     let fence = fence?;
     let _permit = admission.optional_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
+    // A busy holder cannot establish that an immutable map handle has gone stale;
+    // it flags the enclosing attempt for a retry outside the lane.
     let current = sessions
         .current_session_at(fence.game_session_id)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
         .0;
     if current.session_state() != super::super::GameSessionState::Active
@@ -120,6 +123,7 @@ pub(super) async fn observe(
     let current = sessions
         .current_session_at(fence.game_session_id)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
         .0;
     if current.session_state() != super::super::GameSessionState::Active
