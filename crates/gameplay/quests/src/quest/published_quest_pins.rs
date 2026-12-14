@@ -38,6 +38,14 @@ const GRIMVALE_SHAMAN_TREASURE_PIN: DefinitionHash =
 const GRAVE_DANGER_Q115_TRAIN: DefinitionHash =
     hash(b"7056b173cc302ba83366bb71ec04a8fca2b15b6cfd6b1ff7f08171f395a411f4");
 
+// The merged q115 train 3 composition changes these two further quests; measured
+// with load_embedded_quest_state on fin-q115-train3. Each succeeds the pin the
+// quest had before the composition.
+const FORGOTTEN_KNOWLEDGE_Q115_TRAIN: DefinitionHash =
+    hash(b"b8664ae4eb33046b13e408ea7c1b16c320e9eac68eb95d51fae79575d35c5265");
+const GRIMVALE_Q115_TRAIN: DefinitionHash =
+    hash(b"8d49626919540b3c78160c2deba3721c2f3b340e0cde43b37520d357494255cd");
+
 const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
     hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e");
 
@@ -914,6 +922,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     (
+        "oteryn:quest.forgotten_knowledge_quest",
+        FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
+        &[FORGOTTEN_KNOWLEDGE_PREMIUM],
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         GRIMVALE_INVESTIGATION_UNIT,
         &[
@@ -925,6 +938,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         "oteryn:quest.grimvale_quest",
         GRIMVALE_ANCIENT_FEUD,
         &[GRIMVALE_PRE_ANCIENT_FEUD, GRIMVALE_SHAMAN_TREASURE_PIN],
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_Q115_TRAIN,
+        &[GRIMVALE_ANCIENT_FEUD],
     ),
     (
         "oteryn:quest.nightmare_outfits_quest",
@@ -1543,6 +1561,26 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.grave_danger_quest",
         hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
         GRAVE_DANGER_Q115_TRAIN,
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+        FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_ANCIENT_FEUD,
+        GRIMVALE_Q115_TRAIN,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_INVESTIGATION_UNIT,
+        GRIMVALE_Q115_TRAIN,
     ),
     (
         "oteryn:quest.grimvale_quest",
