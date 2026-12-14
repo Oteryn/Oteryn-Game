@@ -133,6 +133,10 @@ impl NativeBindings {
             }
         }
         for (key, requirement) in raid_requirements()? {
+            // Saved days predating this policy have no contribution phase.
+            if requirement == "swamp_fever" && day.swamp_fever.is_none() {
+                continue;
+            }
             result.bindings.push(Binding::Raid { key, requirement });
         }
         Ok(result)

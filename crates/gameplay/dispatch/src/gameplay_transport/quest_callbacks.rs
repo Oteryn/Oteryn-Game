@@ -62,6 +62,7 @@ mod phosphorus_selection;
 mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod temporary_portal;
 pub(super) mod threatened_dreams;
 mod timed_encounter;
 mod timed_passages;

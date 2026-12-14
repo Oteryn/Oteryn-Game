@@ -98,6 +98,7 @@ mod selected_tool_tests;
 #[cfg(test)]
 mod solid_repair_tests;
 mod solid_repairs;
+pub mod stag_surface;
 mod state_operations;
 pub mod timira_chest;
 pub mod timira_group;
@@ -110,7 +111,7 @@ pub use effects::{
     EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
     PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch,
-    StepInTransition, TargetTransform,
+    StepInTransition, TargetTransform, TimedItemPlacement,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -913,6 +914,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/ice-islands-seals.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/insectoid-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/l6-ancient-instruments.json"

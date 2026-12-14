@@ -221,8 +221,9 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach, plus Kroazur's entry.
-        assert_eq!(base.len(), 1_793);
+        // and train 5's World callbacks, including the Pocaro approach, plus Kroazur's entry
+        // and Q03's three Insectoid costume claims.
+        assert_eq!(base.len(), 1_796);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -236,7 +237,7 @@ mod tests {
         // the light vessels, and the twelve swan pond placements.
         assert_eq!(bindings.world_callbacks().count(), 206);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_999);
+        assert_eq!(callbacks.len(), 2_002);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

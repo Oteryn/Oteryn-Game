@@ -2593,10 +2593,9 @@
     "y": 31957,
     "floor": 15,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false,
     "world_changes": [
-      "awash",
       "steamship"
     ]
   },
@@ -2624,10 +2623,11 @@
     "y": 32036,
     "floor": 14,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false,
     "world_changes": [
-      "awash"
+      "awash",
+      "steamship"
     ]
   },
   {

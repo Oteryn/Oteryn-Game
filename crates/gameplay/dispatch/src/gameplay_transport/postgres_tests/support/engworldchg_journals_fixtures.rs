@@ -1,5 +1,5 @@
-use oteryn_gameplay_world::map::view::MapFacts;
 use super::fixture::{Harness, debug, id};
+use oteryn_gameplay_world::map::view::MapFacts;
 
 use super::TestResult;
 
@@ -62,6 +62,7 @@ pub(super) async fn use_marker_at_depth(
 pub(super) fn scene(
     entry: &Callback,
     marker: &Callback,
+    outfit: Option<&Callback>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     if entry.key.contains("/fury_gates/") {
         return super::engworldchg_fury::scene(entry, marker);
@@ -79,12 +80,12 @@ pub(super) fn scene(
         };
         let east_gate = gate(33598, 31228)?;
         let west_gate = gate(33495, 31197)?;
-        let objects = [
+        let mut objects = vec![
             (east_gate.position, east_gate.appearance),
             (west_gate.position, west_gate.appearance),
             (west, marker.selector.appearance.ok_or("tower marker")?),
         ];
-        let cells: Vec<_> = (-2i16..=3)
+        let mut cells: Vec<_> = (-2i16..=3)
             .flat_map(|offset| {
                 (-1i16..=1).map(move |row| Position {
                     x: west.x.saturating_add_signed(offset),
@@ -93,11 +94,22 @@ pub(super) fn scene(
                 })
             })
             .collect();
+        let (source, position, ordinal) = if let Some(outfit) = outfit {
+            objects.push((east, entry.selector.appearance.ok_or("eastern marker")?));
+            cells.extend([east, east_gate.position]);
+            (
+                outfit,
+                outfit.selector.position.ok_or("costume room")?,
+                u8::try_from(outfit.selector.ordinal.ok_or("remains ordinal")?)?,
+            )
+        } else {
+            (entry, east, 1)
+        };
         return super::quest_world_callbacks_fixtures::world_cells(
-            entry,
-            east,
-            entry.selector.appearance.ok_or("eastern marker")?,
-            1,
+            source,
+            position,
+            source.selector.appearance.ok_or("source appearance")?,
+            ordinal,
             &objects,
             &[],
             None,

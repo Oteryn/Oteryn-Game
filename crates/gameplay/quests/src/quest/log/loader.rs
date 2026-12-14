@@ -211,6 +211,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    let costume_journal = super::super::hive_access::costume_journal();
+    if lowered
+        .catalogue()
+        .definition_hash(&costume_journal.key)
+        .is_some()
+    {
+        entries.retain(|entry| entry.key != costume_journal.key);
+        entries.push(costume_journal);
+    }
     entries.extend(courtyard_sightline_journal(lowered));
     if let Some(journal) = illuminated_commission_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);

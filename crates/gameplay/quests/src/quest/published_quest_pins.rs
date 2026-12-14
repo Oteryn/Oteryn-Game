@@ -943,12 +943,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     // The Nomad task and the Mina Losa exchange extend the live quest from main at 888210d08.
+    // Q03 then places the timed Crystal Cathedral wall note after the quest commit.
     (
         "oteryn:quest.the_thieves_guild_quest",
-        hash(b"33d25a33aa923a7ef18664d529e7dbfb87bef7a00a32cd696d5ffb4fefc5b616"),
-        &[hash(
-            b"11c7dc44cf1e00ccd7e4073c3cc933f8de33985b5637959e18fd93f076ab4eac",
-        )],
+        hash(b"a2e3b069b6005d6d045d784a662a7a48e30954355cc8d97af44f6b4f39926a5d"),
+        &[
+            hash(b"11c7dc44cf1e00ccd7e4073c3cc933f8de33985b5637959e18fd93f076ab4eac"),
+            hash(b"33d25a33aa923a7ef18664d529e7dbfb87bef7a00a32cd696d5ffb4fefc5b616"),
+        ],
     ),
     // The Ghostlands diary receipt extends existing Catacombs access saves from main at 888210d08.
     (

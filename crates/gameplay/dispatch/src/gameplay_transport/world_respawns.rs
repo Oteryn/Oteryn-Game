@@ -9,6 +9,8 @@ use sqlx::types::Uuid;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
+#[path = "world_respawns/night_cycle.rs"]
+pub(super) mod night_cycle;
 #[path = "world_respawns/raven_herb.rs"]
 pub(super) mod raven_herb;
 pub(super) mod secret_chamber_blooms;
@@ -85,10 +87,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let ordinary = async {
+            let mut night_cycle = night_cycle::NightCycle::default();
             drive(
                 &self.runtime,
                 &MonotonicRespawnWake::from_origin(self.clock_origin),
                 shutdown,
+                |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
                 self.bundle_map(),
             )
             .await
@@ -346,6 +350,10 @@ pub(super) async fn drive(
     runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
+    mut drive_world_population: impl FnMut(
+        &mut crate::foundation::ChannelRuntimeV1,
+        Option<u64>,
+    ) -> Result<(), RespawnExit>,
     map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
@@ -384,6 +392,7 @@ pub(super) async fn drive(
             let now = wake.now().get();
             let world_time = wake.world_clock_utc_ms();
             job.pass(&mut runtime, now, world_time)?;
+            drive_world_population(&mut runtime, world_time)?;
             let mut next = job
                 .next_owner_window(now)
                 .ok_or(RespawnExit::ClockExhausted)?;

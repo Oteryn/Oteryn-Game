@@ -29,6 +29,8 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
+mod world_contribution;
+pub use world_contribution::WorldContributionContext;
 mod mimar;
 mod talisman;
 pub use ground::{GroundActionContext, GroundActionSource};
@@ -131,6 +133,7 @@ enum ActionContext<'a> {
     SecretAgentJam,
     MimarCannon(oteryn_protocol_oteryn::world_spatial_entities::EntityRef),
     CakeBaker(&'a CakeBakerContext),
+    WorldContribution(&'a WorldContributionContext),
     CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
     Ground(&'a GroundActionContext),
     DispenserTarget(&'a GroundActionContext),
@@ -455,7 +458,12 @@ impl DurabilityRoot {
                     ActionContext::MimarCannon(cannon) => recipe == mimar::RECIPE
                         && effects.get("cannon") == Some(&json!(cannon.identity))
                         && effects.get("generation").and_then(Value::as_u64) == Some(cannon.generation),
-                    _ => recipe != cake::RECIPE && recipe != carried_demand::RECIPE && recipe != mimar::RECIPE,
+                    ActionContext::WorldContribution(caller) => recipe == world_contribution::RECIPE
+                        && effects.get("npc_key").and_then(Value::as_str) == Some(caller.npc_key.as_str()),
+                    _ => recipe != cake::RECIPE
+                        && recipe != carried_demand::RECIPE
+                        && recipe != mimar::RECIPE
+                        && recipe != world_contribution::RECIPE,
                 };
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
@@ -548,8 +556,8 @@ async fn write<C: ItemLoopContent>(
     };
     // Seed use keeps its exact operand in the already proven extra-input slot, so
     // main and nested leaves share the same custody proof without widening rust.
-    let cake_plan = if let ActionContext::CakeBaker(context) = ground {
-        match cake::prepare(
+    let npc_plan = match ground {
+        ActionContext::CakeBaker(context) => cake::prepare(
             tx,
             fence,
             request,
@@ -558,18 +566,15 @@ async fn write<C: ItemLoopContent>(
             context,
             source.try_get::<i32, _>("custody")? == 2,
         )
-        .await?
-        {
-            Some(plan) => Some(plan),
-            None => {
-                return Ok(ConsumeTransformResult::refused(
-                    UseDisposition::NothingToUse,
-                ));
-            }
-        }
-    } else {
-        None
+        .await?,
+        ActionContext::WorldContribution(context) => world_contribution::prepare(
+            tx, fence, request, &definition, &source, context, ground_fences.recovery,
+        ).await?,
+        _ => None,
     };
+    if npc_plan.is_none() && matches!(ground, ActionContext::CakeBaker(_) | ActionContext::WorldContribution(_)) {
+        return Ok(ConsumeTransformResult::refused(UseDisposition::NothingToUse));
+    }
     let targeted_plan = if let ActionContext::MimarCannon(cannon) = ground {
         let Some(plan) = mimar::prepare(tx, request, &definition, cannon).await? else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
@@ -617,8 +622,8 @@ async fn write<C: ItemLoopContent>(
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         Some(plan)
-    } else if cake_plan.is_some() {
-        cake_plan
+    } else if npc_plan.is_some() {
+        npc_plan
     } else if matches!(ground, ActionContext::Carried)
         && request.target.is_some()
         && oteryn_gameplay_items::talisman::recipe(&definition.production_key).is_some()
@@ -839,7 +844,7 @@ async fn write<C: ItemLoopContent>(
     let source_ordinal: String = source.try_get("ordinal")?;
     let source_location: Value = source.try_get("source_location")?;
     let parent: Option<Vec<u8>> = source.try_get("parent")?;
-    if conversion.recipe == cake::RECIPE {
+    if matches!(conversion.recipe.as_str(), cake::RECIPE | world_contribution::RECIPE) {
         let capacity = if let Some(parent) = &parent {
             let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
                 .bind(parent).fetch_one(&mut ***tx).await?;
@@ -1195,7 +1200,9 @@ async fn persist_action(
         return Err(DurabilityError::InvalidStoredState);
     }
     let world = fence.runtime_scope.world_id();
-    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
+    let operation = plan.effects.get("operation").and_then(Value::as_str)
+        .filter(|_| plan.recipe == world_contribution::RECIPE);
+    let (transaction, event, occurred): (String, String, i64) = sqlx::query_as("SELECT coalesce($1::uuid,game_character_uuid_v7())::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").bind(operation).fetch_one(&mut ***tx).await?;
     let tuple = tx.tuple();
     let extra_inputs = plan.extra_inputs.iter().map(|input| json!({
         "item": uuid_text(input.item), "before": input.before,

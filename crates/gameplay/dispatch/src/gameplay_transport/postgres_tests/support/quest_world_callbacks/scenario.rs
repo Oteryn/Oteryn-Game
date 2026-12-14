@@ -267,6 +267,7 @@ fn scenario_case(
     }
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
+    let cursed_crystal_vortex = name == "cursed-crystal-vortex";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(
         name,
@@ -294,6 +295,7 @@ fn scenario_case(
         || eroth_mirror
         || sarina_vine
         || cursed_crystal_stairs
+        || cursed_crystal_vortex
         || tibia_tales_hallowed
         || explorer
         || koshei
@@ -348,7 +350,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if spike_pad {
+    let start = if cursed_crystal_vortex {
+        trigger
+    } else if spike_pad {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -726,6 +730,8 @@ fn scenario_case(
         callback("draconia-lever-30006")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
+    } else if cursed_crystal_vortex {
+        callback("crystal-stairs-29")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
     } else if explorer {
@@ -2221,6 +2227,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+        } else if cursed_crystal_vortex {
+            use crate::map::overlay::TilePos;
+            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
+            super::super::source_world_crop::compiled_step_passage(
+                [at, TilePos { x: at.x - 1, ..at }, landing],
+                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+            )?
         } else if cursed_crystal_stairs {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
@@ -2824,7 +2838,10 @@ fn scenario_case(
             );
         }
         owner.admit_quest_session(&admitted).await;
-        if courtyard_sightline {
+        if cursed_crystal_vortex {
+            pin_scenario_future!(super::vortex::exercise(&owner, &mut admitted, &h, trigger))
+                .await?;
+        } else if courtyard_sightline {
             pin_scenario_future!(courtyard::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if lantern_standard {
             pin_scenario_future!(lantern::exercise(&mut owner, &mut admitted, &h)).await?;
