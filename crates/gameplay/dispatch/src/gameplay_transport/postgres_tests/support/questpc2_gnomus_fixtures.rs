@@ -177,7 +177,7 @@ pub(super) async fn escort_turn_in(
         event.bind_movement(occurrence).ok_or("escort occurrence")?;
         event
     };
-    let permit = owner.spell_lane_permit().await.ok_or("escort lane")?;
+    let permit = owner.spell_lane_permit().await.map_err(debug)?;
     let mut slot = owner.revision_sequencer.acquire(character).await;
     for _ in 0..2 {
         let credited = owner.root.commit_escort_step(&permit, authority, owner.holder, &event, &[fence], catalogue)

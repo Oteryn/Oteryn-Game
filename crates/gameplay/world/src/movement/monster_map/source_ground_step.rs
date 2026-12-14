@@ -8,9 +8,7 @@ use crate::durability::creature_source_items::{
 use crate::durability::quest_state::escort::EscortStep;
 use crate::foundation::SourceActorReservation;
 use crate::map::view::{MapFacts, placement_key};
-use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::{
-    ScopeCreatureReservationProof, source_reservation_seal,
-};
+use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::ScopeCreatureReservationProof;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -82,38 +80,15 @@ impl StepProof {
         }
     }
 }
-impl source_reservation_seal::Sealed for StepProof {}
-impl ScopeCreatureReservationProof for StepProof {
-    fn scope(
-        &self,
-    ) -> (
-        crate::foundation::RuntimeScopeRefV1,
-        crate::foundation::ScopeOwnershipGeneration,
-    ) {
-        self.as_reservation().scope()
-    }
-    fn event_identity(&self) -> [u8; 16] {
-        self.as_reservation().event_identity()
-    }
-    fn source_binding_digest(&self) -> [u8; 32] {
-        self.as_reservation().source_binding_digest()
-    }
-    fn affected_creatures(&self) -> &[ExactActorRef] {
-        self.as_reservation().affected_creatures()
-    }
-    fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.as_reservation().current_for(runtime)
-    }
-    fn permits_non_leaf_item_only(&self) -> bool {
-        self.as_reservation().permits_non_leaf_item_only()
-    }
-}
 
 impl std::fmt::Debug for PendingSourceCreatureStep {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("PendingSourceCreatureStep")
-            .field("binding", &self.proof.source_binding_digest())
+            .field(
+                "binding",
+                &self.proof.as_reservation().source_binding_digest(),
+            )
             .field("cursor", &self.cursor)
             .finish_non_exhaustive()
     }
@@ -167,7 +142,10 @@ impl SourceCreatureStepQueue {
         if !pending.proof.same_occurrence(&expected.proof) || pending.cursor != expected.cursor {
             return Ok(false);
         }
-        runtime.validate_scope_creature_reservation(&pending.reservation, &pending.proof)?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         Ok(true)
     }
     pub fn pending_items(&self) -> Result<usize, CarrierError> {
@@ -197,7 +175,10 @@ impl SourceCreatureStepQueue {
         let Some(pending) = queue.front() else {
             return Ok(None);
         };
-        runtime.validate_scope_creature_reservation(&pending.reservation, &pending.proof)?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         pending
             .proof
             .observed_us()
@@ -224,7 +205,10 @@ impl SourceCreatureStepQueue {
         let Some(pending) = queue.front() else {
             return Ok(false);
         };
-        runtime.validate_scope_creature_reservation(&pending.reservation, &pending.proof)?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         Ok(pending
             .parent
             .as_ref()
@@ -269,7 +253,7 @@ impl SourceCreatureStepQueue {
             .try_reserve_exact(templates.len())
             .map_err(|_| MovementError::NotQualified)?;
         let reservation = runtime
-            .prepare_scope_creature_reservation(&proof)
+            .prepare_scope_creature_reservation(proof.as_reservation())
             .map_err(MovementError::Actor)?;
         Ok(PreparedSourceCreatureStep {
             queue,
@@ -299,7 +283,7 @@ impl SourceCreatureStepQueue {
         let step = pending.escort().ok_or(CarrierError::PlanConflict)?;
         runtime.remove_scope_creature_after_observed_outcome(
             pending.reservation.clone(),
-            &pending.proof,
+            pending.proof.as_reservation(),
             step.actor(),
             &step.rule().creature,
             step.content(),
@@ -337,7 +321,10 @@ impl SourceCreatureStepQueue {
         {
             return Err(CarrierError::PlanConflict);
         }
-        runtime.validate_scope_creature_reservation(&pending.reservation, &pending.proof)?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         let complete = pending.cursor + 1 == pending.inputs.len();
         let any_removed = pending.removed || removed;
         let StepProof::Ground(step) = &pending.proof else {
@@ -349,7 +336,7 @@ impl SourceCreatureStepQueue {
                 // transform of the already removed Item is a C++ no-op: no33950.
                 runtime.remove_scope_creature_after_observed_outcome(
                     pending.reservation.clone(),
-                    &pending.proof,
+                    pending.proof.as_reservation(),
                     step.actor(),
                     step.definition_key(),
                     step.content_digest(),
@@ -357,7 +344,7 @@ impl SourceCreatureStepQueue {
             } else {
                 runtime.release_scope_creatures_after_observed_outcome(
                     pending.reservation.clone(),
-                    &pending.proof,
+                    pending.proof.as_reservation(),
                 )?;
             }
         }
@@ -419,7 +406,7 @@ impl PreparedSourceCreatureStep<'_> {
         runtime
             .reserve_scope_creatures_after_committed_step(
                 &mut self.reservation,
-                &self.proof,
+                self.proof.as_reservation(),
                 movement,
             )
             .expect("only the actual position and tile order changed after preflight");

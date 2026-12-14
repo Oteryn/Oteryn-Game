@@ -152,5 +152,6 @@ class GlobalAdmissionTests(unittest.TestCase):
         self.assertNotIn(f"{PREFIX}5876", holds)
         self.assertEqual(holds[f"{PREFIX}10159"], "sealed_owner_header")
 
+
 if __name__ == "__main__":
     unittest.main()

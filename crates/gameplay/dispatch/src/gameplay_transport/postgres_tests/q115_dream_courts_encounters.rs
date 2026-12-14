@@ -51,7 +51,7 @@ fn scenario(name: &'static str) -> TestResult {
                 return Err("timed phase missing".into());
             };
             let at = selector.position;
-            let world = super::qcx_the_dream_courts::retained_world((at.x, at.y, at.floor), native)?;
+            let world = super::qcx_dream_courts_world::retained_world((at.x, at.y, at.floor), native)?;
             let cells = world.movement_cells(activated.qualified_room().movement_cells()).map_err(debug)?;
             let start = local(Position { x: world.start().x, y: world.start().y, floor: world.start().floor });
             let frame = world.frame_binding_digest(deps.admitted.world_id);

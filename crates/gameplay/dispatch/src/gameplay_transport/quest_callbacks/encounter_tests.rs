@@ -105,6 +105,8 @@ impl RoomFixture {
             return_after_ms: None,
             timing: None,
             phase: None,
+            skirmish: None,
+            sequence: None,
         };
         Ok(Self {
             runtime,

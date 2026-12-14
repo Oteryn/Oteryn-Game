@@ -120,6 +120,12 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             }
             Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
                 .iter().any(|event| event.key == key) => continue,
+            // Spirit Grounds rolls its passage in the world-change day, not here.
+            Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
+                if entry["trigger"].is_null() =>
+            {
+                continue;
+            }
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {

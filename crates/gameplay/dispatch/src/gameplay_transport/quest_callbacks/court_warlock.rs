@@ -211,6 +211,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return_after_ms: None,
                     timing: None,
                     phase: None,
+                    skirmish: None,
+                    sequence: None,
                 },
             });
         }

@@ -131,7 +131,7 @@ fn scenario_case(
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
     let tower_defence = name == super::super::tower_defence_journey_fixtures::NAME;
-    use super::super::too_hot_finale;
+    use super::super::too_hot_finale_fixtures as too_hot_finale;
     let too_hot_finale = name == too_hot_finale::NAME;
     let too_hot_research = name == super::super::too_hot_research_fixtures::NAME;
     let m07_too_hot = name.starts_with("m07/too-hot-column-") || too_hot_research;

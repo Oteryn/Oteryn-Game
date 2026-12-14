@@ -185,6 +185,7 @@ pub(super) async fn exercise(
                     carried_use: None,
                     creature_use: None,
                     peer_use: None,
+                    selected_fish: None,
                 },
                 &owner.premium_coordinator,
             )

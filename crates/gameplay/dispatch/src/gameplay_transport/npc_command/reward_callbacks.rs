@@ -1904,7 +1904,7 @@ fn firewater_offer_requires_the_lazaran_handoff_and_selects_the_typed_callback()
     let offers_finale = |tracks: &BTreeMap<String, i64>| {
         offers.iter().any(|row| {
             row.next_topic == finale.topic
-                && row.admits(&finale.npc, 0, "mission", catalogue, tracks)
+                && row.admits(&finale.npc, 0, "mission", catalogue, tracks, None)
         })
     };
     assert!(!offers_finale(&tracks));

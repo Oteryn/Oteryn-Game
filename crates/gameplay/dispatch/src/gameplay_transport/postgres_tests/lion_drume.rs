@@ -1,5 +1,5 @@
 //! The authored USE, opposing forces, native kill queue and Character writer.
-use super::cwarlock::{kill, tick, use_lever};
+use super::cwarlock_fixtures::{kill, tick, use_lever};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};

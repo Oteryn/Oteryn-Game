@@ -590,7 +590,9 @@ impl ChannelRuntimeV1 {
     }
 }
 
-fn scope_identity(proof: &impl ScopeCreatureReservationProof) -> SourceReservationIdentity {
+fn scope_identity(
+    proof: &(impl ScopeCreatureReservationProof + ?Sized),
+) -> SourceReservationIdentity {
     let (scope, generation) = proof.scope();
     SourceReservationIdentity {
         owner: SourceReservationOwner::Scope(scope, generation),
@@ -606,7 +608,7 @@ impl ChannelRuntimeV1 {
     /// uncertain; ordinary movement/combat/removal already honor pending_source.
     pub fn prepare_scope_creature_reservation(
         &self,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
     ) -> Result<SourceActorReservation, CarrierError> {
         let (scope, generation) = proof.scope();
         if !self.owner_fence()?.is_current_for_scope(scope, generation)
@@ -661,7 +663,7 @@ impl ChannelRuntimeV1 {
     pub fn validate_scope_creature_reservation(
         &self,
         prepared: &SourceActorReservation,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
     ) -> Result<(), CarrierError> {
         let (scope, generation) = proof.scope();
         if !self.owner_fence()?.is_current_for_scope(scope, generation)
@@ -693,7 +695,7 @@ impl ChannelRuntimeV1 {
     pub fn reserve_scope_creatures(
         &mut self,
         prepared: &mut SourceActorReservation,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
     ) -> Result<(), CarrierError> {
         self.validate_scope_creature_reservation(prepared, proof)?;
         if prepared.installed {
@@ -718,7 +720,7 @@ impl ChannelRuntimeV1 {
     pub fn reserve_scope_creatures_after_committed_step(
         &mut self,
         prepared: &mut SourceActorReservation,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
         movement: super::native_translation_events::CommittedMovementOccurrence,
     ) -> Result<(), CarrierError> {
         let (scope, generation) = proof.scope();
@@ -775,7 +777,7 @@ impl ChannelRuntimeV1 {
     pub fn release_scope_creatures_after_observed_outcome(
         &mut self,
         prepared: SourceActorReservation,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
     ) -> Result<(), CarrierError> {
         self.validate_scope_creature_reservation(&prepared, proof)?;
         if !prepared.installed {
@@ -796,7 +798,7 @@ impl ChannelRuntimeV1 {
     pub fn remove_scope_creature_after_observed_outcome(
         &mut self,
         prepared: SourceActorReservation,
-        proof: &impl ScopeCreatureReservationProof,
+        proof: &(impl ScopeCreatureReservationProof + ?Sized),
         actor: ExactActorRef,
         key: &str,
         content: [u8; 32],
