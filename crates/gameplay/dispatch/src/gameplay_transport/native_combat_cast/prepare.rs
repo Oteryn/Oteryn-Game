@@ -549,9 +549,15 @@ async fn prepare_spatial(
             position
         },
         roster,
-        &mut candidates,
         spell.key == "candidate:spell/challenge",
     )?;
+    let has_chain = parameters.get("chain").is_some();
+    let override_chain = has_chain && parameters.get("target_filter").is_some();
+    cast_plans::extend_native_target_tiles(
+        &mut candidates,
+        targets.iter().map(|target| target.position),
+        has_chain && !override_chain,
+    );
     let caster_id = u64::from(actor.actor_local_id());
     if saved.is_none() && !bindings.iter().any(|b| b.actor == actor) {
         return reject();
@@ -574,7 +580,16 @@ async fn prepare_spatial(
         }
         paths.insert((sight_origin, *target), sight_steps(sight_origin, *target)?);
     }
-    if parameters.get("chain").is_some() {
+    if override_chain {
+        let pairs = crate::spell::native_combat::override_chain_sight_pairs(
+            parameters, stage, caster_id, position, &targets,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+        for (from, to) in pairs {
+            candidates.insert(to);
+            paths.insert((from, to), sight_steps(from, to)?);
+        }
+    } else if has_chain {
         for a in targets
             .iter()
             .map(|t| t.position)
@@ -617,17 +632,16 @@ async fn prepare_spatial(
         }
     }
     for target in &mut targets {
-        let t = tiles
-            .get(&target.position)
-            .ok_or(SpellCastDisposition::Rejected)?;
-        target.legal = cast_plans::target_legal(
-            t,
-            caster_tile,
-            target.health,
-            spell.aggressive,
-            target.kind == TargetKind::MasterlessMonster,
-            attackable.contains(&target.id),
-        );
+        target.legal = tiles.get(&target.position).is_some_and(|tile| {
+            cast_plans::target_legal(
+                tile,
+                caster_tile,
+                target.health,
+                spell.aggressive,
+                target.kind == TargetKind::MasterlessMonster,
+                attackable.contains(&target.id),
+            )
+        });
     }
     let target_position = match intent.target {
         _ if aimed.is_some() => None,
@@ -749,7 +763,6 @@ fn collect_targets(
         MovementPositionSnapshot,
         Option<GameSessionId>,
     )],
-    candidates: &mut BTreeSet<TilePosition>,
     challenge: bool,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let mut bindings = Vec::new();
@@ -825,7 +838,6 @@ fn collect_targets(
             maximum_health,
             legal: false,
         });
-        candidates.insert(p);
     }
     Ok(TargetPhase {
         bindings,
