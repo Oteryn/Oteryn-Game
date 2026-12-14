@@ -611,3 +611,77 @@ fn hiding_player_spells_preserves_creature_and_global_missiles() -> Result<(), B
     }
     Ok(())
 }
+#[test]
+fn recifar_gong_packets_show_each_distinct_colour_at_its_native_mechanism()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::presentation::{
+        decode_presentation_batch, encode_presentation_batch,
+    };
+
+    let mut view = PlayView::new(TileCoord::new(34091, 32367), 8, &[])?;
+    view.scene
+        .prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let (link, _commands, outbox) = play_channel();
+    let mechanisms = [(34088, 15), (34091, 14), (34094, 13)];
+    let mut frames = Vec::new();
+    for (index, (x, effect_id)) in mechanisms.into_iter().enumerate() {
+        let ordinal = u64::try_from(index)? + 1;
+        let position = ActorPosition {
+            x,
+            y: 32365,
+            floor: 8,
+        };
+        let event = PresentationEvent {
+            decision_ordinal: u32::try_from(ordinal)?,
+            emission_ordinal: 1,
+            kind: PresentationEventKind::MagicEffect {
+                position,
+                effect_id,
+                source: PresentationSource::Own,
+            },
+        };
+        let bytes = encode_presentation_batch(&[event]).map_err(|e| format!("{e:?}"))?;
+        let value = decode_presentation_batch(&bytes).map_err(|e| format!("{e:?}"))?;
+        let baseline = view.scene().sprites().len();
+        outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
+            server_sequence: ordinal,
+            base_revision: ordinal - 1,
+            new_revision: ordinal,
+            value,
+        })]);
+        view.tick(&link)
+            .map_err(|_| "Recifar view did not accept the presentation")?;
+        let cue = view
+            .visuals
+            .first()
+            .ok_or("missing Recifar mechanism cue")?;
+        assert_eq!(
+            cue.kind,
+            PresentationEventKind::MagicEffect {
+                position,
+                effect_id,
+                source: PresentationSource::Own
+            }
+        );
+        let received = cue.received;
+        view.project_presentation(received)?;
+        let sprite = view
+            .scene()
+            .sprites()
+            .instances()
+            .get(baseline)
+            .ok_or("missing rendered Recifar mechanism cue")?;
+        frames.push((sprite.position, sprite.uv));
+        view.advance_presentation(
+            received + crate::play::feature_0023_presentation::state::VISUAL_LIFETIME,
+        )?;
+        assert!(view.visuals.is_empty());
+        assert_eq!(view.scene().sprites().len(), baseline);
+    }
+    assert!(
+        frames
+            .windows(2)
+            .all(|pair| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1)
+    );
+    Ok(())
+}

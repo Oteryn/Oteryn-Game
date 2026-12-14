@@ -10,7 +10,7 @@ The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are 
 The held-group packet identifies weighted cells released in a separate shard. Fixed rows
 reviewed in `spawn-reconciliation/held-fixed-review.json` re-enter through the spawn core.
 The fixed review's remaining rows are recorded separately from the weighted release.
-Original Drift Watch Warrens and Quarry Survey authoring supply separate fixed-spawn shards.
+Original Drift Watch Warrens and Quarry Survey authoring, and the Marapur wedding reef source, supply separate fixed-spawn shards.
 The converter fails closed on a mismatched hash, an unbound name, a point off its source's
 floor, or a position outside the u16 plane.
 
@@ -48,6 +48,8 @@ WARRENS_LAYOUT = (
 WARRENS_SHARD = "spawns-drift-watch-warrens.json"
 QUARRY = Path(__file__).with_name("quarry-survey-spawns.json")
 QUARRY_SHARD = "spawns-quarry-survey.json"
+MARAPUR_WEDDING = Path(__file__).with_name("marapur-wedding-spawns.json")
+MARAPUR_WEDDING_SHARD = "spawns-marapur-wedding.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -553,7 +555,8 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
 
 
 def original_fixed_spawns(
-    source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path
+    source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path,
+    *, expected_cells: int = 2,
 ) -> list[dict]:
     label = site.replace("_", " ").title()
     cells = source["cells"]
@@ -569,7 +572,7 @@ def original_fixed_spawns(
         or direction not in DIRECTIONS.values()
         or type(respawn_ms) is not int
         or not 1 <= respawn_ms <= 0xFFFFFFFF
-        or len(cells) != 2
+        or len(cells) != expected_cells
     ):
         raise ValueError(f"invalid {label} spawn source")
     occupied = {
@@ -898,6 +901,16 @@ def convert(xml: bytes) -> dict[str, str]:
     )
     shards.append(f"content/world/spawns/{QUARRY_SHARD}")
     all_records.extend(quarry)
+    wedding_bytes = MARAPUR_WEDDING.read_bytes()
+    wedding = original_fixed_spawns(
+        json.loads(wedding_bytes), known, all_records, "marapur_wedding", MARAPUR_WEDDING,
+        expected_cells=1,
+    )
+    files[MARAPUR_WEDDING_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": wedding}
+    )
+    shards.append(f"content/world/spawns/{MARAPUR_WEDDING_SHARD}")
+    all_records.extend(wedding)
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -975,6 +988,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "path": QUARRY.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(quarry_bytes).hexdigest(),
                     "record_count": len(quarry),
+                },
+                {
+                    "path": MARAPUR_WEDDING.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(wedding_bytes).hexdigest(),
+                    "record_count": len(wedding),
                 },
             ],
         }

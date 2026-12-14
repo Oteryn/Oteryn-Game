@@ -24696,6 +24696,16 @@
         ]
       },
       {
+        "grant_key": "oteryn:item-grant.mount.238",
+        "target": {
+          "kind": "Mount",
+          "mount_key": "oteryn:content.mount.hellish_demonosaur"
+        },
+        "compatible_provenance": [
+          "crystal-item-cosmetics-201189f-v1"
+        ]
+      },
+      {
         "grant_key": "oteryn:item-grant.mount.239",
         "target": {
           "kind": "Mount",
@@ -24710,6 +24720,16 @@
         "target": {
           "kind": "Mount",
           "mount_key": "oteryn:content.mount.shadow_draptor"
+        },
+        "compatible_provenance": [
+          "crystal-item-cosmetics-201189f-v1"
+        ]
+      },
+      {
+        "grant_key": "oteryn:item-grant.mount.251",
+        "target": {
+          "kind": "Mount",
+          "mount_key": "oteryn:content.mount.radiant_nimbus"
         },
         "compatible_provenance": [
           "crystal-item-cosmetics-201189f-v1"
@@ -25140,7 +25160,7 @@
       {
         "item_key": "oteryn:item.tibia.i6579",
         "donor": "data-crystal/scripts/special/addon_doll.lua:53-71",
-        "catalogue_sha256": "99d7c119add8918c36dfcc9b67593fea598cd65c9132452212359ef05a1e0265",
+        "catalogue_sha256": "4845bd158b0963aac15d7f86fc47bf31b93212f40ec492c7b9c7360d6c2ff849",
         "decision": "owner:S06:source-bound-native-item-acquisitions:2026-11-07",
         "source": {
           "reference": "crystal:data-crystal/scripts/special/addon_doll.lua",
@@ -40908,6 +40928,16 @@
           ]
         },
         {
+          "grant_key": "oteryn:item-grant.mount.238",
+          "target": {
+            "kind": "Mount",
+            "mount_key": "oteryn:content.mount.hellish_demonosaur"
+          },
+          "compatible_provenance": [
+            "crystal-item-cosmetics-201189f-v1"
+          ]
+        },
+        {
           "grant_key": "oteryn:item-grant.mount.239",
           "target": {
             "kind": "Mount",
@@ -40922,6 +40952,16 @@
           "target": {
             "kind": "Mount",
             "mount_key": "oteryn:content.mount.shadow_draptor"
+          },
+          "compatible_provenance": [
+            "crystal-item-cosmetics-201189f-v1"
+          ]
+        },
+        {
+          "grant_key": "oteryn:item-grant.mount.251",
+          "target": {
+            "kind": "Mount",
+            "mount_key": "oteryn:content.mount.radiant_nimbus"
           },
           "compatible_provenance": [
             "crystal-item-cosmetics-201189f-v1"
@@ -41363,7 +41403,7 @@
         {
           "item_key": "oteryn:item.tibia.i6579",
           "donor": "data-crystal/scripts/special/addon_doll.lua:53-71",
-          "catalogue_sha256": "99d7c119add8918c36dfcc9b67593fea598cd65c9132452212359ef05a1e0265",
+          "catalogue_sha256": "4845bd158b0963aac15d7f86fc47bf31b93212f40ec492c7b9c7360d6c2ff849",
           "decision": "owner:S06:source-bound-native-item-acquisitions:2026-11-07",
           "source": {
             "reference": "crystal:data-crystal/scripts/special/addon_doll.lua",

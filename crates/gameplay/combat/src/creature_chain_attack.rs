@@ -844,6 +844,19 @@ impl<S: ChainSource> ChainOwner<S> {
     pub fn next_due_time(&self) -> Option<SemanticTimeMicros> {
         self.casts.iter().filter_map(Cast::next_due).min()
     }
+    #[cfg(feature = "test-support")]
+    pub fn retained_attack_hit_for_test(
+        &self,
+        issuer: ExactActorRef,
+        entry: usize,
+    ) -> Option<&S::Outcome> {
+        self.casts
+            .iter()
+            .filter(|cast| cast.issuer == issuer && cast.entry == entry)
+            .flat_map(|cast| &cast.receipts)
+            .find_map(|outcome| outcome.as_ref().ok())
+    }
+
     /// Original next-step metadata, refusing a retired runtime owner.
     pub fn next_due_time_current(
         &self,

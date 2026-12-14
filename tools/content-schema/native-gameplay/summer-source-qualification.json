@@ -720,6 +720,16 @@
       "source": {"crystal_revision":"201189f871d23597b82caf88fd611454a2ddefb8","path":"data-global/monster/summer_update_2026/bosses/the_moonsnow_magnolia.lua","sha256":"aae1c55aad1328c02d4220f0e06dccfb6027510d02262d997000aead96f7abae","url":"https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/summer_update_2026/bosses/the_moonsnow_magnolia.lua"},
       "fallback_health": 52000,
       "fallback_experience": 240000,
+      "damage_conversion": {
+        "damage_type": "death",
+        "healing_percent": 100,
+        "source": {
+          "crystal_revision": "b8268351ca60e6675836e2f0785897ced13f20dc",
+          "path": "data-global/scripts/quests/shards_of_a_broken_moon/the_moonsnow_magnolia_mechanics.lua",
+          "sha256": "033f96dfb001b61c7aabdb271557a3e5455bff5d7669baa4c5a209f86813fa3c",
+          "lines": [6, 23]
+        }
+      },
       "qualification": "Existing pinned donor boss profile, including HP and scaling: not verified against Global. No encounter activation or Global parity is implied."
     }
   ]

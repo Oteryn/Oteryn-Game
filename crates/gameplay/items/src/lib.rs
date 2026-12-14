@@ -30,6 +30,7 @@ pub mod rust_lottery;
 pub mod secret_agent;
 pub mod stacking;
 pub mod starter_grant;
+pub mod talisman;
 
 pub mod corpse_open;
 pub mod item_ref_admission;

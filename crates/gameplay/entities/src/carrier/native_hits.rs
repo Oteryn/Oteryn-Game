@@ -10,9 +10,13 @@ pub struct CommittedNativeHit {
     origin: DamageOrigin,
     ordinal: u64,
     health_loss: std::num::NonZeroU64,
+    raid_subject: Option<RaidSpawnIdentity>,
 }
 
 impl CommittedNativeHit {
+    pub const fn raid_subject(self) -> Option<RaidSpawnIdentity> {
+        self.raid_subject
+    }
     pub const fn attacker(self) -> ExactActorRef {
         self.attacker
     }
@@ -71,8 +75,30 @@ impl CurrentOwnerExactActorCommit<'_> {
                 origin,
                 ordinal: record.ordinal,
                 health_loss: record.result.committed_health_loss()?,
+                raid_subject: None,
             })
         }))
+    }
+    /// Prove requested raid provenance under the same exact actor turn as damage.
+    pub fn committed_quest_hit_for_bound_attacker(
+        &self,
+        target: ExactActorRef,
+        attacker: ExactActorRef,
+        command: CommandRef,
+        sub_ordinal: u16,
+        qualify_raid: bool,
+    ) -> Result<Option<CommittedNativeHit>, CarrierError> {
+        let Some(mut witness) =
+            self.committed_hit_for_bound_attacker(target, attacker, command, sub_ordinal)?
+        else {
+            return Ok(None);
+        };
+        if qualify_raid && let Some(ledger) = self.raid_spawns {
+            witness.raid_subject = ledger
+                .placement_for_actor(target)?
+                .and_then(|(identity, raid)| raid.map(|_| identity));
+        }
+        Ok(Some(witness))
     }
 }
 

@@ -131,6 +131,8 @@ mod tests {
         let callbacks = world_callbacks::load_for(catalogue)?;
         for key in [
             "oteryn:quest-callback/alawars-vault-cross-open-magic-wall",
+            "oteryn:quest-callback/authored-bewitched/finish",
+            "oteryn:quest-callback/authored-bewitched/ward",
             "oteryn:quest-callback/paradox-tower/native-skulls",
             "oteryn:quest-callback/koshei/tomb-entry",
         ] {
@@ -140,6 +142,33 @@ mod tests {
             let mut alias = operation.clone();
             alias.key.push_str("-alias");
             assert!(validate_resolved_world(catalogue, &alias, true, &callbacks).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn threatened_dreams_preserves_the_exact_couple_and_treasure_openings() -> Result<(), String> {
+        let source = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        let callbacks = world_callbacks::load_for(catalogue)?;
+        for key in [
+            "oteryn:quest-transition/threatened-dreams/aurita-start",
+            "oteryn:quest-transition/threatened-dreams/cloak-offer",
+            "oteryn:quest-transition/threatened-dreams/fairy-spell",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-vessels",
+            "oteryn:quest-transition/threatened-dreams/taegen-start",
+            "oteryn:quest-transition/threatened-dreams/tree-start",
+            "oteryn:quest-transition/threatened-dreams/stone-start",
+        ] {
+            let transition = catalogue.transition(key).ok_or(key)?;
+            validate_resolved_world(catalogue, transition, false, &callbacks)?;
+
+            let mut renamed = transition.clone();
+            renamed.key.push_str("-alias");
+            assert!(validate_resolved_world(catalogue, &renamed, false, &callbacks).is_err());
         }
         Ok(())
     }
@@ -192,8 +221,9 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach.
-        assert_eq!(base.len(), 1_843);
+        // and train 5's World callbacks, including the Pocaro approach, plus Kroazur's entry
+        // and Q03's three Insectoid costume claims.
+        assert_eq!(base.len(), 1_847);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -202,11 +232,13 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings also admit train 9's two Temporal Tides lion statues
-        // and the Small Ruby fire field.
-        assert_eq!(bindings.world_callbacks().count(), 138);
+        // The authored bindings also admit train 9's two Temporal Tides lion statues,
+        // the Small Ruby fire field, the lake panpipes, three present deliveries, five
+        // sentient stones, the fly agaric, the fairy rescues, the light vessels, and
+        // the twelve swan pond placements.
+        assert_eq!(bindings.world_callbacks().count(), 207);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_981);
+        assert_eq!(callbacks.len(), 2_054);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

@@ -5,6 +5,7 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 const ITEM: &str = "oteryn:item.tibia.i30192";
 const NPC: &str = "oteryn:npc.frosty";
+pub(super) const UPGRADES: &str = "qengine-rewards-frosty-upgrades";
 
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -96,6 +97,168 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(receipts, 3);
+    Ok(())
+}
+
+pub(super) async fn upgrades(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::qengine_rewards_fixtures::talk;
+    let [npc] = super::classic_quests_fixtures::install(owner, admitted, [NPC]).await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?
+        .item_fence();
+    for nonce in 8200..8210 {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence,
+            &Offering {
+                position: Position {
+                    x: 33294,
+                    y: 31677,
+                    floor: -15,
+                },
+                item: ITEM.into(),
+                count: 1,
+            },
+            nonce,
+            true,
+        )
+        .await?;
+    }
+
+    let mut command = 120;
+    epoch(
+        h,
+        owner.world_id,
+        "2001",
+        "2026-12-22 06:00:00 Europe/Berlin",
+        "2026-12",
+    )
+    .await?;
+    assert_eq!(
+        talk(owner, admitted, npc, command, "hi").await?,
+        NpcIntentDisposition::Ok
+    );
+    let colours = ["bright", "cold", "dark"];
+    for colour in colours {
+        command += 1;
+        assert_eq!(
+            talk(owner, admitted, npc, command, "skull").await?,
+            NpcIntentDisposition::Ok
+        );
+        command += 1;
+        assert_eq!(
+            talk(owner, admitted, npc, command, colour).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    eprintln!("POSTGRES_DATABASE_READY frosty_upgrades base_sleighs=3");
+
+    for (epoch_id, date, month, menu, eligible_colours, remaining) in [
+        (
+            "2002",
+            "2027-01-09 06:00:00 Europe/Berlin",
+            "2027-01",
+            "variant",
+            false,
+            7,
+        ),
+        (
+            "2003",
+            "2027-12-22 06:00:00 Europe/Berlin",
+            "2027-12",
+            "variant",
+            true,
+            4,
+        ),
+        (
+            "2003",
+            "2027-12-22 06:00:00 Europe/Berlin",
+            "2027-12",
+            "finish",
+            false,
+            4,
+        ),
+        (
+            "2004",
+            "2028-01-10 06:00:00 Europe/Berlin",
+            "2028-01",
+            "finish",
+            false,
+            4,
+        ),
+        (
+            "2005",
+            "2028-12-22 06:00:00 Europe/Berlin",
+            "2028-12",
+            "finish",
+            true,
+            1,
+        ),
+        (
+            "2005",
+            "2028-12-22 06:00:00 Europe/Berlin",
+            "2028-12",
+            "finish",
+            false,
+            1,
+        ),
+    ] {
+        if matches!(epoch_id, "2002" | "2004")
+            || (matches!(epoch_id, "2003" | "2005") && eligible_colours)
+        {
+            epoch(h, owner.world_id, epoch_id, date, month).await?;
+        }
+        for colour in colours {
+            command += 1;
+            assert_eq!(
+                talk(owner, admitted, npc, command, "skull").await?,
+                NpcIntentDisposition::Ok
+            );
+            command += 1;
+            let opened = talk(owner, admitted, npc, command, menu).await?;
+            if eligible_colours {
+                assert_eq!(opened, NpcIntentDisposition::Ok);
+            }
+            command += 1;
+            let disposition = talk(owner, admitted, npc, command, colour).await?;
+            if eligible_colours {
+                assert_eq!(disposition, NpcIntentDisposition::Ok);
+            }
+        }
+        assert_eq!(
+            super::questpc7_outfit_items_fixtures::quantity(h, 30192).await?,
+            remaining,
+            "Frosty {menu} with eligibility {eligible_colours} on {date}"
+        );
+    }
+
+    let appearance = owner
+        .appearance_observation(
+            admitted.runtime_actor.ok_or("actor")?,
+            admitted.game_session_id,
+            vec![],
+        )
+        .await
+        .ok_or("appearance after Frosty upgrades")?;
+    for colour in colours {
+        for suffix in ["", "_variant", "_final"] {
+            let mount = format!("oteryn:content.mount.{colour}_percht_sleigh{suffix}");
+            assert!(appearance.catalogue.mounts.contains(&mount), "{mount}");
+        }
+    }
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_quest_reward_sources WHERE transition_key LIKE 'oteryn:quest-reward/frosty-%'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(receipts, 9);
     Ok(())
 }
 

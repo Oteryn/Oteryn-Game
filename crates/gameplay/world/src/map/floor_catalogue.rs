@@ -461,4 +461,7 @@ pub(super) const TERRAIN: &[(u16, u8)] = &[
 pub(super) const ITEM: &[(u16, u8)] = &[(166, 1), (167, 1)];
 
 /// Source-qualified collision fallback for fixed Items on these traversal routes.
-pub(super) const WALKABLE_TRAVERSAL_FIXTURES: &[u16] = &[775, 1894, 1951, 5022, 6175, 6232, 6718];
+/// Crystal 201189f8 `items.xml:48169–48174,69060–69065` and the client appearances
+/// identify Mimar's holy portal (25056) and entrance (36973) as walkable teleporters.
+pub(super) const WALKABLE_TRAVERSAL_FIXTURES: &[u16] =
+    &[775, 1894, 1951, 5022, 6175, 6232, 6718, 25056, 36973];

@@ -200,16 +200,13 @@ impl ChannelSpellStates {
         let Some(state) = self.get(runtime, target, session) else {
             return false;
         };
+        state.owned_conditions().accepts_time(now.get())
+            && !Self::condition_restricts_walking(state, now.get())
+    }
+
+    pub(super) fn condition_restricts_walking(state: &PlayerSpellState, now: u64) -> bool {
         let store = state.owned_conditions();
-        store.accepts_time(now.get())
-            && !store.has_status(
-                oteryn_gameplay_domain::domain::condition::StatusKind::Rooted,
-                now.get(),
-            )
-            && !store.has_status(
-                oteryn_gameplay_domain::domain::condition::StatusKind::Feared,
-                now.get(),
-            )
+        store.has_status(StatusKind::Rooted, now) || store.has_status(StatusKind::Feared, now)
     }
     pub fn native_effective_attributes(
         &self,

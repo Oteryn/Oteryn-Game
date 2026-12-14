@@ -616,8 +616,7 @@ impl CreatureAiTable {
                 continue;
             };
             for player in &mut players {
-                player.eligible &=
-                    runtime.is_tibiadrome(actor) == runtime.is_tibiadrome(player.actor);
+                player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
             }
             let Some(entry) = self.entry_mut(actor) else {
                 continue;

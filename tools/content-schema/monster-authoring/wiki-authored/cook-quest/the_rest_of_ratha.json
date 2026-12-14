@@ -1,0 +1,172 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "display_name": "The Rest of Ratha",
+      "flags": {
+        "illusionable": false,
+        "attackable": false,
+        "health_hidden": true
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "damage_types": [
+          "physical",
+          "earth",
+          "fire",
+          "death",
+          "energy",
+          "holy",
+          "ice",
+          "life_drain",
+          "drowning"
+        ],
+        "conditions": [
+          "invisible",
+          "paralyze"
+        ]
+      },
+      "inspection": {
+        "description": "The Rest of Ratha"
+      },
+      "stats": {
+        "max_health": 100,
+        "initial_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "targeting": {
+        "sense_invisible": false,
+        "hostile": false,
+        "can_target": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "movement": {
+        "pushable": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "attacks": [],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.the_rest_of_ratha",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1692",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/1692"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {
+        "kind": "mediawiki",
+        "api": "https://www.tibiawiki.com.br/api.php",
+        "title": "The Rest of Ratha",
+        "page_id": 61370,
+        "revision_id": 409581,
+        "content_sha256": "16edff599291bb11ce04e926e237f933226fd7c06f4cb1992b29d18260e4fa08"
+      },
+      {
+        "repository": "https://github.com/Oteryn/Oteryn-Game",
+        "revision": "5fd6fcc113811cdd3d979cb6ffb570065519885b"
+      }
+    ],
+    "entries": [
+      {
+        "source_index": 0,
+        "source_file": "The Rest of Ratha",
+        "source_line": 2,
+        "source_field": "Infobox Creature.name",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/display_name",
+        "resolution": "Archived TibiaWiki name."
+      },
+      {
+        "source_index": 0,
+        "source_file": "The Rest of Ratha",
+        "source_line": 17,
+        "source_field": "Infobox Creature.immunities",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/immunities/conditions",
+        "resolution": "Archived invisibility and paralysis immunities."
+      },
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat",
+        "source_line": 1,
+        "source_field": "Outfit 1692",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/asset_binding",
+        "resolution": "Pinned client appearance identified against the archived Creature sprite."
+      }
+    ]
+  }
+}

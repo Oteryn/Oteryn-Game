@@ -90,8 +90,11 @@ mod damage_ledger;
 mod controlled_companion_native_tests;
 #[path = "carrier/echo_warden.rs"]
 pub mod echo_warden;
+mod mimar;
+pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
+mod phosphorus;
 mod primal;
 pub mod rotten_blood;
 mod rotten_blood_presentation;
@@ -104,6 +107,7 @@ pub mod soul_war_player_source;
 pub mod soul_war_spite;
 #[path = "carrier/soulpit.rs"]
 pub mod soulpit;
+pub mod thalassara_fanatic;
 #[cfg(test)]
 mod w01_health_events_native_tests;
 #[cfg(test)]
@@ -395,6 +399,7 @@ pub struct CurrentOwnerExactActorLookup<'a> {
 pub struct CurrentOwnerExactActorCommit<'a> {
     owner_cycle: Option<&'a mut oteryn_gameplay_foundation::foundation::ScopeRuntimeFence>,
     content: Option<&'a ChannelContentPin>,
+    raid_spawns: Option<&'a raid_spawn::RaidSpawnLedger>,
     carrier: &'a mut ChannelActorCarrier,
     continuity: &'a NamespaceContinuityGuard,
     /// The owner clock (ms) of this turn, recorded on each commit's receipt and contributor.
@@ -1221,6 +1226,7 @@ pub struct ScopeRuntimeV1 {
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
+    world_loot_exclusion: Option<(&'static str, &'static str)>,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
@@ -1371,6 +1377,7 @@ impl ChannelRuntimeV1 {
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
+            world_loot_exclusion: None,
             world_change_cycles: None,
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),
@@ -1425,6 +1432,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: None,
             now_us: None,
         }
@@ -1441,6 +1449,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_ms),
             now_us: None,
         }
@@ -1456,6 +1465,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_us / 1_000),
             now_us: Some(now_us),
         }

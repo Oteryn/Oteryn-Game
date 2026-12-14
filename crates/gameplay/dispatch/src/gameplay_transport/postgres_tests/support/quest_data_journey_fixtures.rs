@@ -55,7 +55,17 @@ pub(super) fn sample_key(quest: &str) -> [u8; 32] {
         .into()
 }
 
-pub(super) fn run(filter: Option<&str>) -> TestResult {
+/// Every journey runs by default. `OTERYN_QUEST_JOURNEY_SAMPLE=N` opts in to a local
+/// sample of N seeded journeys.
+pub(super) fn sample_size() -> TestResult<Option<usize>> {
+    match std::env::var("OTERYN_QUEST_JOURNEY_SAMPLE") {
+        Ok(value) => Ok(Some(value.parse()?)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
     let chest_cases = chests::cases()?;
     let mut plans = Vec::new();
@@ -88,11 +98,16 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         }
     }
     plans.sort_by_key(|(quest, _, _, _)| sample_key(quest));
-    let mut completed = if plans.is_empty() {
-        0
-    } else {
-        run_chests(&catalogue, &plans, false)?
+    let limit = match (filter, sample) {
+        (None, Some(sample)) => sample,
+        _ => usize::MAX,
     };
+    let (mut completed, available) = if plans.is_empty() {
+        (0, 0)
+    } else {
+        run_chests(&catalogue, &plans, limit, false)?
+    };
+    let adapter_count = adapters.len();
     for (quest, adapter) in adapters {
         let started = std::time::Instant::now();
         adapter().map_err(|error| format!("{quest}: {error}"))?;
@@ -111,7 +126,20 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
         }
         assert_eq!(completed, 1, "journeys matching {filter}");
     } else {
-        assert_eq!(completed, 23, "completed PostgreSQL quest journeys");
+        assert_eq!(
+            available + adapter_count,
+            23,
+            "qualified PostgreSQL quest journeys"
+        );
+        if sample.is_none() {
+            assert_eq!(completed, 23, "completed PostgreSQL quest journeys");
+        } else {
+            assert_eq!(
+                completed,
+                available.min(limit) + adapter_count,
+                "completed sampled PostgreSQL quest journeys"
+            );
+        }
     }
     Ok(())
 }
@@ -119,8 +147,9 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
 pub(super) fn run_chests(
     catalogue: &Arc<QuestStateCatalogue>,
     plans: &[(String, Vec<&CatalogueChest>, bool, u32)],
+    limit: usize,
     reload: bool,
-) -> TestResult<usize> {
+) -> TestResult<(usize, usize)> {
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let activation = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         world_id,
@@ -215,11 +244,12 @@ pub(super) fn run_chests(
             },
         ));
     }
+    let available = journeys.len();
     let mut completed = 0;
     fixture::run(async |admin| {
         let template = MigratedDatabaseTemplate::create(admin.clone()).await?;
         let result = async {
-            for (quest, journey) in journeys {
+            for (quest, journey) in journeys.into_iter().take(limit) {
                 let started = std::time::Instant::now();
                 let channel = world.fresh_channel_for_test()?;
                 let harness =
@@ -245,7 +275,7 @@ pub(super) fn run_chests(
         let cleanup = template.cleanup().await;
         result.and(cleanup)
     })?;
-    Ok(completed)
+    Ok((completed, available))
 }
 
 type ScenarioAdapter = fn() -> TestResult;

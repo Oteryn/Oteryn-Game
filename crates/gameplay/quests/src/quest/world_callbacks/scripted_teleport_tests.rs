@@ -151,3 +151,45 @@ fn temporal_tides_lion_statues_keep_the_flower_and_preserve_progress() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn winter_bloom_door_admits_a_bounded_ten_minute_hunt() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = resolved_callbacks(catalogue)?;
+    let entry = callbacks
+        .iter()
+        .find(|callback| {
+            callback.key == "oteryn:quest-callback/authored-within-the-tides/winter-entry"
+        })
+        .ok_or("Winter Bloom door")?;
+    assert_eq!(entry.trigger, Trigger::Use);
+    assert!(entry.requires_world_admission);
+    let room = entry
+        .effects
+        .encounter
+        .as_ref()
+        .ok_or("Winter Bloom room")?;
+    assert_eq!(room.return_after_ms, Some(600_000));
+    assert_eq!(
+        room.return_position,
+        Some(Position {
+            x: 32926,
+            y: 32660,
+            floor: -8
+        })
+    );
+    let [member] = room.monsters.as_slice() else {
+        return Err("Winter Bloom room must have exactly one boss".into());
+    };
+    assert_eq!(member.creature, "oteryn:creature.the_winter_bloom");
+    let before_hunt = crate::quest::published_quest_pins::hash(
+        b"1cc07b2d2fcb9c3f1a67a58adab38f4a0f204867393fae99856272e286a7ed09",
+    );
+    assert_ne!(catalogue.definition_hash(&entry.quest), Some(before_hunt));
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(catalogue, &entry.quest, &before_hunt).is_some()
+    );
+    Ok(())
+}

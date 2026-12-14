@@ -44,8 +44,8 @@ pub const MAX_TALK_TEXT_BYTES: usize = 255;
 pub const MAX_REPLY_LINES: usize = 32;
 /// `NPC0-RL-02-LINE-BYTES`: UTF-8 bytes of one reply line (measured 1,919 over the catalogue).
 pub const MAX_REPLY_LINE_BYTES: usize = 2048;
-/// `NPC0-RL-03`: offers of one catalogue projection (measured 757).
-pub const MAX_OFFERS: usize = 1024;
+/// `NPC0-RL-03`: offers of one catalogue projection (measured 1,382).
+pub const MAX_OFFERS: usize = 1382;
 /// `NPC0-RL-04`: talk intents of one GameSession per second.
 pub const MAX_TALK_INTENTS_PER_SECOND: u32 = 4;
 /// `NPC0-RL-05`: open conversations of one NPC.
@@ -75,7 +75,7 @@ pub const MAX_NPC_CONVERSATION_BYTES: usize =
 const MAX_OFFER_BYTES: usize = 20;
 /// One offer element: its tag, a 1-byte length and the offer.
 const MAX_OFFER_ELEMENT_BYTES: usize = 2 + MAX_OFFER_BYTES;
-/// `NPC0-RL-03-BYTES`: one `NpcTradeWindowV1`: the NPC 31, the revision 1 + 10 and 1,024 offer
+/// `NPC0-RL-03-BYTES`: one `NpcTradeWindowV1`: the NPC 31, the revision 1 + 10 and 1,382 offer
 /// elements.
 pub const MAX_NPC_TRADE_WINDOW_BYTES: usize =
     MAX_NPC_FIELD_BYTES + 11 + MAX_OFFERS * MAX_OFFER_ELEMENT_BYTES;

@@ -9,7 +9,7 @@ fn journey(quest: &'static str) -> TestResult {
         .name(quest.into())
         .stack_size(64 << 20)
         .spawn(move || {
-            quest_data_journey_fixtures::run(Some(quest)).map_err(|error| error.to_string())
+            quest_data_journey_fixtures::run(Some(quest), None).map_err(|error| error.to_string())
         })?
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;

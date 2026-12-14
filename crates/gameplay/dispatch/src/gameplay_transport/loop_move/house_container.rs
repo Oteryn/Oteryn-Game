@@ -105,9 +105,14 @@ pub(super) async fn observe(
     } else {
         MAX_CONTAINER_VIEW_ENTRIES
     };
-    let capacity = generation_item_facts(native, &read.container.definition)
-        .ok()
-        .and_then(|facts| facts.container_capacity)
+    let capacity = read
+        .capacity_override
+        .map(u32::from)
+        .or_else(|| {
+            generation_item_facts(native, &read.container.definition)
+                .ok()
+                .and_then(|facts| facts.container_capacity)
+        })
         .and_then(|capacity| u8::try_from(capacity).ok())
         .filter(|capacity| (1..=limit).contains(&usize::from(*capacity)));
     let Some(capacity) = capacity else {

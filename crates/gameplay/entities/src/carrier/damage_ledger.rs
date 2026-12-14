@@ -988,6 +988,14 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
+                let damage = if spell_combat.thalassara_fanatic_armed {
+                    super::thalassara_fanatic::stop_at_petrification(*health, damage)
+                } else {
+                    damage
+                };
+                let damage = spell_combat
+                    .phosphorus_hall
+                    .map_or(damage, |hall| hall.limit_damage(*health, damage, now_ms));
                 let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
                     damage.min(health.saturating_sub(floor).max(0))
                 });
@@ -1102,6 +1110,17 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let revival = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat
+                .moonsnow
+                .cancel_damage(effective_damage >= original_health, original_health),
+            _ => None,
+        };
+        if let Some((_, restored)) = revival {
+            damage_phase_health = restored;
+            actual_damage = 0;
+            source_damage_canceled = true;
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1210,6 +1229,10 @@ impl ChannelActorCarrier {
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        if let Some((stage, _)) = revival {
+            spell_combat.moonsnow = stage;
+        }
+
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

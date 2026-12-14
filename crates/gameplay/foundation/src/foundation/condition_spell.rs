@@ -430,6 +430,12 @@ impl<S: Clone> ConditionStore<S> {
             .retain(|v| v.definition.condition_type() != kind);
         before != self.instances.len()
     }
+    /// A quest can retire the conditions it applied without clearing another source.
+    pub fn remove_definition(&mut self, key: &str) -> bool {
+        let before = self.instances.len();
+        self.instances.retain(|v| v.definition.key() != key);
+        before != self.instances.len()
+    }
     pub fn mana_shield_at(&self, now: u64) -> Option<u32> {
         self.active_at(super::ConflictKey::ManaShield, now)
             .map(|v| v.mana_shield_remaining)
