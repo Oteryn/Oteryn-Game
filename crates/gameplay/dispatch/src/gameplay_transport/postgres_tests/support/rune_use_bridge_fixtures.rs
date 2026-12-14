@@ -70,6 +70,7 @@ pub(super) enum Case {
     IntenseHealingOwnSummon,
     ParalyzeMonster,
     ParalyzePlayer,
+    ParalyzeEquippedPlayer { open_pvp: bool },
     OffensiveRune(u32, OffensiveTarget),
     Replay,
     Protection,
@@ -98,7 +99,10 @@ pub(super) enum OffensiveTarget {
 
 impl Case {
     fn player_target(self) -> bool {
-        matches!(self, Self::ParalyzePlayer | Self::OffensiveRune(..))
+        matches!(
+            self,
+            Self::ParalyzePlayer | Self::ParalyzeEquippedPlayer { .. } | Self::OffensiveRune(..)
+        )
     }
 }
 
@@ -378,7 +382,10 @@ async fn client_cast(
             .await?;
             send_use(client, first_id, &intent, Expected::Replay).await?;
         }
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..) => {
+        Case::ParalyzeMonster
+        | Case::ParalyzePlayer
+        | Case::ParalyzeEquippedPlayer { .. }
+        | Case::OffensiveRune(..) => {
             let mut command_id = first_id;
             if matches!(case, Case::OffensiveRune(_, OffensiveTarget::Horizontal)) {
                 send_use(
@@ -516,14 +523,21 @@ async fn client_cast(
                     }
                 }
             }
-            send_use(
-                client,
-                command_id,
-                &hit,
-                Expected::Result(UseDisposition::Committed),
-            )
-            .await?;
-            if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+            let refused = matches!(case, Case::ParalyzeEquippedPlayer { open_pvp: false });
+            let disposition = if refused {
+                UseDisposition::TargetIllegal
+            } else {
+                UseDisposition::Committed
+            };
+            send_use(client, command_id, &hit, Expected::Result(disposition)).await?;
+            if !refused
+                && matches!(
+                    case,
+                    Case::ParalyzeMonster
+                        | Case::ParalyzePlayer
+                        | Case::ParalyzeEquippedPlayer { .. }
+                )
+            {
                 super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
             }
         }
@@ -878,6 +892,7 @@ pub(super) async fn run_case_with_reward_holder(
         case,
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
+            | Case::ParalyzeEquippedPlayer { .. }
             | Case::IntenseHealingOwnSummon
             | Case::OffensiveRune(..)
             | Case::ClosedSuddenDeath
@@ -1210,7 +1225,10 @@ async fn run_fixture(
         "oteryn:item.tibia.i3152"
     } else if case == Case::EngencTraining {
         "oteryn:item.tibia.i17512"
-    } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+    } else if matches!(
+        case,
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::ParalyzeEquippedPlayer { .. }
+    ) {
         "oteryn:item.tibia.i3165"
     } else if let Case::OffensiveRune(item, _) = case {
         offensive_key = format!("oteryn:item.tibia.i{item}");
@@ -1238,7 +1256,11 @@ async fn run_fixture(
     }
     if matches!(
         case,
-        Case::Replay | Case::ClosedSuddenDeath | Case::ParalyzeMonster | Case::ParalyzePlayer
+        Case::Replay
+            | Case::ClosedSuddenDeath
+            | Case::ParalyzeMonster
+            | Case::ParalyzePlayer
+            | Case::ParalyzeEquippedPlayer { .. }
     ) {
         // This direct fixture has no Channel maintenance loop. Finish the real
         // map owner setup before either the vitals timer or the first rune USE.
@@ -1261,7 +1283,10 @@ async fn run_fixture(
     }
     if matches!(
         case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..)
+        Case::ParalyzeMonster
+            | Case::ParalyzePlayer
+            | Case::ParalyzeEquippedPlayer { .. }
+            | Case::OffensiveRune(..)
     ) {
         // Reuse the already admitted opponent and Open PvP policy of the paralysis case.
         let fixture = if matches!(case, Case::OffensiveRune(..)) {
@@ -1308,11 +1333,23 @@ async fn run_fixture(
         }
         let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
-        assert_eq!(quantity, 2, "the real rune owner consumes one charge");
-        if case == Case::ParalyzePlayer {
+        let refused = matches!(case, Case::ParalyzeEquippedPlayer { open_pvp: false });
+        assert_eq!(
+            quantity,
+            if refused { 3 } else { 2 },
+            "rune charge consumption"
+        );
+        if matches!(
+            case,
+            Case::ParalyzePlayer | Case::ParalyzeEquippedPlayer { .. }
+        ) {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage=0")
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-            assert_eq!(harm, 1, "paralysis records condition-only PvP aggression");
+            assert_eq!(
+                harm,
+                i64::from(!refused),
+                "paralysis records condition-only PvP aggression on commit"
+            );
         }
         if matches!(case, Case::OffensiveRune(..)) {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")

@@ -7,14 +7,22 @@ use crate::content::bosses::activity_template::captured_boss_levers;
 
 use crate::foundation::{MovementLocalPosition, RuntimeScopeRefV1};
 
-use oteryn_protocol_oteryn::{boss_encounter as boss, world_spatial as movement};
+use oteryn_protocol_oteryn::{boss_encounter as boss, target_move, world_spatial as movement};
 
 /// The pushed grace participant's own source-ground equipment read.
 pub(super) fn push_equipment_scenario() -> TestResult {
-    scenario_case(true, true)
+    scenario_case(ExitInput::PushWithEquipmentRead)
 }
 
-pub(super) fn scenario_case(push: bool, equipment_read: bool) -> TestResult {
+#[derive(Clone, Copy)]
+pub(super) enum ExitInput {
+    Step,
+    Walk,
+    Push,
+    PushWithEquipmentRead,
+}
+
+pub(super) fn scenario_case(input: ExitInput) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -122,7 +130,16 @@ pub(super) fn scenario_case(push: bool, equipment_read: bool) -> TestResult {
                 .publish_qualified_boss_rooms(&h.node, std::slice::from_ref(&template))
                 .await?;
             let mut admitted = deps.admitted;
-            let supported = [4, 6, 7, 10, 11, 15, 17, 18, 23, 30, 92, 117, 385];
+            let walk_supported = [
+                4, 6, 7, 10, 11, movement::CAPABILITY_PACED_MOVEMENT_V1, 15, 17, 18,
+                23, 30, target_move::CAPABILITY_TARGET_MOVE_V1, 92, 117, 385,
+            ];
+            let step_supported = [4, 6, 7, 10, 11, 15, 17, 18, 23, 30, 92, 117, 385];
+            let supported: &[u32] = if matches!(input, ExitInput::Walk) {
+                &walk_supported
+            } else {
+                &step_supported
+            };
             let (offers, scope, generation) = {
                 let runtime = owner.runtime.lock().await;
                 (crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
@@ -131,17 +148,17 @@ pub(super) fn scenario_case(push: bool, equipment_read: bool) -> TestResult {
             owner.required_capabilities=crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(&[11,18,30],scope,generation,"policy-1",offers).map_err(debug)?;
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::connection::fresh_capability_selection(
-                    &owner, &supported,
+                    &owner, supported,
                 )
                 .await
                 .ok_or("actual native capability negotiation")?;
             owner
                 .required_capabilities
-                .authenticate_resume_support(&supported, admitted.continuity.selected_capabilities)
+                .authenticate_resume_support(supported, admitted.continuity.selected_capabilities)
                 .map_err(debug)?;
             super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 1999)
                 .await?;
-            let peer = if push {
+            let peer = if matches!(input, ExitInput::Push | ExitInput::PushWithEquipmentRead) {
                 Some(super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut admitted).await?)
             } else {
                 None
@@ -176,7 +193,7 @@ pub(super) fn scenario_case(push: bool, equipment_read: bool) -> TestResult {
             let mut view = owner.runtime_view(&registered);
             let actor = admitted.runtime_actor.ok_or("current Instance actor")?;
             if let Some(peer) = peer {
-                if equipment_read {
+                if matches!(input, ExitInput::PushWithEquipmentRead) {
                     super::m25_forced_equipment_read_fixtures::exercise(&owner, &mut view, admitted, peer)
                         .await?;
                 } else {
@@ -306,28 +323,57 @@ pub(super) fn scenario_case(push: bool, equipment_read: bool) -> TestResult {
                     .map_err(debug)?,
                 before_exit_snapshot
             );
-            let step_payload = movement::encode_step_intent(final_step);
             let mut exit_frames = Vec::new();
             let command_id = admitted.continuity.next_command_id;
-            let (status, reply, barrier, actual_exit) =
-                super::guild_wire_fixtures::exchange_capture_switch_effect(
-                    &view,
-                    &mut admitted,
-                    command_id,
-                    movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                    |_| Ok(step_payload.clone()),
-                    11,
-                    &mut exit_frames,
-                )
-                .await?;
-            assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+            let (barrier, actual_exit) = if matches!(input, ExitInput::Walk) {
+                let (status, reply, barrier, sent) =
+                    super::guild_wire_fixtures::exchange_capture_walk_exit(
+                        &view,
+                        &mut admitted,
+                        command_id,
+                        target.actor_position,
+                        &mut exit_frames,
+                    )
+                    .await?;
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+                assert_eq!(reply, [8, 1]);
+                assert_eq!(
+                    return_count(&h).await?,
+                    1,
+                    "WALK onto the trigger must commit the return"
+                );
+                assert!(
+                    barrier.is_some(),
+                    "real WALK must cross the shared return barrier"
+                );
+                (barrier, sent)
+            } else {
+                let step_payload = movement::encode_step_intent(final_step);
+                let (status, reply, barrier, sent) =
+                    super::guild_wire_fixtures::exchange_capture_switch_effect(
+                        &view,
+                        &mut admitted,
+                        command_id,
+                        movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        |_| Ok(step_payload.clone()),
+                        11,
+                        &mut exit_frames,
+                    )
+                    .await?;
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+                assert_eq!(
+                    movement::decode_step_result(&reply).map_err(debug)?,
+                    movement::StepDisposition::Moved
+                );
+                assert!(
+                    barrier.is_some(),
+                    "real STEP must cross the shared return barrier"
+                );
+                (barrier, sent)
+            };
             assert_eq!(
-                movement::decode_step_result(&reply).map_err(debug)?,
-                movement::StepDisposition::Moved
-            );
-            assert!(
-                barrier.is_some(),
-                "real STEP must cross the shared return barrier"
+                barrier.ok_or("actual exit barrier")?.source_session,
+                *before_exit.game_session_id.as_bytes(),
             );
             assert!(matches!(
                 admitted.item_fence.ok_or("returned fence")?.runtime_scope,

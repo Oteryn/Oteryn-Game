@@ -182,6 +182,7 @@ mod tests {
     use super::super::cast::CharacterCastFacts;
     use super::*;
     use oteryn_gameplay_foundation::foundation::condition::TickFacts;
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 
     fn actor(vocation: Vocation) -> PlayerSpellState {
         let mut state = PlayerSpellState::new(
@@ -567,6 +568,47 @@ mod tests {
         run(&mut state, 10, 11, TickFacts::default());
         assert_eq!((state.health, state.mana), (101, 101));
         assert_eq!((state.regen_health_ms, state.regen_mana_ms), (0, 0));
+    }
+
+    #[test]
+    fn periodic_owner_credits_regeneration_when_the_submillisecond_phase_moves_earlier()
+    -> Result<(), SpellCastDisposition> {
+        use super::super::actor_conditions::stage_source_owner_cycle;
+        use oteryn_gameplay_progression::regeneration::EquipmentRegeneration;
+        use oteryn_simulation_determinism::SemanticTimeMicros;
+
+        for in_protection_zone in [false, true] {
+            let mut state = actor(Vocation::Knight);
+            state.set_resting_streak(3);
+            eat_food(&mut state, 30, 0)?;
+            state.install_equipped_regeneration(vec![(
+                8,
+                EquipmentRegeneration {
+                    health_gain: 6,
+                    health_ticks_ms: 2_000,
+                    mana_gain: 24,
+                    mana_ticks_ms: 2_000,
+                },
+            )]);
+            let facts = Some(TickFacts {
+                in_protection_zone,
+                standing_on_field: None,
+            });
+            for now in [1_000_800, 2_000_200] {
+                state = stage_source_owner_cycle(
+                    &state,
+                    SemanticTimeMicros::from_micros(now),
+                    facts,
+                    None,
+                )?
+                .ok_or(SpellCastDisposition::Rejected)?
+                .next;
+            }
+
+            assert_eq!((state.regen_health_ms, state.regen_mana_ms), (2_000, 2_000));
+            assert_eq!((state.health, state.mana), (106, 124));
+        }
+        Ok(())
     }
 
     #[test]

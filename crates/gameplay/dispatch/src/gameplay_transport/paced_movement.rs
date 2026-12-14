@@ -27,6 +27,36 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum MovementWitness {
+    Follow(ExactActorRef, MovementPositionSnapshot),
+    ForcedPush(ExactActorRef, MovementPositionSnapshot),
+}
+
+impl MovementWitness {
+    pub(super) fn is_current(
+        self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        mover: ExactActorRef,
+        now: oteryn_simulation_determinism::SemanticTimeMicros,
+    ) -> bool {
+        let (witness, expected, observer, target) = match self {
+            Self::Follow(target, expected) => (target, expected, mover, target),
+            Self::ForcedPush(pusher, expected) => (pusher, expected, pusher, mover),
+        };
+        !states.is_dead(witness)
+            && (runtime.contains_live_creature(witness)
+                || runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .any(|player| player.actor == witness))
+            && runtime.read_actor_position(witness) == Ok(expected)
+            && !states.player_hidden_from(runtime, observer, target, now)
+    }
+}
+
 /// Every holder FIFO ticket one STEP takes, at lane entry and in its detached
 /// preflight. A source boss publication may need the holder to reconcile its
 /// receipt, so both are released before either publication wait; a later busy
@@ -389,13 +419,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<crate::foundation::MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
         let mut moved = None;
         let result = within_operation(
             deadline,
-            self.ordinary_paced_step_at(actor, session, direction, expected, follow, &mut moved),
+            self.ordinary_paced_step_at(actor, session, direction, expected, witness, &mut moved),
         )
         .await;
         result.unwrap_or_else(|_| {
@@ -416,7 +446,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
         let settled = match self.settle_step_publications_outcome(actor, session).await {
@@ -696,16 +726,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
-        if follow.is_some_and(|(target, expected)| {
-            states.is_dead(target)
-                || (!runtime.contains_live_creature(target)
-                    && !runtime
-                        .visible_entities()
-                        .players
-                        .iter()
-                        .any(|player| player.actor == target))
-                || runtime.borrow_movement_position().read(target) != Ok(expected)
-        }) || states.is_dead(actor)
+        if witness
+            .is_some_and(|witness| !witness.is_current(&runtime, &states, actor, self.owner_now()))
+            || states.is_dead(actor)
             || !states.current_cooldown_transport(actor, session, generation)
             || position.is_none()
             || runtime.read_actor_position(actor).ok() != position
@@ -1035,7 +1058,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cardinal,
                 blocking,
                 equipped_speed_delta,
-                follow,
+                witness,
                 Some(&mut publication),
             )
             .await

@@ -561,7 +561,7 @@ pub fn tick(
     now_ms: u64,
     facts: TickFacts,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    tick_inner(state, now_ms, facts, true)
+    tick_inner(state, now_us(now_ms)?, facts, true)
 }
 /// Run just this regeneration's ticks and expiry, leaving the other actor clocks alone.
 pub fn tick_spell_regeneration(
@@ -611,11 +611,10 @@ fn apply_spell_regeneration_pulse(state: &mut PlayerSpellState, health_gain: u32
 
 fn tick_inner(
     state: &mut PlayerSpellState,
-    now_ms: u64,
+    now: u64,
     facts: TickFacts,
     damage: bool,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    let now = now_us(now_ms)?;
     if !state.conditions.accepts_time(now)
         || state.health > state.facts.max_health
         || state.mana > state.facts.max_mana
@@ -623,13 +622,13 @@ fn tick_inner(
         return rejected();
     }
     let mut staged = state.clone();
-    super::food_regeneration::step_due(&mut staged, now, facts.in_protection_zone);
+    // Regeneration schedules its next credit from the sampled millisecond.
+    let regeneration_now = now - now % 1_000;
+    super::food_regeneration::step_due(&mut staged, regeneration_now, facts.in_protection_zone);
     let mut combat = Vec::new();
-    let ticks = if damage {
-        staged.conditions.take_due(now, facts)
-    } else {
-        staged.conditions.take_due_non_damage(now, facts)
-    };
+    let ticks = staged
+        .conditions
+        .take_due_in_player_pass(now, facts, damage);
     for tick in ticks {
         match tick.kind {
             TickKind::SpellRegeneration {
@@ -848,7 +847,7 @@ pub fn ruse_dodges_at(
         "forge.ruse",
         ordinal,
     )
-    .is_ok_and(|entropy| gear.ruse_succeeds(super::uniform_draw(entropy, 0, 10_000) as u64))
+    .is_ok_and(|entropy| gear.ruse_succeeds(entropy))
 }
 
 /// Read-only staging reports the admitted post-mitigation health component before shield/Gift.
@@ -1997,7 +1996,7 @@ fn stage_cycle(
         next.tick(now).map_err(|_| SpellCastDisposition::Rejected)?;
     }
     let combat_ticks = if let Some(facts) = facts {
-        tick_inner(&mut next, now.get() / 1000, facts, damage)?
+        tick_inner(&mut next, now.get(), facts, damage)?
     } else {
         next.conditions
             .expire_non_ticking_checked(now.get())
@@ -2147,7 +2146,8 @@ impl OwnedSkillAdjustments {
     }
 
     fn adjust(
-        base: u32,
+        loyalty_level: u32,
+        trained_level: u32,
         native: i32,
         imbuement: u32,
         modifier: Option<oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier>,
@@ -2160,17 +2160,28 @@ impl OwnedSkillAdjustments {
                 if !(1..=100).contains(&percent) {
                     return None;
                 }
-                i128::from(base) * (i128::from(percent) - 100) / 100
+                i128::from(trained_level) * (i128::from(percent) - 100) / 100
             }
         };
         u32::try_from(
-            (i128::from(base) + i128::from(native) + i128::from(imbuement) + source).max(0),
+            (i128::from(loyalty_level) + i128::from(native) + i128::from(imbuement) + source)
+                .max(0),
         )
         .ok()
     }
     pub fn adjust_magic_level(self, base: u32) -> Option<u32> {
+        self.adjust_projected_magic_level(base, base)
+    }
+
+    /// Apply the condition delta from trained magic to the loyalty-adjusted level.
+    pub fn adjust_projected_magic_level(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+    ) -> Option<u32> {
         Self::adjust(
-            base,
+            loyalty_level,
+            trained_level,
             self.native.magic_level,
             self.imbuement_skills[7],
             self.source.magic_points,
@@ -2181,6 +2192,16 @@ impl OwnedSkillAdjustments {
         self.adjust_skill(base, 5)
     }
     pub fn adjust_skill(self, base: u32, index: usize) -> Option<u32> {
+        self.adjust_projected_skill(base, base, index)
+    }
+
+    /// Apply condition and stance deltas from the trained skill to the loyalty-adjusted level.
+    pub fn adjust_projected_skill(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+        index: usize,
+    ) -> Option<u32> {
         let (native, modifier) = match index {
             0 => (self.native.fist, None),
             1..=3 => (self.native.melee, self.source.melee),
@@ -2190,10 +2211,10 @@ impl OwnedSkillAdjustments {
             _ => return None,
         };
         let imbuement = self.imbuement_skills[index];
-        let value = Self::adjust(base, native, imbuement, modifier)?
+        let value = Self::adjust(loyalty_level, trained_level, native, imbuement, modifier)?
             .checked_add(self.wheel_skills[index])?;
         if index == 0 {
-            value.checked_add(base.checked_mul(self.justice_percent)? / 100)
+            value.checked_add(trained_level.checked_mul(self.justice_percent)? / 100)
         } else {
             Some(value)
         }
@@ -2381,11 +2402,11 @@ mod source_attribute_projection_tests {
         assert_eq!(state.owned_effective_magic_level(0), Ok(0));
         let before = state.clone();
         assert_eq!(
-            OwnedSkillAdjustments::adjust(u32::MAX, 0, 0, Some(M::Add(1))),
+            OwnedSkillAdjustments::adjust(u32::MAX, u32::MAX, 0, 0, Some(M::Add(1))),
             None
         );
         assert_eq!(
-            OwnedSkillAdjustments::adjust(10, 0, 0, Some(M::PercentOfBase(101))),
+            OwnedSkillAdjustments::adjust(10, 10, 0, 0, Some(M::PercentOfBase(101))),
             None
         );
         assert_eq!(state, before);

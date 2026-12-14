@@ -4,6 +4,7 @@
 use super::*;
 use crate::durability::item_use::proficiency_catalyst::catalyst_progress;
 use crate::durability::item_use::{ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::gameplay_transport::connection::UseOutcome;
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -215,11 +216,14 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
         }
         Ok(ProficiencyCommitOutcome::Refused(_))
         | Err(
-            CharacterProgressionError::CharacterRevisionMismatch
+            CharacterProgressionError::InvalidInput
+            | CharacterProgressionError::AuthorityRejected
+            | CharacterProgressionError::CharacterRevisionMismatch
             | CharacterProgressionError::ConflictingOccurrence
             | CharacterProgressionError::Unavailable(
-                crate::durability::DurabilityError::CommitRejected
-                | crate::durability::DurabilityError::CommitTransactionTimeout,
+                DurabilityError::Database(SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement)
+                | DurabilityError::CommitRejected
+                | DurabilityError::CommitTransactionTimeout,
             ),
         ) => return disposition(UseDisposition::Rejected),
         Err(CharacterProgressionError::Unavailable(

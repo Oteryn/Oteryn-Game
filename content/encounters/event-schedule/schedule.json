@@ -9,6 +9,13 @@
       }
     },
     {
+      "name": "Exaltation Overload",
+      "startdate": "04/03/2026",
+      "enddate": "04/06/2026",
+      "starthour": "08:00:00",
+      "endhour": "07:59:59"
+    },
+    {
       "name": "Rapid Respawn and Double Skill Weekend (news 8801)",
       "startdate": "06/05/2026",
       "enddate": "06/08/2026",
