@@ -764,6 +764,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
@@ -790,6 +791,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
@@ -809,6 +811,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
     include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/what-a-foolish-quest.json"),
 ];
 
 const OUTFIT_COMPLETIONS: &str =
@@ -816,6 +819,48 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+
+/// Accept the previously published Oramond pin. The added participants keep
+/// the native vote track's owner, range and default.
+pub(super) fn retain_oramond_civic_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let election =
+        oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("missing civic election")?;
+    let owner = catalogue
+        .track(&election.rights)
+        .ok_or("missing Oramond vote track")?
+        .quest
+        .clone();
+    let mut previous = catalogue.transitions.clone();
+    for ballot in &election.ballots {
+        previous.remove(&participant_key(&ballot.transition, 0));
+    }
+    let mut report = load()?
+        .into_iter()
+        .find(|callback| callback.key == "oteryn:quest-reward/oramond/native-roots-report")
+        .ok_or("missing Oramond root report")?;
+    let current_marker = reward_rule_key(&report)?;
+    let marker = previous.remove(&current_marker);
+    report.state_ops.clear();
+    previous.insert(report.key.clone(), primary_transition(&report)?);
+    if let Some(mut marker) = marker {
+        marker.key = reward_rule_key(&report)?;
+        if published_markers::needs_marker(&report, &published_markers::keys()?) {
+            previous.insert(marker.key.clone(), marker);
+        }
+    }
+    let hash = super::definition_hash(&owner, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(owner)
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 /// The two completion branches add transitions without changing any prior track defaults.
 pub(super) fn retain_warrior_reward_predecessor(
@@ -956,6 +1001,10 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
             && super::authored_bindings::personal_event_offered(callback)
     });
     retain_offered_callbacks(&mut callbacks);
+    // Civic confirmations must match the exact ballot prepared by Marvin.
+    if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() {
+        callbacks.retain(|callback| callback.quest != election.quest);
+    }
     Ok(callbacks)
 }
 
@@ -1870,7 +1919,8 @@ fn validate_document_with_capacity(
                     .iter()
                     .chain(c.participants.iter().flat_map(|p| &p.storage))
                     .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))
-                && !c.is_guarded_topic_change())
+                && !c.is_guarded_topic_change()
+                && !civic_ballot_is_valid(c))
             || c.required_receipts.len() > 8
             || c.required_receipts.iter().collect::<BTreeSet<_>>().len()
                 != c.required_receipts.len()
@@ -1901,7 +1951,7 @@ fn validate_document_with_capacity(
             || inputs.len() != c.take.len()
             || c.take.iter().any(|s| {
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
-                    || (s.count == 0 || s.fluid_subtype.is_some())
+                    || (s.count == 0 || s.fluid_subtype == Some(0))
             })
             || c.give
                 .as_ref()
@@ -2127,6 +2177,55 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     } else {
         Ok(current)
     }
+}
+
+// Civic ballots are command receipts with equal and opposite bounded vote
+// changes across the two existing quest owners. They carry no item rewards.
+fn civic_ballot_is_valid(callback: &RewardCallback) -> bool {
+    let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() else {
+        return false;
+    };
+    let Some(ballot) = election.ballot(&callback.key) else {
+        return false;
+    };
+    let [credit] = callback.state_ops.as_slice() else {
+        return false;
+    };
+    let [participant] = callback.participants.as_slice() else {
+        return false;
+    };
+    let [debit] = participant.state_ops.as_slice() else {
+        return false;
+    };
+    callback.quest == election.quest
+        && callback.npc == election.npc
+        && callback.requires_premium
+        && ballot.amount > 0
+        && callback.storage.is_empty()
+        && participant.storage.is_empty()
+        && credit.track == election.spent_track
+        && credit.effect
+            == (StateMutation::Add {
+                value: ballot.amount,
+            })
+        && debit.track == election.rights
+        && debit.from
+            == (StateCondition::Between {
+                minimum: ballot.amount,
+                maximum: i64::from(i32::MAX),
+            })
+        && debit.effect
+            == (StateMutation::Add {
+                value: -ballot.amount,
+            })
+        && callback.take.is_empty()
+        && callback.give.is_none()
+        && callback.fee.is_none()
+        && callback.cosmetic_targets().next().is_none()
+        && callback.achievement.is_none()
+        && callback.achievement_progress.is_empty()
+        && callback.experience.is_none()
+        && !callback.completes
 }
 
 pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
@@ -2783,6 +2882,16 @@ fn published_reward_predecessors() -> &'static [DefinitionPin] {
                 0x87, 0xb8, 0xf1, 0x83, 0x13, 0x02, 0xeb, 0xe9, 0x8f, 0xf5, 0xa9, 0x92, 0xae, 0x8a,
                 0x55, 0x06, 0x53, 0x05, 0x4b, 0x15, 0xcf, 0x80, 0xa9, 0x39, 0x60, 0x46, 0x66, 0xbc,
                 0x3b, 0x9d, 0x95, 0x4b,
+            ],
+            &[],
+        ),
+        // Staging 9b1743d95, before the Drefia ingredient and amphora callbacks.
+        (
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+            [
+                0x08, 0xc3, 0xc1, 0x3a, 0x50, 0x37, 0x23, 0x9a, 0x0a, 0x9d, 0x19, 0xa9, 0xb4, 0x1f,
+                0x8b, 0x4a, 0xc6, 0x84, 0x6d, 0x45, 0x69, 0xfe, 0x74, 0x89, 0x7e, 0xdb, 0xd1, 0x0b,
+                0xc3, 0x6a, 0x50, 0xd2,
             ],
             &[],
         ),

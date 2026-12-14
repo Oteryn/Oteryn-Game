@@ -1330,7 +1330,8 @@ impl DurabilityRoot {
                     let mut binding = binding;
                     let character = fence.character_id;
                     let mut reward_tuple=None;
-                    let mut tx = if reward_admission.is_some() {
+                    let mut tx = if reward_admission.is_some()
+                        || callback.as_ref().is_some_and(|world| world.effects.floor_reward.is_some()) {
                         let typed=begin_type2_transaction(holder,deadline).await?;
                         reward_tuple=Some(typed.tuple());
                         typed.into_inner()
@@ -2281,7 +2282,23 @@ impl DurabilityRoot {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
                     }
-                    if let Some(world) = &callback
+                    // Draw after the locked stage and authority checks. The same receipt
+                    // records a miss, so replay never gets another roll for this cause.
+                    let chance_missed = if let Some(chance) = callback.as_ref().and_then(|c| c.effects.reward_chance.as_ref()) {
+                        let draw: i32 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::integer))::integer")
+                            .bind(i32::from(chance.denominator))
+                            .fetch_one(&mut *tx).await?;
+                        !chance.wins(draw)
+                    } else {
+                        false
+                    };
+                    if chance_missed {
+                        for change in &mut changes {
+                            change.after = change.before;
+                        }
+                    }
+                    if !chance_missed
+                        && let Some(world) = &callback
                         && world.item_reward.is_none() && world.state_operations.is_empty()
                         && !world.storage.iter().any(|storage| storage.add.is_some())
                         && let Some(reward) = &world.effects.item_reward
@@ -2403,6 +2420,14 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton()
+                        && let Some(ballot) = election.ballot(&request.transition_key)
+                        && !super::super::world_event::changes::civic::credit(
+                            &mut tx, fence, request.cause, election, ballot,
+                        ).await?
+                    {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if request.transition_key==oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE {
                         let world=fence.runtime_scope.world_id();
                         let epoch:String=sqlx::query_scalar("SELECT coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)::text")
@@ -2427,6 +2452,7 @@ impl DurabilityRoot {
                         let keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
                         super::super::account_achievement::grant_missing(&mut tx, fence.character_id, &keys, "oteryn:quest-world-reward", &occurrence).await?;
                     }
+                    let completes = completes && !chance_missed;
                     if completes {
                         use oteryn_gameplay_quests::quest::shared_world_progress as shared;
                         use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -2552,6 +2578,19 @@ impl DurabilityRoot {
                     if receipt?.rows_affected() != 1 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
+                    if let Some(world) = callback.as_ref().filter(|world| world.effects.floor_reward.is_some()) {
+                        let Some((permit, context, Some(native))) = context.as_ref() else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        let tuple = reward_tuple.ok_or(DurabilityError::InvalidStoredState)?;
+                        if !super::super::quest_world_callback::floor_reward::write(
+                            &mut tx, permit, &recovery, &node, fence, &request, world,
+                            context, native, tuple,
+                        ).await? {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     // The same native receipt that owns shared Hive/Deeplings credit
                     // also owns personal progress in this World occurrence. Historical
                     // replay returned earlier, so it cannot attach to a later save.
@@ -2569,7 +2608,8 @@ impl DurabilityRoot {
                     if let Some(input)=&flame {
                         super::rotten_flame::record(&mut tx,fence,input,&binding).await?;
                     }
-                    for change in &changes {
+                    // Miss receipts retain the checked values for replay and feedback.
+                    for change in changes.iter().filter(|_| !chance_missed) {
                         let written = sqlx::query(
                             "INSERT INTO game_character_quest_tracks(character_id, track_key, \
                                quest_key, value, committed_character_revision) \

@@ -1436,7 +1436,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 game_monster_item_push_ground_current(i.item_instance_id) AS monster_drop, \
                 i.definition_production_key=$2 AND game_item_loop_map_mint_source(i.item_instance_id) AS fixed_map_cask, \
                 COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) \
-                OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
+                OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
                 game_item_loop_native_corpse_source(i.item_instance_id) AS native_corpse, \
                 COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$3::text::numeric,g.stack_ordinal),false) AS historical_rat_custody \
            FROM game_item_instances i \
@@ -3218,7 +3218,7 @@ impl DurabilityRoot {
                         AND (g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) \
                             = ($5,$6,$7,$8) \
                         AND (game_item_loop_drop_ref(g.corpse_ref) \
-                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id)) \
+                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id)) \
                       FOR SHARE OF i, target",
                 )
                 .bind(root.as_slice()).bind(world.as_bytes().as_slice())
@@ -3353,11 +3353,15 @@ impl DurabilityRoot {
                               WHERE g.world_id = encode($1,'hex')::uuid \
                                 AND g.scope_kind=$4 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND i.lifecycle = 1 \
                                 AND (ef.transaction_id IS NOT NULL OR cr.item_instance_id IS NOT NULL OR game_item_loop_drop_ref(g.corpse_ref) \
-                                     OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
+                                     OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
                                      OR sa.transaction_id IS NOT NULL \
                                      OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
                               ORDER BY g.stack_ordinal, i.item_instance_id \
-                              LIMIT $3",
+                              LIMIT ($3 + (SELECT count(*) FROM game_item_ground_locations player
+                                  JOIN game_item_mint_receipts receipt USING(item_instance_id)
+                                  WHERE (player.world_id,player.scope_kind,player.channel_id,player.instance_id)
+                                    IS NOT DISTINCT FROM (encode($1,'hex')::uuid,$4,encode($2,'hex')::uuid,encode($5,'hex')::uuid)
+                                    AND receipt.loot_table_family='PlayerDeath' AND receipt.loot_purpose_key='CORPSE_MATERIALIZATION'))",
                         )
                         .bind(world.as_bytes().as_slice())
                         .bind(channel.map(|id| id.to_vec()))
@@ -3411,10 +3415,12 @@ impl DurabilityRoot {
                         })
                         .fetch_all(&mut *tx)
                         .await?;
-                    if i64::try_from(rows.len()) == Ok(bound + 1) {
+                    let items = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
+                    // Player corpses are outside the Channel drop, field and corpse caps.
+                    let capped = items.iter().filter(|item| !item.player_corpse).count();
+                    if i64::try_from(capped).map_or(true, |count| count > bound) {
                         return Err(DurabilityError::InvalidStoredState);
                     }
-                    let items = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(items)
                 })

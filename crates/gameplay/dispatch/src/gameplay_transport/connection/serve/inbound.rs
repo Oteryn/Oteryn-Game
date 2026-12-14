@@ -286,6 +286,10 @@ where
                 refresh::npc(stream, authority, session).await?;
                 return Ok(None);
             }
+            Next::CombatUnlock => {
+                refresh::combat_unlock(stream, authority, session).await?;
+                return Ok(None);
+            }
             Next::Combat => {
                 refresh::combat(stream, authority, session).await?;
                 return Ok(None);

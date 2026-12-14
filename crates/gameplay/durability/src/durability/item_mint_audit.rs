@@ -2363,6 +2363,8 @@ pub(super) mod tests {
                 // and binds its selected tuple in both the envelope and outbox.
                 // Carried STEP consumes the fenced transaction tuple unchanged.
                 "crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs",
+                // Quest floor rewards bind the writer's fenced SelectedType2Tuple.
+                "crates/gameplay/durability/src/durability/quest_world_callback/floor_reward.rs",
                 "crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/delivery.rs",
                 // W15b container children bind the root transaction's selected Type2 tuple.
                 "crates/gameplay/durability/src/durability/reward_claim_mint/contents.rs",

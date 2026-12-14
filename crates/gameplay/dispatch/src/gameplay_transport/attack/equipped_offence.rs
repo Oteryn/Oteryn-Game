@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
     EquippedOffence, FATAL_ROLL_MAX, leech_amount,
 };
+use sha2::Digest;
 
 /// The attacker's installed offence and the current swing's event bonus.
 pub(super) fn attacker_offence(
@@ -64,10 +66,10 @@ pub(super) fn critical_swing(
     ordinal: u16,
     damage: i64,
     critical_roll: u64,
-) -> Option<i64> {
+) -> Option<(i64, bool)> {
     let rolls_fatal = offence.weapon_tier > 0 || offence.exaltation_overload;
     if damage <= 0 || (!offence.rolls_critical() && !rolls_fatal) {
-        return Some(damage);
+        return Some((damage, false));
     }
     let damage = u32::try_from(damage).ok()?;
     let damage = if offence.rolls_critical() {
@@ -75,7 +77,7 @@ pub(super) fn critical_swing(
     } else {
         damage
     };
-    let damage = if rolls_fatal {
+    let (damage, fatal) = if rolls_fatal {
         let roll = swing_draw(
             root,
             attacker,
@@ -86,11 +88,86 @@ pub(super) fn critical_swing(
             0,
             FATAL_ROLL_MAX,
         )?;
-        offence.fatal(damage, u64::try_from(roll).ok()?)
+        let roll = u64::try_from(roll).ok()?;
+        // A successful fatal bonus rounds to at least one on positive damage.
+        // Leave one point of headroom to detect it, then restore any saturated base.
+        let basis = damage.min(u32::MAX - 1);
+        let after_fatal = offence.fatal(basis, roll);
+        (damage.max(after_fatal), after_fatal > basis)
     } else {
-        damage
+        (damage, false)
     };
-    Some(i64::from(damage))
+    Some((i64::from(damage), fatal))
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(in crate::gameplay_transport) struct HitModifiers {
+    pub(super) critical: bool,
+    pub(super) fatal: bool,
+    pub(super) perfect_shot: bool,
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn publish_hit_modifiers(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        (attacker, session): (ExactActorRef, GameSessionId),
+        (target, position): (ExactActorRef, Option<MovementLocalPosition>),
+        occurrence: &str,
+        modifiers: HitModifiers,
+    ) {
+        let HitModifiers {
+            critical,
+            fatal,
+            perfect_shot,
+        } = modifiers;
+        if !critical && !fatal && !perfect_shot {
+            return;
+        }
+
+        let trace_id = hex(&sha2::Sha256::new()
+            .chain_update(occurrence.as_bytes())
+            .chain_update(target.placement_identity())
+            .finalize()[..16]);
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &Line::new(Level::Info, "gameplay_transport", "combat_hit_modifiers")
+                .trace(&trace_id)
+                .field(
+                    "critical",
+                    FieldValue::Token(if critical { "true" } else { "false" }),
+                )
+                .field(
+                    "fatal",
+                    FieldValue::Token(if fatal { "true" } else { "false" }),
+                )
+                .field(
+                    "perfect_shot",
+                    FieldValue::Token(if perfect_shot { "true" } else { "false" }),
+                ),
+        );
+
+        // Crystal game.cpp:8103-8106 and utils_definitions.hpp:141,195.
+        let effect_id = if fatal {
+            230
+        } else if critical {
+            173
+        } else {
+            0
+        };
+        if let Some(position) = position {
+            states
+                .sounds
+                .record_item_effect(runtime, attacker, position, effect_id, false);
+        }
+        // Crystal adds the label to attacker feedback, with no perfect-shot magic effect.
+        if perfect_shot {
+            self.states
+                .chat
+                .push_system_feedback(session, "perfect shot");
+        }
+    }
 }
 
 /// Only an applied owner receipt permits leech. The admitted attack supplies
@@ -241,6 +318,7 @@ mod global_leech_tests {
                 })
                 .ok_or("no event-eligible draw")?;
             critical_swing(&offence, &root, actor, lineage, ordinal, 100, 10_000)
+                .map(|(damage, _)| damage)
                 .ok_or_else(|| "missing swing draw".into())
         };
 
@@ -278,7 +356,7 @@ mod global_leech_tests {
             );
             assert_eq!(
                 critical_swing(&offence, &root, actor, lineage, 0, 100, 10_000),
-                Some(damage)
+                Some((damage, damage > 100))
             );
         }
         Ok(())

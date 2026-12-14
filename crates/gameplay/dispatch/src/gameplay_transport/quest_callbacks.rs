@@ -2661,6 +2661,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut selected = selected;
+        // A Rathleton civic result chooses between the alternative arrivals of
+        // one placement before the ordinary phase preview runs.
+        let civic = oteryn_gameplay_world_change::owner::civic::rathleton();
+        if selected.len() > 1
+            && selected.iter().enumerate().all(|(index, (left, key))| {
+                selected[..index].iter().all(|(right, other)| {
+                    key == other && world_callbacks::civic_alternatives(left, right)
+                })
+            })
+        {
+            let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                return entered;
+            };
+            let Ok(results) = self
+                .root
+                .observe_civic_results(self.character, self.holder, fence)
+                .await
+            else {
+                return entered;
+            };
+            selected.retain(|(callback, _)| {
+                civic
+                    .and_then(|election| election.route(&callback.key))
+                    .is_some_and(|route| {
+                        results
+                            .iter()
+                            .any(|(topic, choice)| *topic == route.topic && *choice == route.choice)
+                    })
+            });
+        }
         if selected.len() > 1
             && selected.iter().enumerate().all(|(i, (left, _))| {
                 selected[..i]

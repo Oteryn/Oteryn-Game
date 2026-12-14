@@ -1,12 +1,10 @@
 use super::*;
 use std::time::Duration;
 
-pub(super) fn interval() -> tokio::time::Interval {
-    const PERIOD: Duration = Duration::from_secs(1);
-    let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + PERIOD, PERIOD);
-    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    timer
-}
+pub(super) const REFRESH: Duration = Duration::from_secs(1);
+// A refused drain can coincide with a peer's successful drain on the shared
+// holder. Offset this connection's next turn so the same two polls can separate.
+const RETRY: Duration = Duration::from_millis(100);
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
@@ -18,14 +16,20 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         encode_party_membership_notice,
     };
     // Let the bounded durability pass settle its DELETE before timing the wire write.
-    let notices = authority
+    let Some(notices) = authority
         .take_party_membership_notices(session.admitted)
-        .await;
+        .await
+    else {
+        if let Some(refresh) = session.party_notice_refresh.as_mut() {
+            refresh.reset_after(RETRY);
+        }
+        return Ok(());
+    };
     let write = async {
         for notice in notices {
-            let Some(member_handle) = crate::gameplay_transport::party_command::party_member_handle(
+            let Some(member_handle) = crate::gameplay_transport::party_command::party_notice_handle(
                 session.admitted,
-                notice.character,
+                &notice,
             ) else {
                 continue;
             };
