@@ -512,17 +512,23 @@ impl Bindings {
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);
             }
-            // The first Threatened Dreams bindings extend the published NPC
-            // route. Shared-track and transition validation above preserves its
-            // original state and defaults, including in-progress characters.
-            if quest.quest == "oteryn:quest.threatened_dreams_quest"
-                && let Some(hash) = base.definition_hash(&quest.quest)
+            // These follow-up stages extend the published NPC routes. Shared-track
+            // and transition validation above preserves their original state and
+            // defaults, including in-progress characters.
+            let predecessor = match quest.quest.as_str() {
+                "oteryn:quest.authored.bewitched"
+                | "oteryn:quest.authored.chakoya_iceberg_mini_world_change"
+                | "oteryn:quest.threatened_dreams_quest" => Some(base),
+                _ => None,
+            };
+            if let Some(predecessor) = predecessor
+                && let Some(hash) = predecessor.definition_hash(&quest.quest)
             {
                 catalogue.predecessors.insert(
                     quest.quest.clone(),
                     vec![super::NpcDefinitionPredecessor {
                         hash,
-                        defaults: base
+                        defaults: predecessor
                             .tracks
                             .values()
                             .filter(|track| track.quest == quest.quest)

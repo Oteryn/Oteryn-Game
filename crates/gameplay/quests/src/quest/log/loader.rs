@@ -2,6 +2,8 @@
 //! Unsupported source bindings are recorded explicitly, never approximated.
 
 use serde::Deserialize;
+#[path = "expeditions.rs"]
+mod expeditions;
 
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
@@ -313,6 +315,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         }
     }
     apply_assignment_journals(lowered, &mut entries);
+    expeditions::append(lowered.catalogue(), &mut entries);
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
