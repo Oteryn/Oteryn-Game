@@ -8,7 +8,9 @@ use super::item_ref_admission::pinned_index;
 use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
 use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
-use crate::content::{ActiveGeneration, native_gameplay::QualifiedItemPolicy};
+use crate::content::{
+    ActiveGeneration, ReferenceItemField::Known, native_gameplay::QualifiedItemPolicy,
+};
 use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemTransferError};
@@ -176,6 +178,23 @@ fn examine_qualified_item(
         observed.look_distance,
     )
     .map(LookReply::described)
+}
+
+fn is_readable_document(
+    generation: Option<&ActiveGeneration>,
+    definition: &TypedDefinitionRef,
+) -> bool {
+    // Stamping keeps the letter's inscription even when the stamped profile omits a read limit.
+    definition.production_key == oteryn_gameplay_items::mail::STAMPED_LETTER_KEY
+        || generation
+            .and_then(ActiveGeneration::native_gameplay)
+            .and_then(|native| native.item_policy(&definition.production_key, &definition.revision_ref))
+            .is_some_and(|policy| {
+                matches!(
+                    &policy.record().semantics.readable_writeable,
+                    Known(profile) if profile.readable == Known(true) || profile.distance_read == Known(true)
+                )
+            })
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -568,6 +587,17 @@ async fn observe_look_item(
         Some(observed),
     )
     .ok_or(unavailable)?;
+    // Prove the same scope owner and actor before a durable text read and before replying.
+    let owner_is_current = |runtime: &ChannelRuntimeV1, fence: CurrentCharacterItemFence| {
+        let binding = runtime.binding();
+        fence.game_session_id == session
+            && fence.runtime_scope == binding.runtime_scope()
+            && fence.scope_ownership_generation == binding.scope_generation()
+            && runtime.owner_fence().is_ok()
+            && runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+    };
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
     let arena_difficulty = match definition.production_key.as_str() {
         "oteryn:item.tibia.i5805" => Some("warlord"),
@@ -585,21 +615,8 @@ async fn observe_look_item(
             ))
     {
         let item_fence = fence
-            .filter(|fence| fence.game_session_id == session)
+            .filter(|fence| owner_is_current(&runtime, *fence))
             .ok_or(unavailable)?;
-        // Prove the same scope owner and actor before the durable read and before replying.
-        let owner_is_current = |runtime: &ChannelRuntimeV1| {
-            let binding = runtime.binding();
-            item_fence.runtime_scope == binding.runtime_scope()
-                && item_fence.scope_ownership_generation == binding.scope_generation()
-                && runtime.owner_fence().is_ok()
-                && runtime
-                    .player_control_facts(actor, session)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-        };
-        if !owner_is_current(&runtime) {
-            return Err(unavailable);
-        }
         let pin = content_generation(&runtime);
         drop(runtime);
         let inscription = admission
@@ -620,7 +637,7 @@ async fn observe_look_item(
             .await;
         if current != (definition, count, distance)
             || content_generation(&runtime) != pin
-            || !owner_is_current(&runtime)
+            || !owner_is_current(&runtime, item_fence)
         {
             return Err(unavailable);
         }
@@ -680,6 +697,46 @@ async fn observe_look_item(
                 result: ItemLookResult::Text(text),
             })
             .ok_or(unavailable);
+    }
+    // Only equipped items and the carried tree get a negative LOOK distance.
+    if distance < 0
+        && let ItemKey::Instance(instance) = key
+        && is_readable_document(admission.active_generation, &definition)
+        && let ItemLookResult::Text(text) = &ordinary.result
+    {
+        let shown = text.len();
+        let item_fence = fence
+            .filter(|fence| owner_is_current(&runtime, *fence))
+            .ok_or(unavailable)?;
+        let pin = content_generation(&runtime);
+        drop(runtime);
+        let (current_definition, inscription) = admission
+            .root
+            .read_carried_item_text(
+                admission.character,
+                admission.holder,
+                item_fence,
+                None,
+                instance,
+            )
+            .await
+            .map_err(|_| unavailable)?
+            .ok_or(unavailable)?;
+        let runtime = admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await;
+        if current_definition != definition
+            || content_generation(&runtime) != pin
+            || !owner_is_current(&runtime, item_fence)
+        {
+            return Err(unavailable);
+        }
+        let reading = format!("You read: {}", inscription.text);
+        // The private text follows one separator; an inscription that would not fit is omitted.
+        if !inscription.text.is_empty() && shown + 1 + reading.len() <= MAX_ITEM_LOOK_TEXT_BYTES {
+            ordinary.append_private_text(&reading);
+        }
     }
     Ok(ordinary)
 }
