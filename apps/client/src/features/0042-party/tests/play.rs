@@ -639,6 +639,54 @@ fn party_membership_notice_refreshes_the_party_view_through_the_play_tick() -> R
     Ok(())
 }
 
+#[test]
+fn party_invitation_and_disband_notices_refresh_the_party_view() -> Result<(), Error> {
+    use oteryn_client_runtime::party::{CommandStatus, PartyCommand, PartyResponse};
+    use oteryn_client_ui::party::party;
+    use oteryn_session::{AppliedDelta, SessionEvent};
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?;
+    let accepted = || -> Result<PartyResponse, Error> {
+        let bytes =
+            party::encode_party_result(&party::PartyResult::refused(party::PartyDisposition::Ok))
+                .map_err(|error| format!("{error:?}"))?;
+        Ok(PartyResponse {
+            status: CommandStatus::Accepted,
+            operation: bytes.clone(),
+            view: Some(bytes),
+        })
+    };
+    // Capability 754 adds these two changes; each owes one Party query.
+    for (sequence, change) in [
+        (1, party::PartyMembershipChange::Invited),
+        (2, party::PartyMembershipChange::Disbanded),
+    ] {
+        outbox.push(vec![SessionEvent::PartyMembershipNotice(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value: party::PartyMembershipNotice {
+                member_handle: 9,
+                change,
+            },
+        })]);
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert!(
+            commands
+                .try_recv()
+                .ok()
+                .and_then(|marker| outbox.fixture_party_command(marker))
+                == Some(PartyCommand::query()),
+            "{change:?} refresh"
+        );
+        outbox.party_result(&accepted()?);
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
 fn push_party_leave(outbox: &crate::play::Outbox, revision: u64) {
     use oteryn_client_runtime::party::party::{PartyMembershipChange, PartyMembershipNotice};
     use oteryn_session::{AppliedDelta, SessionEvent};

@@ -80,6 +80,24 @@ pub(super) fn offer_bed_receipt(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn queue_login_notice(&self, admitted: AdmittedSession) {
+        if self.server_motd.is_empty()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_SERVER_MODAL_V1)
+        {
+            return;
+        }
+        if let Some(root) = self.states.server_messages.connection_root(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) && let Some(dialog) = motd::dialog(self.server_motd)
+        {
+            self.states.server_modals.queue_login_notice(root, dialog);
+        }
+    }
+
     async fn bed_receipt(
         &self,
         admitted: AdmittedSession,
@@ -285,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.states
             .server_modals
-            .execute(root, kind, payload, motd::dialog(self.server_motd))
+            .execute(root, kind, payload, None)
             .map(ServerModalOutcome::Reply)
     }
 }
@@ -293,6 +311,11 @@ macro_rules! authority_methods {
     () => {
         fn server_modal_available(&self) -> bool {
             false
+        }
+        fn server_modal_login_notice(
+            &self,
+            _admitted: $crate::gameplay_transport::AdmittedSession,
+        ) {
         }
         fn server_modal_dialog_is_pending(
             &self,
@@ -335,6 +358,9 @@ macro_rules! composed_methods {
             self.active_generation
                 .and_then(|active| active.native_gameplay())
                 .is_some()
+        }
+        fn server_modal_login_notice(&self, admitted: connection::AdmittedSession) {
+            self.queue_login_notice(admitted);
         }
         fn server_modal_dialog_is_pending(
             &self,
