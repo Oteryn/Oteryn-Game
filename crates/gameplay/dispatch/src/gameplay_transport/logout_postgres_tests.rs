@@ -66,6 +66,72 @@ async fn enter(
 }
 
 #[test]
+fn logout_equipment_checkout_before_fencing_is_retryable_postgres() -> TestResult {
+    run(async |admin| {
+        use crate::gameplay_transport::imbuement_clock::ImbuementClock;
+        use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+
+        reset();
+        let harness =
+            Harness::create_with_admission_seed(admin, "logout_unfenced_equipment", true, false)
+                .await?;
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let dependencies = Dependencies::new()?;
+        let owner = dependencies.owner(&harness, &authority);
+        enter(&owner, &dependencies).await?;
+        let session = dependencies.admitted.game_session_id;
+        let before_release = RetryBarrier::default();
+        {
+            let logout = DURABILITY_RETRY_BARRIER.scope(
+                (
+                    "before_logout_release",
+                    std::cell::Cell::new(Some(before_release.clone())),
+                ),
+                owner.logout_session(dependencies.admitted),
+            );
+            tokio::pin!(logout);
+            tokio::select! {
+                reply = &mut logout => return Err(format!("logout finished before release: {reply:?}").into()),
+                () = before_release.0.notified() => {}
+            }
+            owner
+                .states
+                .timed_items
+                .imbuement_clocks()
+                .insert(session, ImbuementClock::fixture(0));
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+            before_release.1.notify_one();
+            assert_eq!(logout.await, LogoutReply::Result(LogoutResult::Busy));
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
+        assert_eq!(
+            session_state(&harness, &dependencies).await?,
+            GameSessionState::Active
+        );
+        assert!(actor_present(&owner, &dependencies).await);
+        assert_eq!(last_positions(&harness).await?, 0);
+        assert!(
+            owner
+                .states
+                .timed_items
+                .imbuement_clocks()
+                .contains_key(&session)
+        );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+#[test]
 fn nbeof_logout_busy_holder_postgres() -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::connection::FreshAdmissionAuthority;

@@ -1,5 +1,9 @@
 //! Fenced carried inventory snapshot and item-use PREPARE plans (BAGS-0 §8).
 
+use super::super::character_equipment::{
+    EquipmentError, EquipmentSnapshot, lock_equipment_content,
+    read_current_equipment_snapshot_in_transaction,
+};
 use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
@@ -198,6 +202,26 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
     ) -> super::super::CheckoutResult<ItemUseInventory, ItemUseError> {
         use super::super::{CheckoutOutcome, CheckoutResult};
+        let result = self
+            .checkout_initial_carried_view(authority, node, fence, None)
+            .await;
+        CheckoutResult::from_outcome(match result.checkout_outcome() {
+            CheckoutOutcome::Acquired((inventory, _)) => CheckoutOutcome::Acquired(inventory),
+            CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
+        })
+    }
+
+    /// Observe both domain-9 custody halves at the same committed Character cut.
+    /// The equipment observer keeps its scope and Content checks in this transaction.
+    pub async fn checkout_initial_carried_view(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        equipment_content: Option<[u8; 32]>,
+    ) -> super::super::CheckoutResult<(ItemUseInventory, Option<EquipmentSnapshot>), ItemUseError> {
+        use super::super::{CheckoutOutcome, CheckoutResult};
         let Ok(recovery) = authority.record_for(self) else {
             return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
                 ItemUseError::AuthorityRejected,
@@ -219,6 +243,18 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
+                    if equipment_content.is_some() {
+                        let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+                            return Ok(Err(ItemUseError::AuthorityRejected));
+                        };
+                        // Match the equipment writer's Content-before-Character lock order.
+                        if let Err(error) = lock_equipment_content(&mut tx, world_id.as_bytes(), channel_id.as_bytes()).await {
+                            return match error {
+                                EquipmentError::Durability(error) => Err(error),
+                                _ => Ok(Err(ItemUseError::AuthorityRejected)),
+                            };
+                        }
+                    }
                     let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
                         Ok(root) => root,
                         Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
@@ -234,8 +270,19 @@ impl DurabilityRoot {
                     .await;
                     match inventory {
                         Ok(inventory) => {
+                            let equipment = if let Some(digest) = equipment_content {
+                                match read_current_equipment_snapshot_in_transaction(
+                                    &mut tx, &recovery, &node, &fence, digest,
+                                ).await {
+                                    Ok(equipment) => Some(equipment),
+                                    Err(EquipmentError::Durability(error)) => return Err(error),
+                                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                                }
+                            } else {
+                                None
+                            };
                             commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(inventory))
+                            Ok(Ok((inventory, equipment)))
                         }
                         Err(ItemUseError::Unavailable(error)) => Err(error),
                         Err(error) => Ok(Err(error)),

@@ -1562,6 +1562,17 @@ pub(in crate::gameplay_transport) async fn fresh_capability_selection<
     SelectedCapabilities::select(&offered, supported)
 }
 
+/// Retain an authenticated selection only while every capability still has a live producer.
+pub(in crate::gameplay_transport) async fn retained_fresh_capability_selection<
+    A: FreshAdmissionAuthority,
+>(
+    authority: &A,
+    retained: &[u32],
+) -> Option<SelectedCapabilities> {
+    let selected = fresh_capability_selection(authority, retained).await?;
+    (selected.as_slice() == retained).then_some(selected)
+}
+
 /// Test observation of a current actor's optional offer. Production Fresh/
 /// House selection remains before its immutable acknowledgement; this helper
 /// neither installs a selection nor widens a transfer/resume.

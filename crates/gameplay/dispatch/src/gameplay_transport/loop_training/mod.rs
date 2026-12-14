@@ -264,20 +264,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let fence = super::AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("training_session", async || {
-                self.training_fence_durable(item).await
-            })
-            .await
-            .ok()??;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
             if let Ok(house) = runtime.house_actor_state(actor, admitted.game_session_id) {
-                if house.scope != fence.runtime_scope
-                    || house.generation != fence.scope_ownership_generation
-                    || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                    || house.lease.generation() != fence.character_lease_generation
+                if house.scope != item.runtime_scope
+                    || house.generation != item.scope_ownership_generation
+                    || house.lease.character_id().as_bytes() != item.character_id.as_bytes()
+                    || house.lease.generation() != item.character_lease_generation
                 {
                     return None;
                 }
@@ -293,7 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root,
                 self.character,
                 self.holder,
-                fence,
+                item,
                 context,
                 selected,
                 admitted.channel_id,
@@ -303,7 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root,
                 self.character,
                 self.holder,
-                fence,
+                item,
                 context,
                 selected,
             )

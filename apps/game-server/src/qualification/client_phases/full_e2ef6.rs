@@ -3,7 +3,10 @@
 use super::starter_inventory::{check_starter, newhaven_loadout};
 use super::*;
 use oteryn_dev_client::client_runtime::inventory;
+#[cfg(test)]
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::{CharacterInventory, DevClientSession, SessionEvent};
+use oteryn_protocol_oteryn::cyclopedia_character::GeneralStats;
 use oteryn_protocol_oteryn::{item_view as items, logout::LogoutResult};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -183,13 +186,15 @@ const RESTING_BONUSES: &[&str] = &[
     "resting-area-classification",
 ];
 
-fn resting_stamina(payload: &[u8], vocation_selected: bool) -> TestResult<u16> {
-    progress_frame(payload, vocation_selected)?;
-    let minutes = u16::from_le_bytes(payload[29..31].try_into()?);
+fn bounded_stamina(minutes: u16) -> TestResult<u16> {
     if minutes > 2520 {
         return Err(format!("native stamina exceeds 2520: {minutes}").into());
     }
     Ok(minutes)
+}
+
+async fn resting_stamina(client: &mut DevClientSession) -> TestResult<u16> {
+    bounded_stamina(current_stats(client, 50).await?.stamina_minutes)
 }
 
 // Independent integer oracle for the packet's earned knight/elite-knight build.
@@ -438,7 +443,7 @@ async fn resting_deficits(
     }
     resting_walk(client, world, outside).await?;
     relog(client, clients, 0xf3).await?; // Clears the unrelated kill-triggered soul window.
-    let stamina = resting_stamina(&tab(client, 1).await?, general_stats::selected(client))?;
+    let stamina = resting_stamina(client).await?;
     if stamina >= 2520 {
         return Err(format!("P10 stamina deficit blocked after earned kill and fresh admission: observed={stamina}, need <2520").into());
     }
@@ -549,12 +554,12 @@ async fn resting_bonuses(
             return Err(format!("P10 ordinary knight prerequisite blocked: native build={look}").into());
         }
         let initial_vitals = client.actor_vitals().copied().ok_or("P10 deficit vitals missing")?;
-        row.pass("player-earned-deficits", (initial_vitals, resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))?));
+        row.pass("player-earned-deficits", (initial_vitals, resting_stamina(&mut client).await?));
         resting_walk(&mut client, world, inside).await?;
         daily_wall(&mut client).await?; // Install the saved streak; do not reset cadence during observation.
         client.take_events();
         let mut previous = client.actor_vitals().copied().ok_or("P10 resting vitals missing")?;
-        let stamina_before = resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))?;
+        let stamina_before = resting_stamina(&mut client).await?;
         let soul_before = previous.soul;
         let mut health = false;
         let mut mana = false;
@@ -598,7 +603,7 @@ async fn resting_bonuses(
                 }
             }
             if tokio::time::Instant::now() >= next_stamina_read {
-                stamina = resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))?;
+                stamina = resting_stamina(&mut client).await?;
                 next_stamina_read = tokio::time::Instant::now() + Duration::from_secs(1);
             }
             if stamina < stamina_before {
@@ -621,7 +626,7 @@ async fn resting_bonuses(
         row.pass("resting-double-health-mana", previous);
         row.pass("resting-soul-and-stamina", (soul_before, previous.soul, stamina_before, stamina_after));
         relog(&mut client, clients, 0xf3).await?;
-        if daily_wall(&mut client).await? != claimed || resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))? != stamina_after
+        if daily_wall(&mut client).await? != claimed || resting_stamina(&mut client).await? != stamina_after
             || client.actor_vitals().is_none_or(|v| v.soul != previous.soul || v.health < previous.health || v.mana < previous.mana) {
             return Err("P10 earned bonuses/streak did not persist through fresh admission".into());
         }
@@ -631,7 +636,7 @@ async fn resting_bonuses(
         let mut base_health = false;
         let mut base_mana = false;
         let outside_soul = client.actor_vitals().ok_or("P10 outside vitals absent")?.soul;
-        let outside_stamina = resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))?;
+        let outside_stamina = resting_stamina(&mut client).await?;
         if outside_stamina >= 2520 {
             return Err("P10 outside negative-path stamina prerequisite capped; absence of a gain would be vacuous".into());
         }
@@ -664,7 +669,7 @@ async fn resting_bonuses(
                 }
             }
             if tokio::time::Instant::now() >= next_stamina_read {
-                observed_stamina = resting_stamina(&tab(&mut client, 1).await?, general_stats::selected(&client))?;
+                observed_stamina = resting_stamina(&mut client).await?;
                 next_stamina_read = tokio::time::Instant::now() + Duration::from_secs(1);
             }
             if tile(client.world_spatial().actor_position)? != outside
@@ -735,7 +740,7 @@ mod resting_tests {
     )]
     fn resting_stamina_requires_current_layout_and_bounded_minutes() -> TestResult {
         use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabView};
-        for minutes in [0, 2339, 2340, 2519, 2520] {
+        for minutes in [0, 2339, 2340, 2519, 2520, 2521] {
             let payload = TabView::GeneralStats(GeneralStats {
                 level: 8,
                 stamina_minutes: minutes,
@@ -743,17 +748,21 @@ mod resting_tests {
             })
             .encode()
             .map_err(|error| format!("stats encode: {error:?}"))?;
-            assert_eq!(resting_stamina(&payload, false)?, minutes);
-            assert!(resting_stamina(&payload[..41], false).is_err());
+            let mut reply = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload,
+            };
+            let stamina = bounded_stamina(stats_frame(&reply, &[])?.stamina_minutes);
+            if minutes == 2521 {
+                assert!(stamina.is_err());
+            } else {
+                assert_eq!(stamina?, minutes);
+            }
+            reply.payload.pop();
+            assert!(stats_frame(&reply, &[]).is_err());
         }
-        let payload = TabView::GeneralStats(GeneralStats {
-            level: 8,
-            stamina_minutes: 2521,
-            ..Default::default()
-        })
-        .encode()
-        .map_err(|error| format!("stats encode: {error:?}"))?;
-        assert!(resting_stamina(&payload, false).is_err());
         Ok(())
     }
 }
@@ -976,37 +985,34 @@ async fn temple_respawn(
     result.and(restore).and(released)
 }
 
-/// GeneralStats has a fixed native layout. Do not substitute a ranking snapshot:
-/// its scheduled cut can predate the kill or the vocation confirmation.
-fn progress_frame(payload: &[u8], vocation_selected: bool) -> TestResult<(u64, u32)> {
-    if general_stats::validate(payload, vocation_selected).is_err()
-        || payload[0] != 1
-        || payload[33] > 1
-    {
-        return Err("malformed native GeneralStats frame".into());
-    }
-    let xp = u64::from_le_bytes(payload[1..9].try_into()?);
-    let level = u32::from_le_bytes(payload[9..13].try_into()?);
-    if level == 0 {
+/// Observe live progression through the GeneralStats tab and its negotiated extensions.
+#[cfg(test)]
+fn stats_frame(
+    reply: &GatedCommandResult,
+    selected_capabilities: &[u32],
+) -> TestResult<GeneralStats> {
+    let (stats, _) = general_stats::decode_live(reply, selected_capabilities)
+        .ok_or("malformed native GeneralStats frame")?;
+    require_level(stats)
+}
+
+fn require_level(stats: GeneralStats) -> TestResult<GeneralStats> {
+    if stats.level == 0 {
         return Err("native GeneralStats returned level zero".into());
     }
-    Ok((xp, level))
+    Ok(stats)
+}
+
+async fn current_stats(
+    client: &mut DevClientSession,
+    limit: u8,
+) -> TestResult<GeneralStats> {
+    require_level(general_stats::query(client, limit).await?.0)
 }
 
 async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
-    use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[1, 0, 0, 1],
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("current progression query refused: {reply:?}").into());
-    }
-    progress_frame(&reply.payload, general_stats::selected(client))
+    let stats = current_stats(client, 1).await?;
+    Ok((stats.experience, stats.level))
 }
 
 async fn self_look(client: &mut DevClientSession) -> TestResult<String> {
@@ -2893,8 +2899,10 @@ mod tests {
         reason = "Function-local mount requires the isolated helper unit-test harness."
     )]
     fn progression_requires_exact_current_stats_layout() -> TestResult {
-        use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabView};
-        let mut payload = TabView::GeneralStats(GeneralStats {
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1, GeneralStats, MovementSpeed, TabView,
+        };
+        let payload = TabView::GeneralStats(GeneralStats {
             experience: 4200,
             level: 8,
             last_vitals: Some((150, 30)),
@@ -2902,16 +2910,30 @@ mod tests {
         })
         .encode()
         .map_err(|error| format!("stats encode: {error:?}"))?;
-        assert_eq!(progress_frame(&payload, false)?, (4200, 8));
-        assert!(progress_frame(&payload[..41], false).is_err());
-        payload[0] = 2;
-        assert!(progress_frame(&payload, false).is_err());
-        payload[0] = 1;
-        payload[33] = 2;
-        assert!(progress_frame(&payload, false).is_err());
-        payload[33] = 0;
-        payload[9..13].fill(0);
-        assert!(progress_frame(&payload, false).is_err());
+        let mut reply = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        };
+        let stats = stats_frame(&reply, &[])?;
+        assert_eq!((stats.experience, stats.level), (4200, 8));
+        let mut truncated = reply.clone();
+        truncated.payload.pop();
+        assert!(stats_frame(&truncated, &[]).is_err());
+        let speed = [CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1];
+        assert!(stats_frame(&reply, &speed).is_err());
+        MovementSpeed::encode_suffix(Some(MovementSpeed { current: 220, base: 220 }), &mut reply.payload);
+        assert!(stats_frame(&reply, &[]).is_err());
+        assert_eq!(stats_frame(&reply, &speed)?, stats);
+        reply.payload[0] = 2;
+        assert!(stats_frame(&reply, &speed).is_err());
+        reply.payload[0] = 1;
+        reply.payload[33] = 2;
+        assert!(stats_frame(&reply, &speed).is_err());
+        reply.payload[33] = 1;
+        reply.payload[9..13].fill(0);
+        assert!(stats_frame(&reply, &speed).is_err());
         Ok(())
     }
 
