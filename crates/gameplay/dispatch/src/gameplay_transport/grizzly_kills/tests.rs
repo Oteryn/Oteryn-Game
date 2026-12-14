@@ -96,6 +96,7 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 Some(1_700_000_000_000_000),
                 None,
                 &hunters,
+                None,
             );
             let expected = if shared {
                 vec![id(1), id(2)]
@@ -158,6 +159,7 @@ fn spike_native_deaths_credit_each_eligible_shared_party_member() -> Result<(), 
                 None,
                 None,
                 &party_members,
+                None,
             );
             let recipients: Vec<_> = frozen
                 .native
@@ -448,6 +450,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
             None,
             None,
             &snapshots,
+            None,
         )
     };
     for position in [

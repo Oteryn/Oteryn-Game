@@ -425,7 +425,8 @@
           "y": 31473,
           "floor": -14
         },
-        "respawn_ms": 60000
+        "respawn_ms": 60000,
+        "phase": "ferumbras"
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:3ad5c8cf611b410b547cfc16d621f393dd4fbb2d5e7663b1a4ca7a9827968290",
@@ -642,14 +643,6 @@
         "x": 33451,
         "y": 31553,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33443,
-          "y": 31545,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:7a88e7708fd9c010cdfe2b1136585bc96bf6fadbfb2c115e776880bd36dc97b7",

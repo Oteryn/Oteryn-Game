@@ -556,6 +556,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/ape-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/beginning.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil-travel.json"),

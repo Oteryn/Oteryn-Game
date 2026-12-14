@@ -2175,8 +2175,9 @@ pub fn record_creature_kill(
     if let Some(states) = sink.prey {
         states
             .encounter_phases
-            .note_projected_death(runtime, target);
+            .note_projected_death(runtime, target, now_ms);
     }
+    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
@@ -3042,7 +3043,7 @@ fn accept_encounter_kill(
     };
     if entry.soulpit_experience.is_none() {
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
-        super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+        super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
     if matches!(
         entry.creature.as_str(),

@@ -132,7 +132,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_ITEM_USE_V1);
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -162,10 +162,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if !carried_use
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
-                authority.use_map_item(actor, *admitted, use_command, key),
+                authority.use_map_item(actor, *admitted, use_command, key, intent.clone()),
             )
             .await
             .map_err(|_| issued_unknown)?
+            .map_err(|()| match transport::current_write() {
+                WriteState::NotIssued => read_failed,
+                write => write,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -299,7 +303,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // Direct corpse USE reaches the encounter before any container view opens.
     // Other map items retain their existing item-use capability gate.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -327,10 +331,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 },
                 key,
+                intent.clone(),
             ),
         )
         .await
         .map_err(|_| issued_unknown)?
+        .map_err(|()| match transport::current_write() {
+            WriteState::NotIssued => read_failed,
+            write => write,
+        })?
     {
         return Ok(Dispatch::Use(outcome));
     }

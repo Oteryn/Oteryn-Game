@@ -3,7 +3,7 @@
 use super::TestResult;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[test]
-fn questpc7_ferumbras_full_native_seals_and_reward_bundle() -> TestResult {
+fn questpc7_ferumbras_linked_final_fight_earns_seal_and_reward_bundle() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }

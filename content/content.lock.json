@@ -23,7 +23,7 @@
     "Document": 1609,
     "Effect": 6148,
     "Encounter": 108,
-    "Encounter.Raid": 241,
+    "Encounter.Raid": 240,
     "Formula": 6487,
     "Item": 34139,
     "Loot": 1360,
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "4108d46423bd86e71ffef7e800c5e80eac51cdcc39a592b6017862c41d5fcb12"
+          "sha256": "41c759c5405e6eeb437cd91e68c1f18981cc07e6550c83a72c64fe981104960b"
         },
         {
           "creates_canonical_identities": false,
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "6521a4336bbae7aae21fbbcfb5df4115dc28474b851feb9bf7a1bba81db8043a"
+          "sha256": "5ebf227df960a9c652c583dc86385d607bd9ce2d0cd37bfc9ec912dc4f2f2414"
         },
         {
           "creates_canonical_identities": false,
