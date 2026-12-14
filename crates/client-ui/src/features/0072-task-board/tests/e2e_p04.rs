@@ -49,6 +49,7 @@ fn fixture() -> Result<Captured, Error> {
         current: 0,
         rerolls: 0,
         daily_reroll_at: 0,
+        daily_bounty_claimed_for_committed_reset: false,
         offers: Vec::new(),
         active: None,
         lists: Vec::new(),
@@ -83,7 +84,8 @@ fn captured() -> Result<Captured, Error> {
     let path =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("live capture directory is required")?;
     let path = std::path::Path::new(&path);
-    let binding = std::env::var("E2E_P04_BINDING")?;
+    let binding = std::fs::read_to_string(path.join("p04-binding.txt"))?;
+    let binding = binding.trim_end();
     let (below, at) = binding.split_once(";at=").ok_or("missing Master binding")?;
     let mut sessions = std::collections::BTreeSet::new();
     let [query, refused, readmission] = read_boundary(
@@ -332,8 +334,11 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 }
 
 #[test]
-#[ignore = "requires the live node-boot capture"]
 fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
+    // Without a node-boot capture the replay runs over the encoded fixture.
+    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
+        return verify_replay(fixture()?);
+    }
     let captured = captured()?;
     if captured.master.is_none() {
         return Err("P04 live capture is missing Master eligibility evidence".into());
@@ -505,7 +510,7 @@ fn verify_feedback(panel: &TaskBoardPanel, expected: Option<&str>) -> Result<(),
     let rendered = text
         .lines()
         .find(|line| line.starts_with("The server refused"));
-    if panel.pending || panel.feedback != expected || rendered != expected {
+    if panel.pending || panel.feedback() != expected || rendered != expected {
         return Err("P04 Task Board feedback differs from the observed outcome".into());
     }
     Ok(())
@@ -516,7 +521,10 @@ fn p04_feedback_rejects_wrong_lock_message_and_false_availability_refusal() -> R
     let mut panel = TaskBoardPanel::default();
     verify_feedback(&panel, None)?;
     assert!(verify_feedback(&panel, Some(LOCKED_FEEDBACK)).is_err());
-    panel.feedback = Some(LOCKED_FEEDBACK);
+    panel.status = TaskBoardStatus::Refused {
+        command_id: None,
+        code: Some(2),
+    };
     assert!(verify_feedback(&panel, None).is_err());
     Ok(())
 }
@@ -589,7 +597,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     );
     assert_eq!(active.weekly.kills.len(), 6);
     assert_eq!(active.weekly.deliveries.len(), 6);
-    assert!(panel.feedback.is_none());
+    assert!(panel.feedback().is_none());
     let started_text = panel_text(&panel);
     verify_lock_replay(&mut panel, &master.locked, &active, &started_text)?;
     let mut fresh = TaskBoardPanel {
@@ -608,7 +616,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     verify_master_panel(&fresh, assignments)?;
     assert_eq!(fresh.weekly.as_ref(), Some(&active));
     assert!(!fresh.pending);
-    assert!(fresh.feedback.is_none());
+    assert!(fresh.feedback().is_none());
     let relog_text = panel_text(&fresh);
     verify_master_renderings(&started_text, &relog_text, baseline, assignments)?;
 
@@ -684,7 +692,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
         );
         verify_master_panel(&readmission, &available)?;
         assert_eq!(readmission.weekly.as_ref(), Some(&expected));
-        assert!(readmission.feedback.is_none());
+        assert!(readmission.feedback().is_none());
         let text = panel_text(&readmission);
         assert!(
             !text
@@ -835,7 +843,7 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     );
     apply_full_result(&mut panel, &captured.query);
     assert!(!panel.pending);
-    assert_eq!(panel.feedback, None);
+    assert_eq!(panel.feedback(), None);
 
     let text = panel_text(&panel);
     verify_refusal_header(&text, e)?;
@@ -862,7 +870,7 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     apply_full_result(&mut panel, &captured.refused);
     assert!(!panel.pending);
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused: level too low for this difficulty")
     );
     let refused = panel.weekly.clone().ok_or("weekly state")?;
@@ -890,7 +898,7 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     );
     apply_full_result(&mut fresh, &captured.readmission);
     assert!(!fresh.pending);
-    assert_eq!(fresh.feedback, None);
+    assert_eq!(fresh.feedback(), None);
     assert_eq!(fresh.weekly.as_ref(), Some(&weekly));
     let readmitted_text = panel_text(&fresh);
     verify_refusal_header(&readmitted_text, e)?;
@@ -1099,14 +1107,14 @@ fn assert_invalid_results(panel: &mut TaskBoardPanel, refused: &Reply) -> Result
     full_request(panel, FullIntent::Refresh).ok_or("query request")?;
     apply_full_result(panel, &result(CommandStatus::Accepted, &[0xff, 0x00]));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server returned an invalid Task Board reply")
     );
     assert_eq!(panel.weekly.as_ref(), Some(refused));
     full_request(panel, FullIntent::Refresh).ok_or("query request")?;
     apply_full_result(panel, &result(CommandStatus::Rejected, &[]));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused the Task Board action")
     );
     assert_eq!(panel.weekly.as_ref(), Some(refused));
@@ -1146,41 +1154,6 @@ fn p04_delivery_click_requires_confirmation_and_rejects_a_changed_assignment() -
     assert!(display.confirm(&panel).is_none());
     Ok(())
 }
-
-#[test]
-fn p04_delivery_click_requires_confirmation_and_rejects_a_changed_assignment() -> Result<(), Error>
-{
-    let mut panel = TaskBoardPanel {
-        open: true,
-        selected: true,
-        ..TaskBoardPanel::default()
-    };
-    let mut reply =
-        task_board::full::decode_reply(&fixture()?.query).map_err(|error| format!("{error:?}"))?;
-    reply.weekly.started = true;
-    reply
-        .weekly
-        .deliveries
-        .push(task_board::full::DeliveryTask {
-            item: 813,
-            required: 72,
-            current: 102,
-            delivered: false,
-        });
-    super::apply_weekly(&mut panel, reply);
-    let display = WeeklyDeliveryConfirmation::open(&panel, 0).ok_or("confirmation must open")?;
-    assert_eq!(
-        display.prompt(),
-        "Do you really want to deliver 72x item 813?"
-    );
-    assert!(!panel.pending);
-    assert_eq!(display.confirm(&panel), Some(FullIntent::Deliver(0)));
-    let board = panel.weekly.as_mut().ok_or("board")?;
-    board.weekly.deliveries[0].required = 73;
-    assert!(display.confirm(&panel).is_none());
-    Ok(())
-}
-
 #[test]
 fn p04_master_start_click_requires_level_four_hundred() -> Result<(), Error> {
     let mut panel = TaskBoardPanel {
@@ -1188,8 +1161,8 @@ fn p04_master_start_click_requires_level_four_hundred() -> Result<(), Error> {
         selected: true,
         ..TaskBoardPanel::default()
     };
-    let reply =
-        task_board::full::decode_reply(&fixture()?.query).map_err(|error| format!("{error:?}"))?;
+    let reply = task_board::full::decode_reply(&fixture()?.query.payload)
+        .map_err(|error| format!("{error:?}"))?;
     super::apply_weekly(&mut panel, reply);
     assert!(weekly_start_click(&panel, Some(399), 3).is_none());
     assert!(weekly_start_click(&panel, None, 3).is_none());

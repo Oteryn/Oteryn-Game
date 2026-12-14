@@ -1494,6 +1494,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "period={period}\npoints=0\nbounty_points=0\nsoulseals=0\nstarted=false\nkills=0\ndeliveries=0\nshop_count=24\nrefusal=3\n"
     );
     capture("p04-expected.txt", expected.as_bytes())?;
+    // The client replay reads the session and frame binding from the capture itself.
+    capture("p04-binding.txt", format!("below={below};at={at}").as_bytes())?;
     Ok(format!(
         "below={below};at={at};{}",
         expected.replace('\n', ";")
