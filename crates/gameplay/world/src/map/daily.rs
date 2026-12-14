@@ -23,6 +23,7 @@ pub struct DailyMap {
     pub trader: Option<&'static str>,
     pub variants: Option<variants::Projection>,
     pub rotating_spawns: Option<RotatingSpawns>,
+    pub lake_state: Option<LakeState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +39,6 @@ pub struct SeasonalItem {
     pub appearance: u16,
     pub at: (u16, u16, i8),
     pub active: bool,
-    pub lake_state: Option<LakeState>,
 }
 
 impl DailyMap {

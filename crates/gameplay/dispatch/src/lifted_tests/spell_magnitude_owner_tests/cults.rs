@@ -10,7 +10,8 @@ fn cults_zarcorix_reflects_spell_damage_and_preserves_the_original_hit() {
     use crate::spell::combat_batch::{OwnerCombatBatch, SpellOccurrenceBinding};
     use oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects;
 
-    let mut f = fixture_with_source_kind(0, true, true, Some("oteryn:creature.zarcorix_of_yalahar"));
+    let mut f =
+        fixture_with_source_kind(0, true, true, Some("oteryn:creature.zarcorix_of_yalahar"));
     f.attributes.policy = MagnitudePolicy::BaselineTest;
     f.attributes.owner_revisions = Some((1, 1, Some(1)));
     f.attributes.base_critical_chance_permyriad = Some(0);
@@ -34,7 +35,11 @@ fn cults_zarcorix_reflects_spell_damage_and_preserves_the_original_hit() {
         ..WheelEquipment::default()
     }));
     let target = f.bindings[1].actor;
-    let target_before = f.runtime.companion_snapshot(target).expect("actual Zarcorix").health;
+    let target_before = f
+        .runtime
+        .companion_snapshot(target)
+        .expect("actual Zarcorix")
+        .health;
     let mut plan = plan();
     let NativeCombatPlan::Combat(combat) = &mut plan else {
         panic!("Combat plan")
@@ -79,7 +84,11 @@ fn cults_zarcorix_reflects_spell_damage_and_preserves_the_original_hit() {
         },
     )
     .expect("final post-block and resistance source damage");
-    let [primary, secondary] = magnitude.damage_components().next().expect("split hit").post_block();
+    let [primary, secondary] = magnitude
+        .damage_components()
+        .next()
+        .expect("split hit")
+        .post_block();
     assert!(primary > 0);
     assert_eq!(secondary, 0, "Zarcorix absorbs the fire component");
     let mut states = ChannelSpellStates::default();
@@ -115,7 +124,11 @@ fn cults_zarcorix_reflects_spell_damage_and_preserves_the_original_hit() {
     let receipt = commit_owner_batch(&mut f.runtime, &mut states, staged, Some(preflight))
         .expect("one physical and caster commit");
     assert!(receipt.applied);
-    let target_after = f.runtime.companion_snapshot(target).expect("live Zarcorix").health;
+    let target_after = f
+        .runtime
+        .companion_snapshot(target)
+        .expect("live Zarcorix")
+        .health;
     let after = states
         .read_owned_player_state_test_snapshot(&f.runtime, f.caster, f.session)
         .expect("current attacker")

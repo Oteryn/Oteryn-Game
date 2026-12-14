@@ -254,7 +254,11 @@ impl DurabilityRoot {
                     }
                     SourceBossLever::Arbaziloth
                     | SourceBossLever::FacelessBane
-                    | SourceBossLever::NightmareBeast => None,
+                    | SourceBossLever::NightmareBeast
+                    | SourceBossLever::DreadMaiden
+                    | SourceBossLever::FearFeaster
+                    | SourceBossLever::PaleWorm
+                    | SourceBossLever::Unwelcome => None,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(

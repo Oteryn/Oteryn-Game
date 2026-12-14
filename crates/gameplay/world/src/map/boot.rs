@@ -1368,12 +1368,14 @@ pub mod tests {
                 seed: [0; 32],
                 fungus: false,
                 lumberjack: false,
+                thornfire_stage: 0,
                 seasonal_items: Vec::new(),
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,
                 rotating_spawns: None,
                 variants: Some(selected.clone()),
+                lake_state: None,
             };
             let world = check(bytes.clone(), pins(load.clone(), 2))?
                 .with_daily_map(day)

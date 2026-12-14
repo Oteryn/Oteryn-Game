@@ -517,6 +517,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .encounter
             .as_ref()
             .is_some_and(|encounter| encounter.group_lease.is_some());
+        let lever_on = callback
+            .lever
+            .is_some_and(|pair| after.appearance_id == pair[1]);
         let close = match super::scene::closes_scene(map, callback, after.appearance_id) {
             Ok(close) => {
                 tree_reset || callback.trigger == Trigger::StepOut || (!group_lease && close)

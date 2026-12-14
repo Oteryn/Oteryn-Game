@@ -98,9 +98,10 @@ pub(super) async fn transform(
     callback: &RewardCallback,
     carried: &QuestCarriedUse,
     proof: &QuestCreatureUseProof<'_>,
+    permit: &SpellLanePermit,
     native: &NativeGameplayState,
 ) -> Result<Option<u8>, DurabilityError> {
-    let (Some(spec), Some(rule), Some((corpse, actor_at, permit)), Some(race)) = (
+    let (Some(spec), Some(rule), Some((corpse, actor_at, _)), Some(race)) = (
         callback.corpse_target.as_ref(),
         callback.corpse_transform(),
         proof.corpse(),

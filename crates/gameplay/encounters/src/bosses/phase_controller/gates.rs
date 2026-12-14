@@ -86,7 +86,7 @@ pub fn unprotect(
 ) -> Result<(), CarrierError> {
     runtime.owner_fence()?;
     runtime.with_encounter_hooks::<DamageGates, _, CarrierError>(|_, gates| {
-        gates.actors.retain(|actor| !actors.contains(actor));
+        gates.actors.retain(|gate| !actors.contains(&gate.actor));
         Ok(())
     })
 }

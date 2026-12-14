@@ -805,6 +805,7 @@ impl ChannelRuntimeV1 {
             monsters,
             |runtime, actors, _| bind(runtime, actors),
             true,
+            16,
         )
     }
 

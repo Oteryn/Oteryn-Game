@@ -17,7 +17,6 @@ use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, Encou
 use std::sync::Arc;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -127,6 +126,9 @@ struct EncounterVisit {
     creatures: Vec<ExactActorRef>,
     native_claim: Option<Arc<KosheiVisitClaim>>,
     lease: Option<RoomLease>,
+    recovery: Option<VisitRecovery>,
+    follow_up: Option<ClearedEncounterWave>,
+    defeated: Vec<ExactActorRef>,
 }
 
 #[derive(Clone, Copy)]
@@ -135,9 +137,6 @@ struct RoomLease {
     deadline: u64,
     scope: EncounterScope,
     content: [u8; 32],
-    recovery: Option<VisitRecovery>,
-    follow_up: Option<ClearedEncounterWave>,
-    defeated: Vec<ExactActorRef>,
 }
 
 /// What a cleared deployment visit did with its follow-up wave.

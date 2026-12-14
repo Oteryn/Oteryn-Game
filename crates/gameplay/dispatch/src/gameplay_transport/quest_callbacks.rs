@@ -3226,6 +3226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entered,
                     origin,
                     false,
+                    None,
                 );
                 return runtime.read_actor_position(actor).unwrap_or(entered);
             }

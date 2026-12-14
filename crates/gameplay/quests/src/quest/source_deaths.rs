@@ -80,8 +80,9 @@ pub struct Rule {
     pub base_outfit: Option<String>,
     #[serde(default)]
     pub achievement: Option<String>,
+    /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
-    requires_damage: bool,
+    pub requires_damage: bool,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
