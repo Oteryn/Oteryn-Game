@@ -275,7 +275,9 @@ fn route_create_mark(app: &mut App) -> TestResult {
     Ok(())
 }
 
-fn local_marks(app: &App) -> Result<Vec<(i32, i32, i16)>, Box<dyn std::error::Error>> {
+type MarkPosition = (i32, i32, i16);
+
+fn local_marks(app: &App) -> Result<Vec<MarkPosition>, Box<dyn std::error::Error>> {
     let owner = app.world().non_send::<HostOwner>();
     let play = owner.play.as_ref().ok_or("play")?;
     Ok(play.view.satellite_map(|_, marks| {
