@@ -582,7 +582,8 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.liquid_black_quest",
-        hash(b"d892d8c9fc0570bce1884d7dc153a7556a2ce88cd91e1f64544abd51ac6d91cc"),
+        hash(b"16616a5094151362eae58d3491cead712dd364dbf6a3198d79422e74e9ad3e57"),
+        // liquid_black::retain_predecessor keeps the pre-seashell definition.
         &[hash(
             b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
         )],

@@ -4,7 +4,6 @@ use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -12,7 +11,7 @@ use std::sync::OnceLock;
 mod gnomebase_portal_tests;
 #[cfg(test)]
 mod m39_sample_tests;
-mod published_markers;
+pub(super) mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
 
@@ -111,6 +110,7 @@ pub use effects::{
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
 };
+pub use reward_draw::{RewardDraw, RewardOutcome};
 
 mod scene;
 pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
@@ -1424,7 +1424,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
                 && !callback.effects.loot_merchant
-                && callback.effects.survey.is_none())
+                && callback.effects.survey.is_none()
+                && callback.effects.reward_draw.is_none())
             || selector.target_definition.as_ref().is_some_and(|definition| {
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
@@ -1510,7 +1511,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && (!callback.has_state_writes()
+                && ((!callback.has_state_writes() && callback.effects.reward_draw.is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
@@ -2019,14 +2020,9 @@ fn extend_callbacks(
             continue;
         }
         if published_markers::needs_marker(callback, &published) {
-            let digest: String =
-                Sha256::digest(serde_json::to_vec(&callback).map_err(|e| e.to_string())?)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
             transitions.push(QuestTransition {
                 world_change: None,
-                key: format!("oteryn:quest-world-plan/{digest}"),
+                key: published_markers::key(callback)?,
                 quest: callback.quest.clone(),
                 effects: vec![QuestEffect {
                     track: callback
@@ -2189,6 +2185,7 @@ mod ground_requirement_tests;
 #[cfg(test)]
 mod timed_tests;
 
+mod reward_draw;
 mod rewards;
 
 #[cfg(test)]

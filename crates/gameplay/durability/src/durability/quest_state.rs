@@ -231,6 +231,8 @@ impl QuestXpObligation {
 pub struct CommittedQuestTransition {
     /// Fresh-commit feedback for the primary item selected from a dragon hoard.
     pub hoard_reward: Option<String>,
+    /// The ticket recorded by the selected-item consumption proof, including empty draws.
+    pub reward_roll: Option<i32>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,

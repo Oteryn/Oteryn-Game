@@ -69,6 +69,7 @@ mod tests {
             CharacterId::from_bytes(*session.as_bytes()).map_err(|e| format!("{e:?}"))?;
         let receipt = CommittedQuestTransition {
             hoard_reward: None,
+            reward_roll: None,
             character_id,
             cause: QuestCause::Use(CommandRef::new(
                 session,

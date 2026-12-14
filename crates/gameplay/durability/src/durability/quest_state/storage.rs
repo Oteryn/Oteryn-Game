@@ -748,7 +748,12 @@ pub(super) async fn load_receipt(
                     JOIN game_item_instances i USING (item_instance_id) \
                     WHERE m.character_id = r.character_id AND m.game_session_id = r.cause_id \
                       AND m.command_id = r.cause_ordinal AND m.created_xact_id = r.created_xact_id) END AS hoard_reward, \
-                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount \
+                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount, \
+                (SELECT (convert_from(c.proof,'UTF8')::jsonb->>'reward_roll')::integer \
+                   FROM game_quest_callback_consumptions c \
+                  WHERE c.character_id=r.character_id AND c.cause_id=r.cause_id \
+                    AND c.cause_ordinal=r.cause_ordinal AND c.transition_key=r.transition_key \
+                    AND convert_from(c.proof,'UTF8')::jsonb ? 'reward_roll' LIMIT 1) AS reward_roll \
            FROM game_character_quest_receipts r \
            LEFT JOIN game_character_quest_xp_obligations x \
              ON x.character_id = r.character_id AND x.cause_id = r.cause_id \
@@ -796,6 +801,7 @@ pub(super) fn decode_receipt(
     };
     Ok(CommittedQuestTransition {
         hoard_reward: row.try_get("hoard_reward")?,
+        reward_roll: row.try_get("reward_roll")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
         cause: QuestCause::stored(

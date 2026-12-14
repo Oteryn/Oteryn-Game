@@ -1886,7 +1886,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let reward_admission = if callback.item_reward().is_some()
+            let reward_admission = if callback.has_item_reward()
                 || callback.effects.requires_item_disguise.is_some()
             {
                 self.active_generation
@@ -2147,7 +2147,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             let fresh = matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)));
-            if callback.item_reward().is_some()
+            if callback.has_item_reward()
                 && matches!(
                     &outcome,
                     Ok(QuestTransitionOutcome::Committed(_)
@@ -2176,6 +2176,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fresh_effects = fresh || resuming_publication;
                     if fresh_effects {
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
+                            .or_else(|| committed.reward_roll
+                                .and_then(|ticket| callback.effects.reward_draw.as_ref()?.outcome(ticket))
+                                .map(|entry| entry.message.clone()))
                             .or_else(|| callback.committed_message(&committed.changes).map(str::to_owned));
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -2452,7 +2455,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
-            let personal_use_preserves_object = (callback.item_reward().is_some()
+            let personal_use_preserves_object = (callback.has_item_reward()
                 || matches!(
                     callback.key.as_str(),
                     "oteryn:quest-callback/m09-treasure-telescope-legacy"
