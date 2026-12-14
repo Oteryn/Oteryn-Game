@@ -418,8 +418,10 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let runtime_bound = matches!(corpse, ItemKey::Instance(_))
-        && bound_corpse_for_key(&admission.runtime.lock().await, corpse).is_some();
+    let runtime_bound = matches!(corpse, ItemKey::Instance(_)) && {
+        let runtime = admission.runtime.lock().await;
+        bound_corpse_for_key(&runtime, corpse).is_some()
+    };
     let player_corpse = match corpse {
         ItemKey::Instance(item) if !runtime_bound => {
             player_corpse_position(admission, actor, item)

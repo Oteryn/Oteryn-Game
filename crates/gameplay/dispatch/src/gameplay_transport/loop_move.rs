@@ -3155,6 +3155,7 @@ mod tests {
             ordinals: HashMap::new(),
             native_pickup_cells: HashMap::new(),
             ground_corpses: HashSet::new(),
+            player_corpses: HashSet::new(),
             field_pin: (
                 pin.server_artifact_digest(),
                 pin.frame_binding_digest(),
