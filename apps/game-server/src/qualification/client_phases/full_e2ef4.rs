@@ -2039,16 +2039,8 @@ fn parked_session_is_serviced_until_operation_completes() -> TestResult {
 }
 
 async fn party_base_vocation(client: &mut DevClientSession) -> TestResult<u8> {
-    use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, 1];
-    let reply = client
-        .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err("shared-xp-split: GeneralStats vocation query refused".into());
-    }
-    match general_stats::validate(&reply.payload, general_stats::selected(client))? {
+    let (_, vocation) = general_stats::query(client, 1).await?;
+    match vocation {
         Some(1) => Ok(0),
         Some(id @ 2..=11) => Ok((id - 2) / 2 + 1),
         _ => Err("shared-xp-split: native vocation unavailable".into()),
