@@ -768,7 +768,7 @@ pub(in crate::gameplay_transport) fn tick_at(
                 }
                 if battle.opponents.iter().any(|actor| {
                     runtime
-                        .begin_drome_native_wave(*actor, owner.owner_now().get())
+                        .begin_drome_native_wave(*actor, owner.owner_now().get(), battle.center)
                         .is_err()
                 }) {
                     battle.ended = true;

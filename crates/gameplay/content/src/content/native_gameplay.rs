@@ -7860,7 +7860,7 @@ mod source_item_closure_tests {
                 }
             }
         }
-        assert_eq!((create, remove), (64, 21));
+        assert_eq!((create, remove), (64, 26));
         Ok(())
     }
     #[test]

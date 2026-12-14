@@ -1990,7 +1990,7 @@ def _outputs(
     quest_corpse_profiles.required(root, creatures)
     generated[creature_path] = spell_import.canonical_bytes(creatures)
 
-    generated = bind_definitions(root, generated)
+    generated = bind_definitions(root, generated, drome_combat=True)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
     manifest["presentation_profiles"]["sha256"] = hashlib.sha256(
