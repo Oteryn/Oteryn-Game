@@ -92,6 +92,51 @@ impl MountReward {
     }
 }
 
+/// Periodically expose the authored USE target using the Channel's tile timer.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StartupTransform {
+    pub dormant: u16,
+    pub active: u16,
+    pub interval_ms: u32,
+    pub one_in: u16,
+    pub active_intervals: [u16; 2],
+    pub effect: u16,
+}
+
+impl StartupTransform {
+    pub fn active_duration_us(self, draw: u64) -> Option<u64> {
+        let odds = u64::from(self.one_in);
+        let [minimum, maximum] = self.active_intervals.map(u64::from);
+        if odds == 0 || minimum > maximum || !draw.is_multiple_of(odds) {
+            return None;
+        }
+        let intervals = minimum + (draw / odds) % (maximum - minimum + 1);
+        Some(u64::from(self.interval_ms) * 1_000 * intervals)
+    }
+
+    pub(super) fn valid(self, callback: &Callback) -> bool {
+        let [minimum, maximum] = self.active_intervals;
+        self.dormant != 0
+            && self.active != 0
+            && self.dormant != self.active
+            && (1_000..=86_400_000).contains(&self.interval_ms)
+            && self.one_in != 0
+            && (1..=24).contains(&minimum)
+            && (minimum..=24).contains(&maximum)
+            && callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|native| [self.dormant, self.active].contains(&native.appearance))
+            && callback.item_on_target.as_ref().is_some_and(|tool| {
+                tool.selected_instance && tool.target_replacement == Some(self.dormant)
+            })
+    }
+}
+
 /// A source-authored, nonportable object distinct from the interaction target.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -238,6 +283,12 @@ impl RewardChance {
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_item: Option<GroundAddItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offering_fluid_subtype: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offering_accepts_splash: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_in_transition: Option<StepInTransition>,
     /// Relocate a refused read-only StepIn even when the explicit landing is occupied.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -264,9 +315,14 @@ pub struct CallbackEffects {
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
+    /// Route access gated by the Character's current boss cooldown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_boss_ready: Option<String>,
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<Wave>,
     /// Finish this quest only through its bound, irreversible native trial.
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes_quest: bool,
@@ -280,6 +336,12 @@ pub struct CallbackEffects {
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reward_chance: Option<RewardChance>,
+    /// Draw one item after proving which mount pool the character can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount_filtered_rewards: Option<super::super::reward_callbacks::MountFilteredRewards>,
+    /// Live appearance on the exact native placement, which can differ from its base shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_appearance: Option<u16>,
     /// An existing, preserved local quest epoch; commands never create reward cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward_cycle: Option<String>,
@@ -292,6 +354,9 @@ pub struct CallbackEffects {
     /// Evaluate the achievement on the post-transition value of an incremented track.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub achievement_at: Option<super::super::reward_callbacks::TrackRequirement>,
+    /// The bound clock operation controls the mint while this Use still transfers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_reward_cooldown: Option<super::per_use_reward::RewardCooldown>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quest_completion: Option<QuestCompletion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -305,6 +370,8 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -326,6 +393,12 @@ pub struct CallbackEffects {
     /// Resolve a value-free step landing through the current Character hometown owner.
     #[serde(default, skip_serializing_if = "is_false")]
     pub return_home: bool,
+    /// Empty the exact selected vessel only when this liquid is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pour_fluid: Option<u8>,
+    /// Bind a guarded STEP to the original destination on a native teleport object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_teleport_from: Option<Position>,
     /// Restore remote passage objects independently of the source object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passages_reset_after_ms: Option<u32>,
@@ -340,11 +413,17 @@ pub struct CallbackEffects {
     /// One cue at a committed landing, or at the restored STEP origin on refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleport_effect: Option<u16>,
+    /// Override the visual cue at the restored origin of a refused StepIn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_teleport_effect: Option<u16>,
     pub portals: Option<PortalPair>,
     pub item_cycle: Option<ItemCycle>,
     /// Create one volatile trap at the selected world target after its item debit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_item: Option<u16>,
+    /// Display an immovable item at the selected target after its paid transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_item_placement: Option<TimedItemPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merchant_entrance: Option<Position>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -357,6 +436,15 @@ pub struct CallbackEffects {
     /// A single portable Item minted into Ground custody on the native Use tile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor_reward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_ritual: Option<super::SharedRitual>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedItemPlacement {
+    pub appearance: u16,
+    pub lifetime_ms: u32,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -587,6 +675,16 @@ pub struct Encounter {
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+    /// Eject a fenced solo visitor and retire the encounter at its deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visit_timeout: Option<VisitTimeout>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VisitTimeout {
+    pub seconds: u32,
+    pub exit: Position,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -634,6 +732,15 @@ pub struct EncounterCreatureMorph {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_offerings: Option<SharedOfferings>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SharedOfferings {
+    pub threshold: u16,
+    pub despawn_after_ms: u32,
 }
 
 /// A source rite transports the exact players on bounded stations. The initiator
@@ -770,6 +877,57 @@ impl Callback {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundAddItem {
+    pub item: String,
+    pub fluid_subtype: u8,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub accepts_splash: bool,
+    pub magic: Vec<CallbackEffect>,
+}
+
+pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
+    if callback.effects.offering_accepts_splash && callback.effects.offering_fluid_subtype.is_none()
+    {
+        return false;
+    }
+    if let Some(subtype) = callback.effects.offering_fluid_subtype
+        && (subtype == 0
+            || callback.trigger != Trigger::StepIn
+            || !callback.requires_world_admission
+            || !callback.return_on_failure
+            || !matches!(callback.offerings.as_slice(), [offering] if offering.count == 1))
+    {
+        return false;
+    }
+    let Some(add) = &callback.effects.add_item else {
+        return callback.trigger != Trigger::AddItem;
+    };
+    callback.trigger == Trigger::AddItem
+        && callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.appearance.is_some_and(|id| id != 0)
+        && !callback.has_state()
+        && !callback.requires_durable_commit()
+        && callback.passages.is_empty()
+        && callback.teleport.is_none()
+        && callback.lever.is_none()
+        && callback.item_on_target.is_none()
+        && callback.effects.shared
+            == CallbackEffects {
+                add_item: Some(add.clone()),
+                ..CallbackEffects::default()
+            }
+        && super::super::valid_quest_key(&add.item)
+        && add.fluid_subtype != 0
+        && (1..=MAX_EFFECTS).contains(&add.magic.len())
+        && add
+            .magic
+            .iter()
+            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
+}
+
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
     if effects.paired_transform.is_some_and(|pair| {
@@ -844,6 +1002,39 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }) {
         return false;
     }
+    if let Some(ritual) = &effects.shared_ritual {
+        return super::shared_ritual::valid(callback, ritual);
+    }
+    if let Some(placement) = effects.timed_item_placement
+        && (placement.appearance == 0
+            || !(1..=3_600_000).contains(&placement.lifetime_ms)
+            || callback.trigger != Trigger::Use
+            || callback.actor_kind != ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_state_writes()
+            || callback.reversible
+            || callback.opening_only
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || callback.world_change.is_some()
+            || callback.native_rule.is_some()
+            || !callback.passages.is_empty()
+            || callback.item_on_target.as_ref().is_none_or(|item| {
+                !item.selected_instance
+                    || item.reusable
+                    || item.on_step
+                    || item.target_remove
+                    || item.target_replacement.is_some()
+            })
+            || effects.shared
+                != (CallbackEffects {
+                    timed_item_placement: Some(placement),
+                    ..CallbackEffects::default()
+                }))
+    {
+        return false;
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let exact_library = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase == Some(EncounterPhase::SecretLibrary)
@@ -883,6 +1074,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .as_ref()
         .is_some_and(|scene| !super::scene::valid_scene(callback, scene))
     {
+        return false;
+    }
+    if effects.source_appearance.is_some_and(|appearance| {
+        appearance == 0
+            || callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || callback.selector.native.is_none()
+            || callback.selector.position.is_some()
+            || callback.selector.action.is_some()
+            || callback.selector.unique.is_some()
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || !callback.passages.is_empty()
+            || effects
+                .transform
+                .is_none_or(|replacement| replacement == appearance)
+            || effects.reset_after_ms.is_some()
+            || effects.target_transform.is_some()
+            || effects.encounter.is_some()
+            || effects.scene.is_some()
+            || effects.item_presence.is_some()
+            || effects.portals.is_some()
+            || effects.item_cycle.is_some()
+    }) || effects.mount_filtered_rewards.as_ref().is_some_and(|pool| {
+        callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || effects.source_appearance.is_none()
+            || effects.item_reward_cycle.is_some()
+            || effects.item_reward_per_use
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback
+                .state_operations
+                .iter()
+                .any(|operation| callback.clock_reward_epoch(&operation.track))
+            || effects
+                .item_reward
+                .as_ref()
+                .is_none_or(|reward| !pool.valid(reward))
+    }) {
         return false;
     }
     let paid_craft = effects
@@ -960,6 +1192,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.requires_boss_ready.as_ref().is_some_and(|boss| {
+        !boss.starts_with("oteryn:boss.")
+            || !super::super::valid_quest_key(boss)
+            || !callback.requires_world_admission
+            || callback.trigger != Trigger::Use
+            || !callback.has_state_writes()
+            || callback.selector.native.is_none()
+            || callback.teleport.is_none()
+    }) {
+        return false;
+    }
     if effects.requires_no_pz_lock
         && (callback.teleport.is_none() || callback.actor_kind != ActorKind::Player)
     {
@@ -991,7 +1234,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }) {
         return false;
     }
-    if effects.item_reward_per_use && !super::per_use_reward::admitted(callback) {
+    if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))
+        || (effects.item_reward_cooldown.is_some()
+            && !super::per_use_reward::admitted_cooldown(callback))
+    {
         return false;
     }
     if effects
@@ -1003,6 +1249,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     if let Some(chance) = &effects.reward_chance
         && !valid_reward_chance(callback, chance)
+    {
+        return false;
+    }
+    if effects
+        .wave
+        .as_ref()
+        .is_some_and(|wave| !wave.valid(callback))
     {
         return false;
     }
@@ -1443,6 +1696,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let shared_offering = callback.shared_encounter_offering().is_some();
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1475,10 +1729,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !exact_arbaziloth
                 && !exact_library
                 && !callback.starts_merchant_wave()
-                && (!lever
-                    || (effects.scene.is_none()
-                        && effects.party_transfer.is_none()
-                        && callback.has_state())))
+                && !shared_offering
+                && effects.scene.is_none()
+                && (!lever || (effects.party_transfer.is_none() && callback.has_state())))
                 || !callback.passages.is_empty()
                 || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
@@ -1538,7 +1791,19 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let source_party = encounter.phase.is_some();
         let court = encounter.phase == Some(EncounterPhase::CourtWarlock);
         let delayed = court || (exact_library && callback.key.ends_with("/finale"));
-        if encounter.return_after_ms.is_some_and(|delay| {
+        if (encounter.visit_timeout.is_some() && encounter.return_after_ms.is_some())
+            || encounter.visit_timeout.is_some_and(|timeout| {
+            !personal_encounter
+                || source_party
+                || callback.trigger != Trigger::StepIn
+                || !callback.return_on_failure
+                || !callback.has_repeating_clock()
+                || !(1..=3_600).contains(&timeout.seconds)
+                || !pos(timeout.exit)
+                || in_room(timeout.exit)
+                || !matches!(encounter.players.as_slice(), [player]
+                    if callback.selector.native.as_ref().is_some_and(|source| source.position == player.from))
+        }) || encounter.return_after_ms.is_some_and(|delay| {
             !(1..=3_600_000).contains(&delay)
                 || source_party
                 || callback.personal_room_entry().is_none()
@@ -1585,13 +1850,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
         }) || (court && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::SecretLibrary) && !exact_library)
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
-            || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
+            || (encounter.minimum_level == 0
+                && !source_party
+                && !callback.starts_merchant_wave()
+                && !shared_offering)
             || if let Some(timing) = encounter.timing {
                 !encounter.players.is_empty()
                     || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
-                        && super::spike_mound::chances(callback).is_none())
+                        && super::spike_mound::chances(callback).is_none()
+                        && !shared_offering)
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
                     || callback.native_rule.is_some()
@@ -2163,6 +2432,97 @@ mod probability_tests {
                     .map(|change| (change.track, change.after)),
             );
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod kroazur_visit_tests {
+    use super::*;
+
+    #[test]
+    fn kroazur_visit_requires_a_fenced_solo_step_and_clock() -> Result<(), String> {
+        let data = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::super::load_for(data.catalogue())?;
+        let callback = callbacks
+            .iter()
+            .find(|callback| {
+                callback.key == "oteryn:quest-callback/threatened-dreams-kroazur-entry"
+            })
+            .ok_or("Kroazur entry")?;
+        let transition = super::super::primary_transition(callback)?;
+        assert_eq!(
+            data.catalogue().transition(&callback.key),
+            Some(&transition)
+        );
+        assert!(crate::quest::admission_binding::validate(&transition, true).is_ok());
+        assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
+        let room = callback.effects.encounter.as_ref().ok_or("room")?;
+        assert_eq!(room.visit_timeout.ok_or("visit timeout")?.seconds, 600);
+        assert!(callback.operations().any(|operation| matches!(
+            operation.from,
+            crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast { seconds: 7200 }
+        )));
+        let mut no_clock = callback.clone();
+        no_clock.state_operations.clear();
+        assert!(!valid(&no_clock));
+        let mut unbound = callback.clone();
+        unbound.requires_world_admission = false;
+        assert!(!valid(&unbound));
+        let mut wrong_exit = callback.clone();
+        wrong_exit
+            .effects
+            .encounter
+            .as_mut()
+            .ok_or("room")?
+            .visit_timeout
+            .as_mut()
+            .ok_or("timeout")?
+            .exit = room.players[0].to;
+        assert!(!valid(&wrong_exit));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod timed_item_placement_tests {
+    use super::*;
+
+    #[test]
+    fn timed_item_placement_requires_selected_payment_and_journal_write() -> Result<(), String> {
+        let source = super::super::load()?
+            .into_iter()
+            .find(|row| row.key.ends_with("thieves-guild-cathedral-note"))
+            .ok_or("Cathedral note")?;
+        let placement = source
+            .effects
+            .timed_item_placement
+            .ok_or("wall note placement")?;
+        assert_eq!(
+            (placement.appearance, placement.lifetime_ms),
+            (7872, 300_000)
+        );
+        assert!(valid(&source));
+
+        let mut invalid = source.clone();
+        invalid
+            .item_on_target
+            .as_mut()
+            .ok_or("note payment")?
+            .selected_instance = false;
+        assert!(!valid(&invalid));
+
+        let mut invalid = source.clone();
+        invalid.storage.clear();
+        assert!(!valid(&invalid));
+
+        let mut invalid = source;
+        invalid.effects.shared.timed_item_placement = Some(TimedItemPlacement {
+            lifetime_ms: 0,
+            ..placement
+        });
+        assert!(!valid(&invalid));
         Ok(())
     }
 }

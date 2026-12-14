@@ -42,7 +42,6 @@ mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
-mod cake;
 mod cake_brutus;
 mod carried_demand;
 pub(super) mod catalogue;
@@ -83,6 +82,7 @@ mod session_transfer;
 mod stag_beaks;
 mod threatened_dreams;
 mod viola;
+mod world_contributions;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -144,7 +144,7 @@ struct SessionNpc {
     monk: Option<monk::Pending>,
     viola: Option<viola::Pending>,
     seasonal: Option<seasonal::Pending>,
-    cake: Option<cake::Pending>,
+    world_contribution: Option<world_contributions::Pending>,
     carried_demand: Option<carried_demand::Pending>,
     quest_dialogue: quest_dialogue::State,
     catalogue: Option<catalogue::Pending>,
@@ -1014,6 +1014,7 @@ pub(super) async fn npc_bank_talk(
         Ok(proof) => proof,
         Err(()) => return unknown(),
     };
+    let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
@@ -1474,10 +1475,10 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return cake_brutus::apply(admission, actor, command, intent, context).await;
     }
-    if let Some(step) = cake::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) = world_contributions::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit);
-        return cake::apply(admission, actor, command, intent, step).await;
+        return world_contributions::apply(admission, actor, command, intent, step).await;
     }
     if let Some(context) = seasonal::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
@@ -1503,6 +1504,7 @@ pub(super) async fn npc_bank_talk(
         stag_beaks.as_ref(),
         source_appearance.as_ref(),
         source_inventory.as_ref(),
+        source_discovery,
     ) {
         drop(runtime);
         drop(_trade_permit);

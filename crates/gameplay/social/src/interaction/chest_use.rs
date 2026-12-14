@@ -334,6 +334,7 @@ pub async fn prepare_chest_use(
     let backpack = resolve_item_definition_facts(content, &current.backpack.definition)
         .map_err(ChestUseError::Content)?;
     let mint_request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         additional_items,
         command: request.command,

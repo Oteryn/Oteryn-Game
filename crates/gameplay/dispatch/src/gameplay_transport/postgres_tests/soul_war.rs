@@ -155,6 +155,7 @@ fn scenario_with_outfit(qualify_outfit: bool) -> TestResult {
         };
         let world = super::quest_world_callbacks_fixtures::world(
             &Callback {
+                step_requirements: None,
                 track_initials: Default::default(),
                 character_requirements: None,
                 required_completed_quests: Vec::new(),
@@ -905,6 +906,7 @@ async fn reward_delivery(
     };
     let backpack = generation_item_facts(native, &bag_definition).map_err(debug)?;
     let mut request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         additional_items: Vec::new(),
         command: CommandRef::new(session, CommandId::new(601).map_err(debug)?),

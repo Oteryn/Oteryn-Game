@@ -82,14 +82,16 @@ pub(super) async fn prepare_channel(
         None if reset_epoch == 0 => bootstrap_world_changes(),
         None => return Err(BootError::Readiness("current world-change epoch")),
     };
+    let mut seasonal_rewards = oteryn_gameplay_world_change::rules::SeasonalRewards::default();
     if reset_epoch != 0 {
         root.world_change_calendar(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change calendar"))?;
-        let occurrence = root
-            .world_change_snapshot(material.world, reset_epoch)
+        let (occurrence, rewards) = root
+            .world_change_projection(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        seasonal_rewards = rewards;
         daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
@@ -370,6 +372,10 @@ pub(super) async fn prepare_channel(
             .configure_boss_spawns(spawns)
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
+    channel_runtime.install_seasonal_rewards(
+        seasonal_rewards.respawn_multiplier,
+        seasonal_rewards.regeneration_multiplier,
+    );
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
@@ -406,6 +412,15 @@ pub(super) async fn prepare_channel(
             &daily,
         )
         .map_err(|_| BootError::Readiness("world change map projection"))?;
+    }
+    if let Some(world) = &bundle
+        && let Some(now) = crate::world_clock::now_utc_ms()
+    {
+        crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .project_light_period(world.base(), world.facts(), now)
+        .map_err(|_| BootError::Readiness("light-period map projection"))?;
     }
     let daily_items = daily_world_changes::apply_items(bundle.as_ref(), &daily);
     event(&format!(
@@ -524,6 +539,7 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
+        encounters: 0,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -532,14 +548,19 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        down_the_drain: None,
         stampede: false,
+        noodles_anchor: None,
+        dog_lady: false,
+        noodles_state: None,
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
         lumberjack: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        counter_stages: [0; 9],
+        counter_generations: [0; 9],
+        counter_quest_occurrences: [0; 9],
+        counter_progress: [[0; 3]; 9],
         shared_used_sources_mask: 0,
     }
 }
@@ -597,6 +618,7 @@ mod worldchg_bootstrap_tests {
             "oriental_trader",
             "grimvale",
             "stampede",
+            "down_the_drain",
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }

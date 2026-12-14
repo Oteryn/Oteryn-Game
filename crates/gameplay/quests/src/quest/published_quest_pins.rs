@@ -34,6 +34,9 @@ const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
     hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
+// q115 Druid Griffinclaw (16fbd31e55) adds one world transition; measured on #4030.
+const OUTFITS_WITH_DRUID_GRIFFINCLAW: DefinitionHash =
+    hash(b"8cda89e00ef93db039243d2a73e122442a6d1f38a33e5519b49a1e2eccc328bc");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -379,6 +382,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"b5c362e28e85b935de1d7013a6cac14af4762101b7180dfa624a8199284ce206"),
             hash(b"bf08b3e67a14405a9e534c8030cb1a6dbb1bcb324d40feb10e8829fb4bf9f5de"),
             hash(b"4cb4fb97f08bd127e0dc854cb58d77830c7a1b52de2fdb7e70209d4fb9e81d69"),
+            hash(b"22b97abe5fa416abef3231392e3d0239b6f7117516d447599ef018bd3ee83b84"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -412,6 +416,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"5cbcc415adb5bb8ed3b77d0729ecff0950da236c0d0daa2aa03d4d1310241d18"),
             hash(b"3bdee16746deca8cdd330199b8a0d495d43b33eefa61adfa5cd88a1b1a8d5dff"),
             hash(b"979d30cef6af5f4427051a8ccc3e2bb787d12a21522f3589c68122012d67f998"),
+            hash(b"7882b58653e8573910ede3d0ece761466e7f56594f5bfe641a15e13ac9c3321b"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -421,6 +426,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"4ccce72f5f05d84b3b7d08d6700eeb4870b3eb1fe51035c9a365a5eb8ce157ef"),
             hash(b"1340761bfbdacd2e05b795c423e911fd1f02ee51a231dde935656d42ac65e32b"),
             hash(b"63858703f4c6acb6c77c4fac6862ff5769ce231d15e9516cda3ace5e170e536a"),
+            hash(b"a61848fb183124c1ecae4e9b37ef111aab518966688bbe8517cb56dab09f355d"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
@@ -444,6 +450,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59"),
             hash(b"983ca7d7ec7db4c43718493cfd9cce425f48b13ae505f818cc0a24b8ebfa6dc8"),
+            hash(b"971bbeec9b1935665f7176a730fd7534f59352895ef8c48c86225895d25f08c1"),
         ],
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
@@ -452,6 +459,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"5793c69f3f4292f99562de63251de77d79b564b279722c73ed9bc99fbd90f228"),
             hash(b"f5caa6d75827807c7ac05b75f56708a6e5b610374a7dbdc714ea1b5676f2c752"),
+            hash(b"946dea5a95906468666b58285637c9fe74ec7b9f724efc24a17d565bec1d0983"),
         ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
@@ -460,6 +468,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"31d63448cc3ba6af1d86ae5ea4682621d67d4bdde20120c553a017565ae63870"),
             hash(b"a7a0181e70602b56283e1ada157412987b097dd3f9d8e38c11c1615e36d131da"),
+            hash(b"f67d7247e770335a8a66bc6428e103a24a1095584ac34ddc3c79bb894f279208"),
         ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
@@ -468,6 +477,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"070c30d713634e576dd534b627fab88bf309a04644fc2a6f57c15a70bc35fa01"),
             hash(b"2298c74f2c60f700390552127b09ae41208d8863fe2d48d28b361ce69259936c"),
+            hash(b"3bf9b86e5bb7e77f0b9915214ffd04bdd626097e4d5d5dd6dd1346c1ac63dfc3"),
         ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
@@ -483,6 +493,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"cbfafe208ac50b4388b7aa17eaa5bcd00fe8c67f3d69a6c9c7d7edb93816ffc3"),
             hash(b"fa38e601a3933ba5dbf897edb895d552cd5464dec7dbc03056176bf890b512e4"),
+            hash(b"6730e1650409795953b5ef941c04c22c5c14621d2c092a2144923372b5a96ded"),
         ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
@@ -491,6 +502,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"becbc71413ab034487e7d52d9875296d87b69c56f7c4ed9260285d9b0de6dbc7"),
             hash(b"a76804395e64caa7f24e6cfca2b47339cefabd53fe9fa1e2f7ec82b3b3798019"),
+            hash(b"4c69b7d80c8cf74cc620b744409d22e8aef71ab9f6eff827967ef0e3fe1131c4"),
         ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
     ),
@@ -506,6 +518,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"5c9939ebcf500ec027b7a75de3c18e375aab90bc98cdbc27fd7f65e328001863"),
             hash(b"3313df36289a231db2136c7d5dd01b96cdd9755d017647be47a76d1fb2572303"),
+            hash(b"91412aa1fb294865f50f72d907abe080855dd132be3ad19c6f5ba968b299acb9"),
         ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
@@ -525,10 +538,103 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        &[hash(
-            b"9d777b5baabf6bd6b9b101f0ea0021e4ff5510421ff019adef67a3f069154b4d",
-        )],
+        &[
+            hash(b"9d777b5baabf6bd6b9b101f0ea0021e4ff5510421ff019adef67a3f069154b4d"),
+            hash(b"0323ff6a7f308d96ff57229ef25a8fd2a170620105ea856ca725d8ba44602344"),
+        ],
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+    ),
+    // q115 integration (#4030): the lanes' world-callbacks.json edits move the
+    // completion242 source-fix receipt digest cited by these unchanged definitions.
+    // Raw hashes measured with load_embedded_quest_state on this tree; precedent
+    // 50ef5550ef, 49a088f95b, 4699fb13f5.
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        &[
+            hash(b"4ccb3bab67ac74aeddbe242fa6d5d7aee7d9c0293d6f69553a0f1726d3d6c87d"),
+            hash(b"babda9042a9bad6210898cc1905a94dae6a92521bb0a229780b0a0f8aa3b1850"),
+        ],
+        hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        &[
+            hash(b"03226ee34abdf6c2fad233b6840a5291c49de8ddd0b53ec6f01d5052575e8bc6"),
+            hash(b"c10d239fab79c49905287bf4a9e214d97fe5ae82fd140f1a1973ed1b8935e072"),
+        ],
+        hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d"),
+    ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        &[
+            hash(b"48bee6cfeb209e6cbc430b82746907fb4035f44bd6f8ad39929e735b1e2ac53e"),
+            hash(b"ad7c03d05efdf9319559401bcbccc6c76e039e7939a3e18c85fc4855a685874e"),
+        ],
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        &[
+            hash(b"2a0b2ae44a02ba022fcfe6f3a1558301193a776d7032c7cf7f197dad6b6fbff5"),
+            hash(b"4c058ab27752e4c2ade4c437ed553968c1abb2fef010deb5292de9c2cecad19e"),
+        ],
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        &[
+            hash(b"40729b6bcd122460cd4de30a08178fff6aa34761404dece333ed608ba1065077"),
+            hash(b"5f3e44043d9e2bf227b59afede3cc6e942dc227a9fb6494548f5389127fa7841"),
+        ],
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        &[
+            hash(b"da4e5fadb2f14614bf23fcbefae7efb298c275278766c1aebcc006baf434f9c9"),
+            hash(b"f1fbe1ffe5d17c892ab93d36f5b477b58779d26c4fc9cfa15c727b01f9cd8baa"),
+        ],
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        &[
+            hash(b"5037b409c74078bda6a66bab2f1581d286be6edcb33ce8407be6fc6730e42fa6"),
+            hash(b"059e8359ed0d95edebe301c3ca51bc93ba0250897ec0be9a590aa6739b6dccac"),
+        ],
+        hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        &[
+            hash(b"135332e5b78b929157f749d2e93b4ef57e642cb6267c836e0a6bc22a77848b55"),
+            hash(b"5794389d4178e14f84afb597b2edf7fefb2222b4dfcb426bf2da126b8409f07e"),
+        ],
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[
+            hash(b"185e6320663e03f4f5f2c8cdc1fd0ae974ae87e1c32755ffe14b2e4dfc6be80e"),
+            hash(b"697b455eea6fda31225a556d06fa48a184726080b242b7514a5b24f0a2ef9c90"),
+        ],
+        hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        &[
+            hash(b"750e8196c10ddd3c374f3e1dbf9852e4960b8f5b36a28a2e307018d807670901"),
+            hash(b"e4f3cf4437112a0a2b797692eafd9c829faee87a1c028374a0247423d60e1e04"),
+        ],
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        &[
+            hash(b"f1822e6c5cee21874828135208b2ee3bb7f002e263cc0ffa52914b1efa2e40d9"),
+            hash(b"4fc7198875dc2e47e9bf5e3ec568f92c8a28bc1e83630ef57b7906af1325b71e"),
+        ],
+        hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
 ];
 
@@ -551,9 +657,34 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     &[NEW_FRONTIER_SOURCE_PIN],
 );
 
+// The staging survey and chamber tracks keep their previous save identity. The q115
+// merge with staging's raid-admission callbacks re-measured the current pin.
+const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
+    "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+    hash(b"2b27966a0185bc45081d1a8b97e0d1d864fa58666b890a84c679f1c05f8c70b4"),
+    &[
+        hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4"),
+        hash(b"8117124412f55078b97942eb7c7ecbc7796ffa2213019dd6f80fb5b8f453babf"),
+    ],
+);
+
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    CHAKOYA_ICEBERG_PREDECESSORS,
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        OUTFITS_WITH_DRUID_GRIFFINCLAW,
+        &[OUTFITS_BEFORE_SHAMAN_ADDONS],
+    ),
+    // q115 Kroazur entry adds one clock track and its transition; measured on #4030.
+    (
+        "oteryn:quest.threatened_dreams_quest",
+        hash(b"021a5d4e5eb4ed4c59741405e143b76e071e9bcfdbfaa7163a5f2b14f3f1d73f"),
+        &[hash(
+            b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a",
+        )],
+    ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
@@ -619,8 +750,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.troll_sabotage_quest",
-        hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51"),
+        // Troll Sabotage movement adds transitions and preserves the existing track defaults.
+        hash(b"65f7eb49763f25213fa73b3b7ae82981a70ceceb7b1394058dcb2f2cb499baef"),
         &[
+            hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51"),
             hash(b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f"),
             TROLL_SABOTAGE_PRE_NPC,
         ],
@@ -663,10 +796,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.adventures_of_galthen_quest",
-        hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
-        &[hash(
-            b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf",
-        )],
+        // Q115 adds the satchel clock and the fenced Iksupan/Yselda route tracks.
+        hash(b"664dda1992adecc12904f9ec94773b4803b8bfb8a39f1b04e44a13b9c1d95b5c"),
+        &[
+            hash(b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf"),
+            hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
+        ],
     ),
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
@@ -773,10 +908,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.nightmare_outfits_quest",
-        hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+        // Portable scene outputs succeed the staging Nightmare train definition.
+        hash(b"94c713f65a98cab2f89310ad09ef462258c9c639dada43c302e423f46919fcb0"),
         &[
             hash(b"34b34208aeb0321bb2a60bb20de7521a3485153d0338c1e8b71269c22e836d9d"),
             hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+            hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+            hash(b"63d6c648bcbc087f4277361c686926870b2df2c73d6570d3dd8ea13fbe7cabc1"),
         ],
     ),
     (
@@ -828,10 +966,12 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.demon_oak",
-        hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
-        &[hash(
-            b"057ad49a3c234eed32bb2eec994e78225d67424ba67796d099844eaa3d454a8e",
-        )],
+        // The authored Demon Oak waves succeed the staging definition.
+        hash(b"92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a"),
+        &[
+            hash(b"057ad49a3c234eed32bb2eec994e78225d67424ba67796d099844eaa3d454a8e"),
+            hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
+        ],
     ),
     (
         "oteryn:quest.steal_from_thieves_quest",
@@ -929,12 +1069,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     // The Nomad task and the Mina Losa exchange extend the live quest from main at 888210d08.
+    // Q03 then places the timed Crystal Cathedral wall note after the quest commit.
     (
         "oteryn:quest.the_thieves_guild_quest",
-        hash(b"33d25a33aa923a7ef18664d529e7dbfb87bef7a00a32cd696d5ffb4fefc5b616"),
-        &[hash(
-            b"11c7dc44cf1e00ccd7e4073c3cc933f8de33985b5637959e18fd93f076ab4eac",
-        )],
+        hash(b"a2e3b069b6005d6d045d784a662a7a48e30954355cc8d97af44f6b4f39926a5d"),
+        &[
+            hash(b"11c7dc44cf1e00ccd7e4073c3cc933f8de33985b5637959e18fd93f076ab4eac"),
+            hash(b"33d25a33aa923a7ef18664d529e7dbfb87bef7a00a32cd696d5ffb4fefc5b616"),
+        ],
     ),
     // The Ghostlands diary receipt extends existing Catacombs access saves from main at 888210d08.
     (
@@ -955,6 +1097,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         &[TIBIA_TALES_TRAIN_SUCCESSOR],
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
+        &[
+            TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+            TIBIA_TALES_WITH_LIONS_ROCK,
+        ],
     ),
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
@@ -1253,9 +1403,19 @@ const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
 const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
     hash(b"97df564833d439d17ea75888b3cafc53c7551b489aa52f58b2dc4640f8c38362");
 
+// The production loader's Q115 definition adds one default-zero entrance track.
+const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
+    hash(b"c06c23035bfd664b9a1d51050532a281c0e963f92874a048c8c61737347a9385");
+
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // Santiago's scripted health lesson (quest train Q01).
+    (
+        "oteryn:quest.the_beginning_quest",
+        hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
+        hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
@@ -1383,6 +1543,17 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         OUTFITS_BEFORE_SHAMAN_ADDONS,
     ),
     (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        OUTFITS_WITH_DRUID_GRIFFINCLAW,
+    ),
+    // q115 Queen of the Banshees adds the fourth seal; measured on #4030.
+    (
+        "oteryn:quest.the_queen_of_the_banshees_quest",
+        hash(b"32cdd6f504fc316133423cac07489eb9164f00ea9cd93e0c550eeb5efc66f488"),
+        hash(b"63cba0e4ca19cd51b1619cd4a5e05d7148e7dc214eea2ba856005a36b4b8b928"),
+    ),
+    (
         "oteryn:quest.the_ape_city_quest",
         hash(b"3e8a82c701c48fb9e42db74edc6a0c3821b2f1e71dddf805b8d3553043dae44d"),
         hash(b"36a42b73db21b6e58303c3f613656d1c9d78f8bf741152d68dc14f9d71ecaa31"),
@@ -1495,7 +1666,9 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && (active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+            && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
+            && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+                || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || active == Some(TIBIA_TALES_WITH_LIONS_ROCK)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
@@ -1510,6 +1683,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         hash(b"62e672254ec06c84abe3dcff27345a1e760ec4db6d623054e6c6d264ab13fc42"),
         &[hash(
             b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
+        )],
+    ),
+    (
+        "oteryn:quest.ancient_aucar_outfits_quest",
+        hash(b"4221aebf42da88e86fd6cc7d22a06d7f36c8fb1a1483bd0215207dd23aacd556"),
+        &[hash(
+            b"15af870df9b81d3059e7a8d44bd291d726f5ec7675c62e631252aa7d6d90dfdc",
         )],
     ),
     (
@@ -1557,15 +1737,22 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_LIONS_ROCK,
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
+    ),
+    // The Lion's Rock NPC replacement pin before the Arito entrance track.
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
+        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
     ),
 ];
 
 fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
     for &(quest, active, saved, replacement) in NPC_SNAPSHOT_PREDECESSORS {
-        if catalogue.definition_hash(quest) != Some(active) {
+        if active_before_fountain(catalogue, quest) != Some(active) {
             continue;
         }
         let defaults = match quest {
@@ -1583,6 +1770,22 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
                     continue;
                 };
                 defaults.clone()
+            }
+            // The NPC pin now also covers the Lions Rock fountain clock; the
+            // replacement snapshot predates it.
+            super::lions_rock::QUEST
+                if super::npc_rules::legacy_defaults(catalogue, quest, &replacement).is_none() =>
+            {
+                let Some(defaults) = super::npc_rules::legacy_definition_hash(catalogue, quest)
+                    .and_then(|latest| {
+                        super::npc_rules::legacy_defaults(catalogue, quest, &latest)
+                    })
+                else {
+                    continue;
+                };
+                let mut defaults = defaults.clone();
+                defaults.remove(super::lions_rock::FOUNTAIN_CLOCK);
+                defaults
             }
             _ => {
                 let Some(defaults) =
@@ -1615,6 +1818,23 @@ pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
             .chain([&NEW_FRONTIER_NATIVE_PREDECESSORS]),
     );
     retain_npc_snapshot_predecessors(catalogue);
+    retain_troll_sabotage_pre_npc_defaults(catalogue);
+}
+
+// Troll Sabotage world callbacks extend the definition before its NPC programme is
+// lowered, so the published pre-NPC save keeps that programme's absent-track defaults.
+fn retain_troll_sabotage_pre_npc_defaults(catalogue: &mut QuestStateCatalogue) {
+    const QUEST: &str = "oteryn:quest.troll_sabotage_quest";
+    let Some((_, defaults)) = catalogue.npc_legacy.get(QUEST).cloned() else {
+        return;
+    };
+    if let Some(entry) = catalogue.predecessors.get_mut(QUEST).and_then(|entries| {
+        entries
+            .iter_mut()
+            .find(|entry| entry.hash == TROLL_SABOTAGE_PRE_NPC)
+    }) {
+        entry.defaults = defaults;
+    }
 }
 
 pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) {
@@ -1625,8 +1845,26 @@ fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,
 ) {
+    let before_fountain = tibia_tales_before_fountain(catalogue);
+    if let Some(hash) = before_fountain {
+        let predecessors = catalogue
+            .predecessors
+            .entry(super::lions_rock::QUEST.into())
+            .or_default();
+        if !predecessors.iter().any(|entry| entry.hash == hash) {
+            predecessors.push(NpcDefinitionPredecessor {
+                hash,
+                defaults: Default::default(),
+            });
+        }
+    }
     for &(quest, current, previous) in pins {
         let active = catalogue.definition_hash(quest);
+        let active = if quest == super::lions_rock::QUEST {
+            before_fountain.or(active)
+        } else {
+            active
+        };
         if is_successor(quest, current, active) {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
@@ -1836,10 +2074,64 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
     }
 }
 
+/// The active hash, with Tibia Tales judged by its definition before the fountain clock.
+fn active_before_fountain(catalogue: &QuestStateCatalogue, quest: &str) -> Option<DefinitionHash> {
+    let active = catalogue.definition_hash(quest);
+    if quest == super::lions_rock::QUEST {
+        tibia_tales_before_fountain(catalogue).or(active)
+    } else {
+        active
+    }
+}
+
+/// Only the two admitted source transitions and their new clock were added.
+fn tibia_tales_before_fountain(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
+    use super::lions_rock::{FOUNTAIN_CLOCK, FOUNTAIN_TRANSITIONS, QUEST};
+    catalogue.track(FOUNTAIN_CLOCK)?;
+    if FOUNTAIN_TRANSITIONS
+        .iter()
+        .any(|key| catalogue.transition(key).is_none())
+        || catalogue.hashes.get(QUEST).copied()
+            != Some(super::definition_hash(
+                QUEST,
+                &catalogue.tracks,
+                &catalogue.transitions,
+            ))
+    {
+        return None;
+    }
+    let tracks = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| track.quest == QUEST && key.as_str() != FOUNTAIN_CLOCK)
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| {
+            transition.quest == QUEST && !FOUNTAIN_TRANSITIONS.contains(&key.as_str())
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let previous = super::definition_hash(QUEST, &tracks, &transitions);
+    Some(published_hash(QUEST, previous))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::quest::{loader, npc_rules};
+
+    #[test]
+    fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
+        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
+        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        Ok(())
+    }
 
     #[test]
     fn review_batch_loads_merge_base_quest_saves() -> Result<(), String> {
@@ -2035,13 +2327,19 @@ mod tests {
         let quest = "oteryn:quest.tibia_tales";
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
-            catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_LIONS_ROCK)
+            tibia_tales_before_fountain(&catalogue),
+            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
         );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+                .is_some()
+        );
+        assert!(npc_rules::legacy_defaults(&catalogue, quest, &main).is_some());
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
             (TIBIA_TALES_WITH_LIONS_ROCK, true),
+            (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -2056,13 +2354,18 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_LIONS_ROCK
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_LIONS_ROCK
+                        | TIBIA_TALES_WITH_ARITO_ENTRANCE
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                successor == TIBIA_TALES_WITH_LIONS_ROCK
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_LIONS_ROCK | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                )
             );
         }
         Ok(())
@@ -2236,7 +2539,8 @@ mod tests {
             .iter()
             .chain(AUTHORED_GAMEPLAY_PREDECESSORS)
         {
-            let active = catalogue.definition_hash(quest);
+            // `retain` judges Tibia Tales by its definition before the fountain clock.
+            let active = active_before_fountain(catalogue, quest);
             if AUTHORED_GAMEPLAY_PREDECESSORS
                 .iter()
                 .any(|&(owner, pin, _)| owner == quest && pin == current)
@@ -2284,7 +2588,11 @@ mod tests {
             }
         }
         for &(quest, active, saved, replacement) in NPC_SNAPSHOT_PREDECESSORS {
-            assert_eq!(catalogue.definition_hash(quest), Some(active), "{quest}");
+            assert_eq!(
+                active_before_fountain(catalogue, quest),
+                Some(active),
+                "{quest}"
+            );
             let defaults = npc_rules::legacy_defaults(catalogue, quest, &replacement)
                 .ok_or("replacement NPC snapshot defaults")?;
             assert!(!defaults.is_empty(), "{quest}");
@@ -2447,9 +2755,30 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
         ),
         Some(&Default::default())
     );
+    let outfit = "oteryn:quest.outfit_and_addon_quests";
     assert_eq!(
-        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
-        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+        catalogue.definition_hash(outfit),
+        Some(OUTFITS_WITH_DRUID_GRIFFINCLAW)
     );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(catalogue, outfit, &OUTFITS_BEFORE_SHAMAN_ADDONS),
+        Some(&Default::default())
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_accepts_staging_character_progress() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("troll-sabotage-predecessor")
+        .map_err(|error| format!("{error:?}"))?;
+    let saved = hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51");
+    let defaults = super::npc_rules::legacy_defaults(
+        loaded.catalogue(),
+        "oteryn:quest.troll_sabotage_quest",
+        &saved,
+    )
+    .ok_or("Troll Sabotage staging predecessor")?;
+    assert!(defaults.is_empty());
     Ok(())
 }

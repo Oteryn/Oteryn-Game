@@ -2018,7 +2018,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         };
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
-                .use_carried_quest_item(actor, command, &intent, source, corpse, views)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
                 .await;
         }
         self.use_carried_quest_item_selected(
@@ -2031,6 +2031,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             views,
         )
         .await
+    }
+
+    async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        target: item_view::ItemKey,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_quest_corpse_reward(actor, command, target).await
     }
 
     async fn use_event_item(
@@ -2118,7 +2127,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, None)
+            .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
             .await
             .map_err(legacy_error)?
         {

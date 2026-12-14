@@ -920,12 +920,16 @@ fn crystal_plain_body_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
+const PRIVATE_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
+];
+
 fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward: bool) -> bool {
     corpse.family == "Item"
         && corpse.revision == "definition-r1"
         && if private_reward {
-            (creature, corpse.key.as_str())
-                == ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+            PRIVATE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         } else {
             SOURCE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
                 || FOURTH_QUARTER_PLAIN_CORPSES.get(creature) == Some(&corpse.key)
@@ -974,8 +978,9 @@ fn verified_source_corpses(
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
         let ordinary_plain = crystal_plain_body_id(&definition.production_key)
             .is_some_and(|id| crystal_plain_corpses().iter().any(|(_, body)| *body == id));
-        let source_plain = (ordinary_plain || SOURCE_PLAIN_CORPSES.iter().any(|(_, key)| *key == definition.production_key)
-            || definition.production_key == "oteryn:item.tibia.i11589")
+        let source_plain = (ordinary_plain
+            || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_PLAIN_CORPSES)
+                .any(|(_, key)| *key == definition.production_key))
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;
         let source_quarter_plain = FOURTH_QUARTER_PLAIN_CORPSES.values().any(|key| key == &definition.production_key)

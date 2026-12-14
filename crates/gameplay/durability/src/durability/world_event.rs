@@ -18,9 +18,13 @@ use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
 mod board;
+pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
+
+#[path = "world_event/scenario.rs"]
+pub(super) mod scenario;
 
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
@@ -198,6 +202,18 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Cooperative transitions must be registered with the immutable
+        // scenario catalogue before the reset captures them.
+        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        // Seasonal rates are owned by the authored catalogue pinned by reset.
+        if matches!(
+            definition.schedule,
+            oteryn_gameplay_world_change::rules::Schedule::SeasonalReward { .. }
+        ) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         definition
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -226,6 +242,18 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<oteryn_gameplay_world_change::daily::DailyWorldChanges, DurabilityError> {
+        self.world_change_projection(world, epoch).await.map(|(daily, _)| daily)
+    }
+
+    /// Channel boot consumes the same pinned catalogue and calendar as the daily map.
+    pub async fn world_change_projection(
+        &self,
+        world: WorldId,
+        epoch: u64,
+    ) -> Result<(
+        oteryn_gameplay_world_change::daily::DailyWorldChanges,
+        oteryn_gameplay_world_change::rules::SeasonalRewards,
+    ), DurabilityError> {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
@@ -233,6 +261,9 @@ impl DurabilityRoot {
                 .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
             let bound = occurrence::load(&mut tx, world, epoch).await?;
             if i16::from(bound.month) != month || i16::from(bound.day) != day { return Err(DurabilityError::InvalidStoredState); }
+            let rewards = bound.catalogue.seasonal_rewards(
+                world.as_bytes(), epoch, bound.month, bound.day, &bound.native,
+            );
             let mut changes = bound.native;
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
@@ -240,7 +271,7 @@ impl DurabilityRoot {
             changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(changes)
+            Ok((changes, rewards))
         })).await
     }
 
@@ -489,6 +520,13 @@ impl DurabilityRoot {
                     state.active = true;
                 }
             }
+            if state.reset_epoch != 0
+                && let Some(day) = changes::load(&mut tx, world, state.reset_epoch).await?
+                && let Some(message) = oteryn_gameplay_world_change::breach::announcement(&day)
+            {
+                state.announcement = message.to_owned();
+                state.active = true;
+            }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string())
@@ -526,6 +564,14 @@ pub(super) async fn change_active(
     let epoch = epoch
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_bindings};
+    if let Some((_, binding)) = contribution_bindings().iter().find(|(change, _)| change == key) {
+        let Some(funding_epoch) = ContributionBinding::funding_epoch(epoch) else {
+            return Ok(false);
+        };
+        return Ok(changes::load(tx, world, epoch).await?.is_some()
+            && binding.funded(changes::tally(tx, world, funding_epoch, binding.resource).await?));
+    }
     if epoch == 0 {
         return Ok(false);
     }

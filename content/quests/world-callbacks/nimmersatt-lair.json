@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/nimmersatt-claim",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32368,
+          "y": 31598,
+          "floor": -7
+        },
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nimmersatt/claimed",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You collect a bottle of dragon breath.",
+      "native_rule": null,
+      "sources": [
+        "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+      ],
+      "world_change": "nimmersatts_lair@2",
+      "requires_world_admission": true,
+      "premium_required": true,
+      "completes": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i44179",
+          "count": 1,
+          "premium": true
+        },
+        "item_reward_per_use": true
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/nimmersatt/claimed-at",
+          "from": {
+            "kind": "between",
+            "minimum": -1,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nimmersatt/claimed": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/nimmersatt-return",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32372,
+          "y": 31599,
+          "floor": -7
+        },
+        "appearance": 7761
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32259,
+        "y": 31644,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "native_rule": null,
+      "sources": [
+        "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nimmersatt-snow",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32373,
+          "y": 31597,
+          "floor": -7
+        },
+        "appearance": 611
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nimmersatt/supplied",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You gather snowballs from the drift.",
+      "native_rule": null,
+      "sources": [
+        "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+      ],
+      "world_change": "nimmersatts_lair@1",
+      "requires_world_admission": true,
+      "premium_required": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i2992",
+          "count": 20,
+          "premium": true
+        },
+        "item_reward_per_use": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/nimmersatt/supplied": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/nimmersatt-wall",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32369,
+          "y": 31597,
+          "floor": -7
+        },
+        "appearance": 1441
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nimmersatt/hits",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "native_rule": null,
+      "sources": [
+        "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+      ],
+      "world_change": "nimmersatts_lair@1",
+      "requires_world_admission": true,
+      "premium_required": true,
+      "track_initials": {
+        "oteryn:quest-progress/nimmersatt/hits": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2992",
+        "count": 1,
+        "selected_instance": true
+      }
+    }
+  ]
+}

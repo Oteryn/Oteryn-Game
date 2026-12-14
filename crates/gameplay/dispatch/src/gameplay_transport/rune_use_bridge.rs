@@ -82,6 +82,25 @@ impl LegacyRuneUse {
             })
     }
 
+    pub(super) fn targets_protected_actor(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        selected: u64,
+    ) -> bool {
+        self.original
+            .use_with
+            .zip(self.creature)
+            .is_some_and(|(wanted, resolved)| {
+                wanted == resolved
+                    && runtime.visible_entities().creatures.iter().any(|creature| {
+                        u64::from(creature.actor.actor_local_id()) == selected
+                            && creature.actor.placement_identity() == resolved.identity
+                            && creature.generation == resolved.generation
+                            && runtime.is_protected_boss_actor(creature.actor)
+                    })
+            })
+    }
+
     pub(super) fn binding(
         &self,
     ) -> Result<Vec<u8>, oteryn_protocol_oteryn::world_object::WorldObjectError> {

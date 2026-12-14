@@ -39,6 +39,7 @@ use crate::combat::{
 };
 use crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS;
 use crate::content::creature_reward::{CreatureRewardRow, CreatureRewardTable};
+use crate::crystal_death_composition::DeathOutfitGrant;
 use crate::durability::account_achievement::{
     BossDeathAchievementRecipient, BossDeathAchievementWork, BossDeathAchievements,
 };
@@ -119,6 +120,8 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    pub(super) world_encounter:
+        Option<crate::durability::world_event::changes::encounters::EncounterDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -155,7 +158,9 @@ pub struct PendingKillSettlement {
     pub activity_at_death:
         Option<Vec<oteryn_gameplay_social_rules::shared_experience::SharedExperienceActivity>>,
     pub damage_shares: Vec<crate::foundation::RewardDamageShare>,
+    death_outfit_grant: Option<DeathOutfitGrant>,
     boss_achievements: Option<Arc<BossAchievementSettlement>>,
+    death_outfit: Option<Arc<DeathOutfit>>,
     /// PREY-DIFF: freeze selection and access on the lethal turn; retries must not
     /// re-evaluate a later Premium state or attribute this kill to a successor.
     pub(super) prey_checkpoint: Option<crate::durability::prey::PreyCheckpoint>,
@@ -219,6 +224,7 @@ pub(super) struct CapturedActivityDeath {
     pub(super) creature: String,
     pub(super) died_at_unix_ms: i64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    pub(super) protected_survivors: Option<bool>,
 }
 
 /// Closed native progression consumers. Missing loot never admits arbitrary XP.
@@ -329,8 +335,11 @@ impl PendingKillSettlement {
             activity_observed_at: observed_at,
             activity_at_death: None,
             damage_shares: Vec::new(),
+            death_outfit_grant: None,
             boss_achievements: None,
+            death_outfit: None,
             world_change: None,
+            world_encounter: None,
             prey_checkpoint: None,
             forge: None,
             corpse_bonus_loot: None,
@@ -1336,6 +1345,7 @@ impl KillSettlementQueue {
             creature: creature.to_owned(),
             died_at_unix_ms,
             observed_at,
+            protected_survivors: runtime.protected_boss_outcome(target),
         };
         state.death_clocks.try_reserve(1).ok()?;
         state.death_clocks.push((target, frozen.clone()));
@@ -2253,6 +2263,17 @@ pub fn record_creature_kill(
         refuse("damage_shares_unavailable", &creature);
         return;
     };
+    let death_outfit_grant = if wild {
+        match DeathOutfitGrant::capture(runtime, target) {
+            Ok(grant) => grant,
+            Err(_) => {
+                refuse("death_outfit_capture_unavailable", &creature);
+                None
+            }
+        }
+    } else {
+        None
+    };
     let boss_achievements = if wild {
         capture_boss_achievements(runtime, target, &creature)
     } else {
@@ -2275,6 +2296,17 @@ pub fn record_creature_kill(
             receipts.kill = true;
         }
     }
+    let world_encounter = if wild && top.present().is_some() {
+        crate::durability::world_event::changes::encounters::EncounterDeath::capture(
+            runtime,
+            target,
+            &creature,
+            principal.actor,
+            principal.session,
+        )
+    } else {
+        None
+    };
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
@@ -2301,7 +2333,7 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; 8];
+            let mut generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
                 generations[kind.index()] = *cycles.get(kind.key())?;
             }
@@ -2386,7 +2418,9 @@ pub fn record_creature_kill(
             // death with a present principal may carry its separately sourced work;
             // no fallback invents XP, a loot table, corpse Item or Bestiary race.
             let boss = sink.rewards.boss(&creature);
-            if !overlord
+            if death_outfit_key(&creature).is_none()
+                && !overlord
+                && death_outfit_grant.is_none()
                 && boss_achievements.is_none()
                 && boss.is_none()
                 && (top.present().is_none()
@@ -2405,7 +2439,11 @@ pub fn record_creature_kill(
                 // donor. Missing a native corpse row must not lose these points.
                 // A missing native corpse cannot erase the independently frozen
                 // Prey kill counter. Its actual settled loot value remains zero.
-                if echo.is_some() || prey_checkpoint.is_some() || world_change.is_some() {
+                if echo.is_some()
+                    || prey_checkpoint.is_some()
+                    || world_change.is_some()
+                    || world_encounter.is_some()
+                {
                     accept_encounter_kill(
                         runtime,
                         sink.queue,
@@ -2425,8 +2463,11 @@ pub fn record_creature_kill(
                             activity_observed_at: observed_at,
                             activity_at_death: None,
                             damage_shares,
+                            death_outfit_grant: None,
                             boss_achievements: None,
+                            death_outfit: None,
                             world_change,
+                            world_encounter,
                             prey_checkpoint,
                             forge: None,
                             corpse_bonus_loot: None,
@@ -2528,6 +2569,7 @@ pub fn record_creature_kill(
             // steps use actual damaging players independently of corpse MINT
             // qualification. Preserve the native lethal ledger on the rowless path.
             entry.damage_shares = damage_shares;
+            entry.death_outfit_grant = death_outfit_grant;
             entry.boss_achievements = boss_achievements;
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
@@ -2834,6 +2876,7 @@ pub fn record_creature_kill(
     };
     let entry = PendingKillSettlement {
         world_change,
+        world_encounter,
         boss_reward,
         activity_death,
         forge,
@@ -2855,7 +2898,9 @@ pub fn record_creature_kill(
         activity_observed_at: observed_at.filter(|at| at.get() / 1000 == facts.death_at_ms),
         activity_at_death,
         damage_shares,
+        death_outfit_grant,
         boss_achievements,
+        death_outfit: None,
         prey_checkpoint,
         facts,
         creature,
@@ -3017,6 +3062,12 @@ fn accept_encounter_kill(
             &mut entry,
             roster.as_deref().unwrap_or_default(),
         );
+    }
+    if let Some(outfit) = death_outfit_key(&entry.creature) {
+        let recipients = capture_present_damagers(runtime, entry.target);
+        if !recipients.is_empty() {
+            entry.death_outfit = Some(Arc::new(DeathOutfit { outfit, recipients }));
+        }
     }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {
@@ -3869,17 +3920,28 @@ fn boss_xp_settled(
     )
 }
 
-/// Crystal's killingLibrary event reads Player IDs from the physical damage map.
-fn capture_boss_achievements(
+#[derive(Debug)]
+struct DeathOutfit {
+    outfit: &'static str,
+    recipients: Vec<BossDeathAchievementRecipient>,
+}
+
+fn death_outfit_key(creature: &str) -> Option<&'static str> {
+    match creature {
+        // Crystal 201189f and Canary 47dfd51, creaturescripts_magma_bubble_death.lua:12-20.
+        "oteryn:creature.magma_bubble" => Some("oteryn:outfit.fire_fighter"),
+        _ => None,
+    }
+}
+
+fn capture_present_damagers(
     runtime: &ChannelRuntimeV1,
     target: ExactActorRef,
-    creature: &str,
-) -> Option<Arc<BossAchievementSettlement>> {
-    let boss = BossDeathAchievements::for_creature(creature)?;
-    let recipients: Vec<_> = runtime
+) -> Vec<BossDeathAchievementRecipient> {
+    runtime
         .all_source_player_damage_shares(target)
-        .ok()?
         .into_iter()
+        .flatten()
         .filter_map(|share| {
             let (session, lease) = runtime.present_player_lease(share.actor).ok()?;
             if share.total == 0 || lease.character_id() != share.character {
@@ -3892,7 +3954,17 @@ fn capture_boss_achievements(
                 session,
             })
         })
-        .collect();
+        .collect()
+}
+
+/// Crystal's killingLibrary event reads Player IDs from the physical damage map.
+fn capture_boss_achievements(
+    runtime: &ChannelRuntimeV1,
+    target: ExactActorRef,
+    creature: &str,
+) -> Option<Arc<BossAchievementSettlement>> {
+    let boss = BossDeathAchievements::for_creature(creature)?;
+    let recipients = capture_present_damagers(runtime, target);
     (!recipients.is_empty()).then(|| {
         Arc::new(BossAchievementSettlement {
             work: BossDeathAchievementWork { boss, recipients },
@@ -3933,6 +4005,21 @@ impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
     ) -> Result<SettleReport, DurabilityError> {
         if entry.soulpit_experience.is_some() {
             return self.settle_soulpit(entry).await;
+        }
+        if let Some(grant) = &entry.death_outfit_grant
+            && grant
+                .commit(
+                    self.admission.root,
+                    self.admission.character,
+                    self.admission.holder,
+                )
+                .await
+                .is_err()
+        {
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            });
         }
         let achievement = entry.boss_achievements.as_deref();
         if achievement.is_some() {
@@ -4148,6 +4235,23 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         inflight_before: usize,
     ) -> Result<SettleReport, DurabilityError> {
         let admission = self.admission;
+        if let Some(source) = entry.world_encounter
+            && admission
+                .root
+                .credit_world_encounter_death(
+                    admission.character,
+                    admission.holder,
+                    self.fence.item_fence(),
+                    source,
+                )
+                .await
+                .is_err()
+        {
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            });
+        }
         if let Some((epoch, event)) = &entry.world_change {
             let current = {
                 let runtime = admission.runtime.lock().await;
@@ -4190,6 +4294,34 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // W02 is a descendant of the committed native death independently of
         // personal rewards, ordinary corpse admission or the recipient's presence.
         self.admission.settle_activity_boss_defeat(entry).await?;
+        if let Some(work) = &entry.death_outfit {
+            let result = match admission
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
+            {
+                Some(native) => {
+                    admission
+                        .root
+                        .grant_native_death_outfit(
+                            admission.character,
+                            admission.holder,
+                            entry.facts.death,
+                            work.outfit,
+                            &work.recipients,
+                            native,
+                        )
+                        .await
+                }
+                None => Err(crate::durability::DurabilityError::Unavailable),
+            };
+            if let Err(error) = result {
+                operator_event(&format!("death_outfit_settle_deferred reason={error:?}"));
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+        }
         // Crystal grants BossStorage directly from the death's damage map. A missing
         // corpse reward row still has a canonical death and frozen quest recipients.
         if entry.row.is_none()
@@ -5329,6 +5461,24 @@ mod party_loot_tests {
             assert!(messages.take(session, 1).is_none(), "replayed loot notice");
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_death_outfit_binds_magma_bubble_to_the_existing_base() {
+    use oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward;
+
+    assert_eq!(death_outfit_key("oteryn:boss.magma_bubble"), None);
+    assert_eq!(death_outfit_key("oteryn:creature.the_primal_menace"), None);
+    let reward = death_outfit_key("oteryn:creature.magma_bubble").map(|outfit| OutfitReward {
+        outfit: outfit.into(),
+        addons: 0,
+        sex: None,
+    });
+    assert_eq!(
+        reward.map(|reward| reward.grant_key(0)).as_deref(),
+        Some("oteryn:outfit.fire_fighter/quest-grant/0")
+    );
 }
 
 #[cfg(test)]

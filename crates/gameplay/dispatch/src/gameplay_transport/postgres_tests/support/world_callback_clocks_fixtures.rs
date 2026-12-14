@@ -238,3 +238,98 @@ pub(super) async fn exercise(
     );
     Ok(())
 }
+
+pub(super) async fn exercise_galthen_tree(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+    full: bool,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::{input_item, local, wire};
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, decode_use_result, encode_use_intent,
+    };
+
+    let source = callback.selector.native.as_ref().ok_or("tree placement")?;
+    let reward = callback.item_reward().as_ref().ok_or("satchel")?;
+    let child = reward.contents.first().ok_or("artefact box")?;
+    let cooldown = callback.effects.item_reward_cooldown.as_ref().ok_or("cooldown")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let origin = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
+    let landing = local(callback.teleport.ok_or("tree landing")?);
+    let key = oteryn_world_bundle::bundle::placement_key(
+        source.position.floor, source.position.x, source.position.y, source.ordinal,
+    ).ok_or("tree key")?;
+    let mut placement = owner.bundle_map().ok_or("map")?.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let payload = encode_use_intent(&WorldObjectTarget { placement, expected_revision: 0 })
+        .map_err(debug)?;
+    let now = || sqlx::query_scalar::<_, i64>(
+        "SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2),-1)",
+    ).bind(&callback.quest).bind(&cooldown.track).fetch_one(&h.pool);
+    let nested = || sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM game_item_container_entries e
+         JOIN game_item_instances child ON child.item_instance_id=e.item_instance_id
+         JOIN game_item_instances parent ON parent.item_instance_id=e.parent_item_instance_id
+         WHERE child.definition_production_key=$1 AND parent.definition_production_key=$2
+           AND child.lifecycle=1 AND parent.lifecycle=1",
+    ).bind(&child.item).bind(&reward.item).fetch_one(&h.pool);
+    if full {
+        let fence = owner.current_quest_fence(admitted.game_session_id)
+            .await.map_err(|_| "fence")?.ok_or("fence")?;
+        let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
+            .ok_or("native")?;
+        let facts = crate::gameplay_transport::item_ref_admission::generation_item_facts(
+            native,
+            &crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "oteryn:item.tibia.i2854".into(),
+                revision_ref: "definition-r1".into(),
+            },
+        ).map_err(debug)?;
+        let capacity = i64::from(facts.container_capacity.ok_or("capacity")?);
+        let occupied: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries")
+            .fetch_one(&h.pool).await?;
+        assert!(occupied <= capacity);
+        let filler = Offering {
+            position: Position { x: source.position.x - 1, ..source.position },
+            item: "oteryn:item.tibia.i3031".into(),
+            count: 100,
+        };
+        for slot in occupied..capacity {
+            input_item(owner, fence.item_fence(), &filler, u64::try_from(slot)? + 9000, true).await?;
+        }
+    }
+    let reply = wire(owner, admitted, 1, COMMAND_TYPE_USE_INTENT, payload.clone()).await?;
+    let expected = if full { UseDisposition::Rejected } else { UseDisposition::Committed };
+    assert_eq!(decode_use_result(&reply).map_err(debug)?, expected);
+    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        if full { origin } else { landing });
+    if full {
+        assert_eq!(now().await?, -1);
+        assert_eq!(nested().await?, 0);
+        return Ok(());
+    }
+
+    let timestamp = now().await?;
+    assert!(timestamp > 0);
+    assert_eq!(nested().await?, 1);
+    assert_eq!(wire(owner, admitted, 1, COMMAND_TYPE_USE_INTENT, payload.clone()).await?, reply);
+    super::l6_native_signs_fixtures::relocate(owner, actor, admitted.game_session_id,
+        Position { x: source.position.x - 1, ..source.position }).await?;
+    let reply = wire(owner, admitted, 2, COMMAND_TYPE_USE_INTENT, payload).await?;
+    assert_eq!(decode_use_result(&reply).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(), landing);
+    assert_eq!(now().await?, timestamp);
+    assert_eq!(nested().await?, 1);
+    let receipts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(m.command_id) FROM game_character_quest_receipts q
+         LEFT JOIN game_reward_claim_mint_receipts m ON m.character_id=q.character_id
+          AND m.game_session_id=q.cause_id AND m.command_id=q.cause_ordinal
+          AND m.created_xact_id=q.created_xact_id WHERE q.transition_key=$1",
+    ).bind(&callback.key).fetch_one(&h.pool).await?;
+    assert_eq!(receipts, (2, 1));
+    Ok(())
+}

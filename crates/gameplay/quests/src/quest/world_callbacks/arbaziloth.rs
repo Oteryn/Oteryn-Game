@@ -20,6 +20,7 @@ pub(super) fn exact(candidate: &Callback) -> bool {
     let Ok(Document {
         schema: 1,
         callbacks,
+        ..
     }) = serde_json::from_str(DOCUMENT)
     else {
         return false;

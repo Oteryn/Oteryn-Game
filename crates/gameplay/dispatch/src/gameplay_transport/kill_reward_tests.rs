@@ -141,6 +141,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     .expect("facts");
     PendingKillSettlement {
         world_change: None,
+        world_encounter: None,
         forge: None,
         corpse_bonus_loot: None,
         // W06 callbacks are absent for this ordinary-kill fixture.
@@ -155,7 +156,9 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         grizzly: None,
         objectives: None,
         damage_shares: Vec::new(),
+        death_outfit_grant: None,
         boss_achievements: None,
+        death_outfit: None,
         prey_checkpoint: None,
         activity_observed_at: None,
         activity_at_death: Some(Vec::new()),

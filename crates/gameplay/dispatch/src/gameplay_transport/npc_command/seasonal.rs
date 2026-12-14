@@ -277,6 +277,7 @@ pub(super) async fn apply(
             root_charges_remaining: None,
             root_fluid_subtype: None,
             backpack,
+            cooldown_hours: None,
             backpack_outputs: false,
             content_revision: revision,
             ruleset_revision: "oteryn:santa-present.v1".into(),
@@ -320,7 +321,7 @@ pub(super) async fn apply(
             return rejected();
         };
         let state = sessions.entry(command.game_session_id).or_default();
-        if state.seasonal.is_some() || state.cake.is_some() {
+        if state.seasonal.is_some() || state.world_contribution.is_some() {
             return unknown();
         }
         state.seasonal = Some(Pending {

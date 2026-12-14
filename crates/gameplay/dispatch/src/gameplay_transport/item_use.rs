@@ -1217,6 +1217,70 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .use_temple_scroll(actor, command, fence, &inventory, entry)
                 .await;
         }
+        if let Some(rule) = super::quest_callbacks::temporary_portal::CARRIED_PORTALS
+            .iter()
+            .find(|rule| rule.item == item.definition.production_key)
+        {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| UseDisposition::Rejected)?;
+            let lease = runtime
+                .bound_attacker_lease(actor, session)
+                .map_err(|_| UseDisposition::Rejected)?;
+            if fence.game_session_id != session
+                || fence.runtime_scope != actor.runtime_scope()
+                || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+                || fence.scope_ownership_generation != actor.scope_generation()
+                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || !lease.accepts_generation(fence.character_lease_generation)
+                || !states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+                || states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, session)
+                || !self.states.player_trades.physical(session, Some(source))
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let at = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                .ok_or(UseDisposition::Rejected)?;
+            let definition = &item.definition;
+            if index
+                .definition_ref(
+                    &definition.family,
+                    &definition.production_key,
+                    &definition.revision_ref,
+                )
+                .is_none()
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let gate = states
+                .item_uses
+                .gate(&runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?;
+            if let Some((id, result)) = gate.last
+                && id == command.command_id
+            {
+                return Ok(result);
+            }
+            if gate.in_flight_since_ms.is_some() || gate.unspendable.contains(&source) {
+                return Err(UseDisposition::Rejected);
+            }
+            let disposition = rule.open(self, index, session, at.position());
+            gate.settle(command.command_id, disposition, &[]);
+            if disposition == UseDisposition::Committed {
+                states.owner_wake.notify_one();
+            }
+            return Ok(disposition);
+        }
         let record = record(native, &item.definition);
         if let Some(potion) =
             oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(
@@ -1906,6 +1970,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             gate.start_drink(self.owner_ms())?;
             gate.unspendable.extend_from_slice(&reserved);
         }
+        let splash_cue = splash.as_ref().and_then(|splash| {
+            let (digest, key) = splash.placement.split_at_checked(32)?;
+            let map = self.bundle_map()?;
+            if digest != map.overlay.base().digest() {
+                return None;
+            }
+            let (at, _) = crate::map::view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+            Some((map, at, splash.fluid_subtype))
+        });
         let (effect, mut permit) = match drink {
             Some((effect, permit)) => (Some(effect), Some(permit)),
             None => (None, None),
@@ -1980,6 +2053,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (UseDisposition::Rejected, false)
             }
         };
+        if apply_drink && let Some((map, at, subtype)) = splash_cue {
+            self.publish_quest_ground_add(map, at, None, subtype);
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if apply_drink && let Some(effect) = effect {

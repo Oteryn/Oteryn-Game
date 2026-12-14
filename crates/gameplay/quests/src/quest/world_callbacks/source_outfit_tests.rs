@@ -296,3 +296,79 @@ fn hunter_hymn_items_piano_and_crossbow_load_as_source_actions() -> Result<(), S
     assert_eq!(reward.count, 1);
     Ok(())
 }
+
+#[test]
+fn nightmare_document_levers_bind_distinct_claims_and_portable_documents() -> Result<(), String> {
+    let quests = crate::quest::loader::load_embedded_quest_state("nightmare-document-levers")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(quests.catalogue())?;
+    let mut claims = BTreeSet::new();
+    for (label, appearance) in [("follower", 768), ("officer", 769), ("leader", 770)] {
+        let key = format!("oteryn:quest-callback/nightmare-document-{label}");
+        let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+        let scene = callback.effects.scene.as_ref().ok_or("scene")?;
+        assert!(scene.portable_output);
+        assert_eq!(callback.effects.reset_after_ms, Some(4_000));
+        assert_eq!(scene.open[0].create, Some(appearance));
+        assert_eq!(scene.open[0].position, callback.offerings[0].position);
+        assert!(claims.insert(&callback.storage[1].track));
+        assert!(quests.catalogue().transition(&callback.key).is_some());
+        let mut invalid = callback.clone();
+        invalid.offerings[0].count = 2;
+        assert!(!scene::valid_scene(&invalid, scene));
+    }
+    Ok(())
+}
+
+#[test]
+fn druid_griffinclaw_startup_transform_binds_the_selected_tool_and_track() -> Result<(), String> {
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let callback = callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/druid-griffinclaw"))
+        .ok_or("Griffinclaw binding")?;
+    let rule = callback
+        .effects
+        .startup_transform
+        .ok_or("startup transform")?;
+    assert!(catalogue.transition(&callback.key).is_some());
+    assert!(validate_callbacks(std::slice::from_ref(callback)).is_ok());
+
+    let mut invalid = callback.clone();
+    invalid.effects.startup_transform = Some(StartupTransform { one_in: 0, ..rule });
+    assert!(validate_callbacks(&[invalid]).is_err());
+    let mut invalid = callback.clone();
+    invalid
+        .item_on_target
+        .as_mut()
+        .ok_or("botanist's container")?
+        .target_replacement = None;
+    assert!(validate_callbacks(&[invalid]).is_err());
+    Ok(())
+}
+
+#[test]
+fn druid_griffinclaw_startup_draw_has_one_hit_and_inclusive_durations() -> Result<(), String> {
+    let callbacks = load()?;
+    let rule = callbacks
+        .iter()
+        .find(|row| row.key.ends_with("/druid-griffinclaw"))
+        .and_then(|row| row.effects.startup_transform)
+        .ok_or("Griffinclaw startup rule")?;
+    let odds = u64::from(rule.one_in);
+    let step = u64::from(rule.interval_ms) * 1_000;
+    let [min, max] = rule.active_intervals.map(u64::from);
+    for draw in 1..odds {
+        assert_eq!(rule.active_duration_us(draw), None);
+    }
+    for interval in min..=max {
+        assert_eq!(
+            rule.active_duration_us((interval - min) * odds),
+            Some(interval * step)
+        );
+    }
+    Ok(())
+}

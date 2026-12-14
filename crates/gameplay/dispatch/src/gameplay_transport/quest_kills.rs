@@ -93,6 +93,15 @@ pub(super) async fn settle(
                 continue;
             }
         }
+        let mut death = recipient.death.clone();
+        if !death.qualify_outfit(
+            catalogue,
+            owner
+                .active_generation
+                .and_then(|active| active.native_gameplay()),
+        ) {
+            continue;
+        }
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let outcome = slot
             .commit_native_quest_kill_with_admission(
@@ -101,9 +110,12 @@ pub(super) async fn settle(
                 owner.holder,
                 fence,
                 QuestCause::CreatureDeath(occurrence),
-                &recipient.death,
+                &death,
                 Arc::clone(catalogue),
                 &owner.premium_coordinator,
+                owner
+                    .active_generation
+                    .and_then(|generation| generation.native_gameplay()),
             )
             .await;
         drop(slot);
@@ -188,6 +200,33 @@ pub(super) async fn settle(
                         runtime.retire_owner_cycle();
                         return Err(DurabilityError::CommitRejected);
                     }
+                }
+                if oteryn_gameplay_quests::quest::native_kills::counter_for(
+                    catalogue,
+                    &death.transition,
+                )
+                .and_then(|counter| counter.outfit_reward)
+                .is_some_and(|reward| !reward.consume_equipped.is_empty())
+                {
+                    owner
+                        .states
+                        .timed_items
+                        .sessions
+                        .lock()
+                        .await
+                        .entry(recipient.session)
+                        .or_default()
+                        .refresh_equipment = true;
+                    owner
+                        .states
+                        .attack
+                        .lock()
+                        .await
+                        .forget_weapon(recipient.actor, recipient.session);
+                    owner
+                        .states
+                        .item_deadline_epoch
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
                 }
                 owner.refresh_quest_session(recipient.session, false).await;
                 if let Some(rule) =

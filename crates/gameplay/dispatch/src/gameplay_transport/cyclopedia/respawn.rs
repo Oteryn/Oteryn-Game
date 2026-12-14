@@ -27,8 +27,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime.owner_fence().map_err(|_| ())?;
             runtime.binding()
         };
-        let entry = map.entry_start;
-        let legacy_area = table.resolve(entry.x, entry.y, entry.floor).ok_or(())?.0;
+        let legacy_area = content::legacy_area(table, map.entry_start).ok_or(())?;
         let improved = self
             .root
             .prepare_cyclopedia_epoch(

@@ -87,7 +87,7 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn counts(harness:&Harness)->TestResult<(i64,i64)> {
+pub(super) async fn counts(harness:&Harness)->TestResult<(i64,i64)> {
     Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_character_quest_receipts),(SELECT count(*) FROM game_quest_callback_consumptions)").fetch_one(&harness.pool).await?)
 }
 

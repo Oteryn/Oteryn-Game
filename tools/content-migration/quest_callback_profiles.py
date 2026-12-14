@@ -81,6 +81,9 @@ def callback_items(callback):
         yield give["item"]
         for field in ("contents", "backpack_outputs", "additional"):
             yield from (child["item"] for child in give.get(field, []))
+    pool = effects.get("mount_filtered_rewards")
+    if pool:
+        yield from (entry["item"] for entry in pool["alternatives"])
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -147,6 +150,7 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
         4851: True,
         4995: True,
         4996: True,
+        7872: False,  # Crystal Cathedral wall note (actions_note.lua:19).
     }
     # Crystal 201189f8 data/items/items.xml:4618-4624,7640-7647 agrees with the retained XML.
     # The appearance flags make intact bars solid and trashed bars walkable.
@@ -471,7 +475,10 @@ def _requested_inputs(root, extra_keys=()):
     quest_content = [
         callback
         for callback in callbacks["callbacks"]
-        if callback["quest"] == EXPLORER_QUEST or callback["key"] == OUTLAW_TREASURE
+        if callback["quest"] == EXPLORER_QUEST
+        or callback["key"] == OUTLAW_TREASURE
+        or isinstance(callback.get("effects"), dict)
+        and callback["effects"].get("mount_filtered_rewards")
     ]
     if explorer_npc.is_file():
         quest_content.extend(json.loads(explorer_npc.read_bytes())["callbacks"])

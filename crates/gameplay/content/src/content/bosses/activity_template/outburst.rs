@@ -51,6 +51,7 @@ impl ActiveGeneration {
             }
         }
         Ok(QualifiedActivityRoomTemplate {
+            protected_positions: Vec::new(),
             spite_source_setup: None,
             boss_key: "oteryn:boss.outburst".into(),
             template_key: "oteryn:room.callback-outburst-source".into(),

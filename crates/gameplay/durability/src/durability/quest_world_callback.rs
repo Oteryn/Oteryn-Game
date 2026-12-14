@@ -11,6 +11,7 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+mod portable_output;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
@@ -100,6 +101,7 @@ impl super::DurabilityRoot {
         catalogue: std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
         permit: &SpellLanePermit,
         context: QuestWorldContext,
+        native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     ) -> Result<bool, super::character_progression::CharacterProgressionError> {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
@@ -116,8 +118,8 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        let mut context = (permit, context);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (permit, context)| {
+        let mut context = (permit, context, native);
+        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (permit, context, native)| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -141,6 +143,17 @@ impl super::DurabilityRoot {
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                 if pending {
                     return Ok(Err(CharacterProgressionError::RespawnPending));
+                }
+                if let Some(appearances) = callback.character_requirements.as_ref()
+                    .and_then(|requirements| requirements.equipped_head_any_of.as_deref())
+                {
+                    if !character_requirements::equipped_head_matches(&mut tx, fence, appearances).await? {
+                        return Ok(Ok(false));
+                    }
+                    if callback.storage.is_empty() {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(true));
+                    }
                 }
                 let pin = sqlx::query(
                     "SELECT pinned_content_revision,definition_hash,completed_character_revision IS NOT NULL AS completed \
@@ -213,6 +226,14 @@ impl super::DurabilityRoot {
                         return Ok(Ok(false));
                     }
                 }
+                if let Some(requirement) = callback.character_requirements.as_ref()
+                    .and_then(|requirements| requirements.outfit_addon.as_ref())
+                    && !character_requirements::outfit_addon_satisfied(
+                        &mut tx, fence.character_id, *native, requirement,
+                    ).await?
+                {
+                    return Ok(Ok(false));
+                }
                 commit_semantic_read(tx, deadline).await?;
                 Ok(Ok(true))
             })
@@ -249,7 +270,8 @@ fn read_only_pin_allows(
 /// can debit a physical input. Conditional recipes reserve the same release
 /// window until the exact branch of their receipt is known.
 pub fn may_debit(callback: &Callback) -> bool {
-    (callback.effects.paired_transform.is_some() && callback.teleport.is_some())
+    callback.effects.shared_ritual.is_some()
+        || (callback.effects.paired_transform.is_some() && callback.teleport.is_some())
         || callback
             .effects
             .party_transfer
@@ -551,6 +573,7 @@ pub(super) async fn consume(
     callback: &Callback,
     changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
+    native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
@@ -573,6 +596,11 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
+    if callback.effects.offering_fluid_subtype.is_some()
+        && !matches!(request.cause, super::quest_state::QuestCause::Step(_))
+    {
+        return Ok(false);
+    }
     let exact = callback
         .item_on_target
         .as_ref()
@@ -587,6 +615,17 @@ pub(super) async fn consume(
         return Ok(false);
     }
     if !context_is_current(tx, permit, fence, context).await? {
+        return Ok(false);
+    }
+    if !super::world_event::minigame::apply_callback(
+        tx,
+        (world_id, channel_id),
+        context.reset_epoch,
+        fence.character_id,
+        callback,
+    )
+    .await?
+    {
         return Ok(false);
     }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
@@ -607,15 +646,14 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
-    if oteryn_gameplay_quests::quest::hive_access::checkpoint_stage(&callback.key).is_some()
-        && !super::world_event::changes::callbacks::hive_gate_permitted(
-            tx,
-            world_id,
-            context.reset_epoch,
-            fence.character_id,
-            &callback.key,
-        )
-        .await?
+    if !super::world_event::changes::callbacks::hive_gate_permitted(
+        tx,
+        world_id,
+        context.reset_epoch,
+        fence.character_id,
+        &callback.key,
+    )
+    .await?
     {
         return Ok(false);
     }
@@ -651,6 +689,25 @@ pub(super) async fn consume(
         .await?;
         if level.is_none_or(|level| level < i64::from(minimum)) {
             return Ok(false);
+        }
+    }
+    if let Some(boss) = &callback.effects.requires_boss_ready {
+        use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
+        // The quest writer already holds the Character root, including for an absent row.
+        let key = BossRewardKey::new(fence.character_id, boss)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let cooldown = read_boss_cooldown_data(tx, &key)
+            .await
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if let Some(cooldown) = cooldown {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            if cooldown.available_at > now {
+                return Ok(false);
+            }
         }
     }
     if !ground_stack::require(
@@ -771,7 +828,18 @@ pub(super) async fn consume(
         return Ok(true);
     }
     let consumed = consume_inputs(
-        tx, permit, fence, request, callback, changes, context, command, world_id, channel_id,
+        tx,
+        permit,
+        fence,
+        request,
+        callback,
+        changes,
+        context,
+        command,
+        world_id,
+        channel_id,
+        native,
+        scope_guard,
     )
     .await?;
     if consumed
@@ -855,6 +923,11 @@ async fn consume_inputs(
     command: crate::foundation::CommandRef,
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
+    native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
+    scope_guard: (
+        &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+        &super::runtime_scope_assignment::NodeIncarnationProof,
+    ),
 ) -> Result<bool, DurabilityError> {
     // Resolve and lock every input before any write, including replacement preconditions.
     let mut inputs = Vec::new();
@@ -905,6 +978,9 @@ async fn consume_inputs(
         }
         lock_location(tx, &input).await?;
         if !definition_target::require(tx, permit, fence, callback, context).await? {
+            return Ok(false);
+        }
+        if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
             return Ok(false);
         }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
@@ -965,7 +1041,18 @@ async fn consume_inputs(
                 ice_islands_seals::consumes_paint(seal, changes)
                     .map_err(|_| DurabilityError::InvalidStoredState)?
             }
-            _ => spends_source(required),
+            _ => callback.effects.shared_ritual.as_ref().map_or_else(
+                || spends_source(required),
+                |ritual| {
+                    ritual.consumes(
+                        &oteryn_gameplay_quests::quest::world_callbacks::SharedRitual::seed(
+                            context.actor_placement,
+                            command.game_session_id().as_bytes(),
+                            command.command_id().get(),
+                        ),
+                    )
+                },
+            ),
         };
         if consume {
             inputs.push(input);
@@ -1029,8 +1116,12 @@ async fn consume_inputs(
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
         spatial.extend_from_slice(&i16::from(floor).to_be_bytes());
-        let row = sqlx::query(
-            "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
+        // The conversion already owns the Ground readset. Refuse a busy
+        // offering instead of waiting behind a mover waiting for that owner.
+        macro_rules! offering_query {
+            ($lock:literal) => {
+                concat!(
+                    "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item, \
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
              JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
@@ -1039,8 +1130,24 @@ async fn consume_inputs(
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
              AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND ($10::smallint IS NULL OR (i.quantity=1 AND EXISTS (\
+                 SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
+                 AND f.fluid_subtype=$10))) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
-        )
+                    $lock
+                )
+            };
+        }
+        let ground_conversion = callback
+            .effects
+            .scene
+            .as_ref()
+            .is_some_and(|s| s.ground_conversion);
+        let row = sqlx::query(if ground_conversion {
+            offering_query!(" NOWAIT")
+        } else {
+            offering_query!("")
+        })
         .bind(world_id.as_bytes().as_slice())
         .bind(channel_id.as_bytes().as_slice())
         .bind(spatial)
@@ -1050,11 +1157,44 @@ async fn consume_inputs(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(&offering.item)
         .bind(i64::from(offering.count))
+        .bind(callback.effects.offering_fluid_subtype.map(i16::from))
         .fetch_optional(&mut **tx)
         .await?;
-        let Some(row) = row else { return Ok(false) };
+        let Some(row) = row else {
+            if callback.effects.offering_accepts_splash
+                && let Some(subtype) = callback.effects.offering_fluid_subtype
+                && let Some(digest) = context.map_revision.strip_prefix("sha256:")
+            {
+                // The splash belongs to the exact current map tile, irrespective
+                // of which base entry the player targeted when pouring.
+                let tile_key =
+                    u64::from(x) << 32 | u64::from(y) << 16 | u64::from(floor.unsigned_abs()) << 8;
+                let consumed = sqlx::query(
+                    "DELETE FROM game_item_fluid_splashes WHERE transaction_id=( \
+                     SELECT transaction_id FROM game_item_fluid_splashes \
+                     WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
+                     AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
+                     AND octet_length(placement)=40 AND fluid_subtype=$4 \
+                     AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
+                     AND expires_at>clock_timestamp()",
+                )
+                .bind(world_id.as_bytes().as_slice())
+                .bind(channel_id.as_bytes().as_slice())
+                .bind(format!("{digest}{:014x}", tile_key >> 8))
+                .bind(i16::from(subtype))
+                .execute(&mut **tx)
+                .await?;
+                if consumed.rows_affected() == 1 {
+                    continue;
+                }
+            }
+            return Ok(false);
+        };
         let item: String = row.try_get("item")?;
-        if inputs.iter().any(|input| input.item == item) {
+        let quantity: i64 = row.try_get("quantity")?;
+        if (ground_conversion && quantity != i64::from(offering.count))
+            || inputs.iter().any(|input| input.item == item)
+        {
             return Ok(false);
         }
         // Ground's runtime grant permits deleting custody. The item lock
@@ -1074,9 +1214,8 @@ async fn consume_inputs(
             before: row.try_get("before_item")?,
             location,
             kind: "ground".into(),
-            quantity: row.try_get("quantity")?,
+            quantity,
             count: if callback.effects.party_transfer.is_some() {
-                let quantity: i64 = row.try_get("quantity")?;
                 let Ok(count) = u16::try_from(quantity) else {
                     return Ok(false);
                 };
@@ -1095,15 +1234,60 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
+    if let Some(subtype) = callback.effects.pour_fluid {
+        use super::item_use::{ItemUseError, fluid::empty_for_quest};
+        let tool = context
+            .selected_tool
+            .as_ref()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let transaction_id = sqlx::types::Uuid::parse_str(&transaction)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        match empty_for_quest(
+            tx,
+            &fence.item_fence(),
+            command.command_id().get(),
+            *transaction_id.as_bytes(),
+            tool.source,
+            subtype,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(_) => return Err(DurabilityError::InvalidStoredState),
+        }
+    }
+    let output = if let Some(scene) = callback
+        .effects
+        .scene
+        .as_ref()
+        .filter(|scene| scene.portable_output)
+    {
+        let ([input], [edit], Some(native)) = (inputs.as_slice(), scene.open.as_slice(), native)
+        else {
+            return Ok(false);
+        };
+        let Some(output) = portable_output::prepare(tx, native, edit, input, context).await? else {
+            return Ok(false);
+        };
+        Some(output)
+    } else {
+        None
+    };
     for input in inputs {
-        let proof = serde_json::to_vec(&serde_json::json!({
+        let mut proof = serde_json::json!({
             "callback": callback, "context": context,
             "character": fence.character_id.as_bytes(), "session": command.game_session_id().as_bytes(),
             "command": command.command_id().get(), "connection": fence.connection_generation.get(),
             "lease": fence.character_lease_generation, "scope": fence.scope_ownership_generation.get(),
             "before": input.before, "location": input.location, "kind": input.kind,
             "count": input.count, "replacement": input.replacement,
-        })).map_err(|_| DurabilityError::InvalidStoredState)?;
+        });
+        if let Some(output) = &output {
+            proof["portable_output"] = output.proof();
+        }
+        let proof = serde_json::to_vec(&proof).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query(
             "INSERT INTO game_quest_callback_consumptions(transaction_id,item_instance_id, \
              character_id,cause_id,cause_ordinal,transition_key,before_item,before_ground, \
@@ -1127,6 +1311,11 @@ async fn consume_inputs(
         .execute(&mut **tx)
         .await?;
         apply_input(tx, permit, fence, &input, &transaction).await?;
+    }
+    if let Some(output) = output {
+        return output
+            .write(tx, permit, fence, scope_guard, &transaction)
+            .await;
     }
     Ok(true)
 }

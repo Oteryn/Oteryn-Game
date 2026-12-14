@@ -89,6 +89,66 @@ pub struct WeightedReward {
     pub reward: ItemReward,
 }
 
+/// An equal-chance world reward table. The fixed item remains eligible in both pools.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredRewards {
+    pub mount: String,
+    pub alternatives: Vec<MountFilteredReward>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredReward {
+    pub item: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_if_owned: bool,
+}
+
+impl MountFilteredRewards {
+    pub fn eligible_items<'a>(
+        &'a self,
+        ordinary: &'a ItemReward,
+        owns_mount: bool,
+    ) -> impl Iterator<Item = &'a str> + Clone {
+        std::iter::once(ordinary.item.as_str()).chain(
+            self.alternatives
+                .iter()
+                .filter(move |entry| !owns_mount || !entry.exclude_if_owned)
+                .map(|entry| entry.item.as_str()),
+        )
+    }
+
+    pub(super) fn valid(&self, ordinary: &ItemReward) -> bool {
+        let mut seen = std::collections::BTreeSet::from([ordinary.item.as_str()]);
+        ordinary.valid()
+            && ordinary.count == 1
+            && !ordinary.premium
+            && ordinary.contents.is_empty()
+            && ordinary.additional.is_empty()
+            && ordinary.backpack_outputs.is_empty()
+            && ordinary.key_number.is_none()
+            && ordinary.text.is_none()
+            && self.mount.len() <= 160
+            && self
+                .mount
+                .strip_prefix("oteryn:content.mount.")
+                .is_some_and(|slug| {
+                    !slug.is_empty()
+                        && slug
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                })
+            && (1..=8).contains(&self.alternatives.len())
+            && self.alternatives.iter().any(|entry| entry.exclude_if_owned)
+            && self.alternatives.iter().all(|entry| {
+                entry.item.starts_with("oteryn:item.")
+                    && super::valid_quest_key(&entry.item)
+                    && seen.insert(&entry.item)
+            })
+    }
+}
+
 impl ItemReward {
     /// Validate all initial text before constructing a durable MINT plan.
     pub fn valid_literal_text(&self) -> bool {
@@ -266,6 +326,41 @@ pub struct NativeClaimBinding {
     pub authority_sha256: String,
 }
 
+/// Live prerequisites for a fresh exchange. All configured checks must pass.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressRequirements {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_drome_points: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub titles: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achievements: Vec<String>,
+}
+
+impl ProgressRequirements {
+    fn valid(&self) -> bool {
+        self != &Self::default()
+            && self.minimum_drome_points != Some(0)
+            && self.titles.len() <= 8
+            && self.titles.iter().copied().collect::<BTreeSet<_>>().len() == self.titles.len()
+            && self.titles.iter().all(|id| *id != 0)
+            && self.achievements.len() <= 8
+            && self.achievements.iter().collect::<BTreeSet<_>>().len() == self.achievements.len()
+            && self.achievements.iter().all(|key| {
+                key.len() <= 160
+                    && key.strip_prefix("oteryn:achievement/").is_some_and(|name| {
+                        name.split('_').all(|part| {
+                            !part.is_empty()
+                                && part
+                                    .bytes()
+                                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                        })
+                    })
+            })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
@@ -344,6 +439,8 @@ pub struct RewardCallback {
     pub addon_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress_requirements: Option<ProgressRequirements>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -487,7 +584,7 @@ impl RewardCallback {
         self.weighted_rewards.is_empty()
             || (self.give.is_some()
                 && self.world_claim.is_none()
-                && self.carried_item.is_none()
+                && (self.carried_item.is_none() || self.carried_exchange)
                 && self.counter.is_none()
                 && self.weighted_rewards.len() <= 8
                 && self.weighted_rewards.iter().all(|entry| {
@@ -578,6 +675,13 @@ impl RewardCallback {
             && (self.survey.is_some() || self.mount.is_some())
     }
 
+    /// An NPC-targeted tool proves custody without consuming the selected item.
+    pub fn npc_tool_target(&self) -> Option<&str> {
+        self.creature_target
+            .as_deref()
+            .filter(|key| key.starts_with("oteryn:npc."))
+    }
+
     fn valid_carried_inputs(&self) -> bool {
         let selected = |key: &str| {
             self.take
@@ -601,6 +705,18 @@ impl RewardCallback {
                     && self.present[0].count == 1
             }
             (Some(source), None) => {
+                if let Some(npc) = self.npc_tool_target() {
+                    return self.npc == npc
+                        && self.keywords.is_empty()
+                        && self.take.is_empty()
+                        && self.give.is_none()
+                        && !self.capture_creature
+                        && self.corpse_target.is_none()
+                        && self
+                            .present
+                            .iter()
+                            .any(|item| item.item == *source && item.count == 1);
+                }
                 matches!(self.take.as_slice(), [input]
                 if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
                     && (self.give.is_none() || self.creature_target.is_some())
@@ -767,6 +883,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/wrath-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
@@ -1729,7 +1846,7 @@ fn validate_document_with_capacity(
                     || c.give.as_ref().is_some_and(|give| {
                         give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
                     })
-                    || !slug(key, "oteryn:creature.", b"_", 160)
+                    || !(slug(key, "oteryn:creature.", b"_", 160) || c.npc_tool_target().is_some())
             })
             || c.peer_requires.as_ref().is_some_and(|requirement| {
                 c.carried_item.is_none()
@@ -1816,6 +1933,9 @@ fn validate_document_with_capacity(
             || c.magic_effects.len() > 8
             || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
+            || c.progress_requirements
+                .as_ref()
+                .is_some_and(|requirements| !requirements.valid())
             || c.minimum_level == Some(0)
             || c.maximum_level
                 .is_some_and(|max| c.minimum_level.is_none_or(|min| max < min))
@@ -2037,6 +2157,7 @@ fn validate_document_with_capacity(
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
     if callback.minimum_level.is_none()
+        && callback.progress_requirements.is_none()
         && callback.inventory.is_empty()
         && callback.world_claim.is_none()
         && callback.peer_requires.is_none()
@@ -2168,6 +2289,16 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     let current = if callback.achievement_requires_full_outfit {
         serde_json::to_vec(&("oteryn:quest-reward-full-outfit-v1", current))
             .map_err(|error| error.to_string())?
+    } else {
+        current
+    };
+    let current = if let Some(requirements) = &callback.progress_requirements {
+        serde_json::to_vec(&(
+            "oteryn:quest-reward-live-progress-v1",
+            current,
+            requirements,
+        ))
+        .map_err(|error| error.to_string())?
     } else {
         current
     };
@@ -3244,6 +3375,35 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn live_progress_requirements_validate_and_bind_reward_plan() -> Result<(), String> {
+        let mut callback = super::load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-reward/l12-dragon-slayer-base")
+            .ok_or("Dragon Slayer reward")?;
+        let legacy = super::value_plan(&callback)?;
+        assert!(super::gated_binding(&callback)?.is_none());
+
+        let mut requirements = super::ProgressRequirements {
+            minimum_drome_points: Some(10_000),
+            titles: vec![86],
+            achievements: vec!["oteryn:achievement/reason_to_celebrate".into()],
+        };
+        callback.progress_requirements = Some(requirements.clone());
+        super::validate_callbacks(std::slice::from_ref(&callback))?;
+        assert_ne!(legacy, super::value_plan(&callback)?);
+        let binding = super::gated_binding(&callback)?.ok_or("progress binding")?;
+
+        requirements.minimum_drome_points = Some(9_999);
+        callback.progress_requirements = Some(requirements.clone());
+        assert_ne!(Some(binding), super::gated_binding(&callback)?);
+
+        requirements.titles.push(86);
+        callback.progress_requirements = Some(requirements);
+        assert!(super::validate_callbacks(std::slice::from_ref(&callback)).is_err());
+        Ok(())
+    }
+
     #[test]
     fn reviewed_quest_saves_resume_after_content_corrections() -> Result<(), String> {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
@@ -5002,6 +5162,7 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
+        // Q03's Swamp Fever medicine donation is held back until its quest ships.
         assert_eq!(legacy.len(), 217);
         let original: Vec<_> = legacy
             .iter()

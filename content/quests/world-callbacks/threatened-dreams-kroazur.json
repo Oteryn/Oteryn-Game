@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/threatened-dreams-kroazur-entry",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33619,
+            "y": 32304,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access": 0
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/threatened-dreams/kroazur-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [
+            {
+              "from": {
+                "x": 33619,
+                "y": 32304,
+                "floor": -9
+              },
+              "to": {
+                "x": 33591,
+                "y": 32315,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33591,
+                "y": 32305,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.kroazur"
+            }
+          ],
+          "room_min": {
+            "x": 33571,
+            "y": 32285,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33611,
+            "y": 32325,
+            "floor": -10
+          },
+          "visit_timeout": {
+            "seconds": 600,
+            "exit": {
+              "x": 33619,
+              "y": 32306,
+              "floor": -9
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:993-999"
+      ]
+    }
+  ]
+}

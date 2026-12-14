@@ -63,6 +63,15 @@ pub(super) fn register(
     // Absent tracks retain their source defaults. Entries without an explicit
     // revision were measured on the complete deployed catalogue at 871c1dec7.
     for (quest, hash) in [
+        // Staging 9b1743d95, before Santiago's scripted health lesson.
+        (
+            "oteryn:quest.the_beginning_quest",
+            [
+                0xe7, 0x26, 0x25, 0x52, 0x55, 0x8e, 0x41, 0xf8, 0x21, 0x3c, 0x5f, 0x4a, 0x8d, 0xd3,
+                0x8f, 0x9b, 0x97, 0x6f, 0x77, 0x26, 0x06, 0xb0, 0x6d, 0xf3, 0xba, 0x25, 0x8b, 0x3f,
+                0xd5, 0x45, 0xe0, 0xec,
+            ],
+        ),
         // Measured at the integrated main revision before Kevin's final promotion
         // became a completion transition. The track definitions are unchanged.
         (

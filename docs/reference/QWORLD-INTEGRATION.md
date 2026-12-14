@@ -8,7 +8,8 @@ second event system. The PostgreSQL tables are introduced by migrations
 ## Author a world change
 
 Add a source-qualified definition to
-`content/encounters/world-changes/runtime.json`. Preserve the three required native
+`tools/content-schema/native-gameplay/world-change-runtime.json`, then run
+`python3 tools/content-migration/generate_world_change_runtime.py`. Preserve the three required native
 definitions: `fury_gates`, `grimvale`, and `their_masters_voice`. Their schedules
 reuse the existing daily decision owner. A generic definition has this shape:
 
@@ -37,6 +38,12 @@ reset epoch modulo `period_epochs`, rather than elapsed wall time. Calendar uses
 the reset's persisted UTC activation date. All decisions are frozen for that
 occurrence, including the catalogue used to produce them. Changing content does
 not rewrite an active occurrence; the new catalogue applies at the next reset.
+
+A `seasonal_reward` uses the same calendar fields with whole-number
+`respawn_multiplier` and `regeneration_multiplier` factors from 1 through 4.
+The committed reset occurrence owns the decision. Overlapping seasonal reward
+windows use the highest factor for each rate. Channel boot projects the factors
+to ordinary monster respawns and the native player HP and mana clocks.
 
 Counters belong to one world and reset occurrence. They start at zero for each
 new occurrence and count matching native creature death settlements through the

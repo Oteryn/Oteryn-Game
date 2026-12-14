@@ -6,7 +6,7 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     content::fury_gate_activation_permille,
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution},
+    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_bindings},
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -16,6 +16,8 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod escort;
+pub mod encounters;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -67,12 +69,42 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut probabilities = [None; 3];
     let mut grimvale = false;
     let mut stampede = None;
+    let mut noodles = None;
     let mut fire_earth = None;
+    let mut river = None;
+    let mut down_the_drain = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
+                if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                noodles = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
+            Some("river_runs_deep") if river.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                river = Some(entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok())
+                    .ok_or(DurabilityError::InvalidStoredState)?);
+                continue;
+            }
+            Some("down_the_drain")
+                if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                down_the_drain = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
+            Some(key) if contribution_bindings().iter().any(|(binding, _)| binding == key) => {
+                continue;
+            }
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 stampede = entry["trigger"]["chance_permille"]
                     .as_u64()
@@ -101,6 +133,9 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(key) if entry["binding"]["kind"] == "daily_encounter"
+                && oteryn_gameplay_world_change::owner::encounters::definitions()
+                    .iter().any(|encounter| encounter.key == key) => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -147,10 +182,13 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         voice_percent,
         trader_percent,
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
+        noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
         fury_gate_permille: fury_gate_activation_permille()
             .ok_or(DurabilityError::InvalidStoredState)?,
+        river_permille: river.ok_or(DurabilityError::InvalidStoredState)?,
+        down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
 
@@ -212,6 +250,7 @@ pub(super) async fn record(
     )
     .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
+    selected.dog_lady = escort::settles(tx, world, epoch).await?;
     counters::at_reset(
         tx,
         world,

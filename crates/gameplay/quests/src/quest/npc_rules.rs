@@ -166,6 +166,11 @@ pub enum NpcRuleGuard {
         op: NpcComparison,
         value: i64,
     },
+    /// A repeating real-time window, including windows crossing the hour.
+    HourlyWindow {
+        start_minute: u8,
+        end_minute: u8,
+    },
     CalendarMonth {
         value: u8,
     },
@@ -185,6 +190,10 @@ pub enum NpcRuleGuard {
     },
     Sex {
         value: u8,
+    },
+    CyclopediaAreas {
+        areas: Vec<u32>,
+        minimum: usize,
     },
     Outfit {
         look_type: u16,
@@ -260,6 +269,12 @@ pub enum NpcRuleEffect {
         amount: u64,
         #[serde(default)]
         include_bank: bool,
+    },
+    /// A nonlethal physical hit to the speaker after a committed dialogue transition.
+    DamagePlayer {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tutorial_hint: Option<u8>,
     },
     Experience {
         amount: u64,
@@ -547,6 +562,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/royal-bounacean-advisor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-albinius.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gerimor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
@@ -567,6 +583,8 @@ impl NpcRuleCatalog {
                             == Some("oteryn:quest-npc-program.first-dragon-calendar")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.draconia")
+                        || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.royal-bounacean-advisor")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.citizen-source-sagas")
                         || p.document.program_key.as_deref()
@@ -649,24 +667,43 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
+    /// Whether this NPC's admitted programme uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|p| &p.document.rules)
+            .filter(|rule| rule.npc == npc)
+            .flat_map(|rule| &rule.guards)
+            .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+    }
+
     /// Storage-only owner: every reached guard must be storage-owned, including
     /// guards of skipped branches. Unowned effects refuse the entire operation.
     pub fn plan_storage(
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        evaluate::plan(self, input, &BTreeMap::new(), true)
+        self.plan_storage_with_areas(input, None)
+    }
+
+    pub fn plan_storage_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        evaluate::plan_with_areas(self, input, true, completed_areas)
     }
 
     /// Gnomelvis owns seven independent four-way draws when starting the soul melody.
     pub fn plan_storage_with_soul_melody(
         &self,
         input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
         mut draw: impl FnMut(u8) -> Option<u8>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
 
-        match self.plan_storage(input) {
+        match self.plan_storage_with_areas(input, completed_areas) {
             Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
                 let tones = (1..=7)
                     .map(|note| -> Result<_, NpcRuleError> {

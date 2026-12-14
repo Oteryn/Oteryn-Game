@@ -1,11 +1,78 @@
 //! Source-qualified Summer callbacks composed with the shared spell and condition owners.
 //! Entry, party gates, cooldowns and normal/final transitions remain source-unavailable.
+use super::phase_controller::timed::{ChargeCycle, OrderedCycle, Simultaneous, Window};
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::content::native_gameplay::CreatureProfileRecord;
 use crate::creature_damage_spell::SpellSource;
+use oteryn_gameplay_content::content::spell_data::Vocation;
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
+use oteryn_gameplay_entities::CarrierError;
 use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
 use oteryn_gameplay_foundation::foundation::profile_schedule::ScheduleList;
+
+// Difficulty-one windows from the Make Believe walkthrough. The report of
+// short-lived crystals gives no numeric lifetime. Use the documented room
+// portal cooldown for the provisional lifetime.
+pub const CANNON_CHARGE_PER_CRYSTAL: u16 = 10;
+pub const FANATIC_COUNT: usize = 8;
+
+pub fn mimar_cannons() -> Result<ChargeCycle<2>, CarrierError> {
+    ChargeCycle::new([100, 100], 0, 45_000)
+}
+
+pub fn mimar_crystal(created_ms: u64) -> Result<Window, CarrierError> {
+    Window::new(created_ms, 30_000)
+}
+
+pub fn maior_plates() -> Result<ChargeCycle<2>, CarrierError> {
+    ChargeCycle::new([20, 30], 3, 20_000)
+}
+
+/// The damage owner selects the top contributor before crediting a guardian.
+pub fn credit_maior_guardian(
+    plates: &mut ChargeCycle<2>,
+    now_ms: u64,
+    top_vocation: Vocation,
+) -> Result<bool, CarrierError> {
+    use Vocation::{
+        Druid, ElderDruid, EliteKnight, ExaltedMonk, Knight, MasterSorcerer, Monk, Paladin,
+        RoyalPaladin, Sorcerer,
+    };
+    let bucket = match top_vocation {
+        Knight | EliteKnight | Monk | ExaltedMonk => 0,
+        Sorcerer | MasterSorcerer | Druid | ElderDruid | Paladin | RoyalPaladin => 1,
+        Vocation::None => return Ok(false),
+    };
+    plates.charge(now_ms, bucket, 1, None)
+}
+
+pub fn fanatic_formation() -> Simultaneous<FANATIC_COUNT> {
+    Simultaneous::default()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rival {
+    Knight,
+    Paladin,
+    Sorcerer,
+    Druid,
+    Monk,
+}
+
+pub fn phosphorus_rivals() -> Result<OrderedCycle<Rival, 5>, CarrierError> {
+    use Rival::{Druid, Knight, Monk, Paladin, Sorcerer};
+    OrderedCycle::new([Knight, Paladin, Sorcerer, Druid, Monk], 40_000)
+}
+
+pub fn phosphorus_disruptive_energy(created_ms: u64) -> Result<Window, CarrierError> {
+    Window::new(created_ms, 4_000)
+}
+
+/// Contact damage scales with current HP and cannot overflow at large values.
+pub fn phosphorus_rift_damage(current_hp: u64) -> u64 {
+    let (quotient, remainder) = (current_hp / 5, current_hp % 5);
+    quotient * 2 + remainder * 2 / 5
+}
 
 /// Crystal 201189f, spells_phosphorus_curse.lua:8-13. The Lua accumulator is
 /// multiplied before flooring each emitted tick; flooring the accumulator changes the rule.

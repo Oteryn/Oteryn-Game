@@ -88,7 +88,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 9] = [
+pub const DRAW_PURPOSES: [&str; 12] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -98,6 +98,9 @@ pub const DRAW_PURPOSES: [&str; 9] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "noodles",
+    "noodles-location",
+    "river-runs-deep",
 ];
 
 // Crystal `fury_gates.lua:5-16` and `nightmare_isles.lua:5-9` source order.
@@ -152,8 +155,11 @@ pub struct DailyCandidates {
     pub voice_percent: u8,
     pub trader_percent: u8,
     pub stampede_permille: u16,
+    pub noodles_permille: u16,
     pub fire_earth_permille: u16,
     pub fury_gate_permille: u16,
+    pub river_permille: u16,
+    pub down_the_drain_permille: u16,
 }
 
 /// An admitted static layer identity, reconstructed from its owned persisted name.
@@ -164,6 +170,9 @@ pub type DailyLayer = &'static str;
 #[serde(deny_unknown_fields)]
 pub struct DailyWorldChanges {
     pub reset_epoch: u64,
+    /// Two bits per admitted encounter. Zero preserves snapshots predating this binding.
+    #[serde(default, skip_serializing_if = "crate::owner::encounters::empty")]
+    pub encounters: u64,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -183,21 +192,32 @@ pub struct DailyWorldChanges {
     /// Old immutable decisions stay inactive until their next server save.
     #[serde(default)]
     pub stampede: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noodles_anchor: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dog_lady: bool,
+    #[serde(skip)]
+    pub noodles_state: Option<crate::escort::EscortState>,
     #[serde(default)]
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub river_flowing: Option<bool>,
+    /// Absent on days committed before the variant was introduced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down_the_drain: Option<bool>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
-    pub counter_stages: [u8; 8],
+    pub counter_stages: [u8; 9],
     #[serde(skip)]
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; 9],
     /// Live personal-quest occurrence IDs for qualified counter lifecycles; zero is unbound.
     /// This projection never changes the immutable daily draw.
     #[serde(skip)]
-    pub counter_quest_occurrences: [u64; 8],
+    pub counter_quest_occurrences: [u64; 9],
     #[serde(skip)]
-    pub counter_progress: [[u64; 3]; 8],
+    pub counter_progress: [[u64; 3]; 9],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
 }
@@ -215,8 +235,11 @@ impl DailyWorldChanges {
                 voice_percent: THEIR_MASTERS_VOICE_PERCENT,
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
+                noodles_permille: crate::escort::NOODLES_PERMILLE,
                 fire_earth_permille: 199,
                 fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
+                river_permille: 269,
+                down_the_drain_permille: 307,
             },
             draw,
         )
@@ -239,6 +262,9 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            noodles,
+            noodles_location,
+            river,
         ] = DRAW_PURPOSES;
         let thawing = percent_roll(draw(thawing), u64::from(candidates.thawing_percent));
         let their_masters_voice = percent_roll(draw(voice), u64::from(candidates.voice_percent));
@@ -257,15 +283,29 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), FURY_LAYERS.len() as u64) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let river_flowing = choice(draw(river), 1000) < u64::from(candidates.river_permille);
+        let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
+            < u128::from(candidates.down_the_drain_permille);
+        let noodles_anchor = crate::escort::pick_anchor(
+            draw(noodles),
+            draw(noodles_location),
+            candidates.noodles_permille,
+        );
         Self {
+            encounters: crate::owner::encounters::select(reset_epoch, draw),
+            river_flowing: (reset_epoch != 0).then_some(river_flowing),
+            down_the_drain: Some(down_the_drain),
             stampede,
+            noodles_anchor,
+            dog_lady: false,
+            noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
             lumberjack: false,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
-            counter_generations: [1; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0],
+            counter_generations: [1; 9],
+            counter_quest_occurrences: [0; 9],
+            counter_progress: [[0; 3]; 9],
             shared_used_sources_mask: 0,
             reset_epoch,
             fury_gates,
@@ -284,7 +324,30 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                crate::owner::encounters::definitions()
+                    .iter()
+                    .filter_map(|encounter| encounter.layer(self.encounters)),
+            )
+            .chain(self.river_flowing.map(crate::fishing::river_layer))
+            .chain(self.down_the_drain.map(|active| {
+                if active {
+                    super::bindings::DRAINED_LAYER
+                } else {
+                    super::bindings::FLOODED_LAYER
+                }
+            }))
             .collect()
+    }
+
+    /// Historic decisions have no river field. Project the dry geometry at
+    /// boot while preserving the native binding bytes recorded for those saves.
+    pub fn map_layers(&self) -> Vec<&'static str> {
+        let mut layers = self.layers();
+        if self.reset_epoch != 0 && self.river_flowing.is_none() {
+            layers.push(crate::fishing::river_layer(false));
+        }
+        layers
     }
 
     /// Return choice stays available when the entrance is inactive.
@@ -393,7 +456,7 @@ mod tests {
 
     #[test]
     fn w05b_the_day_takes_each_roll_from_its_own_draw() {
-        let roll = |draws: [u64; 9], month, day| {
+        let roll = |draws: [u64; 11], month, day| {
             DailyWorldChanges::roll(9, month, day, |purpose| {
                 let index = DRAW_PURPOSES.iter().position(|p| *p == purpose);
                 index
@@ -402,11 +465,12 @@ mod tests {
                     .unwrap_or(u64::MAX)
             })
         };
-        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13);
+        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13);
         assert_eq!(
             all,
             DailyWorldChanges {
                 reset_epoch: 9,
+                encounters: crate::owner::encounters::select(9, |_| u64::MAX),
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -416,17 +480,22 @@ mod tests {
                 grimvale_full_moon: true,
                 flower_month: true,
                 stampede: true,
+                noodles_anchor: Some(0),
+                dog_lady: false,
+                noodles_state: None,
                 fire_from_the_earth: false,
+                river_flowing: Some(false),
+                down_the_drain: Some(false),
                 world_counters: true,
                 lumberjack: false,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
-                counter_generations: [1; 8],
-                counter_quest_occurrences: [0; 8],
-                counter_progress: [[0; 3]; 8],
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0],
+                counter_generations: [1; 9],
+                counter_quest_occurrences: [0; 9],
+                counter_progress: [[0; 3]; 9],
                 shared_used_sources_mask: 0,
             }
         );
-        let none = roll([u64::MAX; 9], 5, 12);
+        let none = roll([u64::MAX; 11], 5, 12);
         assert_eq!(none.fury_gates, None);
         assert_eq!(none.exit_layers(), ["fury_gates/venore"]);
         assert_eq!(
@@ -440,7 +509,10 @@ mod tests {
             (false, false, None, false, false)
         );
         // The same epoch and draws roll the same day again.
-        assert_eq!(roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13), all);
+        assert_eq!(
+            roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13),
+            all
+        );
     }
 
     #[test]

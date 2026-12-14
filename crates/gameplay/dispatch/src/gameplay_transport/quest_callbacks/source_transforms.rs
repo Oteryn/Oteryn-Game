@@ -123,6 +123,7 @@ pub(super) fn prepare(
         after,
         restore,
         due: 0,
+        floor_change_walkable: map.facts.walkable_floor_change(after),
     })
 }
 

@@ -758,6 +758,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(ItemKey::Instance(source)),
                 None,
                 views,
+                false,
             ))
             .await;
         }

@@ -41,6 +41,78 @@ pub(super) async fn exercise(
     assert!(!stage.completes);
     assert_eq!(callback.npc, "oteryn:npc.smaralda");
     let track = callback.storage[0].track.clone();
+    let npc = install_smaralda(owner, admitted).await?;
+    let (result, _, _) =
+        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, &callback, false).await?;
+    assert_eq!(result, NpcIntentDisposition::Ok);
+    let progress: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
+    )
+    .bind(QUEST)
+    .bind(&track)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(progress, 1);
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1")
+            .bind(QUEST)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(receipts, 1, "the transport replay cannot duplicate the Torch mark");
+    let completes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(completes, 0, "TALK wiring does not certify the remaining quest stages");
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    let persisted: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
+    )
+    .bind(QUEST)
+    .bind(&track)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(persisted, 1);
+    Ok(())
+}
+
+pub(super) async fn inactive_occurrence(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let quest = owner.quest_catalogue.as_ref()
+        .and_then(|catalogue| catalogue.authored_bindings())
+        .and_then(|bindings| bindings.quests.iter().find(|quest| quest.quest == QUEST))
+        .ok_or("production pirate binding")?;
+    let callback = |key| quest.stages.iter().find_map(|stage| match &stage.trigger {
+        Trigger::NpcDialogue { callback, .. } if stage.key == key => Some(callback.as_ref().clone()),
+        _ => None,
+    }).ok_or("pirate dialogue callback");
+    let starter = callback("s1")?;
+    let supplies = callback("s2")?;
+    let npc = install_smaralda(owner, admitted).await?;
+    let (started, _, _) = super::qengine_rewards_fixtures::wire_reward(
+        owner, admitted, npc, &starter, false,
+    ).await?;
+    assert_eq!(started, NpcIntentDisposition::Ok);
+    let (refused, _, _) = super::qengine_rewards_fixtures::wire_reward(
+        owner, admitted, npc, &supplies, false,
+    ).await?;
+    assert_eq!(refused, NpcIntentDisposition::Rejected);
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+    ).bind(&supplies.key).fetch_one(&h.pool).await?;
+    assert_eq!(receipts, 0);
+    Ok(())
+}
+
+async fn install_smaralda(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
     let mut selected = admitted
         .continuity
         .selected_capabilities
@@ -60,46 +132,5 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let (result, _, _) =
-        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, &callback, false).await?;
-    assert_eq!(result, NpcIntentDisposition::Ok);
-    let progress: i64 = sqlx::query_scalar(
-        "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
-    )
-    .bind(QUEST)
-    .bind(&track)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(progress, 1);
-    let receipts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1")
-            .bind(QUEST)
-            .fetch_one(&h.pool)
-            .await?;
-    assert_eq!(
-        receipts, 1,
-        "the transport replay cannot duplicate the Torch mark"
-    );
-    let completes: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
-    )
-    .bind(QUEST)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(
-        completes, 0,
-        "TALK wiring does not certify the remaining quest stages"
-    );
-    owner
-        .refresh_quest_session(admitted.game_session_id, false)
-        .await;
-    let persisted: i64 = sqlx::query_scalar(
-        "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
-    )
-    .bind(QUEST)
-    .bind(track)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(persisted, 1);
-    Ok(())
+    Ok(npc)
 }

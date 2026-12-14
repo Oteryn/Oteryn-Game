@@ -301,6 +301,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_position.is_some() {
+            return self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await;
+        }
         let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
         let world_machine = self.is_mount_taming_machine(&intent);
         // Machine receipts have their own durable owner. Reconcile them before
@@ -308,7 +313,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !world_machine {
             if world_object
                 && let Some(result) = self
-                    .use_carried_quest_item(actor, command, &intent, source, None, None)
+                    .use_carried_quest_item(actor, command, &intent, source, None, None, false)
                     .await?
             {
                 return Ok(Some(result));
@@ -350,11 +355,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        let target = match &intent.use_with_map_item {
-            Some(MapUseTarget::Object(target)) => Some(target),
-            None if intent.use_with.is_none() && intent.use_with_position.is_none() => None,
-            _ => return Ok(None),
-        };
         let source = match (&intent.target, source) {
             (UseTarget::Item(_), Some(ItemKey::Instance(item))) => Some(item),
             (UseTarget::ItemByDefinition(_), None) => None,
@@ -368,6 +368,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
         let callbacks = self.callback_content();
+        let authored_target;
+        let target = match (&intent.use_with_map_item, intent.use_with_position) {
+            (Some(MapUseTarget::Object(target)), _) => Some(target),
+            (None, Some(position)) if source.is_some() => {
+                let Some(target) = fluid_pour_target(map, callbacks, position) else {
+                    return Ok(None);
+                };
+                authored_target = target;
+                Some(&authored_target)
+            }
+            (None, None) if intent.use_with.is_none() => None,
+            _ => return Ok(None),
+        };
         let mut tools = Vec::new();
         if let Some(target) = target {
             let view = super::world_map::MapViewSource {
@@ -385,8 +398,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                (quest_objects::accepts(callback) && matches(map, callback, resolved.placement_key))
-                    .then_some((callback.item_on_target.as_ref()?, resolved.placement_key))
+                (quest_objects::accepts(callback)
+                    && (intent.use_with_position.is_none()
+                        || callback.effects.pour_fluid.is_some())
+                    && matches(map, callback, resolved.placement_key))
+                .then_some((
+                    callback.item_on_target.as_ref()?,
+                    resolved.placement_key,
+                    callback.effects.pour_fluid,
+                ))
             }));
         } else {
             let runtime = self.runtime.lock().await;
@@ -409,7 +429,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let position = tile(callback.selector.position?);
                 let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
                 let key = placement_key(position, ordinal)?;
-                matches(map, callback, key).then_some((callback.item_on_target.as_ref()?, key))
+                matches(map, callback, key).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.pour_fluid,
+                ))
             }));
         }
         if tools.is_empty() {
@@ -431,8 +455,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|entry| &entry.item)
             .chain(&inventory.equipment)
             .find_map(|item| {
-                let (required, key) = tools.iter().copied().find(|(required, _)| {
+                let (required, key, _) = tools.iter().copied().find(|(required, _, fluid)| {
                     quest_objects::is_required_tool(required, &item.definition.production_key)
+                        && fluid.is_none_or(|subtype| {
+                            source == Some(item.item_instance_id)
+                                && inventory.fluids.get(&item.item_instance_id) == Some(&subtype)
+                        })
                 })?;
                 let definition = self
                     .active_generation
@@ -454,7 +482,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key))
             });
         let Some((selected, required, key)) = selected else {
-            return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
+            // A different liquid retains the ordinary map-fluid route.
+            return Ok(
+                (target.is_some() && tools.iter().any(|(_, _, fluid)| fluid.is_none()))
+                    .then(|| outcome(UseDisposition::NothingToUse)),
+            );
         };
         let direct = target.is_none();
         let derived_target;
@@ -469,8 +501,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             &derived_target
         };
-        let intent =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        // The durable owner binds a poured vessel to the exact resolved base object.
+        let intent = if intent.use_with_position.is_some() {
+            encode_item_use_intent(&UseIntent {
+                use_with_position: None,
+                use_with_map_item: Some(MapUseTarget::Object(target.clone())),
+                ..intent.clone()
+            })
+        } else {
+            encode_item_use_intent(intent)
+        }
+        .map_err(|_| ())?;
         Ok(self
             .use_quest_callback_with_tool(
                 actor,
@@ -1024,4 +1065,45 @@ pub(super) mod test_draw {
     pub(super) fn take() -> Option<u64> {
         NEXT.take()
     }
+}
+
+/// Resolve a bare-ground click only for an exact authored fluid-pour selector.
+fn fluid_pour_target(
+    map: &crate::map::boot::BundleMap,
+    callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    position: oteryn_protocol_oteryn::actor_spell::SpellTargetPosition,
+) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectTarget> {
+    use crate::map::{
+        overlay::TilePos,
+        view::{MapFacts, placement_key},
+    };
+    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+    let floor = i8::try_from(position.floor)
+        .ok()?
+        .checked_abs()?
+        .checked_neg()?;
+    let at = TilePos {
+        x: position.x.try_into().ok()?,
+        y: position.y.try_into().ok()?,
+        floor,
+    };
+    let mut candidates = callbacks.iter().filter_map(|callback| {
+        callback.effects.pour_fluid?;
+        let source = callback.selector.native.as_ref()?;
+        if (source.position.x, source.position.y, source.position.floor) != (at.x, at.y, at.floor) {
+            return None;
+        }
+        let key = placement_key(at, source.ordinal)?;
+        super::quest_callbacks::matches(map, callback, key).then_some(key)
+    });
+    let key = candidates.next()?;
+    if candidates.any(|other| other != key) {
+        return None;
+    }
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Some(WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    })
 }

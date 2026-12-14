@@ -189,6 +189,7 @@
     "oteryn:npc.carina",
     "oteryn:npc.carlos",
     "oteryn:npc.carlson",
+    "oteryn:npc.casper",
     "oteryn:npc.cassino",
     "oteryn:npc.cedrik",
     "oteryn:npc.ceiron",
@@ -495,6 +496,8 @@
     "oteryn:npc.kendra",
     "oteryn:npc.kendra_thais",
     "oteryn:npc.kepar",
+    "oteryn:npc.kesar_the_younger_day",
+    "oteryn:npc.kesar_the_younger_night",
     "oteryn:npc.kevin",
     "oteryn:npc.khanna",
     "oteryn:npc.king_tibianus",
@@ -752,6 +755,7 @@
     "oteryn:npc.skip",
     "oteryn:npc.skjaar",
     "oteryn:npc.skullfrost",
+    "oteryn:npc.smaralda",
     "oteryn:npc.smiley",
     "oteryn:npc.snake_eye",
     "oteryn:npc.sniff",
@@ -1488,6 +1492,22 @@
     }
   },
   "authored_placements": {
+    "oteryn:npc.casper": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "tools/content-schema/quest-authoring/samples/authored68/recipes.json",
+      "recipe_sha256": "7927f67d7680f6801c5cb2a9ab0fd7fee8bc1db0260d8a4aaf03f0d91f57e3fc",
+      "recipe_title": "Last Creep Standing",
+      "placements": [
+        {
+          "position": {
+            "x": 33265,
+            "y": 32365,
+            "z": 7
+          },
+          "direction": "SOUTH"
+        }
+      ]
+    },
     "oteryn:npc.arden_cole": {
       "basis": "CHOSEN_OTERYN_APPROXIMATION",
       "recipe_path": "content/quests/authored-recipes/radiant-expedition.json",
@@ -1597,6 +1617,22 @@
             "z": 5
           },
           "direction": "SOUTH"
+        }
+      ]
+    },
+    "oteryn:npc.smaralda": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "tools/content-schema/quest-authoring/samples/authored68/recipes.json",
+      "recipe_sha256": "7927f67d7680f6801c5cb2a9ab0fd7fee8bc1db0260d8a4aaf03f0d91f57e3fc",
+      "recipe_title": "A Pirate's Death to Me",
+      "placements": [
+        {
+          "position": {
+            "x": 32235,
+            "y": 32289,
+            "z": 7
+          },
+          "direction": "WEST"
         }
       ]
     }
@@ -10741,6 +10777,7 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.kesar_the_younger_night": {"x": 32368, "y": 32473, "z": 3},
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,

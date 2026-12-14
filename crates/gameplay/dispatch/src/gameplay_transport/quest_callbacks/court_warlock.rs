@@ -209,6 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     room_max: nowhere,
                     spectator_bounds: None,
                     return_after_ms: None,
+                    visit_timeout: None,
                     timing: None,
                     phase: None,
                 },

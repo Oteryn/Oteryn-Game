@@ -1,6 +1,7 @@
 //! Quest exchanges borrow the existing complete backpack MINT and custody owners.
 
 use super::*;
+mod progress_requirements;
 mod questpc7_counter_claim;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic};
 use crate::durability::account_achievement::{
@@ -427,6 +428,11 @@ pub(crate) async fn apply(
             return Ok(Err(QuestRefusal::StageMismatch));
         }
     }
+    if let Some(requirements) = &callback.progress_requirements
+        && !progress_requirements::hold(tx, fence, requirements, admission.native).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
     if !super::quest_participants::apply(
         tx,
         fence,
@@ -563,6 +569,21 @@ pub(crate) async fn apply(
         && !twenty_miles_recovery::missing(tx, fence, callback, item).await?
     {
         return Ok(Err(QuestRefusal::StageMismatch));
+    }
+    use super::super::world_event::changes::escort;
+    if matches!(callback.key.as_str(), escort::COLLAR | escort::CLAIM | escort::RETURN) {
+        let epoch = if callback.key == escort::CLAIM {
+            admission.creature_use.and_then(|proof| proof.npc_epoch())
+        } else {
+            admission.actor_conditions.and_then(|proof| {
+                proof.npc_epoch(fence, request, admission.native.source_digest(),
+                    oteryn_gameplay_world_change::escort::KING)
+            })
+        };
+        let Some(epoch) = epoch else { return Ok(Err(QuestRefusal::StageMismatch)); };
+        if !escort::apply(tx, fence, request, epoch, admission.carried_use).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     let mut grant_keys = Vec::new();
     if let Some(mount) = &callback.mount {
@@ -778,6 +799,37 @@ pub(crate) async fn give_world(
     if admission.weights.generation_digest() != admission.native.source_digest() {
         return Ok(false);
     }
+    // The quest receipt returns before this draw on replay. Only the selected
+    // item and its eligibility snapshot enter the mint receipt.
+    let mut selected = None;
+    let mut reward_draw = None;
+    if let Some(pool) = &callback.effects.mount_filtered_rewards {
+        use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, EarnedCosmetics, UnlockFact};
+        let Some(cosmetics) = admission.native.cosmetics() else {
+            return Ok(false);
+        };
+        if !cosmetics.mount_exists(&pool.mount) {
+            return Ok(false);
+        }
+        let facts = super::super::character_appearance::earned_unlocks::read(
+            tx, fence.character_id, &cosmetics.earned_grant_keys(),
+        ).await.map_err(|_| DurabilityError::InvalidStoredState)?;
+        let owns_mount = EarnedCosmetics { content: cosmetics, facts: &facts }
+            .fact_for(EarnedCosmetic::Mount(&pool.mount), None) == UnlockFact::Compatible;
+        let mut eligible = pool.eligible_items(reward, owns_mount);
+        let bound = i32::try_from(eligible.clone().count())
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let index: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+            .bind(bound).fetch_one(&mut **tx).await?;
+        let item = eligible.nth(usize::try_from(index)
+            .map_err(|_| DurabilityError::InvalidStoredState)?)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let mut bundle = reward.clone();
+        bundle.item = item.into();
+        selected = Some(bundle);
+        reward_draw = Some(serde_json::json!({"owns_mount": owns_mount, "index": index}));
+    }
+    let reward = selected.as_ref().unwrap_or(reward);
     let claim_key = if callback.has_repeating_clock()
         || callback.storage.iter().any(|storage| storage.add.is_some())
     {
@@ -824,6 +876,9 @@ pub(crate) async fn give_world(
     let mut plan = serde_json::json!({"key": callback.key, "quest": callback.quest,
         "storage": callback.storage, "take": take, "present": [], "give": reward,
         "outfit": null, "completes": callback.completes, "world_callback": callback});
+    if let Some(draw) = reward_draw {
+        plan["world_reward_draw"] = draw;
+    }
     if !callback.state_operations.is_empty() {
         plan["state_ops"] = serde_json::to_value(&callback.state_operations)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -987,7 +1042,7 @@ pub(crate) async fn mint(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mint_with_source(
+pub(in crate::durability) async fn mint_with_source(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tuple: SelectedType2Tuple,
     node: &NodeIncarnationProof,
@@ -1065,6 +1120,7 @@ async fn mint_with_source(
             .collect::<String>()
     );
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: !reward.backpack_outputs.is_empty(),
         additional_items: reward
             .additional

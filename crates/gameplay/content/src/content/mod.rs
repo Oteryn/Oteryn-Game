@@ -81,6 +81,7 @@ pub mod native_spell_appearances;
 pub mod newhaven_travel;
 pub mod newhaven_tutorial_land;
 pub mod npc_catalogue;
+pub mod prepare_death_reward;
 mod production;
 mod project;
 pub mod store_cosmetics;

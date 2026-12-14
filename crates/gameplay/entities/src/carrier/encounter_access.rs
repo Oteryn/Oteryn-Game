@@ -978,6 +978,26 @@ impl ChannelRuntimeV1 {
         linked_health: bool,
         project: impl FnOnce() -> bool,
     ) -> Result<Vec<ExactActorRef>, CarrierError> {
+        self.quest_creature_spawn(monsters, replace, linked_health, project, true)
+    }
+
+    /// Check the same native spawn admission without retaining actors.
+    pub fn preflight_quest_creature_spawn(
+        &mut self,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+    ) -> Result<(), CarrierError> {
+        self.quest_creature_spawn(monsters, None, false, || true, false)
+            .map(|_| ())
+    }
+
+    fn quest_creature_spawn(
+        &mut self,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        replace: Option<ExactActorRef>,
+        linked_health: bool,
+        project: impl FnOnce() -> bool,
+        publish: bool,
+    ) -> Result<Vec<ExactActorRef>, CarrierError> {
         if monsters.is_empty() || monsters.len() > 8 {
             return Err(CarrierError::PlanConflict);
         }
@@ -1018,7 +1038,7 @@ impl ChannelRuntimeV1 {
             }
             Ok(actors)
         })();
-        if result.is_err() {
+        if !publish || result.is_err() {
             self.carrier = before;
         }
         result
@@ -1168,6 +1188,32 @@ impl ChannelRuntimeV1 {
                 .corpse_projections
                 .iter()
                 .any(|p| p.occurrence.death_key() == Ok(key))
+    }
+
+    /// Publish an encounter's half-open vulnerability interval on an exact
+    /// actor. An empty interval shields it until the next owner update.
+    pub fn set_encounter_vulnerability(
+        &mut self,
+        actor: ExactActorRef,
+        interval: std::ops::Range<u64>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        if interval.start > interval.end {
+            return Err(CarrierError::PlanConflict);
+        }
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        self.carrier.assert_slot_spell_unreserved(index)?;
+        match &mut self.carrier.slots[index] {
+            Slot::CreatureOccupied {
+                health,
+                spell_combat,
+                ..
+            } if *health > 0 => {
+                spell_combat.encounter_vulnerability_ms = Some(interval);
+                Ok(())
+            }
+            _ => Err(CarrierError::CreatureTargetMismatch),
+        }
     }
 
     pub fn remove_encounter_actor(&mut self, actor: ExactActorRef) -> Result<(), CarrierError> {
