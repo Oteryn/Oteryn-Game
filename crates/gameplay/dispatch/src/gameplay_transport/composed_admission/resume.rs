@@ -237,7 +237,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .filter(|receipt| receipt.ack.session == *attempt.game_session_id.as_bytes())
             .map(|receipt| !receipt.started);
-        let no_house_transfer = candidate.is_none();
+        // Only a recovery read that ran and found no receipt proves absence; a fast proof skips it.
+        let no_house_transfer = fast_proof.is_none() && candidate.is_none();
         let transferred = match candidate {
             Some(candidate) => self.recover_transferred_house(candidate, &attempt).await?,
             None => None,
