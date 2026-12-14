@@ -1344,7 +1344,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
             assert_eq!(
                 state.cooldowns.spells.get(*key).map(|ready| ready.get() - cast_at),
-                Some(14_000_000),
+                Some(16_000_000),
                 "paid grade-three cooldown"
             );
             // Make the live range clearly distinguishable from the planted range,

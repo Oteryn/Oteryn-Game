@@ -112,14 +112,13 @@ def _crystal_damage_bounds(slug):
 
 def apply_crystal_grenade_parameters(parameters):
     # Crystal 201189f8: divine_grenade.lua:6-24,26-42,110 and
-    # player_wheel.cpp:1408-1411,2315-2323 supplies the damage policy.
+    # player_wheel.cpp:1408-1411,2315-2323.
     if parameters["value_timing"] != "at_expiry":
         parameters["expiry_inputs"][:0] = ["level", "magic_level", "wheel_stage"]
     parameters.pop("snapshot_inputs", None)
     parameters.update(
         value_timing="at_expiry",
-        # TibiaWiki BR, Divine Grenade rev. 436982, Cooldown by stage.
-        cooldown_ms_by_stage=[26000, 20000, 14000],
+        cooldown_ms_by_stage=[26000, 20000, 16000],
         base_damage_bonus_percent_by_stage=[30, 60, 100],
     )
 
