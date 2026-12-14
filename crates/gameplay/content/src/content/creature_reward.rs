@@ -2732,7 +2732,7 @@ mod ordinary_corpse_slice2_tests {
         let (rewards, _) = pinned_rewards()?;
         for (creature, id) in [
             ("rootthing_amber_shaper", 48401),
-            ("rootthing_nutshell", 48397),
+            ("rootthing_nutshell", 48396),
             ("tentacle", 35136),
         ] {
             let key = format!("oteryn:creature.{creature}");

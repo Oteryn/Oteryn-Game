@@ -2202,7 +2202,6 @@ def _outputs(
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
-    w4_content.admit_rootthings(root, items, provider_order)
     import forge_item_profiles
 
     # Preserve Forge eligibility from the independently admitted loot cohort.

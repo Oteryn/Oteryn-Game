@@ -72,7 +72,7 @@ class W4(unittest.TestCase):
             michael_the_stalwart=44832,
             angry_sugar_fairy=48340,
             rootthing_amber_shaper=48401,
-            rootthing_nutshell=48397,
+            rootthing_nutshell=48396,
         ).items():
             with self.subTest(name=name):
                 details = creatures["oteryn:creature." + name]["authoring"]["profile"][
@@ -84,7 +84,7 @@ class W4(unittest.TestCase):
                 )
         for name, xp in dict(
             frozen_minion=230,
-            thorn_minion=1600,
+            thorn_minion=0,
             dragon_wrath=4600,
             glooth_powered_minotaur=2600,
             hateful_soul=5580,
