@@ -15,8 +15,11 @@ owners. No parallel Forge wallet is gameplay truth.
 Eligible inputs are recursively carried, unequipped native items without imbuements.
 Materials can be consumed from carried inventory and the existing native stash under
 their current custody proofs. A successful fusion or transfer preserves the retained
-ItemInstance; consumption burns the source through the native item lifecycle. No
-Exaltation Chest is created, so these operations do not require a spare backpack slot.
+ItemInstance; consumption burns the source through the native item lifecycle. A
+successful fusion or transfer delivers its surviving ItemInstances inside one freshly
+minted Exaltation Chest, placed in a free carried slot, so these operations require that
+slot and the carried capacity for the chest; without it they are refused before any
+spending ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). A failed fusion creates no chest.
 Conversions check room before spending because they create a physical output item.
 
 ## Request
