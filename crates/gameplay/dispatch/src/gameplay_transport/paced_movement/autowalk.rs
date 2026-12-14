@@ -98,7 +98,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let other = census
                     .players
                     .iter()
-                    .find(|p| named(p.actor, p.generation))
+                    .find(|p| {
+                        named(p.actor, p.generation)
+                            && !states.player_hidden_from(
+                                &runtime,
+                                actor,
+                                p.actor,
+                                self.owner_now(),
+                            )
+                    })
                     .map(|p| p.actor)
                     .or_else(|| {
                         census
@@ -371,7 +379,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<MovementPositionSnapshot>,
     ) {
         let (outcome, duration) = self
-            .tutorial_paced_step_from(actor, session, direction, Some(expected), follow)
+            .tutorial_paced_step_from(
+                actor,
+                session,
+                direction,
+                Some(expected),
+                follow.map(|(target, at)| MovementWitness::Follow(target, at)),
+            )
             .await;
         let mut runtime = self.runtime.lock().await;
         let current = runtime

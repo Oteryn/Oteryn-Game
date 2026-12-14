@@ -86,6 +86,7 @@ fn grizzly_join_is_explicit_and_initial_source_storage_is_minus_one() -> Result<
 fn grizzly_task_eligibility_rejects_level_premium_rank_and_invalid_ids()
 -> Result<(), GrizzlyRefusal> {
     let mut state = member()?;
+    state.insert(campaign::PHASE.into(), 2); // Exercise ordinary offers outside the hunt stage.
     for id in [0, 43, u8::MAX] {
         assert_eq!(
             can_start_task(&state, actor(6), id),
@@ -297,6 +298,7 @@ fn grizzly_completion_uses_post_xp_level_and_refuses_absent_projection()
 fn grizzly_three_completions_lock_low_task_and_existing_boss_becomes_a_boss_point()
 -> Result<(), GrizzlyRefusal> {
     let mut state = member()?;
+    state.insert(campaign::PHASE.into(), 2); // Exercise ordinary offers outside the hunt stage.
     for repetition in 1..=3 {
         apply(&mut state, 6, GrizzlyAction::StartTask(1))?;
         assert_eq!(storage_value(&state, KILL_COUNTER_BASE + 1), 0);
@@ -2046,6 +2048,66 @@ fn review_batch_regional_hunts_follow_crystal_branch_order() -> Result<(), Strin
     assert!(
         failures.is_empty(),
         "Crystal branch mismatches: {failures:#?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn grizzly_campaign_crocodiles_can_start_after_outgrowing_the_bracket() -> Result<(), String> {
+    run_campaign_hunt(1, 1, 50, 0)
+}
+
+#[test]
+fn grizzly_campaign_carniphilas_can_start_after_exhausting_repeats() -> Result<(), String> {
+    run_campaign_hunt(4, 4, 49, 3)
+}
+
+fn run_campaign_hunt(phase: i64, id: u8, level: u32, repeats: i64) -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            campaign_hunt(phase, id, level, repeats).map_err(|error| format!("{error:?}"))
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "Grizzly campaign scenario panicked".to_owned())?
+}
+
+fn campaign_hunt(phase: i64, id: u8, level: u32, repeats: i64) -> Result<(), GrizzlyRefusal> {
+    let mut state = member()?;
+    let hunt = task(id).ok_or(GrizzlyRefusal::InvalidTask)?;
+    let creature = hunt
+        .creatures
+        .first()
+        .ok_or(GrizzlyRefusal::CreatureMismatch)?;
+    state.insert(campaign::PHASE.into(), phase);
+    set(&mut state, REPEAT_STORAGE_BASE + u32::from(id), repeats);
+
+    assert_eq!(can_start_task(&state, actor(level), id), Ok(()));
+    apply(&mut state, level, GrizzlyAction::StartTask(id))?;
+    for _ in 0..hunt.required {
+        apply(
+            &mut state,
+            level,
+            GrizzlyAction::KillCreature {
+                task_id: id,
+                creature: creature.key.clone(),
+                observed_revision: 1,
+            },
+        )?;
+    }
+    assert_eq!(state.get(campaign::PHASE), Some(&(phase + 1)));
+    assert_eq!(state.get(campaign::COUNT), Some(&0));
+    let completed = apply(&mut state, level, GrizzlyAction::CompleteTask(id))?;
+    assert_eq!(completed.experience, hunt.experience);
+    assert_eq!(
+        can_start_task(&state, actor(level), id),
+        Err(if level > hunt.maximum_level {
+            GrizzlyRefusal::Level
+        } else {
+            GrizzlyRefusal::RepeatLimit
+        }),
+        "the ordinary gate applies again after the campaign advances",
     );
     Ok(())
 }

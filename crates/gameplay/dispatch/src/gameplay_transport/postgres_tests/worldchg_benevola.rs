@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::durability::world_event::changes::counters::{
-    CounterKind, CounterState,
+    CounterKind, CounterState, Credit, CreditEvent, CreditOutcome,
     benevola::{BenevolaHandover, BenevolaSource, NPC, WOLF},
 };
 use crate::foundation::{
@@ -21,8 +21,26 @@ fn worldchg_benevola_native_yes_debits_one_and_credits_ten_atomically() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", || scenario(2, false))
 }
+#[test]
+fn worldchg_benevola_keeps_wolf_when_recovery_is_inactive() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("benevola-inactive-recovery", || scenario(1, false))
+}
+
+#[test]
+fn benevola_rejected_confirmation_cannot_commit_on_no() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("benevola-rejected-confirmation", || {
+        scenario(2, true)
+    })
+}
+
 async fn snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     let wolves: i64 = sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
         .bind(WOLF).fetch_one(&h.pool).await?;
@@ -48,7 +66,7 @@ fn handover_for(
         source: serde_json::from_value(proof["native_npc"]["source"].clone())?,
     })
 }
-fn scenario() -> TestResult {
+fn scenario(stage: u8, reject_confirmation: bool) -> TestResult {
     run(async |admin| {
         let start = std::time::Instant::now();
         reset();
@@ -63,7 +81,10 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
         let active = controller.active().ok_or("native generation")?;
         let channel_pin = ChannelContentPin::from_activation(
             world,
@@ -167,9 +188,9 @@ fn scenario() -> TestResult {
             .bind(world.as_bytes().as_slice())
             .execute(&h.pool)
             .await?;
-        h.root.world_changes(world, 1).await?.ok_or("shared day")?;
+        let day = h.root.world_changes(world, 1).await?.ok_or("shared day")?;
         let mut state = CounterState::new(CounterKind::Overhunting, 1, false);
-        state.stage = 2;
+        state.stage = stage;
         sqlx::query("UPDATE game_world_change_counters SET state=$2 WHERE world_id=encode($1,'hex')::uuid AND change_key='overhunting'")
             .bind(world.as_bytes().as_slice()).bind(serde_json::to_value(state)?).execute(&h.pool).await?;
         // Migration-owned fixture input only. Observation/debit uses real carried custody.
@@ -194,6 +215,81 @@ fn scenario() -> TestResult {
         }
         let before = snapshot(&h).await?;
         assert_eq!(before, (2, 0, 0, 0));
+        if stage == 2 {
+            let at: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            let event = CreditEvent {
+                source_kind: 3,
+                occurrence: id(100).to_vec(),
+                credits: vec![(CounterKind::Overhunting, Credit::TrappedWolves(1))],
+                counter_generations: day.counter_generations,
+                occurred_at_ms: u64::try_from(at)?,
+                character: None,
+            };
+            assert_eq!(
+                h.root.credit_world_change_event(
+                    &authority, &h.node, fence.runtime_scope,
+                    fence.scope_ownership_generation, 1, event,
+                ).await?,
+                CreditOutcome::Refused,
+            );
+            assert_eq!(snapshot(&h).await?, before, "absent credit principal");
+        }
+        if reject_confirmation {
+            let pending = (deps.actor, session);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .push(pending);
+            let yes = owner
+                .npc_talk(
+                    deps.actor,
+                    command(3),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "yes".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                (yes.disposition, yes.unknown, yes.inventory_changed),
+                (NpcIntentDisposition::Rejected, false, false)
+            );
+            assert_eq!(snapshot(&h).await?, before);
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .enchanting_pending
+                .retain(|key| *key != pending);
+            let no = owner
+                .npc_talk(
+                    deps.actor,
+                    command(4),
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "no".into(),
+                    },
+                )
+                .await;
+            assert_eq!(
+                snapshot(&h).await?,
+                before,
+                "no cannot commit the earlier refused handover"
+            );
+            assert_eq!((no.unknown, no.inventory_changed), (false, false));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let reply = owner
             .npc_talk(
                 deps.actor,
@@ -204,6 +300,20 @@ fn scenario() -> TestResult {
                 },
             )
             .await;
+        if stage == 1 {
+            assert_eq!(snapshot(&h).await?, before, "inactive recovery must preserve custody and receipts");
+            assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+            assert!(!reply.unknown);
+            assert_eq!(
+                reply.conversation.ok_or("Benevola refusal line")?.lines,
+                ["You do not have any captured wolves with you."]
+            );
+            assert!(!reply.inventory_changed);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
         assert!(reply.inventory_changed);
         assert_eq!(snapshot(&h).await?, (1, 10, 1, 1));
