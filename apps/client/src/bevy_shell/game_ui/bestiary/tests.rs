@@ -1,4 +1,6 @@
 use super::*;
+#[path = "tracker_snapshot.rs"]
+mod tracker_snapshot;
 use crate::{
     combat_input::PlayCommand,
     play::{PlayView, play_channel},
@@ -83,21 +85,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     let (link, mut receiver, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_bestiary_initialize();
-    outbox.bevy_cyclopedia_tracker_initialize();
-    use oteryn_client_runtime::cyclopedia_tracker as tracker;
-    outbox.bevy_cyclopedia_tracker_push(
-        tracker::encode_domain_snapshot(
-            &tracker::TrackerSnapshot {
-                boss: false,
-                entries: vec![],
-            },
-            &tracker::TrackerSnapshot {
-                boss: true,
-                entries: vec![],
-            },
-        )
-        .ok_or("empty tracker snapshot")?,
-    );
+    tracker_snapshot::initialize_empty(&outbox)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
@@ -294,11 +282,13 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     let track = command(&mut receiver)?;
     assert_eq!((track.capability, track.kind), (197, 383));
     assert_eq!(
-        tracker::decode_request(&track.payload),
-        Some(tracker::TrackerRequest::Change {
-            action: tracker::TrackerAction::Add,
-            creature_key: "oteryn:creature.frog".into(),
-        })
+        oteryn_client_runtime::cyclopedia_tracker::decode_request(&track.payload),
+        Some(
+            oteryn_client_runtime::cyclopedia_tracker::TrackerRequest::Change {
+                action: oteryn_client_runtime::cyclopedia_tracker::TrackerAction::Add,
+                creature_key: "oteryn:creature.frog".into(),
+            }
+        )
     );
     assert!(!labels(&mut app).contains("Gold coin"));
     assert!(
