@@ -10,6 +10,7 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, EncounterSpawnReservation, ReservedQuestEncounter,
 };
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
+use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 use std::sync::Arc;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
@@ -294,6 +295,57 @@ impl PendingCallbacks {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn spawn_relative_quest_creature(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        actor: ExactActorRef,
+        spawn: &ActorRelativeSpawn,
+    ) {
+        let Some(at) = runtime
+            .read_actor_position(actor)
+            .ok()
+            .and_then(|p| native(p.position()))
+        else {
+            return;
+        };
+        let Some(position) = spawn.resolve(Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        }) else {
+            return;
+        };
+        let at = local(position);
+        if self.movement_cells.index().lookup(
+            self.movement_cells.scope(),
+            LogicalCell {
+                x: at.x,
+                y: at.y,
+                z: i32::from(at.floor),
+            },
+        ) != Ok(CollisionClass::Walkable)
+            || map
+                .facts
+                .quest_callback_blocked(map.overlay.base(), tile(position), false)
+            || runtime.positioned_melee_census().map_or(true, |census| {
+                census
+                    .iter()
+                    .any(|(_, position, _)| position.position() == at)
+            })
+        {
+            return;
+        }
+        if let Ok(policy) = runtime.companion_policy(&spawn.creature) {
+            // An occupied or unavailable destination consumes the single attempt.
+            let _ = runtime.commit_quest_creature_spawn(&[(
+                &spawn.creature,
+                policy.maximum_health,
+                at,
+            )]);
+        }
+    }
+
     pub(in crate::gameplay_transport) fn encounter_blocks_channel_switch(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -831,6 +883,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     )
                                 })
                             })))
+            {
+                return UseDisposition::Rejected;
+            }
+            if let Some((stage, _)) = encounter
+                .phase
+                .and_then(oteryn_gameplay_quests::quest::podzilla::room)
+                && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                    sessions
+                        .get(&member_session)
+                        .and_then(|session| session.copy.as_ref())
+                        .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
+                        .is_some_and(|tracks| {
+                            tracks.get(oteryn_gameplay_quests::quest::podzilla::TRACK)
+                                == Some(&stage)
+                        })
+                })
             {
                 return UseDisposition::Rejected;
             }

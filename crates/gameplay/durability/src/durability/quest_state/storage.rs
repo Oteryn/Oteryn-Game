@@ -123,7 +123,7 @@ impl DurabilityRoot {
             if let Some(request) = &request {
                 lock_receipt_key(&mut tx, character, request).await?;
             }
-            let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2")
+            let rows=sqlx::query("SELECT proof,item_instance_id,ingress FROM (SELECT c.proof,c.item_instance_id,NULL::bytea AS ingress FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric UNION ALL SELECT NULL::bytea,c.source_item,c.ingress FROM game_quest_corpse_samples c JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND s.plan #>> '{corpse_target,advance_decay}'='true') bound_tool_proofs LIMIT 2")
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
                 [] => sqlx::query_scalar(
@@ -138,17 +138,21 @@ impl DurabilityRoot {
                 .fetch_optional(&mut *tx)
                 .await?,
                 [row]=>{
-                    let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                    let selected=proof.get("carried_use").or_else(||proof.get("context").and_then(|context|context.get("selected_tool"))).ok_or(DurabilityError::InvalidStoredState)?;
-                    let use_:super::super::reward_claim_mint::QuestCarriedUse=if proof.get("carried_use").is_some() {
-                        serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?
+                    if let Some(stored) = row.try_get::<Option<Vec<u8>>, _>("ingress")? {
+                        Some(stored == intent)
                     } else {
-                        let tool:super::super::quest_world_callback::SelectedQuestTool=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
-                        super::super::reward_claim_mint::QuestCarriedUse { source:tool.source,intent:tool.intent,recipe_target:None }
-                    };
-                    let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
-                    if use_.source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
-                    Some(use_.intent==intent)
+                        let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
+                        let selected=proof.get("carried_use").or_else(||proof.get("context").and_then(|context|context.get("selected_tool"))).ok_or(DurabilityError::InvalidStoredState)?;
+                        let use_:super::super::reward_claim_mint::QuestCarriedUse=if proof.get("carried_use").is_some() {
+                            serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?
+                        } else {
+                            let tool:super::super::quest_world_callback::SelectedQuestTool=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
+                            super::super::reward_claim_mint::QuestCarriedUse { source:tool.source,intent:tool.intent,recipe_target:None }
+                        };
+                        let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
+                        if use_.source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
+                        Some(use_.intent==intent)
+                    }
                 },
                 _=>return Err(DurabilityError::InvalidStoredState),
             };

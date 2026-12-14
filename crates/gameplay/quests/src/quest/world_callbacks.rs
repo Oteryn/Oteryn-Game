@@ -24,7 +24,8 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1792;
+// Four 512-callback documents: the q115 quest cars outgrew the three-document bound.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2048;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -105,10 +106,10 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StepInTransition, TargetTransform,
+    ActorRelativeSpawn, CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster,
+    EncounterPhase, EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement,
+    ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair,
+    QuestCompletion, RewardDoor, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -473,6 +474,16 @@ pub struct Admission {
     pub promotion: bool,
     #[serde(default)]
     pub premium: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_equipment: Option<HeadEquipment>,
+}
+
+/// Exact item identities accepted in the head slot for a fenced passage.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeadEquipment {
+    pub items: Vec<String>,
+    pub failure_message: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -644,6 +655,10 @@ impl Callback {
             && self.lever.is_some()
             && self.effects.reset_after_ms.is_some()
             && self.effects.passages_reset_after_ms.is_some()
+    }
+
+    pub fn head_equipment(&self) -> Option<&HeadEquipment> {
+        self.admission.as_ref()?.head_equipment.as_ref()
     }
 
     pub fn operations(&self) -> impl Iterator<Item = &super::reward_callbacks::StateOperation> {
@@ -923,6 +938,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/cursed-crystal.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/postman.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1040,6 +1058,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/spirithunters.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/step-in-transitions.json"
     ))?);
     callbacks.extend(parse_with_provenance(
@@ -1063,6 +1084,9 @@ fn load_callback_documents(
     )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/hunting-tasks.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/sea-serpent.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
@@ -1638,6 +1662,21 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .disguise
                 .as_ref()
                 .is_some_and(|rule| !rule.valid_for(callback))
+            || callback.head_equipment().is_some_and(|head| {
+                !callback.is_read_only()
+                    || callback.admission.as_ref().is_some_and(|a| a.regular_blessings || a.promotion || a.premium)
+                    || callback.trigger != Trigger::StepIn
+                    || callback.actor_kind != ActorKind::Player
+                    || head.items.is_empty()
+                    || head.items.len() > 8
+                    || head.items.iter().collect::<std::collections::BTreeSet<_>>().len() != head.items.len()
+                    || head.items.iter().any(|item| {
+                        !item.starts_with("oteryn:item.") || !super::valid_quest_key(item)
+                    })
+                    || head.failure_message.is_empty()
+                    || head.failure_message.len() > 256
+                    || head.failure_message.contains(['\n', '\r', '\0'])
+            })
             || callback.remote_teleport.as_ref().is_some_and(|remote| {
                 !callback.is_read_only()
                     || callback.trigger != Trigger::StepIn
@@ -1779,7 +1818,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     && !(matches!(callback.key.as_str(), "oteryn:quest-callback/galthen-forest-entry" | "oteryn:quest-callback/galthen-forest-return")
                         && callback.trigger == Trigger::StepIn && callback.teleport.is_some() && callback.return_on_failure)))
             || callback.admission.as_ref().is_some_and(|a| {
-                (!a.regular_blessings && !a.promotion && !a.premium)
+                (!a.regular_blessings && !a.promotion && !a.premium && a.head_equipment.is_none())
                     || callback.actor_kind != ActorKind::Player
                     || !callback.has_personal_state()
                     || (callback.reversible && !callback.chayenne_timed_lever())
@@ -2017,6 +2056,25 @@ fn extend_callbacks(
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
     let published = published_markers::keys()?;
     super::ice_islands_seals::catalogue::declare(&mut tracks, callbacks)?;
+    if callbacks
+        .iter()
+        .any(|callback| callback.native_rule == Some(NativeRule::SeaSerpentTelescope))
+    {
+        for (index, (key, (_, max))) in super::sea_serpent::TRACKS
+            .into_iter()
+            .zip(super::sea_serpent::RANGES)
+            .enumerate()
+        {
+            let initial = if index == 0 { -1 } else { 0 };
+            tracks.push(QuestTrack {
+                key: key.into(),
+                quest: super::sea_serpent::QUEST.into(),
+                initial,
+                min: initial,
+                max: if index == 0 { 2 } else { max },
+            });
+        }
+    }
     for callback in callbacks.iter().filter(|c| c.requires_durable_commit()) {
         for storage in &callback.storage {
             let maximum = if super::spike_visits::is_visit(&storage.track) {

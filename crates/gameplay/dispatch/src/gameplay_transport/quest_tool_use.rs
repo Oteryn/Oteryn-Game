@@ -381,6 +381,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             };
         }
+        let target_appearance = if let Some(corpse) = corpse
+            && bound.iter().any(|callback| {
+                callback
+                    .corpse_target
+                    .as_ref()
+                    .is_some_and(|target| target.advance_decay)
+            }) {
+            let map = self.bundle_map().ok_or(())?;
+            let index = {
+                let runtime = self.runtime.lock().await;
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .ok_or(())?
+            };
+            super::loop_move::loop_ground(self, map.overlay.base(), Some(index))
+                .await
+                .and_then(|ground| ground.appearance(corpse))
+        } else {
+            None
+        };
         if (corpse.is_none() && intent.use_with_map_item.is_some())
             || (corpse.is_some()
                 && (!matches!(
@@ -425,8 +444,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 };
             let mut selected = bound.into_iter().filter(|c| {
-                (if c.corpse_target.is_some() {
+                (if let Some(target) = &c.corpse_target {
                     corpse.is_some()
+                        && (!target.advance_decay || target_appearance == Some(target.appearance))
                 } else {
                     (c.peer_requires.is_some()
                         || c.creature_target.is_some()

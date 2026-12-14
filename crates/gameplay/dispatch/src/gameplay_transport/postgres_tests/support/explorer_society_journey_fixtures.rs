@@ -109,7 +109,7 @@ fn placements(content: &Path) -> TestResult<NpcPlacementTable> {
     Ok(NpcPlacementTable { npcs })
 }
 
-async fn relocate(
+pub(super) async fn relocate(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: &AdmittedSession,
     at: Position,
@@ -137,7 +137,7 @@ async fn relocate(
     Ok(())
 }
 
-async fn npc(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<EntityRef> {
+pub(super) async fn npc(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<EntityRef> {
     let runtime = owner.runtime.lock().await;
     let npc = runtime
         .visible_entities()
@@ -159,7 +159,7 @@ fn talk_payload(npc_actor: EntityRef, text: &str) -> TestResult<Vec<u8>> {
     .map_err(debug)
 }
 
-fn allow_next_action(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+pub(super) fn allow_next_action(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -176,7 +176,7 @@ async fn talk(
     conversation(owner, session, npc, &["hi", words]).await
 }
 
-async fn conversation(
+pub(super) async fn conversation(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
     npc: EntityRef,

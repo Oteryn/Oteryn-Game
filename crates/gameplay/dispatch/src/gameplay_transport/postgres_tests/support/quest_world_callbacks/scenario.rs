@@ -75,6 +75,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let spirithunters = name == super::super::spirithunters_fixtures::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
@@ -148,6 +149,7 @@ fn scenario_case(
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
+    let sea_serpent_telescope = name == "sea-serpent-telescope";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
     let m44_lions = name.starts_with("m44-lions-strength/");
@@ -247,6 +249,7 @@ fn scenario_case(
         || classic_native.is_some()
         || hot_cuisine_books
         || pinned_qc_world
+        || sea_serpent_telescope
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -254,6 +257,7 @@ fn scenario_case(
         || cursed_crystal_stairs
         || tibia_tales_hallowed
         || explorer
+        || spirithunters
         || koshei
         || frontier
         || city_story
@@ -455,7 +459,7 @@ fn scenario_case(
         Position { x, y, floor }
     } else if m49 {
         super::super::m49_elemental_arrival_fixtures::start(name)?
-    } else if qm03 || qm47 || m44_children {
+    } else if qm03 || qm47 || m44_children || sea_serpent_telescope {
         Position {
             x: trigger.x + 1,
             ..trigger
@@ -1455,6 +1459,11 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("Koshei native content")?,
             )?
+        } else if spirithunters {
+            super::super::spirithunters_fixtures::world(
+                generation.native_gameplay().ok_or("Spirithunters native policies")?,
+                &callback,
+            )?
         } else if explorer {
             super::super::explorer_society_journey_fixtures::world(
                 generation
@@ -1573,6 +1582,13 @@ fn scenario_case(
             super::super::qm03_world_admission_fixtures::world(
                 name,
                 generation.native_gameplay().ok_or("M03 native policies")?,
+            )?
+        } else if sea_serpent_telescope {
+            use crate::map::overlay::TilePos;
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            let lookout = TilePos { x: start.x, y: start.y, floor: start.floor };
+            super::super::source_world_crop::world(
+                source, lookout, lookout, generation.native_gameplay().ok_or("telescope policies")?,
             )?
         } else if qm47 {
             super::super::qm47_mead_dispatch_fixtures::world(
@@ -2140,7 +2156,9 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer {
+            if spirithunters {
+                16
+            } else if explorer {
                 8 // Player, society contacts, captain and butterfly.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -2643,6 +2661,14 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if spirithunters {
+            pin_scenario_future!(super::super::spirithunters_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            ))
+            .await?;
         } else if explorer {
             pin_scenario_future!(super::super::explorer_society_journey_fixtures::exercise(
                 &mut owner,
@@ -2772,6 +2798,8 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if matches!(name, "sea-serpent-dive-north" | "sea-serpent-telescope") {
+            Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
             pin_scenario_future!(super::super::qm47_mead_dispatch_fixtures::exercise(
                 &mut owner,

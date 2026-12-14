@@ -261,6 +261,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        let room_action = super::super::encounter_phases::room_action(&callback.key);
+        let action_time = self.owner_now().get();
+        if let Some(action) = room_action
+            && !states.encounter_phases.interact(
+                runtime,
+                (actor, session),
+                action,
+                action_time,
+                false,
+            )
+        {
+            return UseDisposition::Rejected;
+        }
         if callback.effects.party_transfer.is_some()
             && self
                 .states
@@ -1644,6 +1657,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !callback.is_read_only()
             && !(close && callback.opening_only);
         let mut fresh_effects = !durable;
+        let mut committed_effect = None;
         let mut success_message = if !durable {
             callback.success_message.clone()
         } else {
@@ -2208,6 +2222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) => {
                     fresh_effects = fresh || resuming_publication;
                     if fresh_effects {
+                        committed_effect = callback.committed_effect(&committed.changes);
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
                             .or_else(|| callback.committed_message(&committed.changes).map(str::to_owned));
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
@@ -2227,6 +2242,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
                         && let QuestCause::Use(command) = cause {
                         mead_blackout = Some((command, committed.changes.clone()));
+                    }
+                    if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
+                        self.spawn_relative_quest_creature(runtime, map, actor, spawn);
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
@@ -2706,6 +2724,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
         }
+        if let Some(action) = room_action
+            && !states.encounter_phases.interact(
+                runtime,
+                (actor, session),
+                action,
+                action_time,
+                true,
+            )
+        {
+            return UseDisposition::Rejected;
+        }
         if fresh_effects && publish_owner_effects {
             if let Some(condition) = &condition {
                 // Source condition admission can decline without rolling back the quest.
@@ -2763,7 +2792,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for position in restored_trees {
             map.facts.emit_movement_effect(position, 13);
         }
-        for effect in &callback.effects {
+        for effect in (&callback.effects)
+            .into_iter()
+            .chain(committed_effect.as_ref())
+        {
             // Presentation uses the existing bounded movement occurrence stream;
             // it cannot turn a committed movement into a failed command.
             map.facts

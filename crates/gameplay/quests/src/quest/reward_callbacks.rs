@@ -609,6 +609,14 @@ impl RewardCallback {
                     && self.creature_target.is_none()
             }
             (None, Some(_)) => false,
+            (Some(_), None)
+                if self
+                    .corpse_target
+                    .as_ref()
+                    .is_some_and(|target| target.advance_decay) =>
+            {
+                true
+            }
             (Some(source), None) if self.retains_carried_source() => {
                 self.give.is_none()
                     && self.present.len() == 1
@@ -836,6 +844,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/native-reward-callbacks/nrwicked.json"),
     // Append Explorer Society so its corpse targets follow the retained live creature callbacks.
     include_str!("../../../../../content/quests/npc-callbacks/explorer-society.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/spirithunters.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),

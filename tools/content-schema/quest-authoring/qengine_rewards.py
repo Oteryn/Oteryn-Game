@@ -27,6 +27,7 @@ import qmech_m39
 import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
+import sea_serpent
 import shaman_outfits
 import taming_cosmetics
 import token_exchanges
@@ -4902,6 +4903,7 @@ def build():
             ],
         }
     )
+    quest_shops.append(sea_serpent.shop())
     quest_shops.sort(key=lambda shop: shop["npc"])
     if len({shop["npc"] for shop in quest_shops}) != len(quest_shops):
         raise ValueError("DUPLICATE_NPC_QUEST_SHOP")

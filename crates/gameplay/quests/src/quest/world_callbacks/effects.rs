@@ -175,6 +175,33 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    /// Independent creature spawn at an offset from the player who committed the Use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_relative_spawn: Option<ActorRelativeSpawn>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ActorRelativeSpawn {
+    pub creature: String,
+    pub dx: i8,
+    pub dy: i8,
+}
+
+impl ActorRelativeSpawn {
+    pub fn resolve(&self, actor: super::Position) -> Option<super::Position> {
+        if !(-8..=8).contains(&self.dx)
+            || !(-8..=8).contains(&self.dy)
+            || (self.dx, self.dy) == (0, 0)
+        {
+            return None;
+        }
+        Some(super::Position {
+            x: actor.x.checked_add_signed(i16::from(self.dx))?,
+            y: actor.y.checked_add_signed(i16::from(self.dy))?,
+            floor: actor.floor,
+        })
+    }
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -402,6 +429,12 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "podzilla_coin_toss")]
+    PodzillaCoinToss,
+    #[serde(rename = "podzilla_rootkraken")]
+    PodzillaRootkraken,
+    #[serde(rename = "podzilla_roots")]
+    PodzillaRoots,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -499,6 +532,16 @@ impl Callback {
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
     let exact_arbaziloth = super::arbaziloth::exact(callback);
+    let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
+        encounter.phase.is_some_and(|phase| {
+            super::super::podzilla::room(phase).is_some()
+                && callback.key == super::super::podzilla::entry(phase)
+                && callback.quest == super::super::podzilla::QUEST
+                && callback.trigger == Trigger::Use
+                && !callback.has_personal_state()
+                && encounter.players.len() == 1
+        })
+    });
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;
     }
@@ -1114,6 +1157,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && (!lever
                     || (effects.scene.is_none()
@@ -1165,6 +1209,30 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if let Some(spawn) = &effects.actor_relative_spawn
+        && (callback.trigger != Trigger::Use
+            || callback.actor_kind != super::ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_personal_state()
+            || !callback.has_state_writes()
+            || callback.opening_only
+            || callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| !tool.selected_instance)
+            || effects.encounter.is_some()
+            || !super::super::valid_quest_key(&spawn.creature)
+            || !spawn.creature.starts_with("oteryn:creature.")
+            || spawn
+                .resolve(Position {
+                    x: 8,
+                    y: 8,
+                    floor: 0,
+                })
+                .is_none())
+    {
+        return false;
+    }
     if let Some(encounter) = &effects.encounter {
         let in_room = |p: Position| {
             p.floor == encounter.room_min.floor
@@ -1177,11 +1245,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        if encounter.return_after_ms.is_some_and(|delay| {
-            !(1..=3_600_000).contains(&delay)
-                || source_party
-                || callback.personal_room_entry().is_none()
-        }) || (delayed && !super::court_warlock::exact(callback))
+        let foreign_podzilla = !podzilla_room
+            && encounter
+                .phase
+                .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
+        if foreign_podzilla
+            || encounter.return_after_ms.is_some_and(|delay| {
+                !(1..=3_600_000).contains(&delay)
+                    || source_party
+                    || callback.personal_room_entry().is_none()
+            })
+            || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
