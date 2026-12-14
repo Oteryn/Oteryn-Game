@@ -418,7 +418,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..fence
             })
             .unwrap_or(fence);
-        match self
+        // The claim may complete a quest step and advance the root revision.
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let claimed = self
             .root
             .commit_daily_reward_claim(
                 self.character,
@@ -428,8 +430,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 plan,
                 &super::spell_premium_coordinator::DailyRewardPremium(self.premium_coordinator),
             )
-            .await
-        {
+            .await;
+        slot.observe_committed_action();
+        drop(slot);
+        match claimed {
             Ok(DailyRewardClaimOutcome::Committed(receipt)) => {
                 drop(permit);
                 Box::pin(self.refresh_quest_session(command.game_session_id, false)).await;

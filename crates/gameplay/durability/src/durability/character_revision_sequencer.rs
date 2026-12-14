@@ -186,6 +186,12 @@ impl RevisionSlot {
         *self.cursor = None;
     }
 
+    /// A durable action that runs `committed_actions::advance` may persist quest
+    /// transitions and advance the root. Reload after any outcome.
+    pub fn observe_committed_action(&mut self) {
+        *self.cursor = None;
+    }
+
     /// A citizenship choice may advance the root. Reload after success or an unknown outcome.
     pub fn observe_home_town(&mut self) {
         *self.cursor = None;

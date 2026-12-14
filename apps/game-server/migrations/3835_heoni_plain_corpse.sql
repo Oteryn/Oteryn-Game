@@ -21,7 +21,7 @@ BEGIN
         ' WHEN p_key=''oteryn:item.tibia.i11590'' THEN ARRAY[500000]::BIGINT[]');
 
     body := pg_get_functiondef('game_item_plain_corpse_source(uuid)'::regprocedure);
-    anchor := 'IN (''oteryn:item.tibia.i11589'',';
+    anchor := '''oteryn:item.tibia.i11589'',';
     IF (length(body)-length(replace(body,anchor,'')))/length(anchor) <> 1 THEN
         RAISE EXCEPTION 'Heoni plain corpse provenance layout changed';
     END IF;

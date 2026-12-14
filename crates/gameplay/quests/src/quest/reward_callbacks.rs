@@ -5052,13 +5052,13 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        // Q03 adds the Swamp Fever medicine donation.
-        assert_eq!(legacy.len(), 218);
+        // Q03's Swamp Fever medicine donation is held back until its quest ships.
+        assert_eq!(legacy.len(), 217);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 186);
+        assert_eq!(original.len(), 185);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;

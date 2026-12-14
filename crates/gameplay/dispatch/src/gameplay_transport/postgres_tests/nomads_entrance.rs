@@ -313,6 +313,20 @@ fn scenario(drop_scimitar: bool) -> TestResult {
                     vec![]
                 }
             );
+            if drop_scimitar {
+                // The quest pour answers its command with its own quest receipt; the
+                // generic consumable receipt reader must not call that command stale.
+                let receipts: Vec<String> = sqlx::query_scalar(
+                    "SELECT r.kind FROM game_item_fluid_transitions f
+                     CROSS JOIN LATERAL game_consumable_route_receipt(
+                         f.game_session_id,f.command_id,f.character_id,'\\x01'::bytea,2,'\\x01'::bytea) r
+                     WHERE f.item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(71).as_slice())
+                .fetch_all(&h.pool)
+                .await?;
+                assert_eq!(receipts, Vec::<String>::new());
+            }
             let remaining: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(72).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(remaining, i64::from(!drop_scimitar));

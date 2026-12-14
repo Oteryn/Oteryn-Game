@@ -81,6 +81,17 @@ const INCANTATION: &str = "demihbouldr sommbha wither";
 // Yselda's two-second attack interval from Crystal's monster definition.
 const SAPLING_HEALTH: i64 = 10_000;
 const PRESSURE: i64 = 200;
+
+/// Occurrence and binding of one sapling pressure tick: the occurrence is
+/// NUL-free text and the binding starts with it and a NUL, as the
+/// attacker-less damage ledger requires.
+pub(super) fn sapling_pressure(due: u64) -> (Vec<u8>, Vec<u8>) {
+    let occurrence = format!("yselda-sapling-pressure:{due}").into_bytes();
+    let mut binding = occurrence.clone();
+    binding.push(0);
+    binding.extend_from_slice(&PRESSURE.to_be_bytes());
+    (occurrence, binding)
+}
 const TURN_US: u64 = 2_000_000;
 
 #[derive(Debug)]
@@ -229,14 +240,14 @@ impl ChannelRuntimeV1 {
             .copied()
             .filter(|actor| self.companion_snapshot(*actor).is_ok())
             .collect();
-        let occurrence = due.to_be_bytes();
+        let (occurrence, binding) = sapling_pressure(due);
         self.borrow_exact_actor_commit_at_us(now)
             .commit_raw_creature_damage_batch(
                 &actors,
                 OwnerDamageCommand {
                     target: SAPLING.as_bytes(),
                     occurrence: &occurrence,
-                    binding: b"yselda-sapling-pressure",
+                    binding: &binding,
                     damage: PRESSURE,
                 },
                 |_| Ok(()),

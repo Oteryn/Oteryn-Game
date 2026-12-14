@@ -10,7 +10,7 @@ fn local((x, y, z): (u16, u16, i8)) -> MovementLocalPosition {
     MovementLocalPosition {
         x: i32::from(x),
         y: i32::from(y),
-        floor: -i16::from(z),
+        floor: i16::from(z),
     }
 }
 
@@ -18,7 +18,7 @@ fn placement(at: MovementLocalPosition) -> Option<NpcPlacement> {
     Some(NpcPlacement {
         x: at.x.try_into().ok()?,
         y: at.y.try_into().ok()?,
-        floor: at.floor.try_into().ok()?,
+        floor: (-at.floor).try_into().ok()?,
         direction: MovementFacing::South,
     })
 }
@@ -120,4 +120,20 @@ pub(super) fn project(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PALACE, local, placement};
+
+    #[test]
+    fn escort_local_floor_is_runtime_and_placement_floor_is_native() {
+        let at = local(PALACE);
+        assert_eq!(at.floor, i16::from(PALACE.2));
+        let placed = placement(at);
+        assert_eq!(
+            placed.map(|p| i16::from(p.floor)),
+            Some(-i16::from(PALACE.2))
+        );
+    }
 }

@@ -1823,6 +1823,27 @@ fn raw_damage_batch_lethal_projection_retains_owner_timestamp() {
 }
 
 #[test]
+fn sapling_pressure_tick_binding_is_admitted_by_the_damage_ledger() {
+    for due in [0, 256, u64::MAX] {
+        let mut f = fixture(1);
+        let (occurrence, binding) = super::super::activity_boss_spawn::sapling_pressure(due);
+        f.runtime
+            .borrow_exact_actor_commit_at(456)
+            .commit_raw_creature_damage_batch(
+                &f.targets[..1],
+                OwnerDamageCommand {
+                    target: b"test:creature",
+                    occurrence: &occurrence,
+                    binding: &binding,
+                    damage: 1,
+                },
+                |_| Ok(()),
+            )
+            .unwrap();
+    }
+}
+
+#[test]
 fn pending_relocation_blocks_companion_and_saved_position_admission() {
     struct Proof(
         ExactActorRef,
