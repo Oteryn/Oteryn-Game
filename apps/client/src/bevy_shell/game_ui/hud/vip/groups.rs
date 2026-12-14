@@ -103,7 +103,7 @@ pub(super) fn project(
                 130.,
                 "vip.groups.row",
             );
-            commands.entity(row).insert((
+            commands.entity(row).try_insert((
                 GroupRow {
                     generation,
                     group: group.clone(),
@@ -145,7 +145,7 @@ pub(super) fn project(
                 .is_none_or(|panel| !panel.selected || panel.pending)
             || snapshot.as_ref().and_then(catalog).is_none();
         if blocked {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else {
             commands.entity(entity).remove::<InteractionDisabled>();
         }

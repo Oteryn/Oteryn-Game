@@ -84,7 +84,7 @@ pub(super) fn project_tools(
             snapshot.text(),
             source::font(skin.font.clone(), false),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(root).add_child(text);
     if let Some((action, original)) = &state.pending_sort {
