@@ -478,20 +478,24 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     let definition = offer.item_definition_ref;
     let before = inventory_units(client)?;
     let quantity = if sell.is_some() { 2 } else { 1 };
-    let result = runtime::buy(
-        client.session_mut(),
-        &wire::NpcTradeIntent {
-            npc_actor: actor,
-            catalogue_revision: revision,
-            offer_index: u32::try_from(index)?,
-            side: offer.side,
-            quantity,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if result != wire::NpcIntentDisposition::Ok {
-        return Err(format!("buy: Sam refused {result:?} for {quantity} units at {}; need sufficient legitimately earned spendable gold; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:185", offer.unit_price).into());
+    let purchase = wire::NpcTradeIntent {
+        npc_actor: actor,
+        catalogue_revision: revision,
+        offer_index: u32::try_from(index)?,
+        side: offer.side,
+        quantity: 1,
+        expected_unit_price: offer.unit_price,
+    };
+    // Sam's cheapest reversible offer can be a non-stackable weapon.
+    for unit in 1..=quantity {
+        let result = runtime::buy(client.session_mut(), &purchase).await?;
+        if result != wire::NpcIntentDisposition::Ok {
+            return Err(format!(
+                "buy: Sam refused {result:?} on unit {unit}/{quantity} of definition {definition} at {} gold",
+                offer.unit_price
+            )
+            .into());
+        }
     }
     let after_buy = wait_shop_delta(
         client,
