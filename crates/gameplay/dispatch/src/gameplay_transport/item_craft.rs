@@ -434,14 +434,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if result == UseDisposition::Committed {
                     self.states.loop_ground.invalidate();
                     if intent.use_with_map_item.is_some() {
-                        self.project_thornfire_release(
-                            command,
-                            request.command,
-                            &request.intent,
-                            &permit,
-                        )
-                        .await
-                        .ok()?;
+                        // The craft is committed; a failed wolf projection must not drop its reply.
+                        let _ = self
+                            .project_thornfire_release(
+                                command,
+                                request.command,
+                                &request.intent,
+                                &permit,
+                            )
+                            .await;
                         drop(permit);
                         self.refresh_terrain_tools().await;
                     }
@@ -1019,9 +1020,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .as_ref()
                 .is_some_and(|g| g.mutation.tool_key == "oteryn:item.tibia.i12722")
         {
-            self.project_thornfire_release(command, request.command, &request.intent, &permit)
-                .await
-                .ok()?;
+            // The craft is committed; a failed wolf projection must not drop its reply.
+            let _ = self
+                .project_thornfire_release(command, request.command, &request.intent, &permit)
+                .await;
         }
         drop(permit);
         if result == UseDisposition::Committed {

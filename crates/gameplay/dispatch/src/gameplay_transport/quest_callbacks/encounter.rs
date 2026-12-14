@@ -130,6 +130,116 @@ struct EncounterVisit {
     defeated: Vec<ExactActorRef>,
 }
 
+/// What a cleared deployment visit did with its follow-up wave.
+#[derive(Debug)]
+enum FollowUpStart {
+    /// No wave remains: none was pending or nobody is left to carry it.
+    Done,
+    /// A spawn tile or a member move is unavailable now; the wave stays pending.
+    Waiting,
+    Started(
+        Vec<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>,
+        Vec<MovementPositionSnapshot>,
+    ),
+}
+
+impl EncounterVisit {
+    fn follow_up_due(&self) -> bool {
+        self.follow_up.is_some()
+            && !self.creatures.is_empty()
+            && self.defeated.len() == self.creatures.len()
+    }
+}
+
+/// Start the follow-up wave of a cleared visit. `member` returns `None` for a
+/// participant that cannot be carried (dead) and its PZ lock otherwise.
+fn start_follow_up_wave(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    doors: &dyn crate::map::floor::CellBlocker,
+    tile_blocked: impl Fn(Position) -> bool,
+    member: impl Fn(ExactActorRef, GameSessionId) -> Option<bool>,
+    visit: &mut EncounterVisit,
+) -> FollowUpStart {
+    let Some(wave) = visit.follow_up.as_ref() else {
+        return FollowUpStart::Done;
+    };
+    let Ok(census) = runtime.positioned_melee_census() else {
+        return FollowUpStart::Waiting;
+    };
+    let mut players = Vec::new();
+    let mut proofs = Vec::new();
+    for &(actor, from, session) in &census {
+        let Some(session) = session else { continue };
+        if !room_contains(&visit.room, from.position()) {
+            continue;
+        }
+        let Some(blocked) = member(actor, session) else {
+            continue;
+        };
+        let Ok(proof) = crate::map::floor::prepare_quest_encounter_member(
+            runtime,
+            cells,
+            actor,
+            session,
+            from,
+            local(wave.destination),
+            blocked,
+            doors,
+            true,
+        ) else {
+            return FollowUpStart::Waiting;
+        };
+        players.push((actor, session, from));
+        proofs.push(proof);
+    }
+    if players.is_empty() {
+        visit.follow_up = None;
+        return FollowUpStart::Done;
+    }
+    let mut monsters = Vec::with_capacity(wave.monsters.len());
+    for monster in &wave.monsters {
+        let at = local(monster.position);
+        if cells.index().lookup(
+            cells.scope(),
+            LogicalCell {
+                x: at.x,
+                y: at.y,
+                z: i32::from(at.floor),
+            },
+        ) != Ok(CollisionClass::Walkable)
+            || tile_blocked(monster.position)
+            || census
+                .iter()
+                .any(|(_, snapshot, _)| snapshot.position() == at)
+        {
+            return FollowUpStart::Waiting;
+        }
+        let Ok(policy) = runtime.companion_policy(&monster.creature) else {
+            return FollowUpStart::Waiting;
+        };
+        monsters.push((monster.creature.as_str(), policy.maximum_health, at));
+    }
+    let Ok((snapshots, actors)) = runtime.commit_quest_encounter_with_phase(
+        proofs,
+        &monsters,
+        |_, actors| Ok(actors.to_vec()),
+        || true,
+    ) else {
+        return FollowUpStart::Waiting;
+    };
+    visit.room.room_min.floor = wave.destination.floor;
+    visit.room.room_max.floor = wave.destination.floor;
+    visit.participants = players
+        .iter()
+        .map(|(actor, session, _)| (*actor, *session))
+        .collect();
+    visit.creatures = actors;
+    visit.follow_up = None;
+    visit.defeated.clear();
+    FollowUpStart::Started(players, snapshots)
+}
+
 struct VisitRecovery {
     source: String,
     quest: String,
@@ -495,89 +605,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if visit.defeated.len() != visit.creatures.len() {
             return true;
         }
-        let Some(wave) = visit.follow_up.as_ref() else {
-            return true;
-        };
-        let Ok(census) = runtime.positioned_melee_census() else {
-            return false;
+        let doors = crate::map::floor::BundleDoors(&map.facts);
+        let now = self.owner_now();
+        let start = start_follow_up_wave(
+            &mut runtime,
+            self.movement_cells(),
+            &doors,
+            |at| {
+                map.facts
+                    .quest_callback_blocked(map.overlay.base(), tile(at), false)
+            },
+            |actor, session| {
+                (!states.is_dead(actor))
+                    .then(|| super::super::pvp_live::pz_blocked(&states, actor, session, now))
+            },
+            visit,
+        );
+        drop(visits);
+        // The death settles whatever the wave does: a wave that cannot start yet
+        // stays pending and is retried by the encounter deadline drain, so it
+        // never holds the ordered kill-reward head.
+        if let FollowUpStart::Started(players, snapshots) = start {
+            self.project_encounter_movements(&mut runtime, &mut states, map, players, snapshots);
+        }
+        true
+    }
+
+    /// Retry the follow-up waves of cleared deployment visits whose spawn was blocked.
+    pub(super) fn retry_follow_up_waves(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+    ) {
+        let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+            return;
         };
         let doors = crate::map::floor::BundleDoors(&map.facts);
-        let mut players = Vec::new();
-        let mut proofs = Vec::new();
-        for &(actor, from, session) in &census {
-            let Some(session) = session else { continue };
-            if !room_contains(&visit.room, from.position()) || states.is_dead(actor) {
-                continue;
-            }
-            let blocked =
-                super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-            let Ok(proof) = crate::map::floor::prepare_quest_encounter_member(
-                &runtime,
+        let now = self.owner_now();
+        let mut started = Vec::new();
+        for visit in visits.live.iter_mut().filter(|visit| visit.follow_up_due()) {
+            if let FollowUpStart::Started(players, snapshots) = start_follow_up_wave(
+                runtime,
                 self.movement_cells(),
-                actor,
-                session,
-                from,
-                local(wave.destination),
-                blocked,
                 &doors,
-                true,
-            ) else {
-                return false;
-            };
-            players.push((actor, session, from));
-            proofs.push(proof);
-        }
-        if players.is_empty() {
-            visit.follow_up = None;
-            return true;
-        }
-        let mut monsters = Vec::with_capacity(wave.monsters.len());
-        for monster in &wave.monsters {
-            let at = local(monster.position);
-            if self.movement_cells.index().lookup(
-                self.movement_cells.scope(),
-                LogicalCell {
-                    x: at.x,
-                    y: at.y,
-                    z: i32::from(at.floor),
+                |at| {
+                    map.facts
+                        .quest_callback_blocked(map.overlay.base(), tile(at), false)
                 },
-            ) != Ok(CollisionClass::Walkable)
-                || map.facts.quest_callback_blocked(
-                    map.overlay.base(),
-                    tile(monster.position),
-                    false,
-                )
-                || census
-                    .iter()
-                    .any(|(_, snapshot, _)| snapshot.position() == at)
-            {
-                return false;
+                |actor, session| {
+                    (!states.is_dead(actor))
+                        .then(|| super::super::pvp_live::pz_blocked(states, actor, session, now))
+                },
+                visit,
+            ) {
+                started.push((players, snapshots));
             }
-            let Ok(policy) = runtime.companion_policy(&monster.creature) else {
-                return false;
-            };
-            monsters.push((monster.creature.as_str(), policy.maximum_health, at));
         }
-        let Ok((snapshots, actors)) = runtime.commit_quest_encounter_with_phase(
-            proofs,
-            &monsters,
-            |_, actors| Ok(actors.to_vec()),
-            || true,
-        ) else {
-            return false;
-        };
-        visit.room.room_min.floor = wave.destination.floor;
-        visit.room.room_max.floor = wave.destination.floor;
-        visit.participants = players
-            .iter()
-            .map(|(actor, session, _)| (*actor, *session))
-            .collect();
-        visit.creatures = actors;
-        visit.follow_up = None;
-        visit.defeated.clear();
         drop(visits);
-        self.project_encounter_movements(&mut runtime, &mut states, map, players, snapshots);
-        true
+        for (players, snapshots) in started {
+            self.project_encounter_movements(runtime, states, map, players, snapshots);
+        }
     }
 
     pub(super) fn spawn_relative_quest_creature(
