@@ -263,12 +263,7 @@ async fn open_container(
     client: &mut DevClientSession,
     handle: ItemHandle,
 ) -> TestResult<tree::ContainerView> {
-    let result = client.use_item(handle).await?;
-    if result.status != CommandStatus::Accepted
-        || result.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    {
-        return Err(format!("container USE observed={result:?}").into());
-    }
+    request_container_open(client, handle).await?;
     await_projection(client, |client| {
         Ok(client
             .session_mut()

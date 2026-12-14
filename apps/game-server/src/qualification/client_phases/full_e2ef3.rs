@@ -273,26 +273,7 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
         .inventory()
         .and_then(|inventory| inventory.main_backpack)
         .ok_or("E2EF3 backpack missing")?;
-    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
-        handle: backpack.handle,
-        replace_view: None,
-    })
-    .map_err(|error| format!("container encode: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            tree::CAPABILITY_CONTAINER_TREE_V1,
-            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
-            &payload,
-        )
-        .await?;
-    if response.status != CommandStatus::Accepted
-        || tree::decode_container_view_result(&response.payload)
-            .map_err(|error| format!("container outcome: {error:?}"))?
-            != tree::ContainerViewOutcome::Opened
-    {
-        return Err("E2EF3 open starter backpack refused".into());
-    }
+    request_container_open(client, backpack.handle).await?;
     let delta = client
         .session_mut()
         .read_gated_delta(
@@ -316,6 +297,23 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
         view.capacity,
         view.entries.len()
     ));
+    Ok(())
+}
+
+async fn request_container_open(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+) -> TestResult<()> {
+    let outcome = client
+        .session_mut()
+        .container_view(tree::ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .await?;
+    if outcome != Some(tree::ContainerViewOutcome::Opened) {
+        return Err(format!("container open returned {outcome:?}").into());
+    }
     Ok(())
 }
 
