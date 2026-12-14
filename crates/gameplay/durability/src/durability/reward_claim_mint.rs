@@ -1640,6 +1640,7 @@ async fn load_receipt(
 ) -> std::result::Result<Option<sqlx::postgres::PgRow>, DurabilityError> {
     Ok(sqlx::query(
         "SELECT intent_binding, transaction_id::text, event_id::text, \
+                character_id::text, claim_family, claim_production_key, claim_revision_ref, \
                 item_instance_id::text, quantity, destination_parent_item_instance_id::text, \
                 destination_ordinal::text, occurred_at, envelope_sha256 \
            FROM game_reward_claim_mint_receipts \
