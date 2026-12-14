@@ -258,7 +258,7 @@ fn authored_merchant_without_a_walkaway_line_closes_silently()
 -> Result<(), Box<dyn std::error::Error>> {
     let model = authored_merchant_model()?;
     let book = Arc::new(NpcTalkBook::from_model(&model));
-    let (runtime, actor, session, npc) = fixture_for(TALK_RANGE_TILES + 1, "oteryn:npc.ahmet");
+    let (runtime, actor, session, npc) = fixture_for(TALK_RANGE_TILES + 1, "oteryn:npc.coltrayne");
     let chat = chat_with(session, book);
     let npc_actor = runtime.visible_entities().npcs[0].actor;
     let conversations = NpcConversations::default();

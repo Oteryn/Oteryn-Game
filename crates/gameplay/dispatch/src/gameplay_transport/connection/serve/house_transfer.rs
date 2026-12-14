@@ -847,17 +847,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             {
                 return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
             }
-            // A malformed podium query is refused before any input guard: it reads
-            // nothing and commits nothing, so it never waits on the durability holder.
-            if podium_query && replayed.is_none() && replay.is_none() && write.is_not_issued()
-                && decode_item(command.payload).is_none()
-            {
-                drop(permit.take());
-                commands.cancel_undispatched(
-                    command.command_id, generation, admitted.continuity.server_sequence, true, &[],
-                ).ok_or(ServeEnd::Disconnected)?;
-                return Err(close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await);
-            }
             if replay.is_none() && permit.is_some() {
                 let guards = Box::pin(crate::gameplay_transport::detect_parked_command(
                     super::command::guards(authority, &mut admitted, command, park.is_some(), None),
