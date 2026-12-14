@@ -72,6 +72,9 @@ pub(super) async fn qualify(
         .await
     };
     let driving = async move {
+        // The real-time guard covers the phases before the paused clock; the paused phase below
+        // advances virtual time past it and is bounded by its own owner-tick timeout.
+        tokio::time::timeout(Duration::from_secs(30), async {
         let mut corpse = None;
         let mut locked = None;
         loop {
@@ -88,7 +91,11 @@ pub(super) async fn qualify(
                                     match (row.kind, row.detail) {
                                         (
                                             entities::EntityKind::Corpse,
-                                            entities::EntityDetail::Object { item_handle, .. },
+                                            entities::EntityDetail::Object { item_handle, .. }
+                                            | entities::EntityDetail::ObjectWithAppearance {
+                                                item_handle,
+                                                ..
+                                            },
                                         ) => item_handle,
                                         _ => None,
                                     }
@@ -170,6 +177,9 @@ pub(super) async fn qualify(
         permit.open_commit_window((), |_| Box::new(())).park();
         drop(permit);
         assert!(!owner.ensure_source_map_initialized().await);
+        Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await??;
         tokio::time::pause();
         set_time(until.get() - 1_000);
         let elapsed = if loot_corpse { 20_000_000 } else { 0 };
@@ -204,8 +214,7 @@ pub(super) async fn qualify(
         unlock.map_err(|_| "no combat unlock frame within one owner tick")??;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (_, result) =
-        tokio::time::timeout(Duration::from_secs(30), join_two(serving, driving)).await?;
+    let (_, result) = join_two(serving, driving).await;
     owner.states.test_owner_time.store(0, Ordering::Relaxed);
     result
 }
