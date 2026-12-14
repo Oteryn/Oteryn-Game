@@ -36,9 +36,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return Ok(None);
         }
-        // Ground is read without the Channel lock, then all movement/search facts are cut
-        // under that lock. The eventual action independently revalidates the source.
-        let ground = if let Some(map) = self.bundle_map() {
+        // Only map-backed targets resolve through Ground. Coordinate walks and FOLLOW
+        // use the movement and entity owners, so an unrelated read cannot stall them.
+        let resolve_ground = matches!(target, AutoWalkTarget::Object(_) | AutoWalkTarget::Item(_))
+            && !matches!(target, AutoWalkTarget::Item(item_view::ItemKey::Entity(_)));
+        let ground = if resolve_ground && let Some(map) = self.bundle_map() {
             let index = {
                 let runtime = self.runtime.lock().await;
                 item_ref_admission::pinned_index(&runtime, self.active_generation)

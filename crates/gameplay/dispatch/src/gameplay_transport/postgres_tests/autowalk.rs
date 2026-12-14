@@ -620,6 +620,36 @@ fn scenario_with_snow(
             result?;
             return cleanup;
         }
+        if target_move {
+            assert!(owner.ensure_source_map_initialized().await);
+            owner.states.loop_ground.invalidate();
+            let target = {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .wire_position_frame(&runtime)
+                    .and_then(|frame| frame.project(at(1, 2)))
+                    .ok_or("target movement frame")?
+            };
+            let holder = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )
+            .map_err(debug)?;
+            let planned = crate::gameplay_transport::without_holder_wait(async {
+                Ok(owner
+                    .item_walk_route(
+                        deps.actor,
+                        admitted.game_session_id,
+                        AutoWalkTarget::Cell(target),
+                    )
+                    .await)
+            })
+            .await;
+            drop(holder);
+            assert!(
+                matches!(planned, Ok(Ok(Some(route))) if !route.steps.is_empty()),
+                "a coordinate walk must plan while the unrelated Ground holder is occupied"
+            );
+        }
         let open = owner
             .item_walk_route(
                 deps.actor,
