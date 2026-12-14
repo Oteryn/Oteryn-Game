@@ -248,7 +248,12 @@ def decay_closure(roots, xml):
     koshei_stages = 5 if 7535 in roots else 0
     # The Renegade Orc adds the four-stage dead orc chain.
     renegade_orc_stages = 4 if 6001 in roots else 0
-    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
+    # The Collector adds its single untimed source body.
+    collector_stages = 1 if COLLECTOR_BODY in roots else 0
+    if (
+        len(selected)
+        > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages + collector_stages
+    ):
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
