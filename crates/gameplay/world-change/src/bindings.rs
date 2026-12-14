@@ -53,6 +53,7 @@ impl NativeBindings {
     pub fn compile(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
         if !FURY_LAYERS.contains(&day.fury_exit)
             || !NIGHTMARE_LAYERS.contains(&day.nightmare_isles)
+            || (day.spirit_grounds.is_some() && day.spirit_grounds_binding().is_none())
             || day.fury_gates.is_some_and(|layer| layer != day.fury_exit)
         {
             return Err(InvalidNativeBinding);
@@ -98,7 +99,12 @@ impl NativeBindings {
                 position: town.yasir_position(),
             });
         }
-        for (appearance, position) in day.items() {
+        for (appearance, position) in day.items().chain(
+            day.seasonal_items()
+                .filter_map(|(appearance, position, active)| {
+                    active.then_some((appearance, position))
+                }),
+        ) {
             result.bindings.push(Binding::Item {
                 appearance,
                 position,
@@ -113,6 +119,12 @@ impl NativeBindings {
             }
             .into(),
         });
+        if let Some((passage, _, creature)) = day.spirit_grounds_binding() {
+            result.bindings.push(Binding::SpawnPolicy {
+                key: passage.key.clone(),
+                variant: creature.into(),
+            });
+        }
         if day.their_masters_voice {
             result.bindings.push(Binding::SpawnPolicy {
                 key: "their_masters_voice".into(),

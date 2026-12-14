@@ -63,19 +63,25 @@ def client_weight(item_id, donor, primary):
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    # Donor layers stay pinned to their blobs and are the only event-item map source;
+    # authored layers carry no donor source.
+    donor = [layer for layer in layers if 'source' in layer or 'blob' in layer]
+    authored = [layer for layer in layers if 'source' not in layer and 'blob' not in layer]
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
-            or len(layers) != len(WORLD_LAYER_BLOBS)
-            or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
-            or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
+            or len(donor) != len(WORLD_LAYER_BLOBS)
+            or {layer['key'] for layer in donor} != WORLD_LAYER_BLOBS.keys()
+            or len({layer['key'] for layer in layers}) != len(layers)
+            or any(layer['key'] in WORLD_LAYER_BLOBS for layer in authored)
+            or any(layer.get('source') != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
+                   or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
-    for layer in layers:
+    for layer in donor:
         for tile in layer['tiles']:
             for entry in tile['entries']:
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
-    return layers
+    return donor
 
 
 def world_layer_item_ids(root):

@@ -16,8 +16,9 @@ pub enum CounterKind {
     // Append to preserve the positions in previously sealed credit receipts.
     PoacherCaves,
     Thornfire,
+    Roshamuul,
 }
-pub const COUNTER_COUNT: usize = 10;
+pub const COUNTER_COUNT: usize = 11;
 
 impl CounterKind {
     pub const COUNT: usize = COUNTER_COUNT;
@@ -32,6 +33,7 @@ impl CounterKind {
         Self::TheirMastersVoice,
         Self::PoacherCaves,
         Self::Thornfire,
+        Self::Roshamuul,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -43,12 +45,22 @@ impl CounterKind {
             Self::FireFeathered => "the_fire_feathered_serpent",
             Self::MagesTower => "the_mage_s_tower",
             Self::TheirMastersVoice => "their_masters_voice",
+            Self::Roshamuul => "roshamuul",
             Self::PoacherCaves => "poacher_caves",
             Self::Thornfire => "thornfire",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
+    /// Shared phases accumulate across saves, then open the next route permanently.
+    pub const fn cooperative_goals(self) -> Option<[u64; 2]> {
+        match self {
+            // BR revision 428136 omits both gates' counts. Use its documented
+            // 20-task shared access threshold for Roshamuul Mountains.
+            Self::Roshamuul => Some([20, 20]),
+            _ => None,
+        }
     }
     pub const fn index(self) -> usize {
         self as usize
@@ -167,7 +179,18 @@ impl CounterState {
             CounterKind::FireEarth => self.stage <= 1,
             _ => (1..=3).contains(&self.stage),
         };
+        let valid_cooperative = kind.cooperative_goals().is_none_or(|goals| {
+            self.counts[2] == 0
+                && !self.condition
+                && goals.iter().enumerate().all(|(lane, goal)| {
+                    let phase = lane + 1;
+                    let stage = usize::from(self.stage);
+                    (stage <= phase || self.counts[lane] >= *goal)
+                        && (stage >= phase || self.counts[lane] == 0)
+                })
+        });
         if !valid
+            || !valid_cooperative
             || self.entered_epoch > self.epoch
             || self.phase_version == 0
             || self.credit_generation == 0
@@ -203,6 +226,7 @@ impl CounterState {
             || (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
             || (kind == CounterKind::TheirMastersVoice
                 && (next.stage != self.stage || next.counts[1] != self.counts[1]))
+            || (kind.cooperative_goals().is_some() && next.stage != self.stage)
         {
             next.credit_generation = self
                 .credit_generation
@@ -243,6 +267,14 @@ impl CounterState {
         }
         let mut next = self;
         match (kind, credit) {
+            (kind, Credit::Task(lane)) if kind.cooperative_goals().is_some() => {
+                if lane > 1 || lane >= next.stage {
+                    return Err(CounterError::InvalidCredit);
+                }
+                if lane == next.stage - 1 {
+                    add(&mut next.counts[usize::from(lane)], 1)?;
+                }
+            }
             // Crystal their_masters_voice.lua:1-6,59-83,111-163. Twenty-five uses
             // qualify a Character; they do not cap extraction. The durable observer
             // tracks that separately. Each current home-slot dies once across Channels.
@@ -431,6 +463,15 @@ impl CounterState {
         }
         let mut next = self.tick(kind, now_ms)?;
         next.epoch = epoch;
+        if let Some(goals) = kind.cooperative_goals() {
+            if let Some(goal) = goals.get(usize::from(next.stage - 1))
+                && next.counts[usize::from(next.stage - 1)] >= *goal
+            {
+                next.stage += 1;
+            }
+            return self.finish(next, kind);
+        }
+
         match kind {
             CounterKind::PoacherCaves => {
                 if next.counts[0] >= p.poacher_caves.goal(next.stage) {
@@ -900,3 +941,38 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[test]
+fn roshamuul_cooperative_credit_opens_both_routes_at_save() -> Result<(), CounterError> {
+    let kind = CounterKind::Roshamuul;
+    let [bridge, wall] = kind
+        .cooperative_goals()
+        .ok_or(CounterError::MissingParameter)?;
+    let parameters = Parameters::default();
+    let mut state = CounterState::new(kind, 1, false);
+    assert_eq!(
+        state.credit(kind, Credit::Task(1), &parameters, 0),
+        Err(CounterError::InvalidCredit),
+    );
+    for _ in 1..bridge {
+        state = state.credit(kind, Credit::Task(0), &parameters, 0)?;
+    }
+    state = state.at_save(kind, 2, false, &parameters, 0)?;
+    assert_eq!((state.stage, state.counts[0]), (1, bridge - 1));
+    state = state.credit(kind, Credit::Task(0), &parameters, 0)?;
+    assert_eq!(state.stage, 1);
+    state = state.at_save(kind, 3, false, &parameters, 0)?;
+    assert_eq!((state.stage, state.credit_generation), (2, 2));
+    assert_eq!(state.credit(kind, Credit::Task(0), &parameters, 0)?, state);
+    for _ in 0..wall {
+        state = state.credit(kind, Credit::Task(1), &parameters, 0)?;
+    }
+    assert_eq!(state.stage, 2);
+    state = state.at_save(kind, 4, false, &parameters, 0)?;
+    assert_eq!((state.stage, state.credit_generation), (3, 3));
+    assert_eq!(state.at_save(kind, 5, false, &parameters, 0)?.stage, 3);
+    Ok(())
+}
+
+pub mod ordered_use;

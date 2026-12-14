@@ -1,4 +1,4 @@
-"""Compile the selected personal world-change recipes from explicit native bindings.
+"""Compile selected world-change journal recipes from explicit native bindings.
 
 Global calendars, restoration thresholds and optional rare bosses are deliberately
 not substituted for the chosen on-demand recipes. Native map cells are witnesses,
@@ -26,6 +26,8 @@ QUESTS = {
     "kingsday": "oteryn:quest.authored.kingsday_mini_world_change",
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
     poacher_caves.KEY: poacher_caves.QUEST,
+    "spring_into_life": "oteryn:quest.authored.spring_into_life",
+    "spirit_grounds": "oteryn:quest.authored.spirit_grounds_mini_world_change",
 }
 
 
@@ -292,6 +294,63 @@ def expected(root=ROOT):
     }
     p["taming"] = taming
     bind(p, ["s2", "s3", "s4"], taming["transition"])
+
+    for entry in catalogue["entries"]:
+        hatch = entry.get("binding", {}).get("timed_hatch")
+        if hatch is None or entry["status"] != "QUALIFIED":
+            continue
+        p = programs[entry["key"]]
+        p["runtime_enabled"] = True
+        p["journal"]["objectives"] = [
+            "Prepare a public dragon nest during the spring season.",
+            "After its hatchling appears, ask Rosemarie for your surprise nest.",
+            "Use the surprise nest from your backpack to reveal its contents.",
+        ]
+        for number, nest in enumerate(hatch["nests"], 1):
+            callback = world(p, f"nest-{number}", position(*nest["position"]),
+                             hatch["appearance"], (-1, 7), 1, ["s1"])
+            callback["storage"][0]["at_least"] = True
+            callback["failure_message"] = "This nest cannot take another participant right now."
+            callback["success_message"] = "You helped prepare the nest. Visit Rosemarie after it hatches."
+        reward = npc(p, "hatch-reward", hatch["npc"].removeprefix("oteryn:npc."),
+                         "spring nest", (1, 7), 2, ["s2", "s3", "s4"], completes=True)
+        reward["give"] = {"item": hatch["reward_item"], "count": 1}
+        reward["per_occurrence_mint"] = True
+        reward["reply"] = ["Thank you for helping with the hatch. Use this surprise nest from your backpack."]
+
+    p = programs["spirit_grounds"]
+    rotating = json.loads((root / "content/encounters/world-changes/rotating-passages.json").read_text())
+    recipe = next(row for row in rotating["passages"] if row["key"] == p["key"])
+    definition = definitions[p["quest"]]["recipe"]
+    count = next(stage["count"] for stage in definition["stages"] if stage["key"] == "s2")
+    floor = recipe["arrival"][2]
+    room = [t["position"] for t in recipe["room_tiles"]]
+    xs, ys, _ = zip(*room)
+    area = [min(xs), max(xs), min(ys), max(ys), floor, floor]
+    creatures = [key.removeprefix("oteryn:creature.") for key in recipe["populations"]]
+    p["journal"]["objectives"] = [
+        "Enter the Spirit Grounds through today's open gate.",
+        f"Defeat {count} creatures from the current Spirit Grounds population.",
+        "Leave the grounds through the return gate after the scouting run.",
+        "Record the Spirit Grounds scouting run.",
+    ]
+    progress, active = kills(p, creatures, count, ["s2"], area)
+    for counter in p["counters"]:
+        creature = counter["creature"].removeprefix("oteryn:creature.")
+        counter["world_change"] = f'{p["key"]}_population_{creature}'
+
+    entry = world(p, "arrival", position(*recipe["arrival"]), recipe["ground"], (-1, 0), 1,
+                  ["s1"], trigger="step_in", writes=[state(active, 0, 0, 1)])
+    entry["sources"].append("oteryn-native:daily-passage-arrival:v1")
+    for gate in recipe["gates"]:
+        name = gate["layer"].split("/", 1)[1]
+        completed = world(
+            p, f"return-{name}", position(*gate["return_to"]), recipe["ground"], (1, 1), 4,
+            ["s3", "s4"], trigger="step_in",
+            guards=[state(progress, count, count, count, preserve=True)],
+            writes=[state(active, 1, 1, 0)], completes=True,
+        )
+        completed["sources"].append("oteryn-native:daily-passage-arrival:v1")
 
     return {"schema": 1, "programs": list(programs.values())}
 

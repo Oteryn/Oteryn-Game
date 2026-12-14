@@ -11,6 +11,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
         && (callback.effects.actor_relative_spawn.is_some()
             || callback.effects.reward_draw.is_some()
+            || callback.effects.random_outcome.is_some()
             || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
@@ -86,6 +87,13 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/roshamuul-gather-chalk"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-1"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-2"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-3"
+                            | "oteryn:quest-callback/roshamuul-mark-plateau"
+                            | "oteryn:quest-callback/roshamuul-handover-mortar"
+                            | "oteryn:quest-callback/roshamuul-resonance-chamber"
                             | "oteryn:quest-callback/questpc7-goblin-sign-1"
                             | "oteryn:quest-callback/questpc7-goblin-sign-2"
                             | "oteryn:quest-callback/questpc7-goblin-sign-3"
@@ -110,6 +118,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                            | "oteryn:quest-callback/sea-of-light/mine"
+                            | "oteryn:quest-callback/sea-of-light/well"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
                             | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
@@ -241,6 +251,7 @@ mod tests {
             ("explorer-society/", 3),
             ("druid-ceiron-waterskin", 1),
             ("to-blind-the-enemy/", 1),
+            ("roshamuul-", 7),
         ] {
             let selected_tools: Vec<_> = callbacks
                 .iter()

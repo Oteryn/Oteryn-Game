@@ -97,6 +97,13 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     active.thornfire_stage = oteryn_gameplay_world_change::phase::BURNING;
                 }
             }
+            if entry["binding"]["kind"] == "timed_hatch" {
+                let start = &entry["binding"]["timed_hatch"]["start"];
+                let month = u8::try_from(start[0].as_u64().ok_or("start month")?)?;
+                let day = u8::try_from(start[1].as_u64().ok_or("start day")?)?;
+                assert!(!is_active(&active, key), "{key} outside season");
+                active = DailyWorldChanges::roll(7, month, day, |_| 0);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -114,8 +121,8 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 13));
-    assert_eq!(entries.len(), 43);
+    assert_eq!((ready, qualified), (2, 16));
+    assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",
         "spider_nest",
@@ -193,6 +200,7 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 trader_percent: percent,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
             },
             |_| u64::MAX,
@@ -223,6 +231,7 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 trader_percent: 0,
                 fire_earth_permille: 199,
                 fury_gate_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: 125,
             },
             |purpose| {

@@ -210,6 +210,8 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             missions,
         });
     }
+    entries.retain(|entry| entry.key != super::super::lightbearer::QUEST);
+    entries.push(super::super::lightbearer::journal());
     if !sea_serpent_missions.is_empty() {
         let key = super::super::sea_serpent::QUEST;
         entries.retain(|entry| entry.key != key);
@@ -253,6 +255,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     let carried = super::super::carried_demand::journal();
     entries.retain(|entry| entry.key != carried.key);
     entries.push(carried);
+    if let Some(journal) = nomads_camp_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = cartography_journal(lowered)? {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
@@ -669,6 +675,54 @@ fn ape_city_mission(name: String) -> QuestLogMission {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+fn nomads_camp_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = "oteryn:quest-progress/nomads_mini/stage";
+    lowered.catalogue().track(track)?;
+    let title = "Nomads Mini World Change";
+    Some(QuestLogQuest {
+        key: "oteryn:quest.authored.nomads_mini_world_change".into(),
+        title: title.into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Nomad Supply Caches".into(),
+            track: track.into(),
+            start_value: 0,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        0,
+                        "Open the ham cache at the camp northeast of Ancient Ruins Tomb.",
+                    ),
+                    (
+                        1,
+                        "Find the camp northeast of Shadow Tomb when it is active.",
+                    ),
+                    (
+                        2,
+                        "Open the fish cache at the camp northeast of Shadow Tomb.",
+                    ),
+                    (
+                        3,
+                        "Find the camp south of Ancient Ruins Tomb when it is active.",
+                    ),
+                    (
+                        4,
+                        "Open the fur bag cache at the camp south of Ancient Ruins Tomb.",
+                    ),
+                    (5, "You recovered supplies from all three Nomad camps."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
 
 #[cfg(test)]
 #[test]

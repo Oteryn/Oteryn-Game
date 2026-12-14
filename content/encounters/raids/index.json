@@ -1,5 +1,5 @@
 {
-  "active_count": 161,
+  "active_count": 163,
   "apply_plan_sha256": "968ac099fa52114bcb2c80754d19128d811a8e028a8fdeceba238df4c0b53093",
   "catalogue_sha256": "2963a57c48470db6de8ac38c309404790c4d2bafe67e904d515f47cc9fff61fd",
   "evidence_record_count": 122,
@@ -26,8 +26,8 @@
       "total": 89
     },
     "calendar": {
-      "active": 4,
-      "total": 7
+      "active": 6,
+      "total": 9
     },
     "city": {
       "active": 2,

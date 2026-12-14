@@ -106,6 +106,8 @@ impl RoomFixture {
             group_lease: None,
             timing: None,
             phase: None,
+            skirmish: None,
+            sequence: None,
         };
         Ok(Self {
             runtime,

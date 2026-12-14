@@ -102,6 +102,34 @@ impl CallbackFence {
     }
 }
 
+/// The command identity fixes the outcome across retries of the same ingress.
+fn roll_world_tool(runtime: &ChannelRuntimeV1, cause: &QuestCause, key: &str, percent: u8) -> bool {
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    use sha2::{Digest, Sha256};
+
+    let QuestCause::Use(command) = cause else {
+        return false;
+    };
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:quest-tool-success:v1")
+        .chain_update(command.game_session_id().as_bytes())
+        .chain_update(command.command_id().get().to_be_bytes())
+        .chain_update(key.as_bytes())
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    deterministic_decision_u64(
+        &root,
+        DecisionOccurrenceId::from_bytes(occurrence),
+        "quest.tool.success",
+        0,
+    )
+    .is_ok_and(|draw| crate::spell::uniform_draw(draw, 1, 100) <= i64::from(percent))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn quest_turn_with<'a, T>(
         &'a self,
@@ -431,6 +459,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             revision: expected_revision,
             character,
         };
+        if let Some(percent) = callback.effects.success_percent
+            && (selected_tool.is_none()
+                || !roll_world_tool(runtime, &cause, &callback.key, percent))
+        {
+            if let Some(message) = &callback.failure_message {
+                self.states.chat.push_quest_feedback(session, message);
+            }
+            return UseDisposition::NothingToUse;
+        }
         if let Some(door) = &callback.effects.reward_door {
             let Some(fence) = fence else {
                 return UseDisposition::Rejected;
@@ -480,11 +517,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .encounter
             .as_ref()
             .is_some_and(|encounter| encounter.group_lease.is_some());
-        let lever_on = callback
-            .lever
-            .is_some_and(|pair| after.appearance_id == pair[1]);
-        let close =
-            tree_reset || callback.trigger == Trigger::StepOut || (!group_lease && lever_on);
+        let close = match super::scene::closes_scene(map, callback, after.appearance_id) {
+            Ok(close) => {
+                tree_reset || callback.trigger == Trigger::StepOut || (!group_lease && close)
+            }
+            Err(disposition) => return disposition,
+        };
         if callback.chayenne_timed_lever()
             && let Some([resting, _]) = callback.lever
         {
@@ -558,6 +596,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Occupied;
         }
+        if callback.effects.random_outcome.is_some()
+            && (selected_tool.is_none()
+                || callback.selector.appearance != Some(after.appearance_id))
+        {
+            return UseDisposition::StaleState;
+        }
         let before = after;
         if let Some(pair) = callback.lever {
             let appearance = pair[usize::from(!close && !lever_on)];
@@ -596,6 +640,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Both lifecycle deadlines belong to this operation, even when preparing
         // its remote object read set takes time.
         let lifecycle_now = self.owner_now().get();
+        if callback.effects.random_outcome.is_some()
+            && callback.effects.reset_after_ms.is_some()
+            && expected_revision.checked_add(2).is_none()
+        {
+            return UseDisposition::Exhausted;
+        }
         let random = |purpose, index| {
             use oteryn_simulation_determinism::{
                 DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -627,6 +677,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => callback.effects.reset_after_ms,
         };
         if !close && let Some(delay) = reset_delay_ms {
+            let restore = if let Some(outcome) = &callback.effects.random_outcome {
+                let Some(restore) = map
+                    .facts
+                    .quest_callback_replacement(key, outcome.base_appearance)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                restore
+            } else {
+                before
+            };
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
@@ -647,10 +708,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             restore: before,
                         }
                     } else {
-                        crate::map::facts::QuestCallbackProjection::TimedTransform {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }
                     },
                 );
             }
@@ -956,6 +1014,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || super::amphoras::is_strike(callback)
             || callback.effects.weapon_destruction.is_some()
             || (callback.effects.direct_use_area.is_some() && callback.effects.place_item.is_some())
+            || callback.effects.random_outcome.is_some()
         {
             Some(key)
         } else {
@@ -1371,6 +1430,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     3
                 } else if callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
+                    || (callback.effects.random_outcome.is_some() && projection.is_some())
                     || matches!(
                         &projection,
                         Some(crate::map::facts::QuestCallbackProjection::Scene {
@@ -2894,6 +2954,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_use_preserves_object
+                && callback.effects.timed_obstruction.is_none()
             {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
@@ -2972,7 +3033,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(proof) = teleport {
-            let Ok(snapshot) = runtime.commit_source_step(proof) else {
+            let result = if let Some(item) = callback.effects.timed_obstruction {
+                let at = tile(item.position);
+                let Some(due) = self
+                    .owner_now()
+                    .get()
+                    .checked_add(u64::from(item.lifetime_ms) * 1_000)
+                else {
+                    return UseDisposition::Exhausted;
+                };
+                if map.overlay.base().tile(at.x, at.y, at.floor).is_none() {
+                    return UseDisposition::NotPossible;
+                }
+                runtime
+                    .commit_source_step_and_project(proof, || {
+                        map.facts
+                            .create_movement_obstruction(at, item.appearance, due)
+                    })
+                    .inspect(|_| states.owner_wake.notify_one())
+            } else {
+                runtime.commit_source_step(proof)
+            };
+            let Ok(snapshot) = result else {
                 return UseDisposition::Rejected;
             };
             committed_teleport = Some(snapshot);

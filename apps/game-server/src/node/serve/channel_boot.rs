@@ -100,7 +100,8 @@ pub(super) async fn prepare_channel(
         .map(|checked| {
             let checked = daily_world_changes::bind_layers(checked, &daily)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily);
+            let checked = daily_world_changes::prepare_map(checked, material.world, &daily)
+                .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -470,8 +471,12 @@ pub(super) async fn prepare_channel(
         .await?;
     }
     boot_report::loaded(Step::Monsters, spawned_monsters);
-    crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
-        .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    crate::node::raid_scheduler::world_changes::project(
+        &mut channel_runtime,
+        &daily,
+        Default::default(),
+    )
+    .map_err(|_| BootError::Readiness("world change spawn projection"))?;
     boot_report::loaded(
         Step::WorldChanges,
         [
@@ -526,14 +531,17 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
+        nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
+        spirit_grounds: None,
         thawing: false,
         their_masters_voice: false,
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        seasonal_hatch_date: None,
         stampede: false,
         lake_state: Default::default(),
         fire_from_the_earth: false,
@@ -546,6 +554,8 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 pub(super) fn timed_npc_spawns(

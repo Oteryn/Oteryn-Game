@@ -2,6 +2,7 @@
 pub mod civic;
 
 use crate::daily::DailyWorldChanges;
+pub mod timed_hatch;
 pub mod creature_cycle;
 pub mod seasonal;
 
@@ -72,6 +73,16 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some((key, creature)) = key.split_once("_population_") {
+        return day
+            .spirit_grounds_binding()
+            .is_some_and(|(passage, _, active)| {
+                passage.key == key && active.strip_prefix("oteryn:creature.") == Some(creature)
+            });
+    }
+    if let Some(camp) = key.strip_prefix("nomads/") {
+        return day.nomads.is_some_and(|selected| selected.key() == camp);
+    }
     if let Some((key, stage)) = key.rsplit_once('@') {
         return crate::counter::CounterKind::from_key(key).is_some_and(|kind| {
             counter_admitted(kind)
@@ -101,17 +112,30 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         };
     }
     match key {
+        "spirit_grounds" => day.spirit_grounds_binding().is_some(),
+        "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        // The Mummy's Curse ordered jars run with the shared World counters.
+        "the_mummy_s_curse" => day.world_counters,
         "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),
         key if crate::daily::FURY_LAYERS.contains(&key) => {
             crate::bindings::NativeBindings::compile(day)
                 .is_ok_and(|bindings| bindings.admits_entry_layer(key))
+        }
+        key if timed_hatch::events().iter().any(|event| {
+            event.key == key
+                && day
+                    .seasonal_hatch_date
+                    .is_some_and(|date| event.active(date))
+        }) =>
+        {
+            true
         }
         // Flower Month's waves are still held; the NPC alone is not completion.
         _ => false,

@@ -111,6 +111,30 @@ pub struct ItemDisguiseRequirement {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct AnnualWindow {
+    pub start: [u8; 2],
+    pub end: [u8; 2],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outside: bool,
+}
+
+impl AnnualWindow {
+    pub fn admits(self, date: [u8; 2]) -> bool {
+        ((self.start..=self.end).contains(&date)) != self.outside
+    }
+
+    fn valid(self) -> bool {
+        let valid_date = |[month, day]: [u8; 2]| {
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                .get(usize::from(month.wrapping_sub(1)))
+                .is_some_and(|days| (1..=*days).contains(&day))
+        };
+        valid_date(self.start) && valid_date(self.end) && self.start <= self.end
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct RandomRelocation {
     pub minimum: Position,
     pub maximum: Position,
@@ -238,6 +262,8 @@ impl RewardChance {
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annual_window: Option<AnnualWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_in_transition: Option<StepInTransition>,
     /// Relocate a refused read-only StepIn even when the explicit landing is occupied.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -261,9 +287,15 @@ pub struct CallbackEffects {
     /// Distinct carried definitions consumed atomically by the Quest receipt owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_inputs: Vec<super::super::reward_callbacks::ItemAmount>,
+    /// An exact carried-tool attempt can miss without spending input or advancing state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub success_percent: Option<u8>,
     /// Opt in to source-script displacement onto a present blocked pad.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scripted_teleport: bool,
+    /// A channel-local blocking item published with the native StepIn transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_obstruction: Option<TimedObstruction>,
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
@@ -313,6 +345,8 @@ pub struct CallbackEffects {
     pub outfit_reward: Option<super::super::reward_callbacks::OutfitReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<super::SceneEdits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_scene: Option<super::GroundScene>,
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
@@ -322,6 +356,9 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_destruction: Option<EncounterMonster>,
     pub transform: Option<u16>,
+    /// One of two mutually exclusive effects for an exact live tool target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_outcome: Option<RandomOutcome>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
@@ -638,6 +675,85 @@ pub struct Encounter {
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skirmish: Option<Skirmish>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<EncounterSequence>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterSequence {
+    /// The initial wave is admitted atomically with the staged players.
+    pub waves: Vec<TimedEncounterWave>,
+    pub timeout_ms: u32,
+    pub timeout_exit: Position,
+    pub victory_exit: Position,
+    pub death_transition: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedEncounterWave {
+    pub after_ms: u32,
+    pub monsters: Vec<EncounterMonster>,
+}
+
+impl EncounterSequence {
+    pub fn wave_deadline(&self, started_us: u64, index: usize) -> Option<u64> {
+        started_us.checked_add(u64::from(self.waves.get(index)?.after_ms) * 1000)
+    }
+
+    pub fn timeout(&self, started_us: u64) -> Option<u64> {
+        started_us.checked_add(u64::from(self.timeout_ms) * 1000)
+    }
+
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        (1..=16).contains(&self.waves.len())
+            && !encounter.monsters.is_empty()
+            && encounter.phase.is_none()
+            && encounter.timing.is_none()
+            && (1..=3_600_000).contains(&self.timeout_ms)
+            && (-15..=0).contains(&self.timeout_exit.floor)
+            && (-15..=0).contains(&self.victory_exit.floor)
+            && !in_room(self.timeout_exit)
+            && !in_room(self.victory_exit)
+            && self
+                .waves
+                .last()
+                .is_some_and(|wave| wave.monsters.len() == 1)
+            && self
+                .waves
+                .windows(2)
+                .all(|pair| pair[0].after_ms < pair[1].after_ms)
+            && self.waves.iter().all(|wave| {
+                (1..self.timeout_ms).contains(&wave.after_ms)
+                    && (1..=8).contains(&wave.monsters.len())
+                    && wave
+                        .monsters
+                        .iter()
+                        .map(|m| m.position)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        == wave.monsters.len()
+                    && wave.monsters.iter().all(|monster| {
+                        in_room(monster.position)
+                            && super::super::valid_quest_key(&monster.creature)
+                    })
+            })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Skirmish {
+    pub defenders: usize,
+    pub strike_period_ms: u32,
+    pub strike_max_damage: [u16; 2],
+    pub deadline_ms: u32,
+    pub exit: Position,
+    pub boss: EncounterMonster,
+    pub escort: EncounterMonster,
 }
 
 impl Encounter {
@@ -729,6 +845,8 @@ impl EncounterDeployment {
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "opposed_forces")]
+    OpposedForces,
     #[serde(rename = "arbaziloth")]
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
@@ -741,6 +859,10 @@ pub enum EncounterPhase {
     PodzillaRoots,
     #[serde(rename = "secret_library")]
     SecretLibrary,
+    #[serde(rename = "timed_interaction")]
+    TimedInteraction(TimedInteraction),
+    #[serde(rename = "ward_waves")]
+    WardWaves(WardWaves),
     #[serde(rename = "wave_sequence")]
     WaveSequence(EncounterWaveSequence),
     #[serde(rename = "room_deaths")]
@@ -777,6 +899,86 @@ pub struct EncounterCreatureMorph {
     pub creature: String,
     pub tile: Position,
     pub appearance: u16,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedInteraction {
+    pub exit: Position,
+    pub limit_ms: u32,
+    pub victory_grace_ms: u32,
+    pub mechanic: TimedMechanic,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum TimedMechanic {
+    TileWindow {
+        tiles: Vec<Position>,
+        presses: u8,
+        reuse_ms: u32,
+        window_ms: u32,
+        resets: u8,
+        reset_percent: u8,
+    },
+    Curse {
+        pole: super::NativeSelector,
+        eject: Position,
+        first_ms: u32,
+        second_ms: u32,
+        cast_interval_ms: u32,
+        pole_reuse_ms: u32,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WardWaves {
+    pub thresholds: Vec<u8>,
+    pub wards: Vec<Position>,
+    pub add_spawns: Vec<Position>,
+    pub ward_creature: String,
+    pub add_creature: String,
+    pub hits_per_ward: u16,
+    pub reflection_range: u8,
+    pub time_limit_ms: u32,
+    pub victory_exit_ms: u32,
+    pub exit: Position,
+    pub curse_interval_ms: u32,
+    pub curse_damage_percent: u8,
+    pub curse_ticks: u8,
+}
+
+impl WardWaves {
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        let points = self.wards.iter().chain(&self.add_spawns);
+        encounter.monsters.len() == 1
+            && encounter.minimum_level > 0
+            && (1..=4).contains(&self.thresholds.len())
+            && self.thresholds.iter().all(|value| (1..100).contains(value))
+            && self.thresholds.windows(2).all(|pair| pair[0] > pair[1])
+            && (1..=4).contains(&self.wards.len())
+            && self.wards.len() == self.add_spawns.len()
+            && points.clone().all(|point| {
+                in_room(*point)
+                    && encounter.monsters[0].position != *point
+                    && encounter.players.iter().all(|station| station.to != *point)
+            })
+            && points.clone().copied().collect::<BTreeSet<_>>().len() == points.count()
+            && self.ward_creature != self.add_creature
+            && [&self.ward_creature, &self.add_creature].iter().all(|key| {
+                super::super::valid_quest_key(key) && *key != &encounter.monsters[0].creature
+            })
+            && (1..=1000).contains(&self.hits_per_ward)
+            && (1..=4).contains(&self.reflection_range)
+            && (1..=3_600_000).contains(&self.time_limit_ms)
+            && (1..=120_000).contains(&self.victory_exit_ms)
+            && (-15..=0).contains(&self.exit.floor)
+            && !in_room(self.exit)
+            && (1_000..=60_000).contains(&self.curse_interval_ms)
+            && (1..=25).contains(&self.curse_damage_percent)
+            && (1..=10).contains(&self.curse_ticks)
+    }
 }
 
 impl Encounter {
@@ -933,6 +1135,14 @@ impl Callback {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedObstruction {
+    pub position: Position,
+    pub appearance: u16,
+    pub lifetime_ms: u32,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EncounterRecovery {
@@ -1022,6 +1232,44 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }) {
         return false;
     }
+    if effects.annual_window.is_some_and(|window| !window.valid()) {
+        return false;
+    }
+
+    if let Some(item) = effects.timed_obstruction {
+        let allowed = CallbackEffects {
+            timed_obstruction: Some(item),
+            teleport_effect: effects.teleport_effect,
+            ..CallbackEffects::default()
+        };
+        if **effects != allowed
+            || callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback
+                .selector
+                .native
+                .as_ref()
+                .is_none_or(|source| source.position == item.position)
+            || callback
+                .teleport
+                .is_none_or(|destination| destination == item.position)
+            || callback.remote_teleport.is_some()
+            || !callback.return_on_failure
+            || callback.has_state()
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback.passages.is_empty()
+            || !callback.world_requirements.is_empty()
+            || item.appearance == 0
+            || !(1..=60_000).contains(&item.lifetime_ms)
+            || !(-15..=0).contains(&item.position.floor)
+        {
+            return false;
+        }
+    }
+    if let Some(scene) = &effects.ground_scene {
+        return super::scene::valid_ground_scene(callback, scene);
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let exact_library = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase == Some(EncounterPhase::SecretLibrary)
@@ -1095,6 +1343,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (!callback.has_repeating_clock()
                 && !super::per_use_reward::admitted(callback)
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && !paid_craft
                 && callback
                     .storage
@@ -1286,6 +1535,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !callback.has_personal_state()
             || (!effects.item_reward_per_use
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && (callback
                     .storage
                     .iter()
@@ -1677,6 +1927,22 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
+    let native_ward_lever = effects.encounter.as_ref().is_some_and(|encounter| {
+        matches!(encounter.phase, Some(EncounterPhase::WardWaves(_)))
+            && callback.trigger == Trigger::Use
+            && callback.actor_kind == ActorKind::Player
+            && callback.selector.native.is_some()
+            && !callback.has_state()
+            && !callback.reversible
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.item_on_target.is_none()
+            && callback.native_rule.is_none()
+    });
+    let sequence = effects
+        .encounter
+        .as_ref()
+        .and_then(|room| room.sequence.as_ref());
     if let Some(recovery) = effects.encounter_recovery
         && (!personal_encounter
             || callback.personal_room_entry().is_none()
@@ -1711,8 +1977,19 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !exact_library
+                && !super::exact_timed_encounter(callback)
+                && !effects
+                    .encounter
+                    .as_ref()
+                    .is_some_and(|e| e.skirmish.is_some())
+                && !native_ward_lever
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
+                && sequence.is_none()
+                && !effects
+                    .scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.toggle_by_presence)
                 && !callback.has_fenced_scene()
                 && (!lever
                     || (effects.scene.is_none()
@@ -1880,7 +2157,70 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .phase
                 .as_ref()
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
-        if foreign_podzilla
+        if let Some(EncounterPhase::TimedInteraction(timed)) = &encounter.phase
+            && (encounter.monsters.len() != 1
+                || !pos(timed.exit)
+                || in_room(timed.exit)
+                || !(1..=3_600_000).contains(&timed.limit_ms)
+                || timed.victory_grace_ms > timed.limit_ms
+                || match &timed.mechanic {
+                    TimedMechanic::TileWindow {
+                        tiles,
+                        presses,
+                        reuse_ms,
+                        window_ms,
+                        resets,
+                        reset_percent,
+                    } => {
+                        !(1..=32).contains(&tiles.len())
+                            || !(1..=32).contains(presses)
+                            || !tiles.iter().all(|tile| pos(*tile) && in_room(*tile))
+                            || tiles.iter().collect::<BTreeSet<_>>().len() != tiles.len()
+                            || !(1..=timed.limit_ms).contains(reuse_ms)
+                            || !(1..=timed.limit_ms).contains(window_ms)
+                            || *resets > 8
+                            || !(1..=99).contains(reset_percent)
+                    }
+                    TimedMechanic::Curse {
+                        pole,
+                        eject,
+                        first_ms,
+                        second_ms,
+                        cast_interval_ms,
+                        pole_reuse_ms,
+                    } => {
+                        !pos(pole.position)
+                            || !in_room(pole.position)
+                            || !pos(*eject)
+                            || in_room(*eject)
+                            || pole.appearance == 0
+                            || [first_ms, second_ms, cast_interval_ms, pole_reuse_ms]
+                                .into_iter()
+                                .any(|time| !(1..=timed.limit_ms).contains(time))
+                    }
+                })
+        {
+            return false;
+        }
+        let opposed = encounter.phase == Some(EncounterPhase::OpposedForces);
+        let sequence_invalid = encounter.sequence.as_ref().is_some_and(|sequence| {
+            callback.trigger != Trigger::Use
+                || callback.has_personal_state()
+                || !callback.offerings.is_empty()
+                || callback.item_on_target.is_some()
+                || !sequence.valid(encounter, in_room)
+                || super::super::source_deaths::rule(&sequence.death_transition).is_none_or(
+                    |rule| {
+                        !rule.encounter_only
+                            || rule.quest != callback.quest
+                            || sequence.waves.last().is_none_or(|wave| {
+                                !rule.matches_creature(&wave.monsters[0].creature)
+                            })
+                    },
+                )
+        });
+        if sequence_invalid
+            || foreign_podzilla
             || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
             timeout_ms, after_kill_ms, exit, ..
         }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
@@ -1888,6 +2228,26 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (encounter.delayed_link_ms().is_some_and(|delay| {
                 encounter.monsters.len() != 2 || !(1..=60_000).contains(&delay)
             }))
+            || matches!(&encounter.phase, Some(EncounterPhase::WardWaves(waves))
+            if callback.trigger != Trigger::Use || !waves.valid(encounter, in_room))
+            || opposed != encounter.skirmish.is_some()
+            || encounter.skirmish.as_ref().is_some_and(|s| {
+                s.defenders == 0
+                    || s.defenders >= encounter.monsters.len()
+                    || s.strike_max_damage.contains(&0)
+                    || !(500..=10_000).contains(&s.strike_period_ms)
+                    || !(s.strike_period_ms..=3_600_000).contains(&s.deadline_ms)
+                    || !pos(s.exit)
+                    || in_room(s.exit)
+                    || s.boss.position == s.escort.position
+                    || [&s.boss, &s.escort].into_iter().any(|m| {
+                        !in_room(m.position) || !super::super::valid_quest_key(&m.creature)
+                    })
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || callback.has_state()
+                    || encounter.players.len() > 5
+            })
             || encounter.return_after_ms.is_some_and(|delay| {
                 !(1..=3_600_000).contains(&delay)
                     || source_party
@@ -2236,6 +2596,45 @@ mod unicode_speech_tests {
 
 #[cfg(test)]
 mod phase_tests {
+    #[test]
+    fn drume_source_registers_opposed_forces_and_fugue_entry() -> Result<(), String> {
+        let callbacks = super::super::load()?;
+        let drume = callbacks
+            .iter()
+            .find(|row| row.key.ends_with("lion-drume-entry"))
+            .ok_or("Drume entry")?;
+        let encounter = drume.effects.encounter.as_ref().ok_or("Drume room")?;
+        let battle = encounter.skirmish.as_ref().ok_or("opposed forces")?;
+        assert_eq!(encounter.phase, Some(super::EncounterPhase::OpposedForces));
+        assert!(
+            encounter
+                .monsters
+                .iter()
+                .all(|monster| monster.creature != battle.boss.creature)
+        );
+        assert!(drume.selector.native.is_some());
+        let mut invalid = drume.clone();
+        invalid
+            .effects
+            .encounter
+            .as_mut()
+            .ok_or("room")?
+            .skirmish
+            .as_mut()
+            .ok_or("battle")?
+            .defenders = encounter.monsters.len();
+        assert!(!super::valid(&invalid));
+        for row in callbacks
+            .iter()
+            .filter(|row| row.key.contains("lion-fugue-entry"))
+        {
+            assert!(super::super::personal_trial::admitted(row));
+        }
+        super::super::super::loader::load_embedded_quest_state("drume-test")
+            .map_err(|err| format!("{err:?}"))?;
+        Ok(())
+    }
+
     #[test]
     fn production_cults_callback_is_source_qualified() -> Result<(), String> {
         let callbacks = super::super::load()?;
@@ -2630,6 +3029,72 @@ mod probability_tests {
                     .into_iter()
                     .map(|change| (change.track, change.after)),
             );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn q115_generated_arenas_load_and_bad_timed_selectors_are_refused() -> Result<(), String> {
+    let document = super::DREAM_COURTS_ENCOUNTERS;
+    let callbacks = super::parse(document)?;
+    assert_eq!(callbacks.len(), 2);
+    assert!(
+        super::load()?
+            .iter()
+            .filter(|callback| callbacks.contains(callback))
+            .count()
+            == 2
+    );
+    let mut invalid: serde_json::Value =
+        serde_json::from_str(document).map_err(|error| error.to_string())?;
+    let tiles = &mut invalid["callbacks"][0]["effects"]["encounter"]["phase"]["timed_interaction"]
+        ["mechanic"]["tile_window"]["tiles"];
+    tiles[1] = tiles[0].clone();
+    assert!(super::parse(&invalid.to_string()).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+mod ward_waves_tests {
+    use super::*;
+
+    #[test]
+    fn ward_waves_embedded_finale_uses_the_existing_quest_catalogue() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::super::load_for(loaded.catalogue())?;
+        let lever = callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with("/brainstealer-lever"))
+            .ok_or("lever binding")?;
+        let encounter = lever.effects.encounter.as_ref().ok_or("ward encounter")?;
+        let Some(EncounterPhase::WardWaves(config)) = &encounter.phase else {
+            return Err("ward waves missing".into());
+        };
+        assert_eq!(config.thresholds, [50, 25]);
+        assert_eq!(config.wards.len(), 2);
+        let mut invalid = lever.clone();
+        let invalid_config = invalid
+            .effects
+            .encounter
+            .as_mut()
+            .and_then(|e| e.phase.as_mut());
+        if let Some(EncounterPhase::WardWaves(waves)) = invalid_config {
+            waves.thresholds.reverse();
+        }
+        assert!(!valid(&invalid));
+        let access = callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with("/brainstealer-access"))
+            .ok_or("access binding")?;
+        assert!(access.is_read_only() && access.effects.scripted_teleport);
+        for key in [
+            "oteryn:quest-transition/too-hot/brainstealer-defeated",
+            "oteryn:quest-reward/too-hot-brainstealer-hand-in",
+        ] {
+            assert!(loaded.catalogue().transition(key).is_some(), "{key}");
         }
         Ok(())
     }

@@ -73,6 +73,8 @@ struct AreaCounter {
     maximum: i64,
     area: [u16; 6],
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    world_change: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     spawn_cohort: Option<&'static str>,
     #[serde(skip)]
     compiled: Option<Counter>,
@@ -280,6 +282,14 @@ fn parse(source: &'static str) -> Result<Document, String> {
                     program.key
                 ))
                 || !super::valid_quest_key(counter.creature)
+                || counter.world_change.is_some_and(|change| {
+                    counter
+                        .creature
+                        .strip_prefix("oteryn:creature.")
+                        .is_none_or(|creature| {
+                            change != format!("{}_population_{creature}", program.key)
+                        })
+                })
                 || counter.spawn_cohort.is_some_and(|key| key != program.key)
                 || !program
                     .tracks
@@ -301,7 +311,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 gate: counter.gate,
                 maximum: counter.maximum,
                 death_area: None,
-                world_change: None,
+                world_change: counter.world_change,
             });
             events.insert(counter.transition.into());
         }
@@ -435,6 +445,10 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                     | (
                         "hive_outpost",
                         "oteryn:quest.authored.hive_outpost_mini_world_change"
+                    )
+                    | (
+                        "spirit_grounds",
+                        "oteryn:quest.authored.spirit_grounds_mini_world_change"
                     )
                     | (
                         "poacher_caves",
@@ -1133,6 +1147,61 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn seasonal_hatch_registers_native_use_reward_and_journal() -> Result<(), String> {
+        let event = oteryn_gameplay_world_change::owner::timed_hatch::events()
+            .iter()
+            .find(|event| event.key == "spring_into_life")
+            .ok_or("Spring event")?;
+        let program = super::document()?
+            .programs
+            .iter()
+            .find(|program| program.quest == event.quest)
+            .ok_or("Spring journal")?;
+        assert!(program.runtime_enabled);
+        for (index, nest) in event.hatch.nests.iter().enumerate() {
+            let callback = program
+                .compiled_world_callbacks
+                .iter()
+                .find(|callback| callback.key == event.start_callback(index))
+                .ok_or("nest callback")?;
+            let (x, y, z) = nest.position;
+            assert_eq!(
+                callback.selector.position,
+                Some(super::super::world_callbacks::Position { x, y, floor: -z })
+            );
+            assert_eq!(callback.selector.appearance, Some(event.hatch.appearance));
+        }
+        let callback = super::npc_callbacks()?
+            .into_iter()
+            .find(|callback| callback.key == event.reward_callback())
+            .ok_or("hatch reward callback")?;
+        assert_eq!(callback.npc, event.hatch.npc);
+        assert!(callback.completes && callback.per_occurrence_mint);
+        assert_eq!(
+            callback.give.ok_or("surprise nest")?.item,
+            event.hatch.reward_item
+        );
+        let lowered = super::super::loader::load_embedded_quest_state("spring-test")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            lowered
+                .catalogue()
+                .transition(&event.reward_callback())
+                .is_some_and(|reward| reward.completes)
+        );
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        assert!(
+            journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .any(|quest| quest.key == event.quest && quest.shown_in_quest_log)
+        );
+        Ok(())
+    }
+
     fn npc_programme_fixture() -> Result<serde_json::Value, String> {
         let mut value: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/quests/world-change-journals.json"
@@ -1495,7 +1564,7 @@ mod tests {
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")
             .map_err(|e| format!("{e:?}"))?;
-        for key in ["fury_gates", "grimvale", "hive_outpost"] {
+        for key in ["fury_gates", "grimvale", "hive_outpost", "spirit_grounds"] {
             let phase = format!("oteryn:quest-progress/world-change-journal/{key}/phase");
             assert!(
                 lowered.catalogue().tracks.contains_key(&phase),
@@ -1507,6 +1576,7 @@ mod tests {
             "oteryn:quest.fury_gates_mini_world_change",
             "oteryn:quest.grimvale_mini_world_change",
             "oteryn:quest.authored.hive_outpost_mini_world_change",
+            "oteryn:quest.authored.spirit_grounds_mini_world_change",
         ] {
             assert!(
                 journal

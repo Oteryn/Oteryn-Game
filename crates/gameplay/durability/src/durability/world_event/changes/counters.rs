@@ -3,6 +3,7 @@
 pub mod benevola;
 mod fire_earth;
 pub(crate) mod fire_feathered;
+pub mod ordered_use;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
 
@@ -143,7 +144,11 @@ async fn states(
         seen[kind.index()] = true;
         values[kind.index()] = value;
     }
-    if seen[..CounterKind::Thornfire.index()].contains(&false) {
+    if seen
+        .iter()
+        .enumerate()
+        .any(|(index, seen)| !seen && index != CounterKind::Thornfire.index())
+    {
         return Err(DurabilityError::InvalidStoredState);
     }
     Ok(values)
@@ -307,11 +312,14 @@ pub async fn credit(
         return Ok(CreditOutcome::Refused);
     }
     let mut values = states(tx, world, true).await?;
-    // Preserve the binding digest of previously sealed receipts. The appended
-    // generation participates only in receipts that credit the new population.
-    let generation_count = if event.credits.iter().any(|(kind, _)| *kind == CounterKind::Thornfire) {
+    // Preserve the binding digest of previously sealed receipts. An appended
+    // generation participates only in receipts that credit its population or a later one.
+    let credits = |counter: CounterKind| event.credits.iter().any(|(kind, _)| *kind == counter);
+    let generation_count = if credits(CounterKind::Roshamuul) {
         COUNTER_COUNT
-    } else if event.credits.iter().any(|(kind, _)| *kind == CounterKind::PoacherCaves) {
+    } else if credits(CounterKind::Thornfire) {
+        CounterKind::Roshamuul.index()
+    } else if credits(CounterKind::PoacherCaves) {
         CounterKind::Thornfire.index()
     } else {
         CounterKind::PoacherCaves.index()
@@ -469,7 +477,7 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         epoch: u64,
         context: &mut C,
-        project: fn(&mut C, &DailyWorldChanges) -> Result<(), DurabilityError>,
+        project: fn(&mut C, &DailyWorldChanges, ordered_use::Projection) -> Result<(), DurabilityError>,
     ) -> Result<bool, DurabilityError> {
         let recovery = authority
             .record_for(self)
@@ -504,10 +512,17 @@ impl DurabilityRoot {
                             store(&mut tx, scope.world_id(), kind, after).await?;
                         }
                     }
-                    let Some(day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
+                    let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
-                    project(context, &day)?;
+                    let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+                    day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+                    day.lightbearer_reward_until_ms = reward_until;
+                    let ordered_use = ordered_use::Projection {
+                        state: ordered_use::projection(&mut tx, scope, epoch).await?,
+                        now_ms: now,
+                    };
+                    project(context, &day, ordered_use)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)
                 })

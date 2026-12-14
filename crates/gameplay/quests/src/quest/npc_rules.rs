@@ -553,6 +553,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-oldrak.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-henricus.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/sea-of-light.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/wrath-city.json"),
                 ])?;
                 catalogue.programs.extend(supplemental.programs);
@@ -596,6 +597,7 @@ impl NpcRuleCatalog {
                                 | "oteryn:quest.the_beginning_quest"
                                 | "oteryn:quest.the_paradox_tower_quest"
                                 | "oteryn:quest.marlin_trophy_quest"
+                                | "oteryn:quest.sea_of_light_quest"
                                 | "oteryn:quest.oramond_quest"
                                 | "oteryn:quest.the_djinn_war_efreet_faction"
                                 | "oteryn:quest.the_djinn_war_marid_faction"

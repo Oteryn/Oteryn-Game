@@ -130,6 +130,7 @@ pub(super) struct FrozenGrizzlyDeath {
     source: Option<PartySnapshot>,
     recipients: Vec<Recipient>,
     pub(super) native: Vec<super::quest_kills::Recipient>,
+    pub(super) sequence_terminal: bool,
     pub(super) source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
     pub(super) spike_feedback: OnceLock<Vec<OnceLock<()>>>,
     pub(super) source_party: OnceLock<Vec<[u8; 16]>>,
@@ -370,6 +371,7 @@ fn freeze_at(
         source: Some(source),
         recipients,
         native,
+        sequence_terminal: false,
         source_party_at_death: None,
         spike_feedback: OnceLock::new(),
         source_party: OnceLock::new(),
@@ -866,6 +868,22 @@ pub(super) async fn settle(
     ordinary: impl std::future::Future<Output = Result<SettleReport, DurabilityError>>,
 ) -> Result<SettleReport, DurabilityError> {
     super::quest_kills::settle(admission, entry).await?;
+    if entry
+        .grizzly
+        .as_ref()
+        .is_some_and(|frozen| frozen.sequence_terminal)
+    {
+        let Ok(states) = admission.states.spell_states.try_lock() else {
+            return Ok(SettleReport {
+                verdict: super::kill_reward::SettleVerdict::Retry,
+                no_progression: false,
+            });
+        };
+        states
+            .encounter_phases
+            .finish_sequence_death(entry.target, entry.facts.death, true);
+        states.owner_wake.notify_one();
+    }
     admission.credit_grizzly_death(entry).await?;
     ordinary.await
 }
@@ -878,7 +896,7 @@ mod tests;
 /// entry publishes. Social-party membership does not choose encounter recipients.
 #[derive(Debug, Clone)]
 pub(super) struct EncounterCredit {
-    actor: ExactActorRef,
+    pub(super) actor: ExactActorRef,
     session: GameSessionId,
     character: [u8; 16],
     lease_generation: u64,
@@ -1124,6 +1142,87 @@ pub(super) fn freeze_reward_room_credit(
             })
         })
         .collect()
+}
+
+/// The source credits the most-damage player's observed party within this attempt.
+pub(super) fn freeze_opposed_forces_credit(
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    room: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
+    admitted: &[EncounterCredit],
+    entry: &PendingKillSettlement,
+) -> Vec<super::quest_kills::Recipient> {
+    use crate::durability::quest_state::native_kills::{NativeDeathSource, NativeQuestDeath};
+    let principal = entry.facts.principal;
+    let Some(source) = entry
+        .grizzly
+        .as_ref()
+        .and_then(|frozen| frozen.source.as_ref())
+    else {
+        return Vec::new();
+    };
+    let Some(members) = participants(source, *principal.character.as_bytes()) else {
+        return Vec::new();
+    };
+    if !admitted.iter().any(|a| {
+        a.actor == principal.actor
+            && a.session == principal.session
+            && a.lease_generation == principal.lease_generation
+    }) || !runtime
+        .read_actor_position(principal.actor)
+        .is_ok_and(|at| super::quest_callbacks::room_contains(room, at.position()))
+    {
+        return Vec::new();
+    }
+    let source = Arc::new(source.clone());
+    admitted
+        .iter()
+        .filter(|participant| {
+            members.contains(&participant.character)
+                && !states.is_dead(participant.actor)
+                && runtime
+                    .bound_attacker_lease(participant.actor, participant.session)
+                    .is_ok_and(|lease| {
+                        lease.generation() == participant.lease_generation
+                            && lease.character_id().as_bytes() == &participant.character
+                    })
+                && runtime
+                    .read_actor_position(participant.actor)
+                    .is_ok_and(|at| super::quest_callbacks::room_contains(room, at.position()))
+        })
+        .flat_map(|participant| {
+            let source = &source;
+            participant.counters.iter().filter_map(move |key| {
+                let counter = oteryn_gameplay_quests::quest::native_kills::counter(key)?;
+                (counter.creature == entry.creature).then(|| super::quest_kills::Recipient {
+                    actor: participant.actor,
+                    session: participant.session,
+                    character: participant.character,
+                    lease_generation: participant.lease_generation,
+                    death: NativeQuestDeath {
+                        transition: (*key).into(),
+                        definition_hash: None,
+                        creature: entry.creature.clone(),
+                        observed_revision: participant.observed_revision,
+                        source: NativeDeathSource::Party(Arc::clone(source)),
+                    },
+                })
+            })
+        })
+        .collect()
+}
+
+pub(super) fn capture_sequence_native_credit(
+    entry: &mut PendingKillSettlement,
+    recipients: Vec<super::quest_kills::Recipient>,
+) {
+    let frozen = Arc::make_mut(
+        entry
+            .grizzly
+            .get_or_insert_with(|| Arc::new(FrozenGrizzlyDeath::default())),
+    );
+    frozen.sequence_terminal = true;
+    frozen.native.extend(recipients);
 }
 
 pub(super) fn replace_encounter_native_credit(

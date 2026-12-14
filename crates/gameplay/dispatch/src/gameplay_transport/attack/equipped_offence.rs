@@ -25,6 +25,9 @@ pub(super) fn attacker_offence(
             let position = snapshot.position();
             scheduled_events::exaltation_overload_allowed_at(position.x, position.y)
         });
+    let (life, mana) = super::super::item_spell_augments::world_event_leech(runtime);
+    offence.life_leech = offence.life_leech.saturating_add(life);
+    offence.mana_leech = offence.mana_leech.saturating_add(mana);
     offence
 }
 

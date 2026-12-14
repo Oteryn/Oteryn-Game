@@ -16,6 +16,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub(crate) mod timed_hatch;
 pub mod seasonal;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
@@ -69,11 +70,22 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut grimvale = false;
     let mut stampede = None;
     let mut fire_earth = None;
+    let mut nomads = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("nomads") if nomads.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                nomads = entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok());
+                if nomads.is_none() || entry["variant_weights"] != serde_json::json!([1, 1, 1, 1]) {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                continue;
+            }
             Some("twisted_waters") => continue,
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 stampede = entry["trigger"]["chance_permille"]
@@ -100,6 +112,19 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             Some(key)
                 if key != "their_masters_voice"
                     && counters::CounterKind::from_key(key).is_some() =>
+            {
+                continue;
+            }
+            Some(oteryn_gameplay_world_change::counter::ordered_use::mummy::KEY)
+                if entry["trigger"]["kind"] == "ordered_use" =>
+            {
+                continue;
+            }
+            Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                .iter().any(|event| event.key == key) => continue,
+            // Spirit Grounds rolls its passage in the world-change day, not here.
+            Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
+                if entry["trigger"].is_null() =>
             {
                 continue;
             }
@@ -153,6 +178,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         fire_earth_permille: fire_earth.unwrap_or(0),
         fury_gate_permille: fury_gate_activation_permille()
             .ok_or(DurabilityError::InvalidStoredState)?,
+        nomads_permille: nomads.unwrap_or(0),
     })
 }
 

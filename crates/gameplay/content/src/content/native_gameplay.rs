@@ -3774,9 +3774,12 @@ mod tests {
         // the q115 Thornfire owner publishes its two pond tools (i12722, i12819),
         // What a Foolish Quest admits three more (i118, i119 and i130), and the
         // integration 6 quest rewards, draws and world contributions qualify ten more.
+        // Two quest ports add one native profile each: the Sea of Light collector body i9695
+        // (quest_corpse_profiles.py COLLECTOR_BODY) and the Roshamuul bone-pile reward i20055
+        // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 3 + 10
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

@@ -1,11 +1,19 @@
 """Global Item admission lowering and existing-owner guards."""
 
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from lower_global_item_admissions import ROOT, apply_admissions, header_holds, qualify
+from lower_global_item_admissions import (
+    PREFIX,
+    ROOT,
+    apply_admissions,
+    header_holds,
+    portable_custody_keys,
+    qualify,
+)
 
 
 def known(value):
@@ -140,6 +148,22 @@ class GlobalAdmissionTests(unittest.TestCase):
             root = Path(directory)
             self.assertEqual(apply_admissions(iter([self.definition]), root), (1, {}))
             self.assertEqual(apply_admissions([self.definition], root), (0, {}))
+
+    def test_authored_callback_seal_leaves_other_owners_headers(self):
+        migration = str(ROOT / "tools/content-migration")
+        if migration not in sys.path:
+            sys.path.append(migration)
+        from quest_callback_profiles import _requested_inputs
+
+        holds = header_holds(ROOT, set())
+        cohort = portable_custody_keys(ROOT)
+        _, authored, _ = _requested_inputs(ROOT)
+        self.assertFalse(cohort & authored)
+        for key in ("12206", "12207", "12226", "12227", "18339", "36836"):
+            self.assertIn(f"{PREFIX}{key}", cohort)
+            self.assertNotIn(f"{PREFIX}{key}", holds)
+        self.assertNotIn(f"{PREFIX}5876", holds)
+        self.assertEqual(holds[f"{PREFIX}10159"], "sealed_owner_header")
 
 
 if __name__ == "__main__":

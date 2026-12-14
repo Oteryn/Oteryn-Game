@@ -6,14 +6,20 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct NativeDecision {
     epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
     nightmare_isles: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spirit_grounds: Option<crate::rotating_passage::Selection>,
     thawing: bool,
     their_masters_voice: bool,
     oriental_trader: Option<u8>,
     grimvale_full_moon: bool,
     flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seasonal_hatch_date: Option<(u8, u8)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thornfire_stage: Option<u8>,
 }
@@ -22,9 +28,11 @@ impl NativeDecision {
     pub fn capture(day: &DailyWorldChanges) -> Self {
         Self {
             epoch: day.reset_epoch,
+            nomads: day.nomads,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
+            spirit_grounds: day.spirit_grounds,
             thawing: day.thawing,
             their_masters_voice: day.their_masters_voice,
             oriental_trader: day.oriental_trader.map(|town| match town {
@@ -34,6 +42,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            seasonal_hatch_date: day.seasonal_hatch_date,
             thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
         }
     }
@@ -64,8 +73,17 @@ impl NativeDecision {
             Some(2) => Some(OrientalTraderTown::LibertyBay),
             _ => return Err(invalid),
         };
+        if self.spirit_grounds.is_some_and(|selection| {
+            crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)
+                .and_then(|recipe| recipe.resolve(selection))
+                .is_none()
+        }) {
+            return Err(invalid);
+        }
         Ok(DailyWorldChanges {
+            spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
+            nomads: self.nomads,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
             nightmare_isles,
@@ -74,6 +92,7 @@ impl NativeDecision {
             oriental_trader,
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
+            seasonal_hatch_date: self.seasonal_hatch_date,
             stampede: false,
             lake_state: Default::default(),
             fire_from_the_earth: false,
@@ -86,6 +105,8 @@ impl NativeDecision {
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
         })
     }
 }

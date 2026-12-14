@@ -109,6 +109,8 @@ pub(in crate::durability) fn claim_key(
         "oteryn:quest-npc/dangerous_depths/gnomus/measurements-report"
             | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-1"
             | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-2"
+            | "oteryn:quest-npc/dangerous_depths/gnomus/report-1"
+            | "oteryn:quest-npc/dangerous_depths/gnomus/report-2"
             | "oteryn:quest-npc/dangerous_depths/klom_stonecutter/subterranean-report"
             | "oteryn:quest-npc/spike/gnomilly/upper-pacifier-accept"
             | "oteryn:quest-npc/spike/gnomilly/upper-mound-accept"

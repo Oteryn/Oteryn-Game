@@ -119,6 +119,7 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    mummy_death: Option<crate::durability::world_event::changes::counters::ordered_use::MummyDeath>,
     pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
     pub(super) world_change: Option<(
         u64,
@@ -331,6 +332,7 @@ impl PendingKillSettlement {
             activity_at_death: None,
             damage_shares: Vec::new(),
             boss_achievements: None,
+            mummy_death: None,
             seasonal_boss: None,
             world_change: None,
             prey_checkpoint: None,
@@ -2317,6 +2319,25 @@ fn record_quest_encounter_kill(
             receipts.kill = true;
         }
     }
+    let mummy_death = if wild {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let cohort = runtime.world_spawn_cohort(target);
+        runtime.world_change_cycles().and_then(|(epoch, _)| {
+            let (key, generation, home) = cohort?;
+            if key != mummy::KEY || epoch.checked_add(1)? != generation {
+                return None;
+            }
+            Some(
+                crate::durability::world_event::changes::counters::ordered_use::MummyDeath {
+                    epoch: *epoch,
+                    at_ms: facts.died_at_unix_ms,
+                    member: mummy::bindings()?.death((home.x, home.y, home.floor), &creature)?,
+                },
+            )
+        })
+    } else {
+        None
+    };
     let seasonal_boss = runtime
         .world_spawn_cohort(target)
         .and_then(|(cohort, year, _)| {
@@ -2496,6 +2517,7 @@ fn record_quest_encounter_kill(
                     || prey_checkpoint.is_some()
                     || world_change.is_some()
                     || seasonal_boss.is_some()
+                    || mummy_death.is_some()
                 {
                     accept_encounter_kill(
                         runtime,
@@ -2517,6 +2539,7 @@ fn record_quest_encounter_kill(
                             activity_at_death: None,
                             damage_shares,
                             boss_achievements: None,
+                            mummy_death,
                             seasonal_boss,
                             world_change,
                             prey_checkpoint,
@@ -2624,6 +2647,7 @@ fn record_quest_encounter_kill(
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
             entry.world_change = world_change;
+            entry.mummy_death = mummy_death;
             entry.seasonal_boss = seasonal_boss;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
@@ -2926,6 +2950,7 @@ fn record_quest_encounter_kill(
         None
     };
     let entry = PendingKillSettlement {
+        mummy_death,
         seasonal_boss,
         world_change,
         boss_reward,
@@ -3138,7 +3163,17 @@ fn accept_encounter_kill(
 
     let target = entry.target;
     let creature = entry.creature.clone();
+    let sequence_death = entry
+        .grizzly
+        .as_ref()
+        .filter(|frozen| frozen.sequence_terminal)
+        .map(|_| entry.facts.death);
     let outcome = queue.append(entry);
+    if let (AppendOutcome::Full, Some(states), Some(death)) = (&outcome, states, sequence_death) {
+        states
+            .encounter_phases
+            .finish_sequence_death(target, death, false);
+    }
     match &outcome {
         AppendOutcome::Queued | AppendOutcome::Parked(_) => {
             // The pins become those of the held entries, at most KILLRW-RL-01, so this one
@@ -4299,7 +4334,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 });
             }
         }
-        if let Some((epoch, event)) = &entry.world_change {
+        if entry.world_change.is_some() || entry.mummy_death.is_some() {
             let current = {
                 let runtime = admission.runtime.lock().await;
                 let digest = runtime.content_pin().server_artifact_digest();
@@ -4325,13 +4360,33 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     no_progression: false,
                 });
             };
-            match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {
+            if let Some(death) = entry.mummy_death
+                && admission
+                    .root
+                    .record_mummy_death(
+                        admission.character,
+                        admission.holder,
+                        scope,
+                        generation,
+                        death,
+                    )
+                    .await
+                    .is_err()
+            {
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+            if let Some((epoch, event)) = &entry.world_change {
+                match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {
                 Ok(crate::durability::world_event::changes::counters::CreditOutcome::Applied { .. } |
                    crate::durability::world_event::changes::counters::CreditOutcome::AlreadyApplied) => {},
                 Ok(crate::durability::world_event::changes::counters::CreditOutcome::Refused) => {
                     operator_event("world_change_credit_refused reason=stale_source_or_cycle");
                 },
                 Err(error) => return Err(error),
+            }
             }
         }
         if entry.soulpit_experience.is_some() {
@@ -4704,6 +4759,24 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     })
                     .cloned()
             });
+            use crate::durability::world_event::vintage;
+            if row.corpse_item.is_some()
+                && vintage::berry_drop_creature(&entry.creature)
+                && admission
+                    .root
+                    .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                    .await
+                    .unwrap_or(false)
+                && let Some(item) = admission.reward_table().admitted_source_item(12252)
+            {
+                loot_table.entries.push(crate::combat::LootTableEntry {
+                    item: item.clone(),
+                    min_count: 1,
+                    max_count: 1,
+                    probability_ppm: Some(vintage::BERRY_DROP_PPM),
+                    details: Default::default(),
+                });
+            }
             apply_hunting_stamina_to_loot(&mut loot_table, live_stamina);
             if loot_table.entries.is_empty()
                 && let Some(bag) = &robbery_bag

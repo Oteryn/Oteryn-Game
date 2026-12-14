@@ -82,6 +82,7 @@ REGISTRY = (
 EXTRA_DERIVED = (
     "content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json",
     "content/encounters/bosses/kilmaresh-urmahlullu.json",
+    "content/encounters/world-changes/nomads-camps.json",
     "content/world/placements/index.json",
     "content/world/spawns/held-bosses.json",
     "content/world/spawns/index.json",
@@ -175,12 +176,15 @@ AUTHORING_TOOLS = (
     "tools/content-migration/qengine_equipment_audit.py",
 )
 
+NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
+
 CHECKS = (
     ["python3", "tools/content-schema/world-object-authoring/activity_static.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/crystal_traversal.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply", "--check"],
     ["python3", "tools/content-migration/build_floor_catalogue.py", "--check"],
     ["python3", "tools/content-migration/build_ladder_catalogue.py", "--check"],
+    ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -242,6 +246,7 @@ CHECKS = (
     ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
@@ -1283,6 +1288,7 @@ def main() -> int:
             "--available",
         ]
     )
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     refresh_quest_callback_proof()
     # Source-backed field regeneration uses the same explicit source root as its tests.
     # Without local donor checkouts the committed, pinned source catalogue is retained.
@@ -1403,6 +1409,7 @@ def main() -> int:
     # These standalone compilers consume the final Quest and placement inputs;
     # native qualification and its censuses must see their registered bindings.
     run(["python3", "tools/content-schema/quest-authoring/qengine_access.py"])
+    run(["python3", "tools/content-schema/quest-authoring/too_hot_finale.py"])
     # M24 pins the candidate's bytes, and the completion matrix reads its receipt.
     run(["python3", "tools/content-schema/quest-authoring/quest_completion_import.py"])
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])

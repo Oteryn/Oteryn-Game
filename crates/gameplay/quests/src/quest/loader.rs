@@ -266,6 +266,10 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
+        super::autumn_vintage::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -380,6 +384,8 @@ pub(super) fn lower_embedded_quest_state(
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_unnatural_selection_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::native_kill_goals::validate_closed(&lowered.catalogue).map_err(QuestLoadError::Json)?;
@@ -423,6 +429,7 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_pits_predecessor(&mut lowered.catalogue);
     retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
@@ -1410,6 +1417,7 @@ mod tests {
             crate::quest::world_callbacks::EMBEDDED,
             crate::quest::world_callbacks::INQUISITION_WARDS,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"),
             include_str!("../../../../../content/quests/world-callbacks/beregar-railway.json"),
             include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
@@ -1417,6 +1425,12 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dream-courts-encounters.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
@@ -1454,6 +1468,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-of-light.json"),
             include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
@@ -1483,8 +1498,14 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
+            include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
+            include_str!("../../../../../content/quests/world-callbacks/too-hot-finale.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
             include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
@@ -1652,12 +1673,18 @@ mod tests {
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
             "worldchg-m31/lumberjack/clearing",
+            "worldchg-m31/spirit_grounds/arrival",
+            "worldchg-m31/spirit_grounds/return-darashia",
+            "worldchg-m31/spirit_grounds/return-ghostlands",
+            "worldchg-m31/spirit_grounds/return-vengoth",
+            "worldchg-m31/spring_into_life/nest-1",
+            "worldchg-m31/spring_into_life/nest-2",
             "worldchg-m31/poacher_caves/observe-game",
             "worldchg-m31/poacher_caves/survey",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81 + 12);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 18);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1724,6 +1751,51 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
         }
         assert_eq!(expected.len() - before_foolish, 10);
+        let before_roshamuul = expected.len();
+        for suffix in [
+            "roshamuul-cross-traverse",
+            "roshamuul-cross-wall",
+            "roshamuul-enter-chalk-cave",
+            "roshamuul-gather-bone-1",
+            "roshamuul-gather-bone-2",
+            "roshamuul-gather-bone-3",
+            "roshamuul-gather-bone-4",
+            "roshamuul-gather-bone-5",
+            "roshamuul-gather-chalk",
+            "roshamuul-gather-gravel-1",
+            "roshamuul-gather-gravel-2",
+            "roshamuul-gather-gravel-3",
+            "roshamuul-handover-mortar",
+            "roshamuul-leave-chalk-cave",
+            "roshamuul-mark-plateau",
+            "roshamuul-resonance-chamber",
+            "roshamuul-upper-passage",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_roshamuul, 17);
+        let before_lightbearer = expected.len();
+        for suffix in [
+            "lightbearer/all",
+            "lightbearer/basin-0-dwacatra",
+            "lightbearer/basin-1-hero-cave",
+            "lightbearer/basin-2-magician-quarter",
+            "lightbearer/basin-3-morguthis-tomb",
+            "lightbearer/basin-4-drefia",
+            "lightbearer/basin-5-forbidden-lands",
+            "lightbearer/basin-6-formorgar-glacier",
+            "lightbearer/basin-7-hellgate",
+            "lightbearer/basin-8-plains-of-havoc",
+            "lightbearer/basin-9-ramoa",
+            "lightbearer/deed",
+            "lightbearer/entry",
+            "lightbearer/exit",
+            "lightbearer/reward",
+            "lightbearer/torch",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_lightbearer, 16);
         for task in [
             "blue-djinns",
             "green-djinns",

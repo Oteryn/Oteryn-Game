@@ -720,7 +720,7 @@ impl ChannelActorCarrier {
         if self
             .encounter_hooks
             .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
+            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
         {
             return Err(CarrierError::PositionContextMismatch);
         }
@@ -991,9 +991,24 @@ impl ChannelActorCarrier {
                 let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
                     damage.min(health.saturating_sub(floor).max(0))
                 });
+                let floor = spell_combat.encounter_health_floor;
+                let damage = if floor > 0 {
+                    damage.min(health.saturating_sub(floor).max(0))
+                } else {
+                    damage
+                };
                 (damage, shields)
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = self
+            .encounter_hooks
+            .as_ref()
+            .map_or(0, |hooks| hooks.minimum_health(ExactActorRef(actor_ref)));
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
@@ -1216,6 +1231,18 @@ impl ChannelActorCarrier {
                 .source_players
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
+        }
+        if result.health_after < result.health_before
+            && let Some((center, radius)) = spell_combat.encounter_hit_range
+            && self
+                .read_position(continuity, actor_ref)
+                .is_ok_and(|snapshot| {
+                    let at = snapshot.version.position;
+                    at.floor == center.floor
+                        && at.x.abs_diff(center.x).max(at.y.abs_diff(center.y)) <= u32::from(radius)
+                })
+        {
+            spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
         }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;

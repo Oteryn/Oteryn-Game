@@ -4119,6 +4119,35 @@ pub(crate) async fn realize_bundle_spawns(
             }
         }
     }
+    use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+    let mut mummy_sources = Vec::new();
+    if runtime.world_change_cycles().is_some() {
+        for ((x, y, floor), creature) in mummy::bindings().ok_or_else(refuse)?.homes() {
+            let Some(tile) = u16::try_from(x)
+                .ok()
+                .zip(u16::try_from(y).ok())
+                .zip(i8::try_from(-floor).ok())
+                .and_then(|((x, y), floor)| world.base().tile(x, y, floor))
+            else {
+                continue;
+            };
+            if !tile.walkable() {
+                return Err(refuse());
+            }
+            let policy = runtime.companion_policy(creature).map_err(|_| refuse())?;
+            mummy_sources.push(u16::try_from(sources.len()).map_err(|_| refuse())?);
+            sources.push((
+                vec![ActivationSpawnPoint::from((
+                    (x, y, floor),
+                    86_400_000,
+                    creature.to_owned(),
+                    u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                    false,
+                ))],
+                5_000,
+            ));
+        }
+    }
     let mut thornfire_sources = Vec::new();
     if thornfire_stage != 0 {
         use oteryn_gameplay_world_change::phase;
@@ -4194,6 +4223,11 @@ pub(crate) async fn realize_bundle_spawns(
                 .map_err(|_| refuse())?;
         }
         boot_report::loaded(Step::Spawns, source_count);
+        for source in mummy_sources {
+            runtime
+                .bind_world_spawn_source(source, mummy::KEY, 1)
+                .map_err(|_| refuse())?;
+        }
     }
     Ok(realized)
 }

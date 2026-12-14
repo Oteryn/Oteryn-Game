@@ -12,6 +12,8 @@
 //!
 //! SP02 projects fungus and trader tiles before map boot and adds Grimvale activation sources.
 
+use crate::variants::NomadCamp;
+
 /// The donor `math.random(100) <= percent`, from one uniform 64-bit draw.
 fn percent_roll(draw: u64, percent: u64) -> bool {
     (u128::from(draw) * 100) >> 64 < u128::from(percent)
@@ -88,7 +90,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 9] = [
+pub const DRAW_PURPOSES: [&str; 13] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -98,6 +100,10 @@ pub const DRAW_PURPOSES: [&str; 9] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "spirit-grounds-gate",
+    "spirit-grounds-population",
+    "nomads-active",
+    "nomads-camp",
 ];
 
 // Crystal `fury_gates.lua:5-16` and `nightmare_isles.lua:5-9` source order.
@@ -154,6 +160,7 @@ pub struct DailyCandidates {
     pub stampede_permille: u16,
     pub fire_earth_permille: u16,
     pub fury_gate_permille: u16,
+    pub nomads_permille: u16,
 }
 
 /// An admitted static layer identity, reconstructed from its owned persisted name.
@@ -164,6 +171,8 @@ pub type DailyLayer = &'static str;
 #[serde(deny_unknown_fields)]
 pub struct DailyWorldChanges {
     pub reset_epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nomads: Option<NomadCamp>,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -173,12 +182,16 @@ pub struct DailyWorldChanges {
     /// Projected from the occurrence catalogue in the same reset snapshot.
     #[serde(skip)]
     pub lumberjack: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_grounds: Option<crate::rotating_passage::Selection>,
     pub thawing: bool,
     pub their_masters_voice: bool,
     pub oriental_trader: Option<OrientalTraderTown>,
     /// Wereboars and werebadgers instead of bandits, badgers and butterflies.
     pub grimvale_full_moon: bool,
     pub flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seasonal_hatch_date: Option<(u8, u8)>,
     /// W15: 62/498 observed days, accepted as 125 per thousand per reset.
     /// Old immutable decisions stay inactive until their next server save.
     #[serde(default)]
@@ -208,6 +221,8 @@ pub struct DailyWorldChanges {
     pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    pub lightbearer_active: bool,
+    pub lightbearer_reward_until_ms: i64,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -238,6 +253,7 @@ impl DailyWorldChanges {
                 stampede_permille: 125,
                 fire_earth_permille: 199,
                 fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
+                nomads_permille: 799,
             },
             draw,
         )
@@ -260,6 +276,10 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            spirit_gate,
+            spirit_population,
+            nomads_active,
+            nomads_camp,
         ] = DRAW_PURPOSES;
         let thawing = percent_roll(draw(thawing), u64::from(candidates.thawing_percent));
         let their_masters_voice = percent_roll(draw(voice), u64::from(candidates.voice_percent));
@@ -278,7 +298,17 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), FURY_LAYERS.len() as u64) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let spirit_grounds = (reset_epoch != 0)
+            .then(|| crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS))
+            .flatten()
+            .and_then(|recipe| recipe.select(draw(spirit_gate), draw(spirit_population)));
+        let nomads = (reset_epoch != 0
+            && (u128::from(draw(nomads_active)) * 1000) >> 64
+                < u128::from(candidates.nomads_permille))
+        .then(|| NomadCamp::ALL[choice(draw(nomads_camp), NomadCamp::ALL.len() as u64) as usize]);
         Self {
+            spirit_grounds,
+            nomads,
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -286,11 +316,13 @@ impl DailyWorldChanges {
             thornfire_stage: 0,
             poacher_caves: true,
             lake_state: Default::default(),
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 1, 0],
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 1, 0, 1],
             counter_generations: [1; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
             reset_epoch,
             fury_gates,
             fury_exit,
@@ -300,6 +332,10 @@ impl DailyWorldChanges {
             oriental_trader,
             grimvale_full_moon: day == GRIMVALE_DAY,
             flower_month: FLOWER_MONTH.contains(month, day),
+            seasonal_hatch_date: crate::owner::timed_hatch::events()
+                .iter()
+                .any(|event| event.active((month, day)))
+                .then_some((month, day)),
         }
     }
 
@@ -317,7 +353,23 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                self.spirit_grounds_binding()
+                    .map(|(_, gate, _)| gate.layer.as_str()),
+            )
             .collect()
+    }
+
+    pub fn spirit_grounds_binding(
+        &self,
+    ) -> Option<(
+        &'static crate::rotating_passage::Passage,
+        &'static crate::rotating_passage::Gate,
+        &'static str,
+    )> {
+        let passage = crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)?;
+        let (gate, creature) = passage.resolve(self.spirit_grounds?)?;
+        Some((passage, gate, creature))
     }
 
     /// Return choice stays available when the entrance is inactive.
@@ -327,9 +379,43 @@ impl DailyWorldChanges {
 
     /// The NPCs this day adds to the live map: `(key, (x, y, z))`.
     pub fn npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> {
-        (self.reset_epoch != 0 && self.flower_month)
-            .then_some(ROSEMARIE)
-            .into_iter()
+        (self.reset_epoch != 0
+            && self.flower_month
+            && !crate::owner::timed_hatch::events().iter().any(|event| {
+                event.hatch.npc == ROSEMARIE.0
+                    && self
+                        .seasonal_hatch_date
+                        .is_some_and(|date| event.active(date))
+            }))
+        .then_some(ROSEMARIE)
+        .into_iter()
+        .chain(
+            crate::owner::timed_hatch::events()
+                .iter()
+                .filter_map(|event| {
+                    (self.reset_epoch != 0
+                        && self
+                            .seasonal_hatch_date
+                            .is_some_and(|date| event.active(date)))
+                    .then_some((event.hatch.npc.as_str(), event.hatch.npc_at))
+                }),
+        )
+    }
+
+    pub fn seasonal_items(&self) -> impl Iterator<Item = (u16, (u16, u16, i8), bool)> {
+        crate::owner::timed_hatch::events()
+            .iter()
+            .flat_map(|event| {
+                let active = self.reset_epoch != 0
+                    && self
+                        .seasonal_hatch_date
+                        .is_some_and(|date| event.active(date));
+                event
+                    .hatch
+                    .nests
+                    .iter()
+                    .map(move |nest| (event.hatch.appearance, nest.position, active))
+            })
     }
 
     /// The Items this day adds to the live map: `(appearance, (x, y, z))`.
@@ -440,14 +526,20 @@ mod tests {
             all,
             DailyWorldChanges {
                 reset_epoch: 9,
+                nomads: None,
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
+                spirit_grounds: crate::rotating_passage::passage(
+                    crate::rotating_passage::SPIRIT_GROUNDS
+                )
+                .and_then(|recipe| recipe.select(u64::MAX, u64::MAX)),
                 thawing: true,
                 their_masters_voice: true,
                 oriental_trader: Some(OrientalTraderTown::LibertyBay),
                 grimvale_full_moon: true,
                 flower_month: true,
+                seasonal_hatch_date: None,
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
@@ -455,11 +547,13 @@ mod tests {
                 thornfire_stage: 0,
                 poacher_caves: true,
                 lake_state: Default::default(),
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 1, 0],
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 1, 0, 1],
                 counter_generations: [1; crate::counter::COUNTER_COUNT],
                 counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
                 counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
                 shared_used_sources_mask: 0,
+                lightbearer_active: false,
+                lightbearer_reward_until_ms: 0,
             }
         );
         let none = roll([u64::MAX; 9], 5, 12);

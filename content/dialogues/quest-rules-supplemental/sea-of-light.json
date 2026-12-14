@@ -1,0 +1,986 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.sea_of_light_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission1",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1613-1618"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission2",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1613-1618"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission3",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1613-1618"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 11,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1613-1618"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1613-1618"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/offer",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I'm looking for the inventor of a device that could sail among the stars. Will you investigate?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:113-116"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/accept",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Ask the beggar in Edron about the inventor and bring back any plans you find."
+      ],
+      "effects": [
+        {
+          "kind": "experience",
+          "amount": 100
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission1",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:203-212"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/beggar-hint",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "The beggar in Edron knows about the device. Ask him about his work."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:117-118"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/shoddy_beggar/device",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.shoddy_beggar",
+      "trigger": "say",
+      "keywords": [
+        "device"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I built the device. Ask me about my work as a {scientist}."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shoddy_beggar.lua:73-76"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/shoddy_beggar/scientist",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.shoddy_beggar",
+      "trigger": "say",
+      "keywords": [
+        "scientist"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I still have the plans. For two gold coins, I'll let you take them to Spectulus. Agreed?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 11
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shoddy_beggar.lua:77-131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/shoddy_beggar/give-plans",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.shoddy_beggar",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i3031",
+          "count": 2
+        }
+      ],
+      "reply": [
+        "Take this copy and bring it to Spectulus in Edron."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i3031",
+          "count": 2
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i9696",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission1",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shoddy_beggar.lua:129-135"
+      ],
+      "topics": [
+        11
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/shoddy_beggar/missing-payment",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.shoddy_beggar",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Bring two gold coins and ask me again."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shoddy_beggar.lua:77-103"
+      ],
+      "topics": [
+        11
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/hand-in",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i9696",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "I'll study the plans. Give me half an hour to work out what went wrong."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9696",
+          "count": 1
+        },
+        {
+          "kind": "experience",
+          "amount": 400
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission1",
+          "value": 3
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "value": 1800
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:119-130"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/missing-plans",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Bring me the beggar's plans so I can start the reconstruction."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:119-123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/study-ready",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "lt"
+        }
+      ],
+      "reply": [
+        "I found the flaw. The device needs a special crystal. Shall I explain?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:131-138"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/study-pending",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "I'm still working through the plans. Check back when the study is finished."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:131-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/explain-crystal",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "lt"
+        }
+      ],
+      "reply": [
+        "The original device needed a mirror crystal. Would you help me find another?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:213-215"
+      ],
+      "topics": [
+        2
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/explain-collector",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "lt"
+        }
+      ],
+      "reply": [
+        "A collector has one. To reach its lair, you need a rare crystal to offer at its well. Will you go?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:216-218"
+      ],
+      "topics": [
+        3
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/open-mines",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/study_timer",
+          "op": "lt"
+        }
+      ],
+      "reply": [
+        "Take a pick to the Lost Mines west of Edron and look for the crystal deposit."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission1",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission2",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:219-227"
+      ],
+      "topics": [
+        4
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/mine-hint",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Look for the crystal deposit in the Lost Mines west of Edron. You'll need a pick."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:139-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/inspect-crystal",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i9697",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "That's the right crystal. Keep it for the offering, and ask me for your next mission."
+      ],
+      "effects": [
+        {
+          "kind": "experience",
+          "amount": 500
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 6
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission2",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:141-153"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/missing-crystal",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "I'll need to see the rare crystal before you go to the well."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:141-145"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/offer-well",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Can you offer the rare crystal at the well near Carlin?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:154-156"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/explain-well",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Use the crystal at the pedestal to enter the lair. Are you ready?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:228-230"
+      ],
+      "topics": [
+        5
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/give-device",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Use this carrying device to pack the mirror crystal before bringing it back."
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i9698",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 7
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission3",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:231-236"
+      ],
+      "topics": [
+        6
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/well-hint",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 7
+        }
+      ],
+      "reply": [
+        "Try the pedestal on the ice isle near Carlin. Keep the carrying device with you."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:157-158"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/collector-hint",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 8
+        }
+      ],
+      "reply": [
+        "Find the Collector and recover the mirror crystal with your carrying device."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:159-160"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/offer-return",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 9
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i9699",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "May I take the filled device and extract the mirror crystal?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 7
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:161-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/missing-device",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 9
+        }
+      ],
+      "reply": [
+        "Bring me the mirror crystal inside the device I gave you."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:161-166"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-of-light/spectulus/return-crystal",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "op": "eq",
+          "value": 9
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i9699",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "The crystal slipped and broke during extraction. Take these gems for bringing it all this way."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9699",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3028",
+          "count": 10
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3037",
+          "count": 1
+        },
+        {
+          "kind": "experience",
+          "amount": 1000
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "value": 10
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission3",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:237-253"
+      ],
+      "topics": [
+        7
+      ],
+      "completes": true
+    }
+  ]
+}

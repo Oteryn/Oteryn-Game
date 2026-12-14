@@ -156,7 +156,9 @@ impl super::DurabilityRoot {
             .into_iter()
             .find(|callback| {
                 callback.key == callback_key
-                    && (callback.is_read_only() || callback.effects.scene.is_some())
+                    && (callback.is_read_only()
+                        || callback.effects.scene.is_some()
+                        || callback.effects.ground_scene.is_some())
             })
             .ok_or(CharacterProgressionError::InvalidInput)?;
         let recovery = authority
@@ -621,6 +623,7 @@ pub(super) async fn consume(
     callback: &Callback,
     changes: &mut [oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
+    now: i64,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
@@ -690,6 +693,21 @@ pub(super) async fn consume(
         &callback.key,
     )
     .await?
+    {
+        return Ok(false);
+    }
+    if let Some((event, nest)) =
+        oteryn_gameplay_world_change::owner::timed_hatch::start(&callback.key, &callback.quest)
+        && !super::world_event::changes::timed_hatch::join(
+            tx,
+            world_id,
+            context.reset_epoch,
+            fence.character_id,
+            event,
+            nest,
+            now,
+        )
+        .await?
     {
         return Ok(false);
     }
@@ -1014,6 +1032,17 @@ async fn consume_inputs(
         lock_location(tx, &input).await?;
         if !definition_target::require(tx, permit, fence, callback, context).await? {
             return Ok(false);
+        }
+        if let Some(required_fluid) = required.source_fluid_subtype {
+            let actual: Option<i16> = sqlx::query_scalar(
+                "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=$1::uuid FOR UPDATE",
+            )
+            .bind(&input.item)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if actual.unwrap_or(0) != i16::from(required_fluid) {
+                return Ok(false);
+            }
         }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             // Crystal actions_sacrifice.lua:15-18: stage one needs a real
@@ -1413,6 +1442,7 @@ pub(super) async fn consume_npc_inputs(
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     plan: &oteryn_gameplay_quests::quest::npc_rules::NpcRulePlan,
+    selected_item: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
     let super::quest_state::QuestCause::Command(command) = request.cause else {
         return Ok(false);
@@ -1458,8 +1488,8 @@ pub(super) async fn consume_npc_inputs(
         return Ok(false);
     }
     let keys: Vec<_> = remaining.keys().map(|(item, _)| item.clone()).collect();
-    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).fetch_all(&mut **tx).await?;
+    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) AND ($4::bytea IS NULL OR i.item_instance_id=encode($4,'hex')::uuid) ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(selected_item.map(|item| item.to_vec())).fetch_all(&mut **tx).await?;
     if rows.len() > 500 {
         return Ok(false);
     }

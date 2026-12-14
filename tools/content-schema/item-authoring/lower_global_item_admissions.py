@@ -213,6 +213,8 @@ def header_holds(root, ground_carriers):
     )
     # The authored callback's XML custody path depends on the Reference header.
     # Keep that path so its richer native mechanics survive ordinary composition.
+    # The Ulala offering takes the lizard leather whose header the existing
+    # gathering provider already admits.
     _, authored_items, _ = _requested_inputs(root)
     # The task board pins the lowered definition of its cohort. An authored
     # callback that only names one of those Items reuses that admission.
@@ -223,7 +225,7 @@ def header_holds(root, ground_carriers):
     # the railway reuses it. Items another authored owner names stay sealed.
     _, without_railway, _ = _requested_inputs(root, railway=False)
     railway = set(authored_items) - set(without_railway)
-    keys.update(set(authored_items) - task_board - railway)
+    keys.update(set(authored_items) - task_board - railway - {f"{PREFIX}5876"})
     for key in keys:
         holds.setdefault(key, "sealed_owner_header")
     return holds

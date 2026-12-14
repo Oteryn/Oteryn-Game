@@ -2,12 +2,15 @@
 use super::*;
 use oteryn_gameplay_durability::durability::world_event::changes::counters;
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
+use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
     day: &DailyWorldChanges,
+    ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
+    runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     if !day.world_counters {
         return Ok(());
     }
@@ -55,7 +58,35 @@ pub(in crate::node) fn project(
             );
         }
     }
+    let mummy = mummy::bindings().ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    let mummy_generation = day
+        .reset_epoch
+        .checked_add(1)
+        .ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    for (home, key) in mummy.homes() {
+        if mummy
+            .death(home, key)
+            .is_some_and(|member| mummy::active_spawn(ordered, member))
+            && !profiles.contains_key(key)
+        {
+            let policy = runtime.companion_policy(key)?;
+            profiles.insert(key, (policy.maximum_health, false));
+        }
+    }
     runtime.project_world_spawn_cohorts(|base, at, cohort| {
+        if cohort.is_some_and(|(key, _)| key == mummy::KEY) {
+            let member = mummy.death((at.x, at.y, at.floor), base)?;
+            let creature = profiles
+                .get(base)
+                .filter(|_| mummy::active_spawn(ordered, member))
+                .map(|&(health, blocked)| (base.to_owned(), health, blocked));
+            return Some(WorldSpawnProjection {
+                change_key: mummy::KEY.to_owned(),
+                generation: mummy_generation,
+                creature,
+            });
+        }
+
         if let Some((key, _)) = cohort.filter(|(key, _)| key.starts_with("their_masters_voice.")) {
             let home = (at.x, at.y, at.floor);
             let target = if key == "their_masters_voice.mage" {
@@ -146,7 +177,7 @@ pub(super) async fn observe(
             generation,
             scheduler.reset_epoch,
             &mut context,
-            |context, day| {
+            |context, day, ordered_use| {
                 let mut runtime = context
                     .0
                     .try_lock()
@@ -156,7 +187,16 @@ pub(super) async fn observe(
                 {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
-                project(&mut runtime, day)
+                if let Some(map) = context.1
+                    && !map.facts.project_mummy_objects(
+                        map.overlay.base(),
+                        ordered_use.state,
+                        ordered_use.now_ms,
+                    )
+                {
+                    return Err(crate::durability::DurabilityError::InvalidStoredState);
+                }
+                project(&mut runtime, day, ordered_use.state)
                     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
@@ -174,22 +214,11 @@ pub(in crate::node) fn project_map_parts(
 ) -> Result<(), crate::durability::DurabilityError> {
     use crate::map::view::MapFacts;
     use oteryn_gameplay_quests::quest::{
-        deepling_boss_access, fire_feathered_native as serpent, shared_world_progress as shared,
+        deepling_boss_access, fire_feathered_native as serpent, lightbearer,
+        shared_world_progress as shared,
     };
     use oteryn_gameplay_world_change::{counter::CounterKind as K, owner::counter_admitted};
     let refused = || crate::durability::DurabilityError::InvalidStoredState;
-    if !day.world_counters {
-        return Ok(());
-    }
-    // World decisions cover every Channel, including regional bundles. Only
-    // project physical sources on tiles this Channel actually loaded; a loaded
-    // source still has to satisfy its exact appearance/revision checks.
-    if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
-    {
-        return Err(refused());
-    }
     let install = |position: oteryn_gameplay_quests::quest::world_callbacks::Position,
                    appearance: u16,
                    active: bool| {
@@ -217,6 +246,32 @@ pub(in crate::node) fn project_map_parts(
         }
         Ok(())
     };
+    for callback in lightbearer::callbacks().map_err(|_| refused())? {
+        let active = match lightbearer::action(&callback.key) {
+            Some(lightbearer::Action::Basin(_)) => day.lightbearer_active,
+            Some(lightbearer::Action::Visit) => {
+                day.lightbearer_active || day.lightbearer_reward_until_ms > 0
+            }
+            _ => continue,
+        };
+        install(
+            callback.selector.position.ok_or_else(refused)?,
+            callback.selector.appearance.ok_or_else(refused)?,
+            active,
+        )?;
+    }
+    if !day.world_counters {
+        return Ok(());
+    }
+    // World decisions cover every Channel, including regional bundles. Only
+    // project physical sources on tiles this Channel actually loaded; a loaded
+    // source still has to satisfy its exact appearance/revision checks.
+    if counter_admitted(K::MagesTower)
+        && base.tile(33143, 31527, -2).is_some()
+        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+    {
+        return Err(refused());
+    }
     for callback in shared::callbacks() {
         let hive = callback.quest == shared::HIVE_QUEST;
         let kind = if hive { K::HiveBorn } else { K::Deeplings };

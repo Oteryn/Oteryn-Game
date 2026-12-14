@@ -2887,6 +2887,7 @@ impl ChannelSpellStates {
                     if !tick.provenance.is_unattributed() && !tick.provenance.is_self_inflicted() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
                     ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    && !super::encounter_phases::is_curse(&tick.provenance)
                     && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance

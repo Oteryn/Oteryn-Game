@@ -118,6 +118,7 @@ pub mod house_custody;
 pub mod arbaziloth;
 #[path = "carrier/encounter_access.rs"]
 pub mod encounter_access;
+mod encounter_wards;
 
 mod elemental_boss_spawns;
 
@@ -1224,6 +1225,7 @@ pub struct ScopeRuntimeV1 {
     boss_spawns: Vec<BossSpawn>,
     activity_form_actor: Option<ExactActorRef>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
+    world_event_leech_until_ms: i64,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
@@ -1377,6 +1379,7 @@ impl ChannelRuntimeV1 {
             activity_form_actor: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_change_cycles: None,
+            world_event_leech_until_ms: 0,
             creature_cycles: Default::default(),
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),

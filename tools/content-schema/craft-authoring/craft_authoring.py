@@ -188,7 +188,9 @@ def build():
         {"kind": "map_item", "definition": item(9582)}, [operand("USED", 9306, "KEEP")],
         weighted(entries), tool="rod", target_effect={"effect": "RETIRE"})
     append_rows(row, snapshot, items_xml_lines(), item, operand, fixed)
+    import roshamuul
     import tainted_souls
+    recipes.extend(roshamuul.rows(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.consecration_row(
         item, operand, fixed, MESSAGES, snapshot["sources"]["tainted_holy_water"]))

@@ -1119,6 +1119,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
         }
       ]
+    },
+    {
+      "key": "roshamuul",
+      "kind": "roshamuul",
+      "sources": []
     }
   ],
   "spawn_rules": [

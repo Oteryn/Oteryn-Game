@@ -409,7 +409,14 @@ def elane_gloves(inputs):
             {**offer, "requires_premium": True},
         ]
     )
-    return {offer_path: encoded(offers), callback_path: encoded(callbacks)}
+    from chosen_campaign_rewards import colours_greetings, refresh_colours
+
+    greetings = "content/dialogues/quests/chosen-reward-greetings.json"
+    return {
+        offer_path: encoded(offers),
+        callback_path: encoded(refresh_colours(callbacks)),
+        greetings: encoded(colours_greetings(json.loads((ROOT / greetings).read_bytes()))),
+    }
 
 
 def load_module(name, path):
@@ -879,6 +886,18 @@ def build():
             "compatible_provenance": [PROVENANCE],
         }
     )
+    ursagrodon = next(row for row in ET.fromstring(inputs["data/XML/mounts.xml"])
+                     if row.get("id") == "38")
+    if ursagrodon.get("name") != "Ursagrodon":
+        raise ValueError("Chyllfroest mount source identity drift")
+    mount = "oteryn:content.mount.ursagrodon"
+    if not any(row["key"] == mount for row in doc["mounts"]):
+        raise ValueError("Chyllfroest mount absent from native catalogue")
+    mappings.append({
+        "grant_key": mount + "/quest-grant",
+        "target": {"kind": "Mount", "mount_key": mount},
+        "compatible_provenance": [PROVENANCE],
+    })
     grant_keys = {row["grant_key"] for row in mappings}
     for row in nx5_doc["grant_mappings"]:
         if row["grant_key"] not in grant_keys:

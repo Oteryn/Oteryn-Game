@@ -1356,8 +1356,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             scope: runtime.encounter_owner_scope(),
             content: runtime.content_pin().server_artifact_digest(),
         });
-        let has_phase =
-            encounter.phase.is_some() || group.is_some_and(|group| !group.boss_forms.is_empty());
+        let has_phase = encounter.phase.is_some()
+            || encounter.sequence.is_some()
+            || group.is_some_and(|group| !group.boss_forms.is_empty());
         if cradle {
             census.retain(|(actor, at, session)| {
                 session.is_none()
@@ -1615,6 +1616,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if encounter.skirmish.is_some()
+            && encounter.players.first().is_none_or(|first| {
+                !players.iter().any(|(who, s, at)| {
+                    *who == actor && *s == session && at.position() == local(first.from)
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
+        let sequence_participants = if let Some(sequence) = &encounter.sequence {
+            if self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_none_or(|native| native.install_companion_policies(runtime).is_err())
+            {
+                return UseDisposition::Rejected;
+            }
+            let party: Vec<_> = players
+                .iter()
+                .map(|(actor, session, _)| (*actor, *session))
+                .collect();
+            let Ok(participants) =
+                super::super::encounter_phases::sequence::admit(self, runtime, &party, sequence)
+            else {
+                return UseDisposition::Rejected;
+            };
+            let walkable = |position: Position| {
+                self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: i32::from(position.x),
+                        y: i32::from(position.y),
+                        z: -i32::from(position.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+            };
+            if !walkable(sequence.timeout_exit)
+                || !walkable(sequence.victory_exit)
+                || sequence
+                    .waves
+                    .iter()
+                    .flat_map(|wave| &wave.monsters)
+                    .any(|monster| {
+                        !walkable(monster.position)
+                            || runtime.companion_policy(&monster.creature).is_err()
+                    })
+            {
+                return UseDisposition::NotPossible;
+            }
+            Some(participants)
+        } else {
+            None
+        };
         let mut monsters = Vec::new();
         for (index, monster) in encounter.monsters.iter().enumerate() {
             let at = local(monster.position);
@@ -1750,7 +1804,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let active = if group.is_some() {
                 states.encounter_phases.reserve_boss_forms(runtime, key)
             } else {
-                states.encounter_phases.reserve(runtime, states, key, now)
+                states
+                    .encounter_phases
+                    .reserve(runtime, states, key, encounter, now)
             };
             let Ok(active) = active else {
                 return UseDisposition::Occupied;
@@ -1760,7 +1816,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
-        let mut visits = if encounter.phase.is_none() && has_defenders {
+        let mut visits = if phases.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1795,6 +1851,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             credits
+                .or_else(|| sequence_participants.as_ref().map(|_| Vec::new()))
                 .map(|credits| {
                     super::super::encounter_phases::bind(
                         runtime,
@@ -1804,6 +1861,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         actors,
                         &party,
                         credits,
+                        sequence_participants,
                         self.movement_cells().clone(),
                         self.owner_now().get(),
                     )

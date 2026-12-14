@@ -22,7 +22,10 @@ pub type SourceBossCommit<'a> =
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Drume,
     Arbaziloth,
+    FacelessBane,
+    NightmareBeast,
     DreadMaiden,
     FearFeaster,
     PaleWorm,
@@ -46,7 +49,10 @@ impl SourceBossLever {
     pub fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+            Self::FacelessBane => "oteryn:boss.faceless_bane",
+            Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
             Self::DreadMaiden => "oteryn:boss.the_dread_maiden",
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
@@ -54,10 +60,17 @@ impl SourceBossLever {
         }
     }
 
+    pub fn boss_key(self) -> &'static str {
+        self.boss()
+    }
+
     pub(super) fn creature(self) -> &'static str {
         match self {
             Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
+            Self::FacelessBane => "oteryn:creature.faceless_bane",
+            Self::NightmareBeast => "oteryn:creature.the_nightmare_beast",
             Self::DreadMaiden => "oteryn:creature.the_dread_maiden",
             Self::FearFeaster => "oteryn:creature.the_fear_feaster",
             Self::PaleWorm => "oteryn:creature.the_pale_worm",
@@ -67,7 +80,7 @@ impl SourceBossLever {
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock => 72_000,
+            Self::CourtWarlock | Self::Drume | Self::FacelessBane | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
             // The qualified source levers use Crystal's 20-hour default or the
@@ -77,7 +90,7 @@ impl SourceBossLever {
     }
 
     fn max_party(self) -> usize {
-        if matches!(self, Self::PaleWorm) {
+        if matches!(self, Self::PaleWorm | Self::NightmareBeast) {
             10
         } else {
             5
@@ -211,7 +224,7 @@ impl DurabilityRoot {
                 }
             }
             let keys = party.iter().map(|fence| {
-                BossRewardKey::new(fence.character_id, lever.boss())
+                BossRewardKey::new(fence.character_id, lever.boss_key())
                     .map_err(|_| DurabilityError::InvalidStoredState)
             }).collect::<Result<Vec<_>, _>>()?;
             let party_bytes = lever.party_receipt(&keys);
@@ -221,7 +234,7 @@ impl DurabilityRoot {
                    FROM game_source_boss_admissions WHERE admission=encode($1,'hex')::uuid",
             )
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-            .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
+            .bind(lever.boss_key()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
                 if exact != Some(true) || !exact_cooldowns(&mut tx, &keys, &admission).await? {
                     return Ok(None);
@@ -233,13 +246,23 @@ impl DurabilityRoot {
             }
 
             for fence in &party {
-                if matches!(lever, SourceBossLever::CourtWarlock) {
+                let quest_gate = match lever {
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::Drume => {
+                        use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
+                        Some((lion::QUEST, lion::MISSION, 4))
+                    }
+                    SourceBossLever::Arbaziloth
+                    | SourceBossLever::FacelessBane
+                    | SourceBossLever::NightmareBeast => None,
+                };
+                if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks
                           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
-                    ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
-                        .bind(source::TRACK).fetch_optional(&mut *tx).await?;
-                    if stage.is_none_or(|stage| stage < 11) {
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(quest)
+                        .bind(track).fetch_optional(&mut *tx).await?;
+                    if stage.is_none_or(|stage| stage < minimum) {
                         return Ok(None);
                     }
                 }
@@ -276,7 +299,7 @@ impl DurabilityRoot {
                  VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5)
                  ON CONFLICT (admission) DO NOTHING",
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-                .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
+                .bind(lever.boss_key()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
                 return Ok(None);
             }
