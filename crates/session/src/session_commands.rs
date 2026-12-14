@@ -138,12 +138,17 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
-        let outcome = item_view::decode_item_move_result_for(
-            self.item_result_payload(&result.payload)?.0,
-            item_movement::selection(self.selected_capabilities()),
-        )
-        .map_err(SessionError::ItemView)?;
-        item_movement::check_move_status(result.command_id, result.status, outcome)?;
+        let outcome = if result.is_busy() {
+            item_view::ItemMoveOutcome::Rejected
+        } else {
+            let outcome = item_view::decode_item_move_result_for(
+                self.item_result_payload(&result.payload)?.0,
+                item_movement::selection(self.selected_capabilities()),
+            )
+            .map_err(SessionError::ItemView)?;
+            item_movement::check_move_status(result.command_id, result.status, outcome)?;
+            outcome
+        };
         Ok(ItemMoveOutcomeResult {
             command_id: result.command_id,
             status: result.status,
@@ -262,7 +267,9 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        let (payload, refusal_detail) = if command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        // The generic busy refusal is recognised before the negotiated refusal-detail carrier.
+        let (payload, refusal_detail) = if !result.is_busy()
+            && command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
             && refusal_detail::command_refusal_detail_selected(self.selected_capabilities())
         {
             refusal_detail::split_command_refusal_detail(&result.payload)
@@ -270,7 +277,9 @@ impl<S: SessionStream> Session<S> {
         } else {
             (result.payload.as_slice(), None)
         };
-        let disposition = if result.status == CommandStatus::Rejected && payload.is_empty() {
+        let disposition = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && payload.is_empty())
+        {
             AttackIntentDisposition::Rejected
         } else {
             attack::decode_attack_intent_result(payload).map_err(SessionError::Attack)?
@@ -324,7 +333,9 @@ impl<S: SessionStream> Session<S> {
                 &logout::encode_logout_intent(),
             )
             .await?;
-        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let decoded = if result.is_busy() {
+            Some(LogoutResult::Busy)
+        } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
             None
         } else {
             Some(logout::decode_logout_result(&result.payload).map_err(SessionError::Logout)?)
@@ -393,7 +404,9 @@ impl<S: SessionStream> Session<S> {
                     .await?
             }
         };
-        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let decoded = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && result.payload.is_empty())
+        {
             chat::ChatIntentResult {
                 disposition: ChatDisposition::Rejected,
                 wait_seconds: 0,

@@ -117,6 +117,14 @@ impl FrameReader {
         )
     }
 
+    pub(super) fn pending_frame(&self) -> (&[u8], &[u8]) {
+        let body = self.body.as_deref().unwrap_or_default();
+        (
+            &self.prefix[..self.prefix_filled],
+            &body[..self.body_filled],
+        )
+    }
+
     /// Restore a speculative read so ordinary input handling sees it in order.
     pub(super) fn put_back(&mut self, frame: io::Result<Vec<u8>>) {
         debug_assert!(self.unread.is_none());

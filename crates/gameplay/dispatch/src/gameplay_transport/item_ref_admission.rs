@@ -592,7 +592,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    error if error.is_holder_unavailable() => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -623,7 +623,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        error if error.is_holder_unavailable() => Unavailable,
+                        error if super::transient_preparation(&error) => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -642,7 +642,9 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(error) if error.is_holder_unavailable() => {
+                        ItemUseError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
                             Unavailable
                         }
                         _ => Rejected,

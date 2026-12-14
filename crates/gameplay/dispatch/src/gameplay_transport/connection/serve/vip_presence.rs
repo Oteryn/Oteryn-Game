@@ -26,7 +26,7 @@ where
         wire::DELTA_TYPE_VIP_PRESENCE_V1,
         &payload,
     ) else {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("vip_presence.refresh.delta", "none"));
     };
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
@@ -37,6 +37,11 @@ where
         write_frame(stream, &frame),
     )
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
-    .map_err(|_| ServeEnd::Disconnected)
+    .map_err(|_| command::disconnected("vip_presence.refresh.timeout", "elapsed"))?
+    .map_err(|error| {
+        command::disconnected(
+            "vip_presence.refresh.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })
 }

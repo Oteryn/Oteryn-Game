@@ -38,6 +38,7 @@ use super::operator_files::{
 };
 use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
+use crate::character_bootstrap_intent::{IntentReadError, read_authenticated_intent};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::native_gameplay::NativeGameplayInput;
 use crate::content::{
@@ -85,7 +86,9 @@ use crate::native_admission_source::recovery_locator::{MAX_COUNTER, RecoveryLoca
 use crate::native_admission_source::runtime_status::{
     RuntimeStatusDescriptor, SystemClock, certificate_key_conflicts, private_key_conflicts,
 };
-use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
+use crate::native_admission_source::{
+    CHARACTER_BOOTSTRAP_INTENT_ISSUER, SourceError, TransientCapacity,
+};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
@@ -128,6 +131,8 @@ const CONTROL_REQUEST_BYTES: usize = 6 + 36 + 1 + 128 + 1;
 const FORGE_CONTROL_REQUEST_BYTES: usize =
     qualification_fixture::FORGE_SPAWN_PREFIX.len() + 36 + 1 + 128 + 12 + 12 + 7 + 13 + 1;
 const CONTROL_DEADLINE: Duration = Duration::from_secs(30);
+/// Allow two complete three-second source exchanges, plus backoff and S2 acceptance.
+const BOOTSTRAP_SECURITY_WINDOW: Duration = Duration::from_secs(8);
 const MAX_GAMEPLAY_KEY_BYTES: usize = 16 * 1024;
 
 /// A boot failure; every variant exits non-zero with a distinct code.
@@ -3210,46 +3215,72 @@ async fn bootstrap_one(
         Ok(None) => {}
         Err(_) => return bootstrap_unavailable("reconcile", "durability"),
     }
-    let intent = {
-        let Ok(mut permit) = capacity.try_queue() else {
-            return bootstrap_unavailable("intent_queue", "capacity");
+    let mut attempt = 0;
+    let intent = loop {
+        let read = {
+            let Ok(mut permit) = capacity.try_queue() else {
+                return bootstrap_unavailable("intent_queue", "capacity");
+            };
+            if permit.try_activate().is_err() {
+                return bootstrap_unavailable("intent_activation", "capacity");
+            }
+            tokio::time::timeout_at(
+                budget,
+                read_authenticated_intent(intents, operation_id, &mut permit),
+            )
+            .await
         };
-        if permit.try_activate().is_err() {
-            return bootstrap_unavailable("intent_activation", "capacity");
+        let (reason, retryable) = match read {
+            Ok(Ok(intent)) => break intent,
+            Ok(Err(IntentReadError::Source(error))) => bootstrap_intent_source_failure(&error),
+            Ok(Err(IntentReadError::Invalid(_))) => ("invalid_intent", false),
+            Err(_) => ("bootstrap_deadline", false),
+        };
+        if !retryable {
+            return bootstrap_unavailable("intent_read", reason);
         }
-        match crate::character_bootstrap_intent::read_authenticated_intent(
-            intents,
-            operation_id,
-            &mut permit,
-        )
-        .await
-        {
-            Ok(intent) => intent,
-            Err(crate::character_bootstrap_intent::IntentReadError::Source(_)) => {
-                return bootstrap_unavailable("intent_read", "source");
-            }
-            Err(crate::character_bootstrap_intent::IntentReadError::Invalid(_)) => {
-                return bootstrap_unavailable("intent_read", "invalid_intent");
-            }
+        // The intent read is side-effect free. Retry only a known transient failure,
+        // after releasing its capacity permit and within the original bootstrap budget.
+        backoff_within(&mut attempt, Some(budget)).await;
+        if tokio::time::Instant::now() >= budget {
+            return bootstrap_unavailable("intent_read", reason);
         }
     };
     let account = uuid_text(intent.account_id().as_bytes());
     // Current account security is fetched into S2 through the D4 lane; an
     // authenticated denial is accepted there and then rejects the bootstrap.
     // The refresh failure renders as fixed step/cause tokens only.
-    if let Err(unavailable) = retry_busy(
-        Some(root),
-        budget,
-        EvidenceUnavailable::holder_busy,
-        async || evidence.refresh_account(root, proof, &account).await,
+    let security_deadline = tokio::time::Instant::now() + BOOTSTRAP_SECURITY_WINDOW;
+    let mut last_error = None;
+    match tokio::time::timeout_at(
+        security_deadline,
+        bootstrap_account_security(Some(root), security_deadline, async || {
+            evidence
+                .refresh_account(root, proof, &account)
+                .await
+                .inspect_err(|error| last_error = Some(*error))
+        }),
     )
     .await
     {
-        event(&format!(
-            "event=character_bootstrap_failure stage=account_security reason=evidence {unavailable}"
-        ));
-        return "unavailable";
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            event(&format!(
+                "event=character_bootstrap_failure stage=account_security reason=evidence {error}"
+            ));
+            return "unavailable";
+        }
+        Err(_) => {
+            if let Some(error) = last_error {
+                event(&format!(
+                    "event=character_bootstrap_failure stage=account_security reason=retry_deadline {error}"
+                ));
+                return "unavailable";
+            }
+            return bootstrap_unavailable("account_security", "retry_deadline");
+        }
     }
+    let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     match retry_busy(Some(root), budget, holder_busy, async || {
         root.bootstrap_character(authority, proof, &intent).await
     })
@@ -3262,6 +3293,47 @@ async fn bootstrap_one(
             | crate::durability::character_authority::CharacterAuthorityError::NameUnavailable,
         ) => "rejected",
         Err(_) => bootstrap_unavailable("commit", "durability"),
+    }
+}
+
+fn bootstrap_intent_source_failure(error: &SourceError) -> (&'static str, bool) {
+    use std::io::ErrorKind;
+    match error {
+        SourceError::ServiceUnavailable => ("platform_unavailable", true),
+        SourceError::TimedOut => ("transport_timeout", true),
+        SourceError::Io(error) => match error.kind() {
+            ErrorKind::ConnectionRefused => ("connection_refused", true),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+                ("connection_lost", true)
+            }
+            ErrorKind::TimedOut => ("transport_timeout", true),
+            _ => ("transport_io", false),
+        },
+        SourceError::Tls(_) => ("tls", false),
+        SourceError::Unavailable => ("producer_refusal", false),
+        SourceError::Unauthorized => ("unauthorized", false),
+        SourceError::InvalidDescriptor => ("invalid_descriptor", false),
+        SourceError::InvalidInput => ("invalid_response", false),
+        SourceError::CapacityExceeded | SourceError::OversizedOk => ("response_capacity", false),
+    }
+}
+
+pub(crate) async fn bootstrap_account_security(
+    root: Option<&DurabilityRoot>,
+    budget: tokio::time::Instant,
+    mut refresh: impl AsyncFnMut() -> Result<(), EvidenceUnavailable>,
+) -> Result<(), EvidenceUnavailable> {
+    let mut attempt = 0;
+    loop {
+        match retry_busy(root, budget, EvidenceUnavailable::holder_busy, &mut refresh).await {
+            Err(error) if error.source_retryable() && tokio::time::Instant::now() < budget => {
+                event(&format!(
+                    "event=character_bootstrap_retry stage=account_security reason=evidence {error}"
+                ));
+                backoff_within(&mut attempt, Some(budget)).await;
+            }
+            outcome => return outcome,
+        }
     }
 }
 
