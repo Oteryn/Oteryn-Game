@@ -381,6 +381,12 @@ where
                 return Err(ServeEnd::FrameReadFailed(error.kind()));
             }
             Next::Probe => {
+                session.team_finder_lapse_retired = authority
+                    .retire_lapsed_team_finder_listing(
+                        session.admitted,
+                        session.team_finder_lapse_retired,
+                    )
+                    .await;
                 // Idle work (including the durable logout) stays within the existing database
                 // pass deadline. Timeout follows ordinary control-loss reconciliation.
                 match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
