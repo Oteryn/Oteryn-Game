@@ -79,7 +79,7 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         }
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|_| command::disconnected("creature_push.route.timeout", "elapsed"))?;
     if disposition == CreaturePushDisposition::Moved {
         session.push_due = Some(tokio::time::Instant::now() + PUSH_DELAY);
     }

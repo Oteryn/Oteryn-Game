@@ -320,10 +320,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The coalesced monster scheduler must not retake the returned holder
         // ahead of a waiting foreground owner (notably logout during world boot).
+        // Leave part of the command window for the foreground owner to recover
+        // a holder retired while the background profile transaction was blocked.
+        let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
         use super::CheckoutOutcome;
         let pass = match self
             .root
-            .checkout_background_semantic_pass()
+            .checkout_background_semantic_pass_by(deadline)
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(pass) => pass,
@@ -413,7 +416,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         native_owner_turn(room, "profile_transaction", "taints_refused");
                     }).map_err(|_| crate::durability::DurabilityError::Unavailable)?
                 } else { Vec::new() };
-                let objects = owner.door.lock().await;
+                let objects = owner.door.try_lock()
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 let mut map =
                     CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
                 map.bind_monster_push_holder(owner.holder);

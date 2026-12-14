@@ -60,3 +60,7 @@ pub async fn send<S: SessionStream>(
         result: decoded,
     })
 }
+
+#[cfg(test)]
+#[path = "tests/busy.rs"]
+mod tests;

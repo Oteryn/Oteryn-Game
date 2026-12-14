@@ -404,6 +404,7 @@ impl OwnedCastFacts {
                     level,
                     progress,
                     self.access.loyalty_points,
+                    self.build.legacy_mana(),
                 )
             })
         };

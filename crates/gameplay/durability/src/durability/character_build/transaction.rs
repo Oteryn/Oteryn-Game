@@ -202,10 +202,15 @@ async fn apply_build_with_fence(
         && !stamina_training
         && !stamina_resting)
         || binding.is_empty()
-        || binding.len() > 1024
+        || binding.len() > 1022
     {
         return Ok(Err(CharacterProgressionError::InvalidInput));
     }
+    let mut versioned_binding = vec![
+        MANA_POLICY_BINDING,
+        u8::from(request.before.legacy_mana) | (u8::from(request.after.legacy_mana) << 1),
+    ];
+    versioned_binding.extend_from_slice(&binding);
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended(\
                          'oteryn:character-build:' || encode($1, 'hex'), 0))",
@@ -216,7 +221,11 @@ async fn apply_build_with_fence(
 
     if let Some(row) = load_receipt(tx, request.occurrence).await? {
         let stored: Vec<u8> = row.try_get("command_binding")?;
-        if stored != binding {
+        let stamina_only = stamina_training || stamina_resting;
+        if stored != versioned_binding
+            && stored != binding
+            && !(stamina_only && matches!(stored.as_slice(), [MANA_POLICY_BINDING, _, inner @ ..] if inner == binding))
+        {
             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
         }
         let committed = decode_receipt(&row)?;
@@ -262,18 +271,7 @@ async fn apply_build_with_fence(
     if pending {
         return Ok(Err(CharacterProgressionError::RespawnPending));
     }
-    let stored = sqlx::query(concat!(
-        "SELECT vocation, ",
-        family_columns!("", ""),
-        " FROM game_character_build_state \
-                          WHERE character_id = encode($1,'hex')::uuid FOR UPDATE"
-    ))
-    .bind(character)
-    .fetch_optional(&mut **tx)
-    .await?
-    .map(|row| DurableBuildState::stored(&row, "vocation", ""))
-    .transpose()?
-    .unwrap_or_default();
+    let stored = load_build_for_update(tx, fence.character_id).await?;
     if stored != request.before {
         return Ok(Err(CharacterProgressionError::BuildStateMismatch));
     }
@@ -352,7 +350,7 @@ async fn apply_build_with_fence(
                           WHERE s.character_id = encode($12,'hex')::uuid"
     ))
     .bind(request.occurrence.0.as_slice())
-    .bind(&binding)
+    .bind(&versioned_binding)
     .bind(policy_digest.as_slice())
     .bind(&original)
     .bind(&committed)
@@ -513,7 +511,7 @@ fn normalized(formula: &dyn BuildFormula, state: &DurableBuildState) -> bool {
         .enumerate()
         .all(|(family, (level, progress))| {
             let floor = if family == 0 { 0 } else { MIN_SKILL_LEVEL };
-            let required = |level| formula.required(&state.vocation, family, level);
+            let required = |level| formula.stored_required(state.legacy_mana, &state.vocation, family, level);
             (floor.saturating_add(1)..=level).all(|level| required(level).is_some())
                 && (level >= MAX_BUILD_LEVEL
                     || required(level + 1).is_none_or(|required| progress < required))

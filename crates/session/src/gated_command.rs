@@ -122,6 +122,37 @@ impl<S: SessionStream> Session<S> {
         if legacy && !house {
             self.legacy_result_gate(command_type)?;
         }
+        // Foundation's generic busy refusal precedes every typed result contract: the server
+        // applied no effect, so no typed validator or projection reads its body. Typed adapters
+        // read only an empty Rejected body as the plain refusal, so the body is dropped except
+        // for the commands whose client handler or qualification loop reads the busy body itself.
+        if result.is_busy() && !house {
+            use oteryn_protocol_oteryn::{boss_encounter, cyclopedia, daily_boost, party_skull};
+            let busy_aware = matches!(
+                command_type,
+                boss_encounter::COMMAND_TYPE_BOSS_DEFEATED
+                    | boss_encounter::COMMAND_TYPE_BOSS_LEVER
+                    | boss_encounter::COMMAND_TYPE_BOSS_TIMEOUT
+                    | daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+                    | party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+                    | cyclopedia::COMMAND_TYPE_SUBAREA_QUERY
+            );
+            let result = GatedCommandResult {
+                command_id: result.command_id,
+                status: result.status,
+                server_sequence: result.server_sequence,
+                payload: if busy_aware {
+                    result.payload
+                } else {
+                    Vec::new()
+                },
+            };
+            if parameter_cast {
+                let outcome = self.publish_parameter_spell_result(&result);
+                self.poison_on_error(outcome)?;
+            }
+            return Ok(result);
+        }
         // A refusal detail must use the carrier this session negotiated; otherwise the reply is
         // malformed and no panel may act on it.
         if result.status == CommandStatus::Rejected {
@@ -297,7 +328,10 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         use actor_spell_v2::ParameterSpellCastResult;
 
-        let result = if reply.status == CommandStatus::Rejected && reply.payload.is_empty() {
+        let result = if reply.status == CommandStatus::Rejected
+            && (reply.payload.is_empty()
+                || reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL)
+        {
             ParameterSpellCastResult {
                 disposition: SpellCastDisposition::Rejected,
                 feedback: None,

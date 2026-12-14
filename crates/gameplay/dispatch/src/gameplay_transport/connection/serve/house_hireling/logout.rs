@@ -36,6 +36,7 @@ impl Queue {
         stream: &mut S,
         authority: &A,
         original: crate::gameplay_transport::PendingCommand,
+        command_id: u64,
         mut ingress: route::WaitingCommands<'_>,
     ) -> Outcome
     where
@@ -59,7 +60,11 @@ impl Queue {
                 }
             }
         }
-        let mut logout = std::pin::pin!(authority.logout(*ingress.admitted));
+        let mut logout = std::pin::pin!(crate::gameplay_transport::logout::with_logout_command(
+            ingress.admitted.continuity.connection_generation,
+            command_id,
+            authority.logout(*ingress.admitted),
+        ));
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let next = {

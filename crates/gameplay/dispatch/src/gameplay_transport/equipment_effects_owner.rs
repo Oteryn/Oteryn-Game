@@ -4,7 +4,10 @@ use super::super::timed_item_clock::ClockCheckpointError;
 use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
+use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::gameplay_transport::{AdmissionRetryBudget, operator_event};
 use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::player_defence::{HandDefence, hand_defence};
@@ -775,6 +778,12 @@ pub(in crate::gameplay_transport) fn speed_term(
     i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static ADMISSION_IMBUEMENT_CHECKOUT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 /// Speed from the qualified worn read. Resolve the imbuement cutoff when the
 /// recipient uses the read, including after any intervening awaits.
 pub(in crate::gameplay_transport) struct WornEquipmentSpeed {
@@ -832,11 +841,57 @@ pub(in crate::gameplay_transport) type AdmissionEffects = (
     Vec<EquippedImbuement>,
 );
 
+/// A first-entry checkout waits at the failing dependency instead of replaying placement preparation.
+async fn read_effects_dependency<T, E, F, Fut>(
+    budget: Option<&AdmissionRetryBudget<'_>>,
+    stage: &'static str,
+    mut read: F,
+) -> Result<T, ClockCheckpointError>
+where
+    E: Into<ClockCheckpointError>,
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+{
+    use crate::durability::CheckoutOutcome;
+    let Some(budget) = budget else {
+        return read().await.map_err(Into::into);
+    };
+    let mut logged = false;
+    loop {
+        match ClockCheckpointError::classify(read().await.map_err(Into::into)) {
+            CheckoutOutcome::Acquired(value) => return Ok(value),
+            CheckoutOutcome::Failed(error) => return Err(error),
+            CheckoutOutcome::Busy(busy) => {
+                if !logged {
+                    logged = true;
+                    operator_event(&format!(
+                        "event=admission_equipment_effects_wait stage={stage} kind=holder_busy"
+                    ));
+                }
+                if !budget
+                    .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return Err(DurabilityError::HolderBusy(busy).into());
+                }
+            }
+        }
+    }
+}
+
 /// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn read_admission_effects(
         &self,
         session: crate::foundation::GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        self.read_admission_effects_within(session, None).await
+    }
+
+    pub(in crate::gameplay_transport) async fn read_admission_effects_within(
+        &self,
+        session: crate::foundation::GameSessionId,
+        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterItemFence)>,
     ) -> Result<Option<AdmissionEffects>, ()> {
         let Some(native) = self
             .active_generation
@@ -844,15 +899,24 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let equipment = super::read_current_equipment(self, session)
-            .await
-            .ok_or(())?;
-        let fence = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
-        self.equipment_effects_from_snapshot(session, equipment, fence, native, None)
+        let equipment = match entry {
+            Some((budget, _)) => super::read_current_equipment_within(self, session, budget).await,
+            None => super::read_current_equipment(self, session).await,
+        }
+        .ok_or(())?;
+        let budget = entry.map(|(budget, _)| budget);
+        let fence = read_effects_dependency(budget, "equipment_session_fence", || {
+            self.current_quest_fence_durable(session)
+        })
+        .await
+        .map_err(|_| ())?
+        .ok_or(())?;
+        if let Some((_, expected)) = entry
+            && fence.item_fence() != expected
+        {
+            return Err(());
+        }
+        self.equipment_effects_from_snapshot(session, equipment, fence, native, None, budget)
             .await
             .map(Some)
             .map_err(|error| self.observe_clock_refusal(error))
@@ -891,6 +955,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             current,
             native,
             Some(*self.channel_id.as_bytes()),
+            None,
         )
         .await
         .map(Some)
@@ -958,6 +1023,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             fence,
             native,
             None,
+            None,
         )
         .await
         .map(Some)
@@ -970,20 +1036,32 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         native: &NativeGameplayState,
         house_origin: Option<[u8; 16]>,
+        budget: Option<&AdmissionRetryBudget<'_>>,
     ) -> Result<AdmissionEffects, ClockCheckpointError> {
-        self.load_proficiency_equipment(session, &equipment).await?;
-        let imbuements = match house_origin {
-            Some(origin) => {
-                self.root
-                    .read_house_worn_imbuements(self.character, self.holder, fence, origin)
-                    .await
+        read_effects_dependency(budget, "equipment_proficiency", || {
+            self.load_proficiency_equipment(session, &equipment)
+        })
+        .await?;
+        #[cfg(test)]
+        if let Ok(proceed) = ADMISSION_IMBUEMENT_CHECKOUT.try_with(std::sync::Arc::clone) {
+            proceed.0.notify_one();
+            proceed.1.notified().await;
+        }
+        let imbuements = read_effects_dependency(budget, "equipment_worn_imbuements", || async {
+            match house_origin {
+                Some(origin) => {
+                    self.root
+                        .read_house_worn_imbuements(self.character, self.holder, fence, origin)
+                        .await
+                }
+                None => {
+                    self.root
+                        .read_worn_imbuements(self.character, self.holder, fence)
+                        .await
+                }
             }
-            None => {
-                self.root
-                    .read_worn_imbuements(self.character, self.holder, fence)
-                    .await
-            }
-        }?;
+        })
+        .await?;
         self.project_equipment_effects(session, equipment, native, imbuements)
             .map_err(|()| ClockCheckpointError::rejected("equipment effects projection"))
     }
