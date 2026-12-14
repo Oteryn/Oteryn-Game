@@ -1,6 +1,8 @@
 //! S19: the sender and a nearby observer receive each exact typing transition.
 //! Typing is transient. A fresh observer must see no old indicator and still receive updates.
-use super::harness_support::{ObservedWire, RecordingWire, drain_through_logout, require_logout_eof};
+use super::harness_support::{
+    CapacityAssertions, ObservedWire, RecordingWire, drain_through_logout, require_logout_eof,
+};
 use super::*;
 use oteryn_dev_client::client_ui::player_typing::{PlayerTypingPanel, TypingIndicator, protocol};
 use oteryn_dev_client::native_session::{
@@ -378,7 +380,15 @@ async fn drain_closed(
     // same live TLS stream. An empty in-memory capture alone cannot prove EOF.
     let prefix = bytes.get(offset..).ok_or("S19 logout tail offset")?;
     let mut tail = prefix.chain(wire);
-    drain_through_logout(&mut tail, command_id, &[]).await?;
+    // S19 selects no capacity sidecar, so the capacity check observes nothing.
+    let mut capacity = CapacityAssertions::new(
+        &CAPABILITIES[..],
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+            capacity: 0,
+            free: 0,
+        },
+    );
+    drain_through_logout(&mut tail, command_id, &[], &mut capacity, None).await?;
     require_logout_eof(&mut tail).await?;
     Ok(bytes)
 }
