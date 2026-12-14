@@ -632,7 +632,7 @@ pub(crate) async fn apply(
         && let Some(target) = super::super::consume_transform::completion_kit(&callback.quest)?
         && !mint_completion_kit(tx, tuple, fence, command, admission.native, &callback.quest, target).await?
     {
-        return Ok(false);
+        return Ok(Err(QuestRefusal::StageMismatch));
     }
     if equipment_exchange
         && !super::super::quest_world_callback::consume_reward_inputs(

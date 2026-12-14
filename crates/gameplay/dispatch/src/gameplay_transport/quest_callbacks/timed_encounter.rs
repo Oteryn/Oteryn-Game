@@ -290,7 +290,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let Some(map) = self.bundle_map() else { return };
         if runtime.owner_fence().is_err()
             || self
