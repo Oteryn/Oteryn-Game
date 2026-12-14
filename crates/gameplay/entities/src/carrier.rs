@@ -133,6 +133,7 @@ mod monster_summon_admission;
 
 mod native_callback_placement;
 mod native_encounter;
+mod native_encounter_waves;
 
 mod native_summon;
 
@@ -262,6 +263,7 @@ pub use native_callback_placement::{
 };
 pub use native_encounter::EncounterSpawnError;
 pub use native_encounter::NativeEncounterSpawnSpec;
+pub use native_encounter_waves::LinkedWavePlan;
 pub use native_summon::NativeSummonAdmissionSpec;
 pub use native_summon::NativeSummonDeath;
 use native_summon::NativeSummonLink;
