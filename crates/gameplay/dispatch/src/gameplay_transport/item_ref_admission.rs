@@ -649,7 +649,12 @@ pub(super) async fn observe_join_inventory(
                 CheckoutOutcome::Failed(
                     crate::durability::item_use::ItemUseError::Unavailable(error),
                 ) if error.is_holder_unavailable() => Err(Unavailable),
-                CheckoutOutcome::Failed(_) => Err(Rejected),
+                CheckoutOutcome::Failed(error) => {
+                    if let crate::durability::item_use::ItemUseError::Unavailable(error) = &error {
+                        super::report_checkout_failure(error);
+                    }
+                    Err(Rejected)
+                }
             }
         })
         .await
