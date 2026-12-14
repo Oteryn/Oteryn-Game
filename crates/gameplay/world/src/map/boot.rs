@@ -1372,6 +1372,7 @@ pub mod tests {
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,
+                rotating_spawns: None,
                 variants: Some(selected.clone()),
             };
             let world = check(bytes.clone(), pins(load.clone(), 2))?
