@@ -682,8 +682,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             // Plain USE on a published spatial item belongs to the object opener below.
             Ok(intent) if transport::rune_use_bridge::routes(
-                &intent, &admitted.continuity.selected_capabilities,
-            ) && !matches!(
+                authority, &intent, &admitted.continuity.selected_capabilities,
+                item_view.as_ref(), container_views.as_ref(),
+            ).await && !matches!(
                 &intent,
                 UseIntent { target: UseTarget::Item(handle), use_with: None, use_with_position: None, .. }
                     if matches!(
@@ -701,7 +702,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 &admitted.continuity.selected_capabilities,
             ).await {
                 Some(outcome) => {
-                    // Plain carried USE can fall through this bridge to a scroll.
                     if authority.item_use_pending(actor, admitted.game_session_id).await {
                         return Err(issued_unknown);
                     }

@@ -330,12 +330,14 @@ def test_workflow_routing(module):
         "          sparse-checkout: |\n"
         "            .github/workflows\n"
         "            tools/repository\n"
+        "    uses: ./.github/workflows/integration-shards-dispatch.yml\n"
     )
     merge_group_gate = (
         '          echo "abc  .github/workflows/node-boot-build.yml" | sha256sum -c -\n'
         "    uses: ./.github/workflows/node-boot-build.yml\n"
     )
     changed = [
+        ".github/workflows/codeql.yml",
         ".github/workflows/integration-regressions.yml",
         ".github/workflows/node-boot-build.yml",
     ]
@@ -368,6 +370,10 @@ def test_workflow_routing(module):
                 found = module.candidate_reference_consumers(metadata, sha, changed)
             finally:
                 os.chdir(old_cwd)
+            codeql = ".github/workflows/codeql.yml"
+            assert found[codeql] == auxiliary, found
+            if not extra:
+                assert not classify(module, [codeql], consumers=found)["rust"]
             assert found[".github/workflows/integration-regressions.yml"] == auxiliary, (extra, found)
             assert found[".github/workflows/node-boot-build.yml"] == {module.CONTROL_CONSUMER}, found
 
@@ -631,7 +637,7 @@ def check_pr_audit_blob_rotation(pin, other_pin):
                 reason="merge-authority-audit-pin-only", routing_health="modelled",
             ), result
             assert wire == dict(
-                rust="false", windows="false", atlas_fullworld="false",
+                rust="false", windows="false", integration="false", atlas_fullworld="false",
                 server_qualification="false", world_bundle="false", surface=result["surface"],
                 reason=result["reason"], routing_health="modelled",
             ), wire
@@ -859,7 +865,7 @@ def test_scope_file_count_drift(module):
                     assert run.returncode == 0, run
                     lanes = dict(line.split("=", 1) for line in lane_output.read_text().splitlines())
                     assert lanes == {
-                        "rust": "true", "windows": "true", "atlas_fullworld": "true",
+                        "rust": "true", "windows": "true", "integration": "true", "atlas_fullworld": "true",
                         "server_qualification": "true", "world_bundle": "true",
                         "surface": "unknown", "reason": "classifier-or-metadata-failure",
                         "routing_health": "degraded",
@@ -1278,6 +1284,9 @@ def test_metadata_events():
     assert "      actions: read\n" in final
     assert gate.startswith("name: Merge gate\n\nrun-name: Merge gate • pull_request • "
                            "${{ github.event.pull_request.number }}${{ github.event.changes.base && ' • retargeted' || '' }}\n")
+    integration = (ROOT / ".github/workflows/integration-shards-dispatch.yml").read_text()
+    assert "group: integration-shards-${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ inputs.ref }}${{ (github.event.action == 'edited' && github.event.changes.base == null) && '-edits' || '' }}" in integration
+    assert "cancel-in-progress: ${{ !(github.event.action == 'edited' && github.event.changes.base == null) }}" in integration
     print("Metadata concurrency PASS: isolated edits, retarget cancellation and canonical full game-gate")
 
 
@@ -1288,6 +1297,7 @@ def test_aggregate():
     mandatory = ("SCOPE", "GOVERNANCE", "DEPENDENCY_REVIEW", "ROUTING_CONTRACT")
     fast_rust = ("RUST_POLICY", "RUST_FAST", "RUST_CLIPPY", "RUST_SUPPLY_CHAIN")
     env = dict.fromkeys(mandatory + fast_rust, "success")
+    env.update(INTEGRATION_REQUIRED="true", INTEGRATION="success")
     env.update(WORLD_BUNDLE="success", RUST_REQUIRED="true", WINDOWS_REQUIRED="true")
     env.update(RUST_CLIENT_UI_REQUIRED="true", RUST_CLIENT_UI="success")
     env.update(RUST_FAST_BUILD_REQUIRED="true", RUST_FAST_BUILD="success")
@@ -1301,6 +1311,9 @@ def test_aggregate():
                 return False
 
     assert accepts({})
+    assert accepts({"INTEGRATION_REQUIRED": "false", "INTEGRATION": "skipped"})
+    for result in ("skipped", "cancelled", "failure"):
+        assert not accepts({"INTEGRATION": result})
     reused = {"REUSE_RUST": "true", "RUST_ROUTE": "skipped", "RUST_FAST": "skipped", "RUST_CLIPPY": "skipped",
               "RUST_FAST_BUILD": "skipped", "RUST_CLIENT_UI": "skipped"}
     assert accepts(reused)

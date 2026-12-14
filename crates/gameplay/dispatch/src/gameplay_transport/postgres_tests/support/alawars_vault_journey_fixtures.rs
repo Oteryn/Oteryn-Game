@@ -4,12 +4,17 @@ use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures::{local, wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::content::{CollisionClass, LogicalCell};
+use crate::durability::DurabilityError;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply, SessionContinuity,
 };
 use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, detect_parked_command, operation_deadline,
+    within_operation,
+};
 use crate::map::floor::{Ground, resolve_landing};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
@@ -228,15 +233,40 @@ async fn step(
     admitted: &AdmittedSession,
     direction: StepDirection,
 ) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("step actor")?;
+    let session = admitted.game_session_id;
     next_tick(owner)?;
-    let (result, _) = owner
-        .paced_step(
-            admitted.runtime_actor.ok_or("step actor")?,
-            admitted.game_session_id,
-            direction,
-        )
-        .await;
+    let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+    let (result, _) = within_operation(deadline, async {
+        // The direct owner call uses Rejected as a placeholder for a parked checkout.
+        AdmissionRetryBudget::for_command(owner.root)
+            .retry_command_guard(async || {
+                owner.root.await_ready().await?;
+                detect_parked_command(owner.paced_step(actor, session, direction))
+                    .await
+                    .map_err(DurabilityError::HolderBusy)
+            })
+            .await
+    })
+    .await??;
     assert_eq!(result.disposition, StepDisposition::Moved, "{direction:?}");
+    settle_movement(owner, admitted).await
+}
+
+async fn settle_movement(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("step actor")?;
+    let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+    assert!(
+        within_operation(
+            deadline,
+            owner.settle_step_publications(actor, admitted.game_session_id),
+        )
+        .await?,
+        "committed movement publication settles"
+    );
     Ok(())
 }
 
@@ -245,6 +275,8 @@ async fn walk(
     admitted: &AdmittedSession,
     goal: Position,
 ) -> TestResult {
+    // The preceding USE can leave a departed-door close pending after relocation.
+    settle_movement(owner, admitted).await?;
     let path = route(owner, cell(at(owner, admitted).await?), cell(local(goal)))?;
     for (direction, expected) in path {
         step(owner, admitted, direction).await?;

@@ -1141,8 +1141,8 @@ pub struct SpellItemScopeObservation<'a, 'connection> {
 }
 
 /// Use the root's bounded secondary holder so STEP can keep using the ordinary
-/// holder. Ground reads take no custody locks; the gameplay owner
-/// rechecks the exact live runtime and excludes intervening spell-lane owners.
+/// holder. The gameplay owner rechecks the exact live runtime and excludes
+/// intervening spell-lane owners before publishing a detached observation.
 pub async fn run_detached_spell_map_read<C, F>(
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -1212,6 +1212,17 @@ impl SpellItemScopeObservation<'_, '_> {
         generation: u64,
     ) -> bool {
         self.scope == scope && self.generation == generation
+    }
+
+    /// Keep the scope's Ground custody stable until the caller's synchronous
+    /// relocation. The caller resumes the lane only after this read returns.
+    pub async fn read_locked_tile(&mut self, target: &SpellGroundTarget) -> Result<DurableTileItems> {
+        lock_ground_scope(self.tx, self.scope).await?;
+        decode_tile_rows(
+            scoped_tile_rows(self.tx, self.scope, self.generation, target, true).await?,
+            self.generation,
+            target,
+        )
     }
 
     pub(super) async fn read_tile(

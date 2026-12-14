@@ -458,9 +458,8 @@ pub(super) async fn load_build_for_update(
     tx: &mut sqlx::Transaction<'_, Postgres>,
     character: CharacterId,
 ) -> std::result::Result<DurableBuildState, DurabilityError> {
-    sqlx::query("SELECT b.*, r.command_binding AS build_binding FROM game_character_build_state b
-        LEFT JOIN game_character_build_receipts r ON r.build_occurrence_id = b.last_build_occurrence_id
-        WHERE b.character_id=encode($1,'hex')::uuid FOR UPDATE OF b")
+    sqlx::query(concat!("SELECT b.*, ", durable_build_binding_column!(),
+        " FROM game_character_build_state b WHERE b.character_id=encode($1,'hex')::uuid FOR UPDATE OF b"))
         .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
         .map(|row| DurableBuildState::stored_with_mana_policy(&row)).transpose().map(|state| state.unwrap_or_default())
 }

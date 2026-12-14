@@ -88,6 +88,6 @@ pub(super) fn hover(
     }
     let layout = tooltip_node(position);
     if node.display != layout.display || node.left != layout.left || node.top != layout.top {
-        commands.entity(label).insert(layout);
+        commands.entity(label).try_insert(layout);
     }
 }

@@ -35,6 +35,8 @@ mod capacity_case;
 mod cosmetic_cases;
 #[path = "task_board/new_balance_case.rs"]
 mod currency_case;
+#[path = "task_board/delivery_publication.rs"]
+mod delivery_publication;
 #[path = "task_board/depot_case.rs"]
 mod depot_case;
 #[path = "task_board/elite_case.rs"]
@@ -536,7 +538,19 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
 enum BoardUpdateCase {
     CanonicalDelivery,
     DailyBounty,
+    DeliveryPublication,
     ReadFailure(read_failures::Fault),
+}
+
+fn delivery_publication_scenario() -> TestResult {
+    scenario_with_bootstrap(
+        None,
+        false,
+        BootstrapCase::Standard,
+        Some(BoardUpdateCase::DeliveryPublication),
+        false,
+        None,
+    )
 }
 
 #[test]
@@ -549,7 +563,13 @@ fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResu
 
 #[test]
 fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
+        Ok(_) => {}
+        Err(std::env::VarError::NotPresent) => return Ok(()),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err("OTERYN_TEST_POSTGRES_ADMIN_URL is not valid Unicode".into());
+        }
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-daily-bounty", || {
         scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false, None)
     })
@@ -597,6 +617,7 @@ fn scenario_with_bootstrap(
         let tag = match update_case {
             Some(BoardUpdateCase::CanonicalDelivery) => "task_board_canonical_delivery",
             Some(BoardUpdateCase::DailyBounty) => "task_board_daily_bounty",
+            Some(BoardUpdateCase::DeliveryPublication) => "task_board_delivery_publication",
             Some(BoardUpdateCase::ReadFailure(fault)) => fault.tag(),
             None => fault.map_or("task_board_e2e", RollbackFault::tag),
         };
@@ -964,6 +985,16 @@ fn scenario_with_bootstrap(
                 }
                 BoardUpdateCase::DailyBounty => {
                     daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
+                }
+                BoardUpdateCase::DeliveryPublication => {
+                    progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
+                    assert_eq!(full_board(&owner, &mut admitted, 5, 0, "").await?.refusal, 0);
+                    let result = delivery_publication::exercise(&owner, &harness, admitted).await;
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    harness.cleanup().await?;
+                    return result;
                 }
                 BoardUpdateCase::ReadFailure(fault) => {
                     let result = read_failures::check(&owner, &harness, &mut admitted, fault).await;

@@ -1,6 +1,8 @@
 //! One transaction's complete World drain proof; never a retained authority token.
 use super::*;
-use crate::durability::admission_authority_guards::AdmissionGuardStore;
+use crate::durability::admission_authority_guards::{
+    AdmissionGuardStore, uuid_text as format_uuid,
+};
 use crate::durability::db::lock_admission_relations;
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::item_mint::uuid_text;
@@ -18,6 +20,44 @@ pub(in crate::durability) enum WorldResetDrain {
     NotCurrent,
     Drained(Vec<CorpseDecayFence>),
     CapacityExceeded,
+}
+
+enum CensusWait {
+    ChannelNotAssigned(Option<ChannelId>),
+    StaleGeneration(ChannelId),
+    GuardReady(ChannelId),
+    LiveReconnectSession { count: i64 },
+}
+
+impl CensusWait {
+    fn report(self, world: WorldId) -> WorldResetDrain {
+        let (reason, channel, count) = match self {
+            Self::ChannelNotAssigned(channel) => {
+                ("channel_not_assigned", channel, u64::from(channel.is_some()))
+            }
+            Self::StaleGeneration(channel) => ("stale_generation", Some(channel), 1),
+            Self::GuardReady(channel) => ("guard_ready", Some(channel), 1),
+            Self::LiveReconnectSession { count } => {
+                ("live_reconnect_session", None, u64::try_from(count).unwrap_or(0))
+            }
+        };
+        let world = format_uuid(world.as_bytes());
+        let channel = channel.map(|id| format_uuid(id.as_bytes()));
+        let mut line = oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "durability",
+            "world_reset_census_wait",
+        );
+        line.world = Some(&world);
+        line.channel = channel.as_deref();
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &line
+                .field("reason", oteryn_error_codes::FieldValue::Token(reason))
+                .field("count", oteryn_error_codes::FieldValue::U64(count)),
+        );
+        WorldResetDrain::NotCurrent
+    }
 }
 
 pub(in crate::durability) async fn drained_channels(
@@ -41,7 +81,8 @@ pub(in crate::durability) async fn drained_channels(
     .fetch_one(&mut **tx)
     .await?;
     if !current || !prove_current_incarnation(tx, node).await? {
-        return Ok(WorldResetDrain::NotCurrent);
+        // No Channel assignment can be qualified until the reset and node are current.
+        return Ok(CensusWait::ChannelNotAssigned(None).report(reset.world));
     }
     let rows = sqlx::query(
         "SELECT a.channel_id::text,a.ownership_generation::text,a.state, \
@@ -97,22 +138,32 @@ pub(in crate::durability) async fn drained_channels(
             .transpose()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if row.try_get::<i16, _>("state")? != 1
-            || generation <= predecessor
             || holder.as_ref() != Some(fact.node_id().as_bytes())
             || registration != Some(fact.registration_revision())
         {
-            return Ok(WorldResetDrain::NotCurrent);
+            return Ok(CensusWait::ChannelNotAssigned(Some(channel_id)).report(reset.world));
+        }
+        if generation <= predecessor {
+            return Ok(CensusWait::StaleGeneration(channel_id).report(reset.world));
         }
         let scope = RuntimeScopeRefV1::channel(reset.world, channel_id);
         let guard = guards
             .load_locked(tx, &AdmissionAuthorityGuardKeyV1::Runtime(scope))
             .await?;
-        if !guard.is_some_and(|guard| {
-            matches!(guard.state,
-            AdmissionAuthorityGuardStateV1::Runtime { ready: false, ownership_generation, .. }
-            if ownership_generation == generation)
-        }) {
-            return Ok(WorldResetDrain::NotCurrent);
+        let wait = match guard.map(|guard| guard.state) {
+            Some(AdmissionAuthorityGuardStateV1::Runtime {
+                ownership_generation,
+                ..
+            }) if ownership_generation != generation => {
+                Some(CensusWait::StaleGeneration(channel_id))
+            }
+            Some(AdmissionAuthorityGuardStateV1::Runtime { ready, .. }) => {
+                ready.then_some(CensusWait::GuardReady(channel_id))
+            }
+            _ => Some(CensusWait::ChannelNotAssigned(Some(channel_id))),
+        };
+        if let Some(wait) = wait {
+            return Ok(wait.report(reset.world));
         }
         channels.push(CorpseDecayFence {
             runtime_scope: scope,
@@ -120,16 +171,16 @@ pub(in crate::durability) async fn drained_channels(
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
         });
     }
-    let sessions: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions \
-         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3)",
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_durability_reconnect_sessions \
+         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3",
     )
     .bind(reset.world.as_bytes().as_slice())
     .fetch_one(&mut **tx)
     .await?;
-    Ok(if sessions {
-        WorldResetDrain::NotCurrent
-    } else {
-        WorldResetDrain::Drained(channels)
-    })
+    if count > 0 {
+        // The line carries the count only; a session identifier is player-linked.
+        return Ok(CensusWait::LiveReconnectSession { count }.report(reset.world));
+    }
+    Ok(WorldResetDrain::Drained(channels))
 }

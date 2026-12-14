@@ -142,4 +142,4 @@ W23.client e2e_w23_citizenship_message_replay
 W24.client e2e_w24_ambient_zone_sound_replay
 file:c16c-convince.bin e2e_c16c_replays_real_companion_visibility_payloads
 file:quest-snapshot.bin e2e_all_quest_journal_replay
-file:i13-before.bin random_reward_inventory_payload_replays
+I13.client random_reward_inventory_payload_replays

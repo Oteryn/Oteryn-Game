@@ -130,7 +130,7 @@ impl TimeProfileBundle {
         }
         let summons = if b.summons.is_some() {
             Some(
-                crate::monster_summon::NativeSummonCatalog::from_project(
+                crate::monster_summon::NativeSummonCatalog::from_native_project(
                     runtime,
                     &creature,
                     draft,

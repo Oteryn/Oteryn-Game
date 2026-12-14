@@ -555,7 +555,7 @@ fn apply_inner(
             }
         }
         TaskBoardAction::SelectBounty { slot } => {
-            if data.bounty.state != BountyStatus::Selection {
+            if !context.has_vocation || data.bounty.state != BountyStatus::Selection {
                 return Err(TaskBoardRefusal::WrongState);
             }
             let mut task = data
@@ -621,6 +621,10 @@ fn apply_inner(
             data.bounty.difficulty = *difficulty;
         }
         TaskBoardAction::RerollBounty => {
+            // Keep completed rewards available to ClaimBounty.
+            if !context.has_vocation || data.bounty.state == BountyStatus::Completed {
+                return Err(TaskBoardRefusal::WrongState);
+            }
             // Preserve the saved difficulty. New Master rolls enforce the winter level gate.
             if context.reroll_tokens == 0 {
                 return Err(TaskBoardRefusal::InsufficientResources);

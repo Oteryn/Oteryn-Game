@@ -394,6 +394,10 @@ struct FencedTimedStore<'a, 'b, 'f, 's> {
 
 trait TimedCommandStore {
     async fn backpack(&self) -> Result<Option<CharacterBackpack>, ItemTransferError>;
+    async fn nested_definition(&self, _item: [u8; 16]) -> Option<TypedDefinitionRef> {
+        None
+    }
+
     async fn equipment(&self) -> Option<EquipmentSnapshot>;
     async fn revision(&self, item: [u8; 16]) -> Result<Option<u64>, TimedWriteError>;
     async fn commit(&self, request: TimedRequest) -> Result<TimedItemResult, TimedWriteError>;
@@ -405,6 +409,25 @@ impl TimedCommandStore for FencedTimedStore<'_, '_, '_, '_> {
             .root
             .read_character_backpack(self.owner.character, self.fence.character_id)
             .await
+    }
+
+    async fn nested_definition(&self, item: [u8; 16]) -> Option<TypedDefinitionRef> {
+        let inventory = self
+            .owner
+            .root
+            .read_item_use_inventory(
+                self.owner.character,
+                self.owner.holder,
+                self.fence.item_fence(),
+            )
+            .await
+            .ok()?;
+        inventory
+            .nested
+            .into_iter()
+            .map(|(_, entry)| entry.item)
+            .find(|entry| entry.item_instance_id == item)
+            .map(|entry| entry.definition)
     }
 
     async fn equipment(&self) -> Option<EquipmentSnapshot> {
@@ -477,6 +500,10 @@ impl AdmittedTimedCommand<'_> {
                         .map(|entry| entry.definition.clone())
                 })
             });
+        let definition = match definition {
+            None if intent.action == TimedAction::Use => store.nested_definition(item).await,
+            _ => definition,
+        };
         let Some(definition) = definition else {
             return refusal(TimedDisposition::Rejected);
         };

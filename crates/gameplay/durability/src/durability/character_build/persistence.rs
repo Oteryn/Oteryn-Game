@@ -273,12 +273,11 @@ impl DurabilityRoot {
                     }
                     let row = sqlx::query(concat!(
                         "SELECT b.vocation, ", family_columns!("b.", ""),
-                        ", br.command_binding AS build_binding, COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, COALESCE(l.platform_revision,0)::bigint AS platform_revision, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
+                        ", ", durable_build_binding_column!(), ", COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, COALESCE(l.platform_revision,0)::bigint AS platform_revision, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
                         "FROM game_character_roots r ",
                         "LEFT JOIN game_character_build_state b USING(character_id) ",
                         "LEFT JOIN game_account_loyalty_projections l ON l.account_id=r.account_id ",
                         "LEFT JOIN game_character_progression_state p USING(character_id) ",
-                        "LEFT JOIN game_character_build_receipts br ON br.build_occurrence_id = b.last_build_occurrence_id ",
                         "WHERE r.character_id=encode($1,'hex')::uuid"
                     )).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                     let build = if row.try_get::<Option<String>, _>("vocation")?.is_some() {
@@ -363,8 +362,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let state = sqlx::query(concat!(
                         "SELECT b.vocation, ", family_columns!("b.", ""),
-                        ", r.command_binding AS build_binding FROM game_character_build_state b
-                          LEFT JOIN game_character_build_receipts r ON r.build_occurrence_id = b.last_build_occurrence_id
+                        ", ", durable_build_binding_column!(), " FROM game_character_build_state b
                           WHERE b.character_id = encode($1,'hex')::uuid"
                     ))
                     .bind(character_id.as_bytes().as_slice())

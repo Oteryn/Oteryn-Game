@@ -43,6 +43,7 @@ pub(super) async fn exercise(
                 recursive: false,
             }
             .encode()
+            .ok_or("valid sort request")?
             .to_vec(),
         };
         let refused = raw_feature::send(&mut session, &request).await?;

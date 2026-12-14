@@ -548,20 +548,20 @@ include!("last_position/capture.rs");
 include!("last_position/periodic.rs");
 
 impl LastPositions {
-    pub(super) fn transfer_activity(
+    fn transfer_activity(
         &self,
         destination: &Self,
         old: GameSessionId,
         new: GameSessionId,
         actor: ExactActorRef,
-    ) -> Result<(), ()> {
+    ) -> Result<bool, ()> {
         let mut source = self.tracks.lock().map_err(|_| ())?;
         let mut target = destination.tracks.lock().map_err(|_| ())?;
-        if target.contains_key(&new) {
-            return if source.contains_key(&old) {
-                Err(())
+        if let Some(track) = target.get(&new) {
+            return if track.actor == actor && !source.contains_key(&old) {
+                Ok(true)
             } else {
-                Ok(())
+                Err(())
             };
         }
         target.try_reserve(1).map_err(|_| ())?;
@@ -573,6 +573,39 @@ impl LastPositions {
             track.checked = Instant::now();
             track.written_at = track.checked;
             target.insert(new, track);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn transfer_activity_position(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+        actor: ExactActorRef,
+        character: crate::domain::CharacterId,
+    ) -> Result<(), ()> {
+        if !self.states.last_positions.transfer_activity(
+            &destination.states.last_positions,
+            old,
+            new,
+            actor,
+        )? {
+            // A concurrent source pass may already have forgotten a moved actor.
+            // The handoff has committed the new placement before this fallback runs.
+            let revision = destination
+                .root
+                .read_current_character(destination.character, character)
+                .await
+                .map_err(|_| ())?
+                .revision;
+            destination
+                .states
+                .last_positions
+                .track(new, actor, None, revision);
         }
         Ok(())
     }

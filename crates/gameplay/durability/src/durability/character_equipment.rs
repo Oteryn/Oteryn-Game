@@ -1302,11 +1302,11 @@ async fn read_lifecycle_facts_in_transaction(
     let loyalty: i64 = sqlx::query_scalar("SELECT COALESCE((SELECT loyalty_points FROM game_account_loyalty_projections WHERE account_id=encode($1,'hex')::uuid),0)")
         .bind(authority.account.as_slice()).fetch_one(&mut **tx).await?;
     let loyalty_points = u32::try_from(loyalty).map_err(|_| rejected("corrupt account loyalty"))?;
-    let row = sqlx::query(
-        "SELECT b.*, r.command_binding AS build_binding FROM game_character_build_state b
-         LEFT JOIN game_character_build_receipts r ON r.build_occurrence_id = b.last_build_occurrence_id
-         WHERE b.character_id=encode($1,'hex')::uuid FOR SHARE OF b",
-    )
+    let row = sqlx::query(concat!(
+        "SELECT b.*, ",
+        durable_build_binding_column!(),
+        " FROM game_character_build_state b WHERE b.character_id=encode($1,'hex')::uuid FOR SHARE OF b",
+    ))
     .bind(authority.fence.character_id.as_bytes().as_slice())
     .fetch_optional(&mut **tx).await?
     .ok_or(EquipmentError::Rejected("current classed Character build"))?;
