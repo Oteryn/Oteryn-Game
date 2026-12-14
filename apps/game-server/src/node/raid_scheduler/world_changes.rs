@@ -14,11 +14,10 @@ pub(in crate::node) fn project(
     let bindings = counters::bindings()
         .map_err(|_| crate::foundation::CarrierError::InvalidSpawnDefinition)?;
     let mut profiles = std::collections::BTreeMap::new();
-    for rule in bindings
-        .spawn_rules
-        .iter()
-        .filter(|rule| oteryn_gameplay_world_change::owner::counter_admitted(rule.kind))
-    {
+    for rule in bindings.spawn_rules.iter().filter(|rule| {
+        day.counter_enabled(rule.kind)
+            && oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+    }) {
         for key in rule.stages.iter().flatten() {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -87,14 +86,10 @@ pub(in crate::node) fn project(
             });
         }
 
-        let rule = bindings.spawn_rules.iter().find(|rule| {
-            let [x0, x1, y0, y1, z0, z1] = rule.area;
-            rule.creature == base
-                && (x0..=x1).contains(&at.x)
-                && (y0..=y1).contains(&at.y)
-                && (z0..=z1).contains(&i32::from(at.floor))
-        })?;
-        if !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind) {
+        let rule = bindings.spawn_rule(base, (at.x, at.y, at.floor))?;
+        if !day.counter_enabled(rule.kind)
+            || !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+        {
             return None;
         }
         let target = rule
@@ -265,6 +260,84 @@ fn project_map(
     day: &DailyWorldChanges,
 ) -> Result<(), crate::durability::DurabilityError> {
     project_map_parts(&map.facts, map.overlay.base(), day)
+}
+
+/// The existing Channel spawn owner projects the same world phase in each Channel.
+pub(super) async fn observe_seasonal(
+    scheduler: &RaidScheduler<'_, '_, '_>,
+    generation: ScopeOwnershipGeneration,
+    previous: &mut Vec<crate::durability::world_event::changes::seasonal::Snapshot>,
+) {
+    let Ok(snapshots) = scheduler.root.seasonal_bosses(scheduler.world).await else {
+        return;
+    };
+    if snapshots == *previous {
+        return;
+    }
+    let Ok(mut runtime) = scheduler.runtime.try_lock() else {
+        return;
+    };
+    if runtime.binding().scope_generation() != generation || runtime.owner_fence().is_err() {
+        return;
+    }
+    for snapshot in &snapshots {
+        let season = snapshot.season;
+        let mut projections = Vec::new();
+        for site in &season.sites {
+            let (creature, key) = if let Some(phase) = snapshot.phase
+                && season.phases[phase].bosses.contains(&site.boss)
+            {
+                let creature = snapshot
+                    .available
+                    .contains(&site.boss)
+                    .then_some(site.boss.as_str());
+                (creature, format!("{}@{phase}", season.key))
+            } else {
+                (Some(site.base.as_str()), season.key.clone())
+            };
+            let profile = creature.and_then(|key| {
+                runtime.companion_policy(key).ok().map(|policy| {
+                    (
+                        key.to_owned(),
+                        policy.maximum_health,
+                        policy.blocked_by_nearby_players,
+                    )
+                })
+            });
+            if creature.is_some() && profile.is_none() {
+                continue;
+            }
+            projections.push((
+                site,
+                WorldSpawnProjection {
+                    change_key: key,
+                    generation: snapshot.year,
+                    creature: profile,
+                },
+            ));
+        }
+        if let Err(error) = runtime.project_world_spawn_cohorts(|base, cell, existing| {
+            let (_, projection) = projections.iter().find(|(site, _)| {
+                site.base == base && site.home == [cell.x, cell.y, i32::from(cell.floor)]
+            })?;
+            let ours = |key: &str| {
+                key == season.key
+                    || key
+                        .split_once('@')
+                        .is_some_and(|(prefix, _)| prefix == season.key)
+            };
+            if existing.is_some_and(|(key, _)| !ours(key))
+                || (projection.change_key == season.key && existing.is_none())
+            {
+                return None;
+            }
+            Some(projection.clone())
+        }) {
+            eprintln!("event=seasonal_world_change_projection state=retry error={error}");
+            return;
+        }
+    }
+    *previous = snapshots;
 }
 
 #[cfg(test)]

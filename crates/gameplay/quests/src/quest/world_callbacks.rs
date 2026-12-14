@@ -4,7 +4,6 @@ use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -12,7 +11,7 @@ use std::sync::OnceLock;
 mod gnomebase_portal_tests;
 #[cfg(test)]
 mod m39_sample_tests;
-mod published_markers;
+pub(super) mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
 
@@ -21,7 +20,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1600;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -98,18 +97,20 @@ mod selected_tool_tests;
 mod solid_repair_tests;
 mod solid_repairs;
 mod state_operations;
+pub mod survey;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StepInTransition, TargetTransform,
+    CallbackEffectSet, CallbackEffects, Encounter, EncounterGroupLease, EncounterMonster,
+    EncounterPhase, EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement,
+    ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair,
+    QuestCompletion, RewardDoor, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
 };
+pub use reward_draw::{RewardDraw, RewardOutcome};
 
 mod scene;
 pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
@@ -746,6 +747,10 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
         }
         "oteryn:quest-callback/grimvale-full-moon-entry" => Some(("grimvale", None)),
         "oteryn:quest-callback/mages-tower-entry" => Some(("the_mage_s_tower", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/survey" => Some(("poacher_caves", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game" => {
+            Some(("poacher_caves", Some(2)))
+        }
         "oteryn:quest-callback/deeplings-native-boss-28574"
         | "oteryn:quest-callback/deeplings-native-boss-28575"
         | "oteryn:quest-callback/deeplings-native-boss-28576"
@@ -947,6 +952,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/oramond-survey.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1019,6 +1027,10 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
+        true,
+    )?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
         true,
     )?);
     callbacks.extend(super::carried_step::callbacks());
@@ -1411,7 +1423,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
-                && !callback.effects.loot_merchant)
+                && !callback.effects.loot_merchant
+                && callback.effects.survey.is_none()
+                && callback.effects.reward_draw.is_none())
             || selector.target_definition.as_ref().is_some_and(|definition| {
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))
                     || callback.trigger != Trigger::Use
@@ -1465,6 +1479,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || !solid_repairs::valid(callback)
             || callback
@@ -1496,7 +1511,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && (!callback.has_state_writes()
+                && ((!callback.has_state_writes() && callback.effects.reward_draw.is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
@@ -2005,14 +2020,9 @@ fn extend_callbacks(
             continue;
         }
         if published_markers::needs_marker(callback, &published) {
-            let digest: String =
-                Sha256::digest(serde_json::to_vec(&callback).map_err(|e| e.to_string())?)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
             transitions.push(QuestTransition {
                 world_change: None,
-                key: format!("oteryn:quest-world-plan/{digest}"),
+                key: published_markers::key(callback)?,
                 quest: callback.quest.clone(),
                 effects: vec![QuestEffect {
                     track: callback
@@ -2175,6 +2185,7 @@ mod ground_requirement_tests;
 #[cfg(test)]
 mod timed_tests;
 
+mod reward_draw;
 mod rewards;
 
 #[cfg(test)]

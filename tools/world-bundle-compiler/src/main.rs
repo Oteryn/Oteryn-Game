@@ -166,6 +166,7 @@ const INPUT_PATHS: &[&str] = &[
     "content/cyclopedia/",
     "content/encounters/world-changes/layers.json",
     "content/encounters/world-changes/runtime.json",
+    "content/encounters/world-changes/shared-seasons.json",
     "content/assets/files/",
     "imports/cipsoft-staticdata/map/subareas/",
     "content/houses/",

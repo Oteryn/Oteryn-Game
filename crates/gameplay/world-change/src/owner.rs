@@ -1,5 +1,7 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
+pub mod creature_cycle;
+pub mod seasonal;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -71,7 +73,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             counter_admitted(kind)
                 && (kind != crate::counter::CounterKind::TheirMastersVoice
                     || day.their_masters_voice)
-                && day.world_counters
+                && day.counter_enabled(kind)
                 && stage
                     .parse::<u8>()
                     .is_ok_and(|stage| stage > 0 && day.counter_stages[kind.index()] == stage)
@@ -80,7 +82,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if key != "their_masters_voice"
         && let Some(kind) = crate::counter::CounterKind::from_key(key)
     {
-        if !day.world_counters || !counter_admitted(kind) {
+        if !day.counter_enabled(kind) || !counter_admitted(kind) {
             return false;
         }
         return match kind {
@@ -152,3 +154,35 @@ mod imported_layer_tests {
         assert!(!is_active(&day, "fury_gates/thais"));
     }
 }
+
+#[cfg(test)]
+mod creature_cycle_tests {
+    use super::creature_cycle::{Cycle, HORSE_STATION};
+
+    #[test]
+    fn horse_station_cycle_returns_expire_and_move_between_waves() {
+        let rule = HORSE_STATION;
+        let normal = Cycle::default();
+        let start = 1_000;
+        assert_eq!(normal.paid_start(rule, start, rule.start_roll), normal);
+        let escaped = normal.paid_start(rule, start, rule.start_roll - 1);
+        assert_eq!(escaped.paid_start(rule, start + 1, 0), escaped);
+        assert_eq!(normal.wave(rule, start), None);
+        assert_eq!(escaped.wave(rule, start), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms - 1), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms), Some(1));
+        assert_eq!(escaped.wave(rule, start + rule.duration_ms), None);
+        assert_eq!(escaped.expire(rule, start + rule.duration_ms - 1), escaped);
+        assert_eq!(
+            escaped.expire(rule, start + rule.duration_ms),
+            escaped.close()
+        );
+        assert_eq!(escaped.stable_entry(rule, start, 1), escaped);
+        let restored = escaped.stable_entry(rule, start, 0);
+        assert_eq!(restored.wave(rule, start), None);
+        assert!(restored.generation > escaped.generation);
+        assert_eq!(restored.stable_entry(rule, start, 0), restored);
+    }
+}
+#[path = "owner/seasonal_tests.rs"]
+mod seasonal_tests;

@@ -91,6 +91,25 @@ impl AppearanceCommands {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    async fn rented_mount(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        content: &NativeCosmeticsView,
+    ) -> Result<Option<(u32, u16, std::time::Instant)>, crate::durability::DurabilityError> {
+        if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
+            return Ok(None);
+        }
+        // Anchor the local deadline before the durable read so latency cannot extend a lease.
+        let observed = std::time::Instant::now();
+        let rental = self.root.station_horse_rental(self.character, self.holder, fence).await?;
+        Ok(rental.and_then(|(variant, seconds)| {
+            let key = oteryn_gameplay_quests::quest::authored_bindings::HORSE_RENTAL_MOUNTS
+                .get(usize::from(variant))?;
+            let (mount, bonus, _) = content.mount_metadata(key)?;
+            Some((mount, bonus, observed.checked_add(std::time::Duration::from_secs(seconds))?))
+        }))
+    }
+
     pub(super) async fn current_mount(
         &self,
         actor: ExactActorRef,
@@ -108,17 +127,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
+        let (base, _) = catalogue::base(&content, &state);
+        let permanent = base.mount_key.as_deref().and_then(|key| content.mount_metadata(key));
+        let rental = if permanent.is_none() {
+            self.rented_mount(fence, &content).await.ok()?
+        } else {
+            None
+        };
         let runtime = self.runtime.lock().await;
         if !current_runtime(&runtime, actor, session, &fence, &content) {
             return None;
         }
-        let (base, _) = catalogue::base(&content, &state);
-        Some(
-            base.mount_key
-                .as_deref()
-                .and_then(|key| content.mount_metadata(key))
-                .map_or(0, |m| m.0),
-        )
+        if let Some((mount, _, expires)) = rental
+            && std::time::Instant::now() < expires
+        {
+            return Some(mount);
+        }
+        Some(permanent.map_or(0, |mount| mount.0))
     }
 
     pub(super) async fn set_mount(
@@ -143,16 +168,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| RefusalDetail::Unavailable)?
             .ok_or(RefusalDetail::Unavailable)?;
+        let (base, _) = catalogue::base(&content, &state);
+        let permanent = base
+            .mount_key
+            .as_deref()
+            .and_then(|key| content.mount_metadata(key));
+        let rental = if riding && permanent.is_none() {
+            self.rented_mount(fence, &content)
+                .await
+                .map_err(|_| RefusalDetail::Unavailable)?
+        } else {
+            None
+        };
         let selected_mount = if riding {
-            let (base, _) = catalogue::base(&content, &state);
-            base.mount_key
-                .as_deref()
-                .ok_or(RefusalDetail::NoUsableMount)
-                .and_then(|key| {
-                    content.mount_metadata(key)
-                        .map(|(look, bonus, _)| (look, bonus))
-                        .ok_or(RefusalDetail::Unavailable)
-                })
+            match (permanent, rental) {
+                (Some((look, bonus, _)), _) | (None, Some((look, bonus, _))) => Ok((look, bonus)),
+                (None, None) if base.mount_key.is_some() => Err(RefusalDetail::Unavailable),
+                (None, None) => Err(RefusalDetail::NoUsableMount),
+            }
         } else {
             Ok((0, 0))
         };
@@ -205,6 +238,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RefusalDetail::AuthorityChanged);
         }
         let (mount, bonus) = selected_mount?;
+        if let Some((_, _, expires)) = rental {
+            if std::time::Instant::now() >= expires {
+                return Err(RefusalDetail::NoUsableMount);
+            }
+            return runtime
+                .set_riding_until(actor, session, mount, bonus, expires)
+                .map_err(|_| RefusalDetail::AuthorityChanged);
+        }
         match fence.runtime_scope {
             RuntimeScopeRefV1::Instance { .. } =>
                 runtime.set_house_riding(actor, session, mount, bonus),

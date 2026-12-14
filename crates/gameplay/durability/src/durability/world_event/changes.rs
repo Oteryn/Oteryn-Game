@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod counters;
+pub mod seasonal;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(

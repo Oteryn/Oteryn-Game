@@ -229,6 +229,8 @@ fn scenario_case(
         name,
         "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy"
     );
+    use super::super::liquid_black_seashell_fixtures as seashell;
+    let liquid_black = name == seashell::NAME;
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
     use super::super::courtyard_sightline_fixtures as courtyard;
@@ -245,6 +247,7 @@ fn scenario_case(
         || courtyard_sightline
         || classic_native.is_some()
         || hot_cuisine_books
+        || liquid_black
         || pinned_qc_world
         || katana_lever
         || hunter_hymn
@@ -327,6 +330,8 @@ fn scenario_case(
             .ok_or("Sarina vine starting tile")?
     } else if tibia_tales_hallowed {
         super::super::tibia_tales_fixtures::HALLOWED_START
+    } else if liquid_black {
+        seashell::START
     } else if hot_cuisine_books {
         Position {
             x: 33066,
@@ -1247,6 +1252,7 @@ fn scenario_case(
             || shared_rewards
             || qengine_reward
             || outfit_world
+            || liquid_black
             || matches!(
                 name,
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
@@ -1349,7 +1355,9 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if liquid_black {
+            seashell::world(generation.native_gameplay().ok_or("seashell native policies")?)?
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -3421,6 +3429,8 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if liquid_black {
+            Box::pin(seashell::exercise(&mut owner, &mut admitted, &h, &callback, variant == "lost-ack")).await?;
         } else if name == "engitem-native-seal-paint" {
             pin_scenario_future!(super::super::engitem_seal_paint_fixtures::exercise(
                 &mut owner,

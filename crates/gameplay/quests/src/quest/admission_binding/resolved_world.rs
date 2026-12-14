@@ -193,7 +193,10 @@ mod tests {
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach.
-        assert_eq!(base.len(), 1_708);
+        // Poacher Caves and the Oramond survey add two callbacks each,
+        // Wrath of the Emperor Payback adds its entrance, exit and lever, and
+        // Liquid Black adds the seashell, the east shortcut and three stairs.
+        assert_eq!(base.len(), 1_720);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -205,7 +208,8 @@ mod tests {
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_845);
+        // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add twelve callbacks.
+        assert_eq!(callbacks.len(), 1_857);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

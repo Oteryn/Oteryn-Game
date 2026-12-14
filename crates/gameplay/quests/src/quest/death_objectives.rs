@@ -217,6 +217,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
+            include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {
             for objective in parse(source)? {
                 if !keys.insert(objective.key.clone()) {
@@ -365,7 +366,8 @@ mod tests {
                     .any(|row| row.key == key && row.guardian.is_some())
             );
         }
-        assert_eq!(objectives.len(), 69);
+        // Wrath of the Emperor Payback adds the Zalamon terminal objective.
+        assert_eq!(objectives.len(), 70);
         assert_eq!(
             objectives
                 .iter()

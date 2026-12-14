@@ -758,6 +758,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/gnome-dailies.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/horse-station.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-glove-sales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
@@ -808,6 +809,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
     include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 
 const OUTFIT_COMPLETIONS: &str =
@@ -2128,7 +2130,7 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     }
 }
 
-fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
+pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
     let digest: String = Sha256::digest(value_plan(callback)?)
         .iter()
         .map(|b| format!("{b:02x}"))

@@ -1,0 +1,102 @@
+[
+  {
+    "key": "rise_of_devovorga",
+    "quest": "oteryn:quest.authored.rise_of_devovorga",
+    "title": "Rise of Devovorga",
+    "claim_npc": "oteryn:npc.a_beautiful_girl",
+    "achievement": "oteryn:achievement/i_did_my_part",
+    "month": 9,
+    "first_day": 1,
+    "last_day": 7,
+    "reward_last_day": 30,
+    "recent_damage_ms": 60000,
+    "regeneration_percent": 50,
+    "participant_bosses": [
+      "oteryn:creature.anmothra",
+      "oteryn:creature.chikhaton",
+      "oteryn:creature.irahsae",
+      "oteryn:creature.phrodomo",
+      "oteryn:creature.teneshpar",
+      "oteryn:creature.bloom_of_doom",
+      "oteryn:creature.devovorga"
+    ],
+    "phases": [
+      {
+        "bosses": [
+          "oteryn:creature.anmothra",
+          "oteryn:creature.chikhaton",
+          "oteryn:creature.irahsae",
+          "oteryn:creature.phrodomo",
+          "oteryn:creature.teneshpar"
+        ],
+        "window_ms": 300000,
+        "delay_ms": 28800000,
+        "next_save": true
+      },
+      {
+        "bosses": [
+          "oteryn:creature.bloom_of_doom"
+        ],
+        "window_ms": null,
+        "delay_ms": 0,
+        "next_save": false
+      },
+      {
+        "bosses": [
+          "oteryn:creature.spawn_of_devovorga"
+        ],
+        "window_ms": null,
+        "delay_ms": 0,
+        "next_save": false
+      },
+      {
+        "bosses": [
+          "oteryn:creature.spawn_of_devovorga"
+        ],
+        "window_ms": null,
+        "delay_ms": 0,
+        "next_save": false
+      },
+      {
+        "bosses": [
+          "oteryn:creature.anmothra",
+          "oteryn:creature.chikhaton",
+          "oteryn:creature.irahsae",
+          "oteryn:creature.phrodomo",
+          "oteryn:creature.teneshpar"
+        ],
+        "window_ms": 300000,
+        "delay_ms": 300000,
+        "next_save": false
+      },
+      {
+        "bosses": [
+          "oteryn:creature.bloom_of_doom",
+          "oteryn:creature.vulnerable_cocoon"
+        ],
+        "window_ms": null,
+        "delay_ms": 0,
+        "next_save": false
+      },
+      {
+        "bosses": [
+          "oteryn:creature.devovorga"
+        ],
+        "window_ms": null,
+        "delay_ms": 0,
+        "next_save": false
+      }
+    ],
+    "sites": [
+      {
+        "boss": "oteryn:creature.chikhaton",
+        "home": [
+          33319,
+          31734,
+          7
+        ],
+        "base": "oteryn:creature.deer"
+      }
+    ]
+  }
+]

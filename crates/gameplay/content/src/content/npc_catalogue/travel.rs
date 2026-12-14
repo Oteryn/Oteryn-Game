@@ -793,10 +793,11 @@ mod tests {
             ("check", 0, 32062, 32367, 5)
         );
         // Global Magic Carpet and Petros add the Chemar/Farmine and Petros/Yalahar routes.
-        // Lorek also adds the Banuta and Chor routes.
+        // Lorek also adds the Banuta and Chor routes, and the Horse Station
+        // world change adds Appaloosa's Thais and Palomino's Venore transports.
         assert_eq!(
             corrections.len() - corrected.len(),
-            63 + 2 * travora_ports.len() + 2
+            63 + 2 * travora_ports.len() + 2 + 2
         );
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);

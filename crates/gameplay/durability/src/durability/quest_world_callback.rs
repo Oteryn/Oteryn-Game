@@ -13,8 +13,10 @@ pub mod paid_projection;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
-pub use selected_tool::QuestWorldToolContext;
 pub(crate) use selected_tool::SelectedQuestTool;
+pub use selected_tool::{QuestWorldToolContext, SurveyUse};
+#[path = "quest_world_callback/survey.rs"]
+mod survey;
 
 /// Test-only entry for the lifted PostgreSQL harness; the opaque transaction
 /// authority and all production Ground locks are checked by the same participant.
@@ -250,6 +252,9 @@ fn read_only_pin_allows(
 pub fn may_debit(callback: &Callback) -> bool {
     recipe(&callback.key).is_some()
         || !callback.offerings.is_empty()
+        || callback.effects.survey.as_ref().is_some_and(|tool| {
+            tool.role == oteryn_gameplay_quests::quest::world_callbacks::survey::SurveyRole::Probe
+        })
         || !callback.effects.carried_inputs.is_empty()
         || callback.item_on_target.as_ref().is_some_and(|input| {
             spends_source(input)
@@ -530,12 +535,13 @@ pub(super) async fn consume(
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &Callback,
-    changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
+    changes: &mut [oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
     ),
+    reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     let (super::quest_state::QuestCause::Use(command)
     | super::quest_state::QuestCause::Step(command)) = request.cause
@@ -570,6 +576,21 @@ pub(super) async fn consume(
     if !context_is_current(tx, permit, fence, context).await? {
         return Ok(false);
     }
+    let survey_offering = if let Some(tool) = &callback.effects.survey {
+        let Some(use_) = &context.survey else {
+            return Ok(false);
+        };
+        match survey::evaluate(tx, fence, tool, use_, changes).await? {
+            survey::UseResult::Refused => return Ok(false),
+            survey::UseResult::Detected => None,
+            survey::UseResult::Offering(offering) => Some(offering),
+        }
+    } else {
+        if context.survey.is_some() {
+            return Ok(false);
+        }
+        None
+    };
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
@@ -731,13 +752,25 @@ pub(super) async fn consume(
         return vampire_coffin::record_encounter(tx, fence.character_id).await;
     }
     if callback.offerings.is_empty()
+        && survey_offering.is_none()
         && callback.item_on_target.is_none()
         && callback.effects.carried_inputs.is_empty()
     {
         return Ok(true);
     }
     let consumed = consume_inputs(
-        tx, permit, fence, request, callback, changes, context, command, world_id, channel_id,
+        tx,
+        permit,
+        fence,
+        request,
+        callback,
+        changes,
+        context,
+        command,
+        world_id,
+        channel_id,
+        survey_offering.as_ref(),
+        reward_roll,
     )
     .await?;
     if consumed
@@ -821,6 +854,8 @@ async fn consume_inputs(
     command: crate::foundation::CommandRef,
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
+    survey_offering: Option<&oteryn_gameplay_quests::quest::world_callbacks::Offering>,
+    reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     // Resolve and lock every input before any write, including replacement preconditions.
     let mut inputs = Vec::new();
@@ -988,7 +1023,11 @@ async fn consume_inputs(
         inputs.extend(resolved);
     }
     // Stable tile order and then instance order. One item cannot satisfy two altars.
-    let mut offerings = callback.offerings.iter().collect::<Vec<_>>();
+    let mut offerings = callback
+        .offerings
+        .iter()
+        .chain(survey_offering)
+        .collect::<Vec<_>>();
     offerings.sort_by_key(|o| o.position);
     for offering in offerings {
         let Position { x, y, floor } = offering.position;
@@ -1005,6 +1044,7 @@ async fn consume_inputs(
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
              AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND ($10::bytea IS NULL OR (i.item_instance_id=encode($10,'hex')::uuid AND i.quantity=1)) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(world_id.as_bytes().as_slice())
@@ -1016,6 +1056,7 @@ async fn consume_inputs(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(&offering.item)
         .bind(i64::from(offering.count))
+        .bind(context.survey.as_ref().map(|survey| survey.source.as_slice()))
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else { return Ok(false) };
@@ -1062,14 +1103,18 @@ async fn consume_inputs(
         .fetch_one(&mut **tx)
         .await?;
     for input in inputs {
-        let proof = serde_json::to_vec(&serde_json::json!({
+        let mut proof = serde_json::json!({
             "callback": callback, "context": context,
             "character": fence.character_id.as_bytes(), "session": command.game_session_id().as_bytes(),
             "command": command.command_id().get(), "connection": fence.connection_generation.get(),
             "lease": fence.character_lease_generation, "scope": fence.scope_ownership_generation.get(),
             "before": input.before, "location": input.location, "kind": input.kind,
             "count": input.count, "replacement": input.replacement,
-        })).map_err(|_| DurabilityError::InvalidStoredState)?;
+        });
+        if let Some(ticket) = reward_roll {
+            proof["reward_roll"] = ticket.into();
+        }
+        let proof = serde_json::to_vec(&proof).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query(
             "INSERT INTO game_quest_callback_consumptions(transaction_id,item_instance_id, \
              character_id,cause_id,cause_ordinal,transition_key,before_item,before_ground, \

@@ -163,6 +163,7 @@ fn arena_receipts_update_the_source_journal_through_dispatch() {
         experience_deferred: false,
         version: 0,
         retry_at: None,
+        seasons: Default::default(),
     };
     let observation = |session: &QuestSession| {
         QuestLogObservation::Changed(QuestLogSource {
@@ -335,6 +336,7 @@ fn the_session_copy_is_read_as_the_projection_facts() {
     id[8] = 0x82;
     let receipt = |completes: bool, after: i64| CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: CharacterId::from_bytes(id).expect("character"),
         cause: QuestCause::Command(CommandRef::new(
             GameSessionId::decode(&id).expect("session"),

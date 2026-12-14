@@ -35,6 +35,10 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    BossForms {
+        actor: Option<ExactActorRef>,
+        next: usize,
+    },
 }
 
 impl Fight {
@@ -43,6 +47,9 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::BossForms { actor, .. } => {
+                actor.is_some_and(|actor| runtime.contains_live_creature(actor))
+            }
         }
     }
 
@@ -51,6 +58,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::BossForms { actor: current, .. } => *current == Some(actor),
         }
     }
 
@@ -59,6 +67,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::BossForms { .. } => false,
         }
     }
 
@@ -71,6 +80,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::BossForms { .. } => Ok(false),
         }
     }
 
@@ -82,6 +92,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::BossForms { .. } => Ok(None),
         }
     }
 }
@@ -110,7 +121,8 @@ impl Registry {
     ) -> bool {
         self.active.lock().map_or(true, |phases| {
             phases.iter().any(|phase| {
-                phase.participants.contains(&(actor, session))
+                !matches!(phase.fight, Fight::BossForms { .. })
+                    && phase.participants.contains(&(actor, session))
                     && super::quest_callbacks::room_contains(&phase.room, position)
                     && phase.fight.is_current(runtime)
                     && phase
@@ -168,6 +180,25 @@ impl Registry {
         Ok(active)
     }
 
+    pub(super) fn reserve_boss_forms<'a>(
+        &'a self,
+        runtime: &ChannelRuntimeV1,
+        key: u64,
+    ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
+        let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
+        if active.len() >= MAX_ENCOUNTERS
+            || active
+                .iter()
+                .any(|phase| phase.key == key && phase.fight.is_current(runtime))
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        active
+            .try_reserve(1)
+            .map_err(|_| CarrierError::AllocationFailed)?;
+        Ok(active)
+    }
+
     pub(super) fn note_projected_death(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -177,6 +208,40 @@ impl Registry {
             return;
         };
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
+            if let Fight::BossForms {
+                actor: current,
+                next,
+            } = &mut phase.fight
+            {
+                let Ok((_, at)) = runtime.borrow_combat_death().projected_death(actor) else {
+                    continue;
+                };
+                *current = None;
+                if !super::quest_callbacks::room_contains(&phase.room, at)
+                    || !placement(&phase.cells, runtime, at)
+                {
+                    continue;
+                }
+                let Some(form) = phase
+                    .room
+                    .group_lease
+                    .as_ref()
+                    .and_then(|group| group.boss_forms.get(*next))
+                else {
+                    continue;
+                };
+                if let Ok(policy) = runtime.companion_policy(form)
+                    && let Ok(spawned) = runtime.commit_quest_creature_spawn(&[(
+                        form.as_str(),
+                        policy.maximum_health,
+                        at,
+                    )])
+                {
+                    *current = spawned.first().copied();
+                    *next += 1;
+                }
+                continue;
+            }
             if phase.fight.projected_death(runtime, actor).is_ok()
                 && let Fight::Cults(fight) = &mut phase.fight
             {
@@ -254,6 +319,35 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(forms) = encounter
+        .group_lease
+        .as_ref()
+        .map(|group| &group.boss_forms)
+        && let Some(first) = forms.first()
+    {
+        for form in forms {
+            runtime.companion_policy(form)?;
+        }
+        let actor = actors
+            .iter()
+            .copied()
+            .find(|&actor| runtime.matches_live_creature_identity(actor, first.as_bytes()))
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::BossForms {
+                actor: Some(actor),
+                next: 1,
+            },
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -707,6 +801,7 @@ fn tick_phases(
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
+            Fight::BossForms { .. } => Ok(()),
         };
         if let Err(error) = advance {
             super::operator_event(&format!(

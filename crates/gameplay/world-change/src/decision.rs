@@ -75,10 +75,11 @@ impl NativeDecision {
             fire_from_the_earth: false,
             world_counters: false,
             lumberjack: false,
-            counter_stages: [0; 8],
-            counter_generations: [0; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            poacher_caves: false,
+            counter_stages: [0; crate::counter::COUNTER_COUNT],
+            counter_generations: [0; crate::counter::COUNTER_COUNT],
+            counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
         })
     }
