@@ -559,8 +559,12 @@ def plan(root, existing, outcomes=None):
         reasons[key] = reason or "admitted"
     if rows:
         raise ValueError("ITEMCAP_UNKNOWN_CANONICAL_IDENTITIES")
+    # A cohort key that another owner already registered was skipped above, so its
+    # registered row stays visible to the decay-closure proof.
     available = {
-        key: row for key, row in registered.items() if key not in cohort
+        key: row
+        for key, row in registered.items()
+        if key not in cohort or (existing is not None and key in existing)
     } | result
     for key, row in result.items():
         if row["semantics"]["temporal"][

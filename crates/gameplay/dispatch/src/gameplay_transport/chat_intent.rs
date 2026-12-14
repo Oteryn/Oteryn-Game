@@ -1435,6 +1435,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             },
         );
+        if outcome.disposition == ChatDisposition::Ok
+            && let ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            } = intent
+            && !states.is_dead(actor)
+        {
+            states
+                .encounter_phases
+                .answer_oberon(&mut runtime, actor, session, text);
+        }
         let Some(greeting) = iriana else {
             return outcome;
         };
