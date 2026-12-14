@@ -51,8 +51,8 @@ pub(in super::super) enum Gen {
 /// One row per registered command id. A new command id fails
 /// `command_conformance_every_registered_command_has_a_generator` until it gets a row here.
 pub(in super::super) const GENERATORS: &[(u32, Gen)] = &{
-    const IDS: [u32; 238] = [
-        1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 21, 22, 23, 25, 30, 31, 32, 33, 36, 38, 40, 41, 45,
+    const IDS: [u32; 239] = [
+        1, 2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 22, 23, 25, 30, 31, 32, 33, 36, 38, 40, 41, 45,
         46, 48, 49, 50, 56, 57, 60, 61, 64, 66, 67, 68, 69, 72, 73, 76, 77, 78, 79, 80, 81, 84, 85,
         89, 93, 97, 98, 102, 103, 109, 113, 114, 115, 119, 124, 133, 153, 155, 160, 161, 168, 169,
         170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 220,
@@ -67,7 +67,7 @@ pub(in super::super) const GENERATORS: &[(u32, Gen)] = &{
         6363, 6364, 6365, 6369, 6370, 6371, 6372, 6375, 6376, 6377, 6378, 6379, 6380, 6387, 6388,
         6389, 6390, 6391, 6466, 6467, 6475, 6476, 6478,
     ];
-    let mut rows = [(0, Gen::Schemaless); 238];
+    let mut rows = [(0, Gen::Schemaless); 239];
     let mut index = 0;
     while index < IDS.len() {
         rows[index] = (
