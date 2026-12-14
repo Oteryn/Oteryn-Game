@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 const MIN_ENTROPY_BYTES: usize = 32;
 const MAX_ENTROPY_BYTES: usize = 96;
 const MAX_CALLBACK_QUERY_BYTES: usize = 4096;
-const MAX_CALLBACK_REQUEST_HEAD_BYTES: usize = 16384;
+const MAX_CALLBACK_REQUEST_LINE_BYTES: usize = 8192;
 const CALLBACK_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const CALLBACK_PATH: &str = "/callback";
 
@@ -257,17 +257,24 @@ impl LoopbackRedirect {
 
 /// Answers one loopback request. Returns the query of a `GET /callback?...` request.
 async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
-    let request_line = tokio::time::timeout(CALLBACK_READ_TIMEOUT, read_request_line(&mut stream))
+    let request = tokio::time::timeout(CALLBACK_READ_TIMEOUT, read_request_line(&mut stream))
         .await
         .ok()
         .flatten();
-    let query = request_line.as_deref().and_then(|line| {
+    let query = request.as_ref().and_then(|(line, _rest)| {
         let target = line.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
         target
             .strip_prefix(CALLBACK_PATH)?
             .strip_prefix('?')
             .map(str::to_owned)
     });
+    if let Some((_line, rest)) = request {
+        // Answering and closing while the browser is still sending headers resets the
+        // connection: it then sees a broken pipe or a reset instead of the response. The query
+        // is already known, so a head that ends late or never only delays the answer.
+        let _ = tokio::time::timeout(CALLBACK_READ_TIMEOUT, drain_request_head(&mut stream, rest))
+            .await;
+    }
     let (status, body) = if query.is_some() {
         ("200 OK", "Sign-in received. You can return to Oteryn.")
     } else {
@@ -285,25 +292,39 @@ async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
     query
 }
 
-/// Reads the whole request head (through the blank line) and returns its request line. Answering
-/// and closing before the head is consumed would reset the connection while the browser is still
-/// sending headers: it then sees a broken pipe or a reset instead of the response.
-async fn read_request_line(stream: &mut TcpStream) -> Option<String> {
-    let mut head = Vec::new();
+/// Returns the request line and the bytes read after it.
+async fn read_request_line(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+    let mut line = Vec::new();
     let mut chunk = [0_u8; 1024];
     loop {
         let read = stream.read(&mut chunk).await.ok()?;
         if read == 0 {
             return None;
         }
-        head.extend_from_slice(&chunk[..read]);
-        if head.windows(4).any(|window| window == b"\r\n\r\n") {
-            let end = head.windows(2).position(|pair| pair == b"\r\n")?;
-            head.truncate(end);
-            return String::from_utf8(head).ok();
+        line.extend_from_slice(&chunk[..read]);
+        if let Some(end) = line.windows(2).position(|pair| pair == b"\r\n") {
+            let rest = line.split_off(end);
+            return Some((String::from_utf8(line).ok()?, rest));
         }
-        if head.len() > MAX_CALLBACK_REQUEST_HEAD_BYTES {
+        if line.len() > MAX_CALLBACK_REQUEST_LINE_BYTES {
             return None;
+        }
+    }
+}
+
+/// Reads and discards the rest of the request head, starting with `rest` (the bytes from the
+/// request line's CRLF on), until its blank line, the end of the stream or a read error. Only the
+/// last three bytes are kept, so a head of any size is drained.
+async fn drain_request_head(stream: &mut TcpStream, mut rest: Vec<u8>) {
+    let mut chunk = [0_u8; 1024];
+    loop {
+        if rest.windows(4).any(|window| window == b"\r\n\r\n") {
+            return;
+        }
+        rest.drain(..rest.len().saturating_sub(3));
+        match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => rest.extend_from_slice(&chunk[..read]),
         }
     }
 }
@@ -501,6 +522,45 @@ mod tests {
             stream.read_to_string(&mut response).await?;
             assert!(response.starts_with("HTTP/1.1 200"));
             assert_eq!(waiting.await??.expose().expose(), "abc");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_keeps_the_code_for_a_large_or_unfinished_head()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let cookie = "a".repeat(40 * 1024);
+            for (head_end, code) in [
+                (format!("cookie: {cookie}\r\n\r\n"), "large"),
+                (String::new(), "unfinished"),
+            ] {
+                let redirect = LoopbackRedirect::bind().await?;
+                let uri = redirect.redirect_uri();
+                let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
+                let waiting = tokio::spawn(async move {
+                    redirect.await_code(&flow, CancellationToken::new()).await
+                });
+                let address = uri
+                    .trim_start_matches("http://")
+                    .trim_end_matches(CALLBACK_PATH);
+                let mut stream = TcpStream::connect(address).await?;
+                stream
+                    .write_all(
+                        format!("GET /callback?code={code}&state=state-1 HTTP/1.1\r\n{head_end}")
+                            .as_bytes(),
+                    )
+                    .await?;
+                // The unfinished head ends with the stream instead of a blank line.
+                stream.shutdown().await?;
+                let mut response = String::new();
+                stream.read_to_string(&mut response).await?;
+                assert!(response.starts_with("HTTP/1.1 200"), "{code}: {response}");
+                assert_eq!(waiting.await??.expose().expose(), code);
+            }
             Ok(())
         })
     }
