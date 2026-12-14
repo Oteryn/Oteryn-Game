@@ -234,13 +234,14 @@ async fn gift_status_snapshot(
     }
     let state = states.get(&runtime, actor, session)?;
     let now = owner.owner_now().get();
-    let stage = state
-        .wheel_effects_at(now)
-        .and_then(|effects| effects.revelation_stages.get("gift_of_life").copied())
-        .unwrap_or(0);
-    let remaining = state
-        .wheel_gift_save(now, true)
-        .map(|(_, remaining)| remaining);
+    let stage = state.wheel_gift_stage(now);
+    let remaining = if stage == 0 {
+        Some(0)
+    } else {
+        state
+            .wheel_gift_save(now, true)
+            .map(|(_, remaining)| remaining)
+    };
     Some((stage, remaining))
 }
 
