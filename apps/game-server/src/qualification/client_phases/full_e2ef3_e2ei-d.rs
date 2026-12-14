@@ -249,22 +249,22 @@ pub(super) async fn buy_from_lubo(
     } else {
         expected.insert(coin.get(), after);
     }
-    let response = npc_shop::buy(
-        client.session_mut(),
-        &npc::NpcTradeIntent {
-            npc_actor: target,
-            catalogue_revision: window.open.ok_or("Lubo trade window closed")?.1,
-            offer_index: u32::try_from(offer_index)?,
-            side: offer.side,
-            quantity,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if response != npc::NpcIntentDisposition::Ok {
-        return Err(
-            format!("Lubo buy definition={item}: reply={response:?} carried_gold={before} price={unit_price}").into(),
-        );
+    let intent = npc::NpcTradeIntent {
+        npc_actor: target,
+        catalogue_revision: window.open.ok_or("Lubo trade window closed")?.1,
+        offer_index: u32::try_from(offer_index)?,
+        side: offer.side,
+        quantity: 1,
+        expected_unit_price: offer.unit_price,
+    };
+    // Lubo's picks and presents are non-stackable. Each needs its own trade.
+    for unit in 1..=quantity {
+        let response = npc_shop::buy(client.session_mut(), &intent).await?;
+        if response != npc::NpcIntentDisposition::Ok {
+            return Err(format!(
+                "Lubo buy definition={item} unit={unit}/{quantity}: reply={response:?} starting_gold={before} price={unit_price}"
+            ).into());
+        }
     }
     wait(client, Duration::from_secs(5), |client| {
         (quantities(client).ok()? == expected).then_some(())
