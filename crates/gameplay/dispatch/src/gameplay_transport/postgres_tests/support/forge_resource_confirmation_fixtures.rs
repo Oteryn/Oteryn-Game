@@ -64,7 +64,7 @@ pub(super) async fn read_quotes(
         } else {
             assert_eq!(
                 (q.after_dust, q.after_limit, q.after_slivers, q.after_cores),
-                (75, 301, 0, 0)
+                (265, 320, 0, 0)
             );
         }
     }
@@ -95,6 +95,6 @@ pub(super) async fn read_without_handles(
     };
     assert!(matches!(wire::Reply::decode(&bytes), Some(wire::Reply {
         nonce: 14, payload: wire::Payload::Resource(q),
-    }) if !q.full_resources && q.after_limit == 301));
+    }) if !q.full_resources && q.after_limit == 320));
     Ok(())
 }

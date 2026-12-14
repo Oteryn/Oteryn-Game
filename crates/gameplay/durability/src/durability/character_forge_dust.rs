@@ -80,7 +80,7 @@ pub enum ForgeDustEntryKind {
     Spend,
     /// Native Forge dust-to-sliver conversion, composed with its item outputs.
     Convert,
-    /// One debit and one +1 transition; only the native Forge receipt owner writes it.
+    /// One debit and one +20 transition; only the native Forge receipt owner writes it.
     LimitRaise,
 }
 
