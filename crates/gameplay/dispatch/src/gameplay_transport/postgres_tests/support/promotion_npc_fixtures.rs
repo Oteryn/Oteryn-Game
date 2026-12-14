@@ -397,7 +397,7 @@ fn run_promotion(npc_stem: &'static str, verify_capacity: bool) -> TestResult {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         tokio::time::sleep(std::time::Duration::from_millis(1050)).await;

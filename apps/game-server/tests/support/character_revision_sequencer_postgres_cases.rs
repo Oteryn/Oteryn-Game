@@ -145,13 +145,14 @@ struct Database {
 
 impl Database {
     async fn create(admin_url: String, name: &str) -> TestResult<Self> {
-        Self::create_from(admin_url, name, None).await
+        Self::create_from(admin_url, name, None, false).await
     }
 
     async fn create_from(
         admin_url: String,
         name: &str,
         template: Option<&str>,
+        before_type2_activation: bool,
     ) -> TestResult<Self> {
         const PREFIX: &str = "crs_";
         const POSTGRES_IDENTIFIER_BYTES: usize = 63;
@@ -205,10 +206,17 @@ impl Database {
                 .await?;
             admin.close().await?;
             let mut connection = sqlx::PgConnection::connect(&database.url).await?;
-            // The clone already has every migration; retain checksum/ledger validation.
-            oteryn_gameplay_durability::GAME_MIGRATOR
-                .run(&mut connection)
+            if before_type2_activation {
+                oteryn_gameplay_durability::migrate_before_type2_activation_for_test(
+                    &mut connection,
+                )
                 .await?;
+            } else {
+                // The clone already has every migration; retain checksum/ledger validation.
+                oteryn_gameplay_durability::GAME_MIGRATOR
+                    .run(&mut connection)
+                    .await?;
+            }
             Self::refresh_migration_seeds(&mut connection).await?;
             let public_connect: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM pg_database d, \
@@ -460,6 +468,23 @@ impl Harness {
         )
         .await
     }
+    #[allow(dead_code, reason = "used by the Postman transition case")]
+    pub(super) async fn create_before_type2_activation(
+        admin: String,
+        tag: &str,
+        initialized: bool,
+        seed_session: bool,
+    ) -> TestResult<Self> {
+        let database = Database::create_from(admin, tag, Some("template0"), true).await?;
+        Self::create_on_database(
+            database,
+            initialized,
+            seed_session,
+            CreationFixture::Historical,
+            "starter-1",
+        )
+        .await
+    }
     #[allow(
         dead_code,
         reason = "C19b native dispatch scenarios create a root under the new interpretation"
@@ -516,7 +541,7 @@ impl Harness {
         if admin != template.0.admin_url {
             return Err("migration template belongs to another PostgreSQL cluster".into());
         }
-        let database = Database::create_from(admin, tag, Some(&template.0.name)).await?;
+        let database = Database::create_from(admin, tag, Some(&template.0.name), false).await?;
         Self::create_on_database(
             database,
             false,

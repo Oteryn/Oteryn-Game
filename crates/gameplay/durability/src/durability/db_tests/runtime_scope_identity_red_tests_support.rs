@@ -180,6 +180,7 @@ async fn migrated_database(test_name: &str) -> Result<(IsolatedDatabase, String)
         .map_err(crate::durability::DurabilityError::from);
     tokio::time::timeout(DATABASE_CLEANUP_TIMEOUT, pool.close()).await?;
     migration?;
+    eprintln!("DURABILITY_PG migrated {test_name}");
     Ok((database, database_url))
 }
 

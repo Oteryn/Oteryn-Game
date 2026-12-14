@@ -131,6 +131,25 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
                         row["semantics"][group], published[key]["semantics"][group]
                     )
 
+    def test_decay_closure_sees_cohort_keys_registered_by_another_owner(self):
+        qengine = json.loads(
+            (
+                itemcap.ROOT
+                / "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
+            ).read_bytes()
+        )
+        targets = {f"{itemcap.PREFIX}{item}" for item in (30362, 30363, 30364)}
+        existing = {
+            row["production_definition"]["production_key"]: row
+            for row in qengine["records"]
+            if row["production_definition"]["production_key"] in targets
+        }
+        self.assertEqual(existing.keys(), targets)
+        outcomes = {}
+        itemcap.plan(itemcap.ROOT, existing, outcomes)
+        for item in (30365, 30366, 30367):
+            self.assertEqual(outcomes[f"{itemcap.PREFIX}{item}"], "admitted")
+
     def test_staged_registration_reuses_published_typed_custody(self):
         from world_project_v2_to_tree import seed_item_prerequisites
 

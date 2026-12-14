@@ -50,6 +50,7 @@ mod shared_gate;
 pub(super) use shared_gate::TIMED_GATE_READ;
 #[cfg(test)]
 mod owner_tests;
+mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
@@ -175,6 +176,8 @@ pub(super) struct PendingCallbacks {
     pub(super) observed_corpse_expiry: std::sync::Mutex<Option<CorpseExpiryProbe>>,
     #[cfg(test)]
     pub(super) shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
+    #[cfg(test)]
+    pub(super) use_fence_read_busy: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -1775,6 +1778,60 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
+        if selected_tool.is_none()
+            && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == (32743, 32689, -10)
+            && map
+                .overlay
+                .base()
+                .tile(resolved.pos.x, resolved.pos.y, resolved.pos.floor)
+                .and_then(|base| {
+                    base.ids()
+                        .iter()
+                        .zip(base.depths())
+                        .filter(|(_, depth)| **depth == 0)
+                        .nth(usize::from(resolved.ordinal))
+                })
+                .and_then(|(id, _)| {
+                    map.facts
+                        .quest_callback_base_appearance(resolved.pos, resolved.ordinal, *id)
+                })
+                == Some(27881)
+        {
+            let mut outcome = UseOutcome::rejected();
+            let permit = self.spell_lane_permit().await.ok()?;
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return Some(outcome);
+            };
+            let session = command.game_session_id;
+            let desk = local(Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            });
+            use crate::map::view::MapFacts;
+            if permit
+                .check_scope(runtime.binding().runtime_scope())
+                .is_ok()
+                && map.facts.object_revision(resolved.placement_key) == target.expected_revision
+                && !states.is_dead(actor)
+                && states.spell_idle(&runtime, actor, session)
+                && self.states.player_trades.physical(session, None)
+                && runtime.read_actor_position(actor).is_ok_and(|at| {
+                    let at = at.position();
+                    at.floor == desk.floor
+                        && at.x.abs_diff(desk.x) <= 1
+                        && at.y.abs_diff(desk.y) <= 1
+                })
+                && states
+                    .encounter_phases
+                    .unleash_library_desk(&runtime, actor, session, desk)
+            {
+                outcome.disposition = UseDisposition::Committed;
+            }
+            return Some(outcome);
+        }
+
         let callbacks = self.callback_content();
         let mut candidates = callbacks
             .iter()
@@ -1869,6 +1926,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if selected.len() != 1 {
                 return Some(UseOutcome::rejected());
             }
+        }
+        if selected
+            .iter()
+            .any(|callback| callback.effects.base_vocation.is_some())
+        {
+            let vocation = {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                states
+                    .get(&runtime, actor, command.game_session_id)
+                    .and_then(|state| party_transfer::base_vocation(state.source_party_vocation()))
+            };
+            selected.retain(|callback| {
+                callback.item_on_target.is_some() == selected_tool.is_some()
+                    && callback
+                        .effects
+                        .base_vocation
+                        .as_deref()
+                        .is_none_or(|base| Some(base) == vocation)
+            });
+            if selected.is_empty() {
+                return Some(UseOutcome::rejected());
+            }
+        }
+        if selected.len() > 1
+            && selected
+                .iter()
+                .all(|callback| callback.effects.paired_transform.is_some())
+        {
+            self.refresh_quest_session(command.game_session_id, true)
+                .await;
         }
         let source_trial = selected
             .iter()
@@ -2148,7 +2236,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let fence = if source_lever {
                 source_fence
             } else if character_fence_required(callback) {
-                self.current_quest_fence(command.game_session_id).await.ok().flatten()
+                // A busy holder can leave a valid fence unread. Retry before
+                // reserving or starting any write.
+                let retry = super::AdmissionRetryBudget::for_command(self.root);
+                retry
+                    .retry_command_guard(async || {
+                        #[cfg(test)]
+                        if self.states.quest_callbacks.use_fence_read_busy.swap(
+                            false,
+                            std::sync::atomic::Ordering::Relaxed,
+                        ) {
+                            return Err(crate::durability::DurabilityError::RootNotReady);
+                        }
+                        self.current_quest_fence_durable(command.game_session_id).await
+                    })
+                    .await
+                    .ok()
+                    .flatten()
             } else { None };
             if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
                 return UseDisposition::Rejected;
@@ -2832,6 +2936,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(entered),
                 )
                 .await;
+            let home_landing = if callback.effects.return_home {
+                self.home_temple(session).await.and_then(native)
+            } else {
+                None
+            };
             let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
                 Ok(policy) => policy,
                 Err(busy) => {
@@ -2856,7 +2965,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return (UseDisposition::Rejected, optional_pvp, None);
             }
+            let home;
+            let callback = if let Some(landing) = home_landing {
+                home = {
+                    let mut route = (**callback).clone();
+                    route.teleport = Some(Position {
+                        x: landing.x,
+                        y: landing.y,
+                        floor: landing.floor,
+                    });
+                    route
+                };
+                &home
+            } else {
+                *callback
+            };
             let result = match observation {
+                Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
+                    UseDisposition::NotPossible
+                }
                 Ok(observation) => {
                     Box::pin(self.execute_quest_callback(
                         permit,

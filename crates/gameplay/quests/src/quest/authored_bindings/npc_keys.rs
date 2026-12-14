@@ -12,6 +12,7 @@ pub fn native_dialogue_npcs() -> Result<Vec<String>, String> {
         .reward_callbacks()
         .filter(|callback| callback.carried_item.is_none())
         .map(|callback| callback.npc.clone())
+        .chain([crate::quest::carried_demand::LULLABY_NPC.to_owned()])
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect())
@@ -31,6 +32,7 @@ mod tests {
             .reward_callbacks()
             .filter(|callback| callback.carried_item.is_none())
             .map(|callback| callback.npc.clone())
+            .chain([crate::quest::carried_demand::LULLABY_NPC.to_owned()])
             .collect::<BTreeSet<_>>();
         assert_eq!(keys.into_iter().collect::<BTreeSet<_>>(), expected);
         Ok(())

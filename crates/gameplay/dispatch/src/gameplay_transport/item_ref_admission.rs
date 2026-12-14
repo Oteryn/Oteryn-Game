@@ -198,7 +198,7 @@ pub(super) async fn observe_item_target(
     if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
     }
-    let (position, creature_corpse, index) = {
+    let (position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
         let position = runtime
@@ -213,9 +213,7 @@ pub(super) async fn observe_item_target(
         y: position.y,
         floor: position.floor,
     };
-    // A runtime-bound corpse keeps its projected position. An unbound Instance
-    // can be a durable player corpse in the current loop Ground view.
-    let corpse = match (creature_corpse, target) {
+    let corpse = match (corpse, target) {
         (Some(corpse), _) => Some((
             corpse.item.item_instance_id,
             ActorPosition {
@@ -224,12 +222,13 @@ pub(super) async fn observe_item_target(
                 floor: corpse.position.floor,
             },
         )),
+        // A player corpse has no runtime projection; the loop Ground overlay places it.
         (None, ItemKey::Instance(item)) => player_corpse_position(admission, actor, item)
             .await
             .map(|position| (item, position)),
         (None, _) => None,
     };
-    let Some((corpse, position)) = corpse else {
+    let Some((corpse_id, position)) = corpse else {
         return matches!(target, ItemKey::Entity(_)).then_some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
@@ -239,7 +238,7 @@ pub(super) async fn observe_item_target(
     let entries = loop {
         match admission
             .root
-            .read_corpse_contents(admission.character, corpse)
+            .read_corpse_contents(admission.character, corpse_id)
             .await
         {
             Ok(entries) => break entries,
@@ -418,15 +417,14 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let runtime_bound = matches!(corpse, ItemKey::Instance(_)) && {
-        let runtime = admission.runtime.lock().await;
-        bound_corpse_for_key(&runtime, corpse).is_some()
-    };
+    // A runtime-projected corpse keeps the ordinary path; only a player corpse
+    // placed by the loop Ground overlay takes this branch.
     let player_corpse = match corpse {
-        ItemKey::Instance(item) if !runtime_bound => {
-            player_corpse_position(admission, actor, item)
+        ItemKey::Instance(item)
+            if player_corpse_position(admission, actor, item)
                 .await
-                .ok_or_else(rejected)?;
+                .is_some() =>
+        {
             Some(item)
         }
         _ => None,
@@ -594,7 +592,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    error if error.is_holder_unavailable() => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -625,7 +623,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        error if error.is_holder_unavailable() => Unavailable,
+                        error if super::transient_preparation(&error) => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -644,7 +642,9 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(error) if error.is_holder_unavailable() => {
+                        ItemUseError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
                             Unavailable
                         }
                         _ => Rejected,

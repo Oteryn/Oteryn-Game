@@ -1765,7 +1765,7 @@ async fn move_loop_item_attempt(
         (
             super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
             dreamer_ring::target(map, to, *digest, admission.reset_epoch),
-            seed_drop::target(map, to, *digest, admission.reset_epoch),
+            seed_drop::target(map, ground.as_deref(), to, *digest, admission.reset_epoch),
             floor_assembly::target(map, to, *digest, admission.reset_epoch),
         )
     } else {

@@ -729,8 +729,12 @@ impl KillSettlementQueue {
         if !begin.current_for(runtime) || native.source_digest() != begin.content_digest() {
             return Err(());
         }
-        let row = native.reward_table().row(begin.definition_key()).ok();
         let creature = begin.definition_key().to_owned();
+        let rewards = native.reward_table();
+        let row = rewards.row(&creature).ok();
+        let progression = row
+            .clone()
+            .or_else(|| rewards.corpse_free_progression(&creature));
         let mut state = self.state();
         if state
             .in_flight
@@ -768,7 +772,7 @@ impl KillSettlementQueue {
                 return;
             }
             entry.creature.clone_from(&creature);
-            entry.row = row.clone();
+            entry.row = progression.clone();
             if let (Some(boss), Some(reward)) = (&mut entry.boss_reward, &row) {
                 boss.reward = Arc::clone(reward);
                 // A later source form still has only the private reward route.
@@ -1699,6 +1703,9 @@ impl KillSettlementQueue {
             .source_drop_rates
             .unwrap_or_else(oteryn_gameplay_foundation::scheduled_events::current_rates);
         let loot_mints = entry.row.as_ref().map_or(0, |row| {
+            if row.corpse_item.is_none() {
+                return 0;
+            }
             loot_table_mint_ceiling(
                 entry.facts.death,
                 &entry.creature,
@@ -2222,8 +2229,13 @@ pub fn record_creature_kill(
     let personal_reward_row = personal_rewards
         .then(|| full_reward.as_ref().ok().cloned())
         .flatten();
-    let reward =
-        full_reward.or_else(|reason| sink.rewards.reward_boss_corpse(&creature).ok_or(reason));
+    // Crystal 201189f8 Creature::onDeath awards XP and monster credit before dropCorpse.
+    let reward = full_reward.or_else(|reason| {
+        sink.rewards
+            .reward_boss_corpse(&creature)
+            .or_else(|| sink.rewards.corpse_free_progression(&creature))
+            .ok_or(reason)
+    });
     let Ok(mut facts) =
         capture_projected_death_facts(&mut owner, target, principal, last_damage_at_ms, now_ms)
     else {
@@ -2756,7 +2768,7 @@ pub fn record_creature_kill(
     }
     let mut callback_loot = Vec::new();
     let mut corpse_gems = Vec::new();
-    if !top.is_gone() {
+    if row.corpse_item.is_some() && !top.is_gone() {
         if echo.is_some() {
             if let Some(scroll) =
                 super::echo_warden::drops::warden_scroll(runtime, sink.rewards, facts.occurrence)
@@ -2986,6 +2998,25 @@ fn accept_encounter_kill(
     if entry.soulpit_experience.is_none() {
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+    }
+    if matches!(
+        entry.creature.as_str(),
+        "oteryn:creature.ghulosh"
+            | "oteryn:creature.gorzindel"
+            | "oteryn:creature.lokathmor"
+            | "oteryn:creature.mazzinor"
+            | "oteryn:creature.the_scourge_of_oblivion"
+            | "oteryn:creature.grand_master_oberon"
+    ) {
+        let roster = states.and_then(|states| {
+            states
+                .encounter_phases
+                .library_terminal_roster(runtime, entry.target)
+        });
+        super::grizzly_kills::retain_library_room_credit(
+            &mut entry,
+            roster.as_deref().unwrap_or_default(),
+        );
     }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {
@@ -4566,7 +4597,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     loot.details.rated_probability_ppm = None;
                 }
             }
-            super::quest_death_loot::append(&mut loot_table, &entry);
+            if row.corpse_item.is_some() {
+                super::quest_death_loot::append(&mut loot_table, &entry);
+            }
             if row.corpse_item.is_some()
                 && let Some(bonus) = &entry.corpse_bonus_loot
             {

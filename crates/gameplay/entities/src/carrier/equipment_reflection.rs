@@ -353,6 +353,9 @@ impl ChannelRuntimeV1 {
         {
             return Err(CarrierError::SupersededAttackerSession);
         }
+        if owner.carrier.linked_encounter_roster(source).is_some() {
+            return Err(CarrierError::PositionContextMismatch);
+        }
         let occurrence = format!("equipment-reflection:{key:x?}:{sequence}");
         let mut binding = occurrence.as_bytes().to_vec();
         binding.push(0);

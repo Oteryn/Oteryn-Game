@@ -909,6 +909,7 @@ database = "oteryn_node_boot"
 username = "nb_control"
 password_file = "$BASE/ops/pg-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -921,6 +922,7 @@ DESCRIPTOR_INSTALLED_AT="$(date +%s)"
 write_node_config() { # launch-file
   cat > "$WORK/node.toml" <<TOML
 qualification_fixture = true
+qualification_taming_account = "$SECOND_PACKET_ACCOUNT_ID"
 [listener]
 address = "127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}"
 entry_deadline_ms = 20000
@@ -941,6 +943,7 @@ database = "oteryn_node_boot"
 username = "nb_runtime"
 password_file = "$BASE/node/secrets/pg-password"
 root_ca_file = "$BASE/node/secrets/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -1681,7 +1684,15 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       failed=1
       continue
     fi
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$index" == 0/0/1 ]]; then
+      python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
+        "$GP_PG_CONTAINER" "$WORK/portal-report.json" \
+        "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" \
+        character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+        || fail bootstrap_intent_transport_recovers
+    else
+      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    fi
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done

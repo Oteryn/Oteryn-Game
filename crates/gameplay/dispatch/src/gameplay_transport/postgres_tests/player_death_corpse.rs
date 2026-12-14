@@ -238,7 +238,7 @@ async fn check_corpse_custody(h: &Harness, case: Case) -> TestResult {
                 .bind(corpse).bind(PLAYER_CORPSE_DECAY_AFTER_MS).execute(&mut *tx).await?;
             tx.commit().await?;
 
-            let permit = owner.optional_spell_lane_permit().await.ok_or("item lane unavailable")?;
+            let permit = owner.spell_lane_permit().await.map_err(debug)?;
             let retired = h.root.retire_decayed_corpse(&permit, &authority, &h.node, CorpseDecayFence {
                 runtime_scope: current.runtime_scope,
                 scope_ownership_generation: current.scope_ownership_generation,

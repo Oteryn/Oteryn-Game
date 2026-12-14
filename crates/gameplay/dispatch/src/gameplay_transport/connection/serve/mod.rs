@@ -27,6 +27,8 @@ mod inventory_capacity;
 #[cfg(test)]
 mod inventory_capacity_tests;
 #[cfg(test)]
+pub(in crate::gameplay_transport) mod melee_tick_test;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use inventory_capacity_tests::regression_grizzly_step_capacity;
 mod party_membership;
 mod party_skull;
@@ -55,6 +57,8 @@ pub(crate) mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
+#[cfg(test)]
+pub(super) use route::REGISTERED_ROUTES;
 mod use_effects;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -222,6 +226,7 @@ struct ServeState {
     cadence: tokio::time::Interval,
     liveness: Liveness,
     frames: FrameReader,
+    ordinary_activity_session: Option<GameSessionId>,
     activity_ack: Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeAck>,
     commands: crate::gameplay_transport::session_ingress::SessionCommandStream,
     sequence: u64,
@@ -322,6 +327,7 @@ impl Drop for ServeState {
 pub(crate) enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    FrameReadFailed(std::io::ErrorKind),
     CommandRecovery(&'static str),
     ControlLost(&'static str),
     LoggedOut,
@@ -355,6 +361,7 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::FrameReadFailed(_) => "frame_read_failed",
             Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
@@ -375,6 +382,9 @@ impl ServeEnd {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
             Self::Disconnected | Self::CommandRecovery(_) => {
                 ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
+            Self::FrameReadFailed(kind) => {
+                ConnectionEnd::AdmittedThenFrameReadFailed(admitted, kind)
             }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
@@ -672,7 +682,14 @@ where
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             setup::record_unplayable(admitted);
-            return if join_deadline.is_some() {
+            operator_event(&format!(
+                "event=join_refused phase=held_unplayable error={:?} command_id={}",
+                admitted.first_entry, admitted.continuity.next_command_id,
+            ));
+            // An unavailable first entry is a retryable join refusal, not a held session.
+            return if join_deadline.is_some()
+                || admitted.first_entry == FirstEntryOutcome::RefusedUnavailable
+            {
                 join_unavailable_by(stream, admitted, generation, join_deadline).await
             } else {
                 start_hold_refused(stream, admitted, policy).await
@@ -708,7 +725,18 @@ where
         };
         let mut session = match prepared {
             Ok(session) => session,
-            Err(end) => return end.finish(admitted),
+            Err(end) => {
+                let error = match &end {
+                    ServeEnd::Closed(error) => format!("{error:?}"),
+                    ServeEnd::ControlLost(path) => (*path).to_owned(),
+                    _ => "JoinEnded".into(),
+                };
+                operator_event(&format!(
+                    "event=join_refused phase=prepare error={error} command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                return end.finish_with_phase(admitted, Some("prepare"));
+            }
         };
         if let Some((frames, liveness, cadence)) = repaired_io {
             session.frames = frames;
@@ -737,6 +765,11 @@ where
             if server_messages.is_none() {
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
+        }
+        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+            authority.player_trade_disconnected(session.admitted.game_session_id);
+            return end.finish(authority.current_activity_connection(session.admitted));
         }
         let mut live_started = false;
         let mut deferred_timer = None;
@@ -880,6 +913,14 @@ where
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
             let inbound_phase = next.phase();
+            if let poll::Next::Frame(Err(error)) = &next {
+                operator_event(&format!(
+                    "event=serve_read_failed phase={inbound_phase} error={:?} os_error={:?} command_id={}",
+                    error.kind(),
+                    error.raw_os_error(),
+                    session.admitted.continuity.next_command_id,
+                ));
+            }
             let received = observed(
                 inbound_phase,
                 Box::pin(inbound::receive(stream, authority, &mut session, next)),

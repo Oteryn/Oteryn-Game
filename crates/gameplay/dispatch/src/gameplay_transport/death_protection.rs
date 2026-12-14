@@ -142,6 +142,7 @@ fn committed_skill_losses(
                     family,
                     level_before,
                     before,
+                    loss.before.legacy_mana(),
                 );
                 let after = super::skill_progress::project_skill(
                     formula,
@@ -149,6 +150,7 @@ fn committed_skill_losses(
                     family,
                     level_after,
                     after,
+                    loss.after.legacy_mana(),
                 );
                 // Both projected percentages are bounded to 0..=10_000.
                 before.percent as i16 - after.percent as i16

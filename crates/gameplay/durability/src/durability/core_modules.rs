@@ -179,13 +179,18 @@ pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics,
     HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
     fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
-    observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
+    observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
+    outside_holder_deadline,
     with_holder_contention, with_holder_deadline, with_holder_trace, with_pass_issuance_deadline,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use db::{
     with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
     with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
+};
+pub use db::{
+    HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
+    commit_holder_transaction, commit_holder_transaction_with_peer,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
@@ -460,6 +465,21 @@ impl DurabilityError {
             .is_some_and(|database| database.code().as_deref() == Some("25P04"))
         {
             return Self::CommitTransactionTimeout;
+        }
+        if let Some(database) = error.as_database_error()
+            && (database
+                .code()
+                .is_some_and(|code| code.starts_with("08") || code == "40003")
+                || database
+                    .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+                    .is_some_and(|pg| {
+                        matches!(
+                            pg.severity(),
+                            sqlx::postgres::PgSeverity::Fatal | sqlx::postgres::PgSeverity::Panic
+                        )
+                    }))
+        {
+            return Self::CommitOutcomeUnknown;
         }
         let class = SqlxFailureClass::classify(&error);
         drop(error);

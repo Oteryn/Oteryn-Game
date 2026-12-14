@@ -617,8 +617,6 @@ async fn admit(
     }))
 }
 
-/// A player corpse's retirement entry: its direct corpse ordinal and, for a
-/// descendant of an intact dropped container, the exact nested edge.
 fn corpse_entry(
     row: &sqlx::postgres::PgRow,
     item: [u8; 16],
@@ -671,7 +669,22 @@ async fn apply_retire(
                 (DeathEntryKind::Corpse, step.corpse_item_instance_id),
                 |entry| (entry.kind, entry.parent),
             );
-            if kind == DeathEntryKind::Nested && matches!(step.cause, RetireCause::CorpseDecay) {
+            if kind == DeathEntryKind::Nested
+                && matches!(
+                    step.cause,
+                    RetireCause::WorldReset(_) | RetireCause::ActivityRetirement(_)
+                )
+            {
+                // Ground admission yields nested entries only for player-death corpses.
+                let removed: bool = sqlx::query_scalar(
+                    "SELECT game_player_corpse_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+                )
+                .bind(reservation.transaction_id.as_slice())
+                .bind(parent.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                u64::from(removed)
+            } else if kind == DeathEntryKind::Nested && matches!(step.cause, RetireCause::CorpseDecay) {
                 let removed: i64 = sqlx::query_scalar(
                     "SELECT game_corpse_decay_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
                 )
@@ -681,18 +694,6 @@ async fn apply_retire(
                 .fetch_one(&mut **tx)
                 .await?;
                 u64::try_from(removed).map_err(|_| DurabilityError::InvalidStoredState)?
-            } else if kind == DeathEntryKind::Nested
-                && !matches!(step.cause, RetireCause::ArenaReset(_))
-            {
-                // A player corpse descendant leaves through its reservation's live corpse.
-                let removed: bool = sqlx::query_scalar(
-                    "SELECT game_player_corpse_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
-                )
-                .bind(reservation.transaction_id.as_slice())
-                .bind(parent.as_slice())
-                .fetch_one(&mut **tx)
-                .await?;
-                u64::from(removed)
             } else {
             let query = match kind {
                 DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",

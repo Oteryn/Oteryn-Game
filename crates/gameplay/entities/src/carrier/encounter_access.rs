@@ -442,6 +442,52 @@ impl PartialEq for dyn EncounterHooks {
 }
 impl Eq for dyn EncounterHooks {}
 
+impl ChannelRuntimeV1 {
+    /// Bind an exact roster to one health pool for the lifetime of those actors.
+    /// The caller stages this with the encounter spawn under the runtime lock.
+    pub fn link_encounter_health(&mut self, actors: &[ExactActorRef]) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let health = actors
+            .first()
+            .and_then(|actor| self.live_creature_health(*actor));
+        if !(2..=16).contains(&actors.len())
+            || health.is_none()
+            || actors.iter().enumerate().any(|(index, actor)| {
+                actors[..index].contains(actor)
+                    || self.live_creature_health(*actor) != health
+                    || self.carrier.linked_encounter_roster(*actor).is_some()
+                    || self
+                        .encounter_hooks()
+                        .is_some_and(|hooks| hooks.contains(*actor))
+            })
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        let mut groups = std::mem::take(&mut self.carrier.linked_encounter_health);
+        groups.retain(|group| {
+            group
+                .iter()
+                .any(|actor| self.contains_live_creature(*actor))
+        });
+        if groups.len() >= 64 {
+            self.carrier.linked_encounter_health = groups;
+            return Err(CarrierError::CapacityExceeded);
+        }
+        groups.push(actors.to_vec());
+        self.carrier.linked_encounter_health = groups;
+        Ok(())
+    }
+}
+
+impl ChannelActorCarrier {
+    pub(super) fn linked_encounter_roster(&self, actor: ExactActorRef) -> Option<&[ExactActorRef]> {
+        self.linked_encounter_health
+            .iter()
+            .find(|group| group.contains(&actor))
+            .map(Vec::as_slice)
+    }
+}
+
 impl ChannelActorCarrier {
     pub fn encounter_native_summon_role(
         &self,
@@ -551,6 +597,89 @@ impl ChannelActorCarrier {
 }
 
 impl ChannelRuntimeV1 {
+    /// Bind or release a phase threshold on the current live incarnation. A
+    /// value at maximum health protects the actor without changing its HP.
+    pub fn set_encounter_damage_floor(
+        &mut self,
+        actor: ExactActorRef,
+        floor: Option<i64>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0
+            || floor.is_some_and(|floor| !(1..=spell_combat.maximum_health).contains(&floor))
+        {
+            return Err(CarrierError::InvalidCreatureHealth);
+        }
+        spell_combat.encounter_damage_floor = floor;
+        Ok(())
+    }
+
+    /// Bounded temporary reflection from a native encounter form.
+    pub fn set_encounter_reflection(
+        &mut self,
+        actor: ExactActorRef,
+        percent: u32,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0 || percent > 100 {
+            return Err(CarrierError::PlanConflict);
+        }
+        spell_combat.encounter_reflection_percent = percent;
+        Ok(())
+    }
+
+    pub fn encounter_reflection(&self, actor: ExactActorRef) -> u32 {
+        self.encounter_actor_index(actor)
+            .ok()
+            .and_then(|index| match self.encounter_slot(index) {
+                Slot::CreatureOccupied { spell_combat, .. } => {
+                    Some(spell_combat.encounter_reflection_percent)
+                }
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
+    /// Restore the current live form without recycling damage contribution or identity.
+    pub fn restore_encounter_creature_health(
+        &mut self,
+        actor: ExactActorRef,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health <= 0 {
+            return Err(CarrierError::CreatureNotActionable);
+        }
+        *health = spell_combat.maximum_health;
+        Ok(())
+    }
+
     /// One source lever publishes all relocations, native monsters and its map
     /// projection together. Failed admission or projection restores the carrier.
     pub fn commit_quest_encounter_entry<P: SourceStepCommitProof>(
@@ -838,6 +967,17 @@ impl ChannelRuntimeV1 {
         monsters: &[(&str, i64, MovementLocalPosition)],
         project: impl FnOnce() -> bool,
     ) -> Result<Vec<ExactActorRef>, CarrierError> {
+        self.commit_quest_creature_wave(monsters, None, false, project)
+    }
+
+    /// Commit a new phase roster and optional live actor replacement in one owner turn.
+    pub fn commit_quest_creature_wave(
+        &mut self,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        replace: Option<ExactActorRef>,
+        linked_health: bool,
+        project: impl FnOnce() -> bool,
+    ) -> Result<Vec<ExactActorRef>, CarrierError> {
         if monsters.is_empty() || monsters.len() > 8 {
             return Err(CarrierError::PlanConflict);
         }
@@ -847,6 +987,12 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::AllocationFailed)?;
         let before = self.carrier.clone();
         let result = (|| {
+            if let Some(actor) = replace {
+                if !self.contains_live_creature(actor) {
+                    return Err(CarrierError::CreatureNotActionable);
+                }
+                self.remove_encounter_actor(actor)?;
+            }
             for (key, health, at) in monsters {
                 let maximum = self.companion_policy(key)?.maximum_health;
                 if *health <= 0 || *health > maximum {
@@ -863,6 +1009,9 @@ impl ChannelRuntimeV1 {
                 };
                 *current = *health;
                 actors.push(actor);
+            }
+            if linked_health {
+                self.link_encounter_health(&actors)?;
             }
             if !project() {
                 return Err(CarrierError::PlanConflict);

@@ -215,6 +215,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "character_bootstrap_retry",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "reason"
+      ],
+      "codes": [],
+      "note": "S7-1 port: character bootstrap retries a retryable source error within its budget. Stage is account_security, reason is evidence, followed by the source error text. No player identity."
+    },
+    {
       "event": "character_commands",
       "level": "info",
       "span": false,
