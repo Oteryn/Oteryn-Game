@@ -266,6 +266,31 @@ pub struct NativeClaimBinding {
     pub authority_sha256: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub enum RewardWeekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl RewardWeekday {
+    /// The weekday's Monday-zero index, the order the Server Save calendar uses.
+    pub fn monday_index(self) -> usize {
+        self as usize
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RewardMintDecay {
+    pub duration_millis: u32,
+    pub target: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
@@ -290,6 +315,12 @@ pub struct RewardCallback {
     pub npc_area: Option<SelfTarget>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub survey: Option<Survey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekday: Option<RewardWeekday>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mint_decay: Option<RewardMintDecay>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fragile_on_drop: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_claim: Option<NativeClaimBinding>,
     /// Ordinary carried USE binding; NPC dialogue cannot execute this callback.
@@ -1163,6 +1194,16 @@ pub fn load() -> Result<Vec<RewardCallback>, String> {
     Ok(embedded_callbacks()?.to_vec())
 }
 
+pub fn breaks_on_drop(item: &str, revision: &str) -> bool {
+    revision == "definition-r1"
+        && embedded_callbacks().is_ok_and(|callbacks| {
+            callbacks.iter().any(|callback| {
+                callback.fragile_on_drop
+                    && callback.give.as_ref().is_some_and(|give| give.item == item)
+            })
+        })
+}
+
 fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     Ok(&load_document()?.callbacks)
 }
@@ -1581,6 +1622,22 @@ fn validate_document_with_capacity(
         {
             return Err(format!("invalid reward value extension {}", c.key));
         }
+        if (c.weekday.is_some() && c.npc != "oteryn:npc.rashid")
+            || ((c.mint_decay.is_some() || c.fragile_on_drop)
+                && (c.give.as_ref().is_none_or(|give| give.count != 1)
+                    || !c.weighted_rewards.is_empty()
+                    || c.world_claim.is_some()
+                    || c.carried_item.is_some()))
+            || c.mint_decay.as_ref().is_some_and(|decay| {
+                decay.duration_millis == 0
+                    || !slug(&decay.target, "oteryn:item.", b"_/-.", 128)
+                    || c.give
+                        .as_ref()
+                        .is_some_and(|give| give.item == decay.target)
+            })
+        {
+            return Err(format!("invalid quest mint or weekday policy {}", c.key));
+        }
         let tracks: BTreeSet<_> = c.storage.iter().map(|s| &s.track).collect();
         let op_keys: BTreeSet<_> = c.state_ops.iter().map(|s| &s.track).collect();
         let participant_keys: BTreeSet<_> = c
@@ -1987,6 +2044,9 @@ fn validate_document_with_capacity(
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
     if callback.minimum_level.is_none()
+        && callback.weekday.is_none()
+        && callback.mint_decay.is_none()
+        && !callback.fragile_on_drop
         && callback.inventory.is_empty()
         && callback.world_claim.is_none()
         && callback.peer_requires.is_none()
