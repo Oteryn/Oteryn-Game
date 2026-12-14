@@ -66,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await
                                     .map_err(|error| match error {
                                         CharacterAuthorityError::Unavailable(error)
-                                            if error.is_holder_unavailable() =>
+                                            if super::transient_preparation(&error) =>
                                         {
                                             AdmissionRefusal::Unavailable
                                         }

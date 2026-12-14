@@ -1258,8 +1258,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()
     }
 
-    /// Only holder contention retries; absent names and invalid authority fail closed.
-    async fn chat_speaker_name_with_budget(
+    /// Named visibility shares one budget across its bounded interest set. Only
+    /// holder contention retries; absent names and invalid authority fail closed.
+    pub(super) async fn chat_speaker_name_with_budget(
         &self,
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
