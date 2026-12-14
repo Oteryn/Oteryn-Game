@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 7;
+const PERIODIC_REFRESHES: u8 = 8;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -15,6 +15,7 @@ pub(super) enum Next {
     Serene,
     QuestLog,
     Chat,
+    ChatLines,
     Visibility,
     Combat,
     Chase,
@@ -36,6 +37,7 @@ impl Next {
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
+            Self::ChatLines => "chat_lines",
             Self::Visibility => "visibility",
             Self::Combat => "combat",
             Self::Chase => "chase",
@@ -120,6 +122,17 @@ pub(super) async fn next_with_held<
                 None => std::future::pending().await,
             }
         });
+        let mut chat_relay = std::pin::pin!(async {
+            if session
+                .selected_capabilities
+                .domain_selected(STATE_DOMAIN_CHAT)
+                && let Some(wake) = authority.chat_relay_wake(session.admitted.game_session_id)
+            {
+                wake.notified().await;
+            } else {
+                std::future::pending().await
+            }
+        });
         let mut visibility_tick = std::pin::pin!(async {
             match session.visibility_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
@@ -190,7 +203,7 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within seven refresh selections, even when Serene is always overdue.
+            // a turn within eight refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
@@ -207,10 +220,14 @@ pub(super) async fn next_with_held<
                     ),
                     4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
                     5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
-                    _ => (
+                    6 => (
                         Next::PartyIcons,
                         party_icons_changed.as_mut().poll(context).is_ready()
                             || party_icons_retry.as_mut().poll(context).is_ready(),
+                    ),
+                    _ => (
+                        Next::ChatLines,
+                        chat_relay.as_mut().poll(context).is_ready(),
                     ),
                 };
                 if ready {
@@ -232,6 +249,7 @@ pub(super) async fn next_with_held<
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
+                | Next::ChatLines
                 | Next::Visibility
                 | Next::Combat
                 | Next::Npc
