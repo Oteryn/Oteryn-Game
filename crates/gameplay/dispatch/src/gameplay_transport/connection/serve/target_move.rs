@@ -244,7 +244,11 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         };
         session.pacer.record(pace_from, duration);
         authority
-            .record_actor_step_deadline(actor, &session.step_holder, duration.and(session.pacer.next_due()))
+            .record_actor_step_deadline(
+                actor,
+                &session.step_holder,
+                duration.and(session.pacer.next_due()),
+            )
             .await;
         if let Some(current) = current.filter(|_| outcome.disposition == StepDisposition::Moved) {
             route.expected = current;

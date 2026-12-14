@@ -12,10 +12,10 @@ pub mod arbaziloth;
 pub mod court_warlock;
 pub mod cults;
 pub mod gates;
-pub mod mimar;
 mod library_finale;
 mod library_forms;
 mod library_oberon;
+pub mod mimar;
 pub mod secret_library;
 #[cfg(test)]
 mod tests;
