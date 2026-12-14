@@ -38,6 +38,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// cell and vitals unchanged since their last write write nothing; a dead actor is skipped.
     /// Returns the number of failed writes, which stay due.
     pub(super) async fn write_due_last_positions(&self, all: bool) -> usize {
+        // Entry and return own the durable placement for an activity. Its Instance
+        // track still supplies the actor to the other shutdown checkpoint writers.
+        if matches!(
+            self.runtime.lock().await.binding().runtime_scope(),
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            return 0;
+        }
         let due = self.states.last_positions.due(Instant::now(), all);
         let mut failed = 0;
         let batches: Vec<_> = due.chunks(LAST_POSITION_WRITE_BATCH).collect();

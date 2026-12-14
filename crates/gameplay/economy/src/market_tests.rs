@@ -162,3 +162,168 @@ fn market_cancel_expiry_and_held_credit_are_noncommitting_exact_requirements() {
     );
     assert!(end_plan(&held, EndReason::Cancel, 200).is_err());
 }
+
+#[test]
+fn market_offer_validation_checks_every_state_and_custody_combination() {
+    let mut valid = offer(60, Side::Sell, 40, 100);
+    let wrong_family = TypedDefinitionRef {
+        family: "Creature".into(),
+        ..valid.definition.clone()
+    };
+    for invalid in [
+        Offer {
+            definition: &wrong_family,
+            ..valid.clone()
+        },
+        Offer {
+            remaining: valid.amount + 1,
+            ..valid.clone()
+        },
+        Offer {
+            created_at_us: -1,
+            expires_at_us: LIFETIME_US - 1,
+            ..valid.clone()
+        },
+    ] {
+        assert_eq!(invalid.validate(), Err(PlanError::InvalidState));
+    }
+
+    for end in [EndState::Filled, EndState::Cancelled, EndState::Expired] {
+        for state in [
+            OfferState::Open,
+            OfferState::Ended(end),
+            OfferState::CreditHeld(end),
+        ] {
+            valid.state = state;
+            for remaining in [0, 1, valid.amount] {
+                valid.remaining = remaining;
+                for held in [0, 500] {
+                    valid.held_credit_gold = held;
+                    for pending in [false, true] {
+                        valid.matching_pending = pending;
+                        let remaining_matches_end = end != EndState::Filled || remaining == 0;
+                        let admitted = match state {
+                            OfferState::Open => remaining > 0 && held == 0,
+                            OfferState::Ended(_) => !pending && remaining_matches_end && held == 0,
+                            OfferState::CreditHeld(_) => {
+                                !pending && remaining_matches_end && held > 0
+                            }
+                        };
+                        assert_eq!(
+                            valid.validate(),
+                            if admitted {
+                                Ok(())
+                            } else {
+                                Err(PlanError::InvalidState)
+                            },
+                            "{state:?}, remaining={remaining}, held={held}, pending={pending}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn market_match_requires_distinct_opposite_offers_in_one_open_book() {
+    let mut buy = offer(60, Side::Buy, 40, 100);
+    let mut sell = offer(61, Side::Sell, 70, 100);
+    let other_item = TypedDefinitionRef {
+        production_key: "oteryn:content.item.bowl".into(),
+        ..sell.definition.clone()
+    };
+    let other_world = WorldId::from_bytes(id(2)).expect("other world");
+    for invalid in [
+        Offer {
+            id: buy.id,
+            ..sell.clone()
+        },
+        Offer {
+            world: other_world,
+            ..sell.clone()
+        },
+        Offer {
+            definition: &other_item,
+            ..sell.clone()
+        },
+        Offer {
+            side: Side::Buy,
+            escrow_gold: 1000,
+            ..sell.clone()
+        },
+    ] {
+        assert_eq!(
+            match_terms(&buy, &invalid, 1, 100),
+            Err(PlanError::InvalidState)
+        );
+    }
+    assert_eq!(match_terms(&buy, &sell, 1, 99), Err(PlanError::NotOpen));
+    assert_eq!(
+        match_terms(&buy, &sell, 1, buy.expires_at_us),
+        Err(PlanError::NotOpen)
+    );
+    assert_eq!(
+        match_terms(
+            &buy,
+            &Offer {
+                state: OfferState::Ended(EndState::Cancelled),
+                ..sell.clone()
+            },
+            1,
+            100
+        ),
+        Err(PlanError::NotOpen)
+    );
+
+    for (buy_left, sell_left) in [(1, 3), (3, 1), (3, 3)] {
+        buy.remaining = buy_left;
+        sell.remaining = sell_left;
+        price(&mut buy, 100);
+        let limit = buy_left.min(sell_left);
+        for amount in 1..=limit {
+            for (first, second) in [(&buy, &sell), (&sell, &buy)] {
+                let terms = match_terms(first, second, amount, 100).expect("crossed orders");
+                assert_eq!(terms.maker, buy.id);
+                assert_eq!(terms.amount, amount);
+                assert_eq!(terms.buyer_refund_gold, 0);
+            }
+        }
+        assert_eq!(
+            match_terms(&buy, &sell, limit + 1, 100),
+            Err(PlanError::InvalidAmount)
+        );
+    }
+}
+
+#[test]
+fn market_end_and_credit_release_respect_clock_and_balance_edges() {
+    let open = offer(60, Side::Sell, 40, 100);
+    for reason in [EndReason::Cancel, EndReason::Expire] {
+        assert_eq!(end_plan(&open, reason, 99), Err(PlanError::NotOpen));
+    }
+    assert_eq!(
+        end_plan(&open, EndReason::Cancel, 100),
+        Ok(EndPlan {
+            offer: open.id,
+            ended_as: EndState::Cancelled,
+            return_gold: 0,
+            return_item_units: 10,
+        })
+    );
+    assert_eq!(held_credit_release(&open, 0), Err(PlanError::InvalidState));
+    let held = Offer {
+        state: OfferState::CreditHeld(EndState::Cancelled),
+        held_credit_gold: 1,
+        ..open
+    };
+    assert_eq!(
+        held_credit_release(&held, HARD_CREDIT_CEILING - 1),
+        Ok(Some(1))
+    );
+    assert_eq!(held_credit_release(&held, HARD_CREDIT_CEILING), Ok(None));
+    assert_eq!(
+        held_credit_release(&held, HARD_CREDIT_CEILING + 1),
+        Err(PlanError::InvalidState)
+    );
+}

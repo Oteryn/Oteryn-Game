@@ -957,6 +957,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
+        #[cfg(test)]
+        let _ =
+            super::native_combat_cast::CAST_OWNER_LOCK_WAIT.try_with(|notify| notify.notify_one());
+        let objects = self.door.lock().await;
         let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -968,6 +972,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         }) else {
+            drop(objects);
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
                 &mut states.pending_world_items,
@@ -984,7 +989,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        let objects = self.door.lock().await;
         let mut context = (self, access, writer, Some((runtime, states, objects)), None);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards,cooldown)=ctx;

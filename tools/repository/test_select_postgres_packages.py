@@ -90,6 +90,20 @@ pub(super) mod postgres_tests;
         with patch.dict(self.selector.__globals__, command=command):
             return self.selector(base, "HEAD")[0]
 
+    def test_empty_diff_is_rejected(self):
+        base = self.commit()
+        with self.assertRaisesRegex(ValueError, "empty PostgreSQL diff"):
+            self.select(base)
+
+    def test_migration_requires_full_scope_and_docs_select_no_packages(self):
+        base = self.commit()
+        self.write("docs/guide.md", "Guide")
+        docs = self.commit()
+        self.assertEqual(self.select(base), [])
+        self.write("apps/game-server/migrations/0001.sql", "SELECT 1;")
+        self.commit()
+        self.assertIsNone(self.select(docs))
+
     def test_existing_cfg_test_fixtures_select_only_dispatch(self):
         base = self.commit()
         self.write(FIXTURE, "fn fixture() { test_chest(); }\n")
