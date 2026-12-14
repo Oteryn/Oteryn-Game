@@ -1067,7 +1067,7 @@ async fn gift_battle_relogin(
     let set_time = |at| owner.states.test_owner_time.store(at + 1, Ordering::Relaxed);
     let status = |admitted| async move {
         let payload = crate::gameplay_transport::wheel_presentation::gift_status(owner, admitted)
-            .await.ok_or("Gift status")?;
+            .await.map_err(|()| "Gift status unavailable")?.ok_or("Gift status")?;
         Ok::<_, Box<dyn std::error::Error>>((payload[0], u64::from_le_bytes(payload[1..].try_into()?)))
     };
 
