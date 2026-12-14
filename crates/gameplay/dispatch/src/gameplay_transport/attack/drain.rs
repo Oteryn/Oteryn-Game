@@ -710,7 +710,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                     charm_combat::bonuses(&mut offence, &outcomes);
                 }
-                let Some((mut damage, revision)) = (if has_area {
+                let drawn = if has_area {
                     area_damage
                 } else {
                     draw_swing_damage(
@@ -725,7 +725,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             area: false,
                         },
                     )
-                }) else {
+                };
+                if runtime.contains_live_creature(selected.target)
+                    && entry.state.in_fight(swing.at)
+                    && let Some(until) = entry.state.in_fight_until()
+                    && let Some(player) = states.get_mut(&runtime, entry.actor, entry.session)
+                {
+                    player.record_wheel_gift_battle(swing.at.get(), until.get());
+                }
+                let Some((mut damage, revision)) = drawn else {
                     continue;
                 };
                 // The drawn primary auto-attack receives one additive shrine multiplier

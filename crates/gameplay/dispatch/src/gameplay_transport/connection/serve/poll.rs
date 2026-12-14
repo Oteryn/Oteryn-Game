@@ -16,6 +16,7 @@ pub(super) enum Next {
     Serene,
     QuestLog,
     Chat,
+    ChatLines,
     Visibility,
     Combat,
     CombatUnlock,
@@ -39,6 +40,7 @@ impl Next {
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
+            Self::ChatLines => "chat_lines",
             Self::Visibility => "visibility",
             Self::Combat => "combat",
             Self::CombatUnlock => "combat_unlock",
@@ -144,6 +146,17 @@ pub(super) async fn next_with_held<
             match session.chat_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
                 None => std::future::pending().await,
+            }
+        });
+        let mut chat_relay = std::pin::pin!(async {
+            if session
+                .selected_capabilities
+                .domain_selected(STATE_DOMAIN_CHAT)
+                && let Some(wake) = authority.chat_relay_wake(session.admitted.game_session_id)
+            {
+                wake.notified().await;
+            } else {
+                std::future::pending().await
             }
         });
         let mut visibility_tick = std::pin::pin!(async {
@@ -254,6 +267,10 @@ pub(super) async fn next_with_held<
                             || party_icons_retry.as_mut().poll(context).is_ready(),
                     ),
                     _ => (
+                        Next::ChatLines,
+                        chat_relay.as_mut().poll(context).is_ready(),
+                    ),
+                    _ => (
                         Next::PartyNotice,
                         party_notice_tick.as_mut().poll(context).is_ready(),
                     ),
@@ -278,6 +295,7 @@ pub(super) async fn next_with_held<
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
+                | Next::ChatLines
                 | Next::Visibility
                 | Next::Combat
                 | Next::CombatUnlock
