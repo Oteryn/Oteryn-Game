@@ -1367,8 +1367,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(|state| state.is_some())
             })
             .await;
-        if !matches!(saved, Ok(true)) {
+        // A House session is outside the Channel/Instance session fence: its mute stays
+        // in memory and release must not retry it forever (as `save_wheel_gift`).
+        let Ok(saved) = saved else {
             return false;
+        };
+        if !saved {
+            return true;
         }
         if let Ok(mut sessions) = self.states.chat.sessions.lock()
             && let Some(chat) = sessions.get_mut(&session)
@@ -1396,7 +1401,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .map_err(|_| AdmissionRefusal::Unavailable)?
-            .ok_or(AdmissionRefusal::Rejected)?;
+            // The speaker read above already proved the session; a House session fails only
+            // the Channel/Instance mute fence and opens chat without a saved mute.
+            .unwrap_or_default();
         Ok(ChatAdmission {
             name,
             character: *fence.character_id.as_bytes(),
