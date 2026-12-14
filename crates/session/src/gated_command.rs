@@ -17,6 +17,20 @@ impl<S: SessionStream> Session<S> {
         !self.unusable
     }
 
+    /// `gated_command` that also returns the original server `CommandResult` envelope.
+    pub async fn gated_command_with_frame(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<(GatedCommandResult, Vec<u8>), SessionError> {
+        self.capture_command_result();
+        let result = self.gated_command(capability, command_type, payload).await;
+        let frame = self.take_command_result_capture();
+        let result = result?;
+        Ok((result, frame.ok_or(SessionError::SessionUnusable)?))
+    }
+
     /// Sends a command type owned by `capability` and returns its raw `CommandResult`. Refused
     /// before anything is sent when the capability is not selected or does not own the type.
     /// Highscores queries report correlated operation-terminal refusals as `CommandRefused`.

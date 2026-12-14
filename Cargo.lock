@@ -4964,6 +4964,7 @@ dependencies = [
  "oteryn-client-domain",
  "oteryn-client-runtime",
  "oteryn-input-actions",
+ "oteryn-protocol-oteryn",
  "oteryn-renderer",
  "serde_json",
  "sha2",
@@ -5739,6 +5740,8 @@ name = "oteryn-session"
 version = "0.1.0"
 dependencies = [
  "oteryn-protocol-oteryn",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 

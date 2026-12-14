@@ -240,6 +240,8 @@ impl<S: SessionStream> Session<S> {
             container_views,
             chat,
             vip_presence: None,
+            command_result_capture: None,
+            exchange_capture: None,
         })
     }
 }
