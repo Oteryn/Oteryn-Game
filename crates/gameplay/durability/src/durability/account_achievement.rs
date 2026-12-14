@@ -556,6 +556,34 @@ async fn grant_retained_boss_rewards(
     Ok(())
 }
 
+// The Galthen quest writer only issues s8 for a native Mitmah victory after
+// the character's captured s7 gate. The retained boss owner runs after that
+// writer and keeps the same earning account on a recovery handoff.
+async fn grant_mitmah_outfit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    recipient: &RetainedBossRecipient,
+    death: &[u8],
+) -> Result<(), DurabilityError> {
+    const VICTORY: &str = "oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/s8";
+    let character = recipient.lease.character_id;
+    let completed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts receipt
+           JOIN game_character_roots root USING (character_id)
+           WHERE receipt.character_id=encode($1,'hex')::uuid AND root.account_id=$2::uuid
+             AND receipt.cause_kind='creature_death' AND receipt.transition_key=$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&recipient.account)
+    .bind(VICTORY)
+    .fetch_one(&mut **tx)
+    .await?;
+    if completed {
+        use super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
+        grant_quest_outfit(tx, character, death, QuestOutfitGrant::AncientAucarSecondAddon).await?;
+    }
+    Ok(())
+}
+
 async fn finish_boss_achievement(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &super::runtime_scope_assignment::NodeIncarnationProof,
@@ -578,7 +606,15 @@ async fn finish_boss_achievement(
             eligible.push(recipient);
         }
     }
+    if matches!(boss, BossDeathAchievements::MitmahVanguard) {
+        // Character fences are already locked. Acquire appearance account locks
+        // in a stable order even when two fights involve alts of the same accounts.
+        eligible.sort_by(|left, right| left.account.cmp(&right.account));
+    }
     for recipient in eligible {
+        if matches!(boss, BossDeathAchievements::MitmahVanguard) {
+            grant_mitmah_outfit(tx, &recipient, death).await?;
+        }
         grant_retained_boss_rewards(tx, recipient, awards, source, death).await?;
     }
     // The earning-account guard must see the immutable roster before it is consumed.

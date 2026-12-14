@@ -161,7 +161,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
     }
 }
 
-// Crystal 201189f data/XML/mounts.xml:211; data/XML/outfits.xml:112,244.
+// Crystal 201189f data/XML/mounts.xml:211,231; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
 struct SourceMountGrant {
     mount: &'static str,
@@ -176,9 +176,29 @@ const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
         look: 1164,
     },
     SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh_final",
+        grant: "oteryn:content.mount.bright_percht_sleigh_final/quest-grant",
+        look: 1233,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh_variant",
+        grant: "oteryn:content.mount.bright_percht_sleigh_variant/quest-grant",
+        look: 1230,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.cold_percht_sleigh",
         grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
         look: 1163,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh_final",
+        grant: "oteryn:content.mount.cold_percht_sleigh_final/quest-grant",
+        look: 1232,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh_variant",
+        grant: "oteryn:content.mount.cold_percht_sleigh_variant/quest-grant",
+        look: 1229,
     },
     SourceMountGrant {
         mount: "oteryn:content.mount.dark_percht_sleigh",
@@ -186,9 +206,24 @@ const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
         look: 1165,
     },
     SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh_final",
+        grant: "oteryn:content.mount.dark_percht_sleigh_final/quest-grant",
+        look: 1234,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh_variant",
+        grant: "oteryn:content.mount.dark_percht_sleigh_variant/quest-grant",
+        look: 1231,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.mutated_abomination_mount",
         grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
         look: 1599,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.noxious_ripptor",
+        grant: "oteryn:content.mount.noxious_ripptor/quest-grant",
+        look: 1577,
     },
     SourceMountGrant {
         mount: "oteryn:content.mount.rift_runner",

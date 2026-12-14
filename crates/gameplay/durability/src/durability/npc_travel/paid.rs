@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "clear_gate.rs"]
 mod clear_gate;
+#[path = "sail_pass.rs"]
+mod sail_pass;
 #[path = "ticket.rs"]
 mod ticket;
 
@@ -53,6 +55,8 @@ pub struct PaidTravelRequest {
     pub arrival: PendingArrival,
     pub route: TravelRoute,
     pub postman_catalogue: Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>,
+    /// The active native Item generation for crossings that can take a Sail Pass.
+    pub sail_pass_content_digest: Option<[u8; 32]>,
     pub fee: FeeBurnRequest,
 }
 
@@ -172,7 +176,11 @@ async fn quote(
     {
         return Ok(Err(TravelRefusal::UnavailableRoute));
     }
-    let mut base_fare = route.route.price;
+    let mut base_fare = if route.accepts_sail_pass() && sail_pass::carried(tx, fence).await? {
+        0
+    } else {
+        route.route.price
+    };
     if let Some(requirement) = &route.ticket
         && !(route.service == "oteryn:service.travel.captain_tiberius"
             && route.return_origin.is_some())
@@ -306,6 +314,7 @@ impl DurabilityRoot {
             if request.command.game_session_id()!=fence.game_session_id
                 || arrival.world_id!=fence.runtime_scope.world_id()
                 || route.return_origin.as_ref().is_some_and(|requirement| !requirement.is_valid())
+                || route.accepts_sail_pass() != request.sail_pass_content_digest.is_some()
                 || (arrival.destination.x,arrival.destination.y,arrival.destination.floor)!=(destination.x,destination.y,destination.floor)
                 || request.fee.cause != (crate::durability::item_fee_burn::FeeBurnCause::NpcTravel { service: route.service.clone(), occurrence: arrival.occurrence.as_bytes() })
             {return Ok(Err(CharacterProgressionError::InvalidInput));}
@@ -349,6 +358,10 @@ impl DurabilityRoot {
             }
             if let Some(track) = &route.quest_clear_gate { clear_gate::bind(&mut hash, track); }
             if let Some(requirement) = &route.ticket { ticket::bind(&mut hash, requirement); }
+            if let Some(content_digest) = request.sail_pass_content_digest {
+                hash.update(b"targuna-sail-pass:v1");
+                hash.update(content_digest);
+            }
             // None preserves existing v1 receipts; Some binds both port and selection group.
             if let Some(requirement) = &route.return_origin {
                 hash.update(b"return-origin:v1");
@@ -419,8 +432,23 @@ impl DurabilityRoot {
                     Err(_) => return Ok(Err(CharacterProgressionError::InvalidInput)),
                 }
             }
+            let redeemed_pass = fare == 0 && route.accepts_sail_pass();
+            if let Some(content_digest) = request.sail_pass_content_digest.filter(|_| redeemed_pass) {
+                match crate::durability::character_equipment::assert_current_equipment_in_transaction(
+                    &mut tx, &recovery, &node, &fence.item_fence(), Some(request.command), content_digest,
+                ).await {
+                    Ok(_) => {},
+                    Err(crate::durability::character_equipment::EquipmentError::Rejected(_)) => return Ok(Err(CharacterProgressionError::AuthorityRejected)),
+                    Err(crate::durability::character_equipment::EquipmentError::Durability(error)) => return Err(error),
+                    Err(crate::durability::character_equipment::EquipmentError::Database(error)) => return Err(error.into()),
+                }
+                if !sail_pass::redeem(&mut tx, fence, request.command, content_digest, &binding).await? {
+                    return Ok(Ok(Err(TravelRefusal::StaleQuote)));
+                }
+            }
+            let base_fare = if redeemed_pass { 0 } else { route.route.price.max(fare) };
             sqlx::query("INSERT INTO game_newhaven_travel_receipts(character_id,game_session_id,command_id,occurrence_id,route,request_binding,fee_transaction_id,fare_gold_units,base_fare_gold_units,postman_discount_applied) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric(20,0),encode($4,'hex')::uuid,$5,$6,CASE WHEN $7 THEN encode($8,'hex')::uuid END,$9,$10,$11)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(arrival.occurrence.as_bytes().as_slice()).bind(key).bind(binding).bind(fare>0).bind(request.fee.transaction_id.as_slice()).bind(i64::try_from(fare).map_err(|_| DurabilityError::InvalidStoredState)?).bind(i64::try_from(route.route.price.max(fare)).map_err(|_| DurabilityError::InvalidStoredState)?).bind(fare<route.route.price).execute(&mut **tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(arrival.occurrence.as_bytes().as_slice()).bind(key).bind(binding).bind(fare>0).bind(request.fee.transaction_id.as_slice()).bind(i64::try_from(fare).map_err(|_| DurabilityError::InvalidStoredState)?).bind(i64::try_from(base_fare).map_err(|_| DurabilityError::InvalidStoredState)?).bind(fare<base_fare).execute(&mut **tx).await?;
             sqlx::query("INSERT INTO game_character_pending_arrivals(character_id,occurrence_id,world_id,tile_x,tile_y,tile_floor) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6)")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(arrival.occurrence.as_bytes().as_slice()).bind(arrival.world_id.as_bytes().as_slice()).bind(arrival.destination.x).bind(arrival.destination.y).bind(arrival.destination.floor).execute(&mut **tx).await?;
             tx.commit(deadline).await?;

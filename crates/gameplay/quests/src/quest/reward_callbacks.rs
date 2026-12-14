@@ -49,6 +49,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
+pub const GNOMADNESS_RIPPTOR: &str = "oteryn:quest-reward/gnomadness-ripptor";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -778,7 +779,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m20-cursed-crystal-recipes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m56-cursed-crystal-wax.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
+    NOMADS_LAND,
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
@@ -795,6 +796,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -816,18 +818,44 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+const NOMADS_LAND: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json");
 
 /// The two completion branches add transitions without changing any prior track defaults.
 pub(super) fn retain_warrior_reward_predecessor(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    let quest = "oteryn:quest.outfit_and_addon_quests";
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.outfit_and_addon_quests",
+        parse(WARRIOR_COMPLETIONS)?,
+    )
+}
+
+/// Arito adds two transitions to the existing shared Tibia Tales state.
+pub(super) fn retain_arito_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    retain_additive_reward_predecessor(
+        catalogue,
+        "oteryn:quest.tibia_tales",
+        parse(NOMADS_LAND)?
+            .into_iter()
+            .filter(|row| row.npc == "oteryn:npc.arito"),
+    )
+}
+
+fn retain_additive_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+    quest: &str,
+    callbacks: impl IntoIterator<Item = RewardCallback>,
+) -> Result<(), String> {
     let mut previous = catalogue.transitions.clone();
-    for callback in parse(WARRIOR_COMPLETIONS)? {
+    for callback in callbacks {
         if previous.remove(&callback.key).is_none()
             || previous.remove(&reward_rule_key(&callback)?).is_none()
         {
-            return Err(format!("missing Warrior completion {}", callback.key));
+            return Err(format!("missing additive reward callback {}", callback.key));
         }
     }
     let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
@@ -1549,6 +1577,15 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
+        if c.key == GNOMADNESS_RIPPTOR
+            && (c.npc != "oteryn:npc.gnomadness"
+                || c.mount.as_deref() != Some("oteryn:content.mount.noxious_ripptor")
+                || c.carried_item.is_some()
+                || !c.take.is_empty()
+                || c.fee.is_some())
+        {
+            return Err(format!("invalid hazard reward {}", c.key));
+        }
         if c.mount.as_ref().is_some_and(|mount| {
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
@@ -1560,7 +1597,7 @@ fn validate_document_with_capacity(
                 || if c.carried_item.is_some() {
                     !c.retains_carried_source() || c.requires_completed_quests.is_empty()
                 } else {
-                    c.take.is_empty()
+                    c.take.is_empty() && c.key != GNOMADNESS_RIPPTOR
                 }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()
