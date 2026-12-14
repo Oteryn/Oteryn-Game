@@ -24,6 +24,7 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
 use oteryn_protocol_oteryn::item_view as items;
 use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
+use oteryn_protocol_oteryn::world_spatial_entities::{EntityDetail, WorldSpatialEntity};
 use std::collections::{BTreeMap, BTreeSet};
 
 use combat::CombatStat as Stat;
@@ -258,16 +259,55 @@ fn outside_protection(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|ground| !ground.protection_zone())
 }
 
+struct CombatCreatures {
+    keys: BTreeSet<String>,
+    names: BTreeSet<String>,
+}
+
+impl CombatCreatures {
+    fn authored() -> TestResult<Self> {
+        use crate::content::native_gameplay::CreatureProfilesDocument;
+        use crate::content::ProjectV2AuthoringProfileData::{Behavior, Creature};
+
+        let source: CreatureProfilesDocument = serde_json::from_str(include_str!(
+            "../../../../../content/creatures/definitions/spell-native-profiles.json"
+        ))?;
+        let mut eligible = Self { keys: BTreeSet::new(), names: BTreeSet::new() };
+        for record in source.records {
+            let Some(behavior) = record.behavior else { continue };
+            let (Creature(creature), Behavior(behavior)) = (record.profile.data, behavior.data) else { continue };
+            let Some(details) = creature.details else { continue };
+            if details.flags.attackable && behavior.targeting.hostile
+                && behavior.targeting.can_target && record.monster_melee.is_some()
+            {
+                eligible.keys.insert(record.profile.target.key);
+                eligible.names.insert(details.display_name);
+            }
+        }
+        Ok(eligible)
+    }
+
+    fn includes_live(&self, entity: &WorldSpatialEntity) -> bool {
+        entity.kind == EntityKind::Creature
+            && entity.display_name.is_some_and(|name| {
+                name.as_str().is_ok_and(|name| self.names.contains(name))
+            })
+            && matches!(entity.detail, EntityDetail::Actor { health_percent, .. }
+                | EntityDetail::ActorWithIcons { health_percent, .. } if health_percent > 0)
+    }
+}
+
 fn baseline_route(
     world: &BundleWorld,
     from: TilePos,
     spawns: &oteryn_world_bundle::spawn::Table,
+    creatures: &CombatCreatures,
     available: impl Fn(TilePos) -> bool,
     searched: &[TilePos],
 ) -> Option<Vec<StepDirection>> {
     let mut approaches = BTreeSet::new();
-    for (spawn, _) in full_e2ef3::ordinary_spawn_points(spawns) {
-        if !outside_protection(world, spawn) {
+    for (spawn, key) in full_e2ef3::ordinary_spawn_points(spawns) {
+        if !creatures.keys.contains(key) || !outside_protection(world, spawn) {
             continue;
         }
         for dx in -1..=1 {
@@ -304,6 +344,7 @@ async fn reachable_monster(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    creatures: &CombatCreatures,
 ) -> TestResult<EntityRef> {
     let mut searched = Vec::new();
     for _ in 0..3 {
@@ -313,13 +354,14 @@ async fn reachable_monster(
             world,
             from,
             spawns,
+            creatures,
             |at| full_e2ef3::route_available(at) && !occupied.contains(&at),
             &searched,
         )
         .ok_or_else(|| format!("no reachable compiled monster approach from {from:?}; prior approaches={searched:?}"))?;
         walk(client, world, &path).await?;
         searched.push(tile(client.world_spatial().actor_position)?);
-        if let Some(target) = visible_monster(client, world).await? {
+        if let Some(target) = visible_monster(client, world, creatures).await? {
             return Ok(target);
         }
     }
@@ -348,6 +390,7 @@ fn live_approach_route(
 async fn visible_monster(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    creatures: &CombatCreatures,
 ) -> TestResult<Option<EntityRef>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(7);
     while tokio::time::Instant::now() < deadline {
@@ -357,7 +400,7 @@ async fn visible_monster(
                 .world_entities()
                 .into_iter()
                 .flat_map(|entities| entities.others())
-                .filter(|entity| entity.kind == EntityKind::Creature)
+                .filter(|entity| creatures.includes_live(entity))
                 .filter_map(|entity| {
                     let at = tile(entity.position).ok()?;
                     (here.floor == at.floor && outside_protection(world, at)).then_some((
@@ -562,10 +605,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // Clean baseline: the same fight with every strippable source out of the equipment.
     let (stripped, clean) = if with.offence_sources() > 0 { strip(&mut client).await? } else { (Vec::new(), true) };
     let (idle_hp, idle_mp) = idle_rate(&mut client, 8).await?;
+    let creatures = CombatCreatures::authored()?;
     let mut base_hits = Vec::new();
     let mut base_taken = 0;
     for _ in 0..3 {
-        let target = reachable_monster(&mut client, world, &metadata.spawns).await?;
+        let target = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
         let base = fight(&mut client, target, FIGHT_SECONDS, 12).await?;
         base_hits.extend(base.own_hits(me));
         base_taken += base
@@ -591,7 +635,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let base_max = base_hits.iter().copied().max().unwrap_or(0);
 
-    let engaged = reachable_monster(&mut client, world, &metadata.spawns).await?;
+    let engaged = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
     let hunt = fight(&mut client, engaged, FIGHT_SECONDS * 2, 40).await?;
     let hits = hunt.own_hits(me);
 
@@ -806,11 +850,15 @@ mod tests {
             ChannelId::decode(&v7(1, 3))?,
         )?
         .bundle;
-        let initial = baseline_route(world, TOWN, &metadata.spawns, |_| true, &[])
+        let creatures = CombatCreatures::authored()?;
+        assert!(!creatures.keys.contains("oteryn:creature.dog"));
+        assert!(!creatures.names.contains("Dog"));
+        assert!(creatures.keys.contains("oteryn:creature.cave_rat"));
+        let initial = baseline_route(world, TOWN, &metadata.spawns, &creatures, |_| true, &[])
             .ok_or("C03 baseline could not reach a compiled town spawn")?;
         let first = *initial.first().ok_or("C03 route must leave the temple")?;
         let occupied = destination(world, TOWN, first).ok_or("C03 route has invalid first step")?;
-        let path = baseline_route(world, TOWN, &metadata.spawns, |at| at != occupied, &[])
+        let path = baseline_route(world, TOWN, &metadata.spawns, &creatures, |at| at != occupied, &[])
             .ok_or("C03 baseline could not route around an occupied temple exit")?;
         let mut at = TOWN;
         for step in path {
@@ -819,7 +867,7 @@ mod tests {
         }
         assert_ne!(at, TOWN);
         let target = full_e2ef3::ordinary_spawn_points(&metadata.spawns)
-            .map(|(spawn, _)| spawn)
+            .filter_map(|(spawn, key)| creatures.keys.contains(key).then_some(spawn))
             .find(|spawn| {
                 spawn.floor == at.floor
                     && at.x.abs_diff(spawn.x).max(at.y.abs_diff(spawn.y)) <= 1
