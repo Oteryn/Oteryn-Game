@@ -1332,6 +1332,19 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
     ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
     ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_fiendish_connection.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_stale_generation.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
+        2,
+    ),
 ];
 
 #[test]

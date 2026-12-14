@@ -426,11 +426,13 @@ impl DurabilityRoot {
                           FROM game_item_character_inbox_locations x JOIN game_item_instances p USING(item_instance_id)
                          WHERE x.character_id=encode($1,'hex')::uuid AND x.world_id=encode($2,'hex')::uuid
                            AND p.definition_production_key<>'oteryn:item.tibia.i23721'
+                           -- An unclaimed Store delivery leaves the Inbox only through its CLAIM.
                            AND NOT EXISTS (
                                SELECT 1 FROM store_delivery_receipts r
                                LEFT JOIN game_store_claim_operations c ON c.delivery_operation_id=r.operation_id
                                WHERE r.item_instance_id=x.item_instance_id AND (
-                                   EXISTS(SELECT 1 FROM game_store_restore_conflicts f WHERE f.delivery_operation_id=r.operation_id)
+                                   c.delivery_operation_id IS NULL
+                                   OR EXISTS(SELECT 1 FROM game_store_restore_conflicts f WHERE f.delivery_operation_id=r.operation_id)
                                    OR EXISTS(SELECT 1 FROM game_store_restore_conflicts f WHERE f.operation_id=c.claim_operation_id)
                                )
                            )

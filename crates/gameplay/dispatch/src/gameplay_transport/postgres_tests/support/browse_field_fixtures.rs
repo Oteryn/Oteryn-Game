@@ -24,6 +24,7 @@ pub(super) enum Case {
     Navigation,
     Paging,
     Autowalk,
+    StackOrder,
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {

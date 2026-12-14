@@ -1408,7 +1408,18 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_server(owner, admitted, id, kind, payload, |server| server).await
+    wire_with_achievement_status(owner, admitted, id, kind, payload, None).await
+}
+
+pub(super) async fn wire_with_achievement_status(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    expected: Option<&'static str>,
+) -> TestResult<Vec<u8>> {
+    wire_with_server(owner, admitted, id, kind, payload, expected, |server| server).await
 }
 
 /// Drive the original wire after this fixture's post-snapshot holder is ready.
@@ -1419,7 +1430,7 @@ pub(super) async fn wire_when_ready(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_server(owner, admitted, id, kind, payload, |server| {
+    wire_with_server(owner, admitted, id, kind, payload, None, |server| {
         super::wire_ready_fixtures::ready_input(server, owner.root)
     })
     .await
@@ -1450,8 +1461,12 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     id: u64,
     kind: u32,
     payload: Vec<u8>,
+    expected: Option<&'static str>,
     serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
 ) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::tutorial_notices::{
+        STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, decode_tutorial_notice,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1471,6 +1486,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
+        let mut status_seen = false;
         loop {
             let mut prefix = [0; 4];
             if client.read(&mut prefix[..1]).await? == 0 {
@@ -1486,8 +1502,24 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
                 client.shutdown().await?;
+            } else if let Some(expected) = expected
+                && result.is_some()
+                && envelope.message_type() == MessageType::StateDelta
+            {
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
+                    .map_err(debug)?;
+                if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
+                    && let TutorialNotice::StatusText(text) =
+                        decode_tutorial_notice(delta.payload).map_err(debug)?
+                    && text.starts_with("Congratulations! You earned the achievement ")
+                {
+                    assert!(!status_seen, "the award emits one status line");
+                    assert_eq!(text, expected);
+                    status_seen = true;
+                }
             }
         }
+        assert!(expected.is_none() || status_seen, "achievement status was not delivered");
         Ok(result)
     };
     let reader = tokio::spawn(async move {

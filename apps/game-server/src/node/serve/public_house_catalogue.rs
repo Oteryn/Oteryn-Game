@@ -289,6 +289,7 @@ epoch_fence_file = "/missing/public.fence"
             evidence: FreshEvidenceSource::new(producer.clone()),
             intents: producer.clone(),
             store: producer,
+            prey_store_v2: None,
             coins: std::sync::Mutex::new(None),
             runtime_status: None,
             account_characters: std::sync::Mutex::new(None),

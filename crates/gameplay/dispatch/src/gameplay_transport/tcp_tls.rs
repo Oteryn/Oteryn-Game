@@ -108,6 +108,15 @@ impl FrameReader {
             ..Self::default()
         }
     }
+
+    /// Read progress retained when `next` fails. The byte count includes the length prefix.
+    pub(super) fn partial_frame(&self) -> (usize, Option<&[u8]>) {
+        (
+            self.prefix_filled + self.body_filled,
+            self.body.as_deref().map(|body| &body[..self.body_filled]),
+        )
+    }
+
     /// Restore a speculative read so ordinary input handling sees it in order.
     pub(super) fn put_back(&mut self, frame: io::Result<Vec<u8>>) {
         debug_assert!(self.unread.is_none());

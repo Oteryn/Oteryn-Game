@@ -421,6 +421,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        profile: bool,
         badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, crate::durability::DurabilityError> {
         use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
@@ -443,7 +444,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         match self
             .root
-            .authorize_retained_reply(self.character, self.holder, fence, target, badges)
+            .authorize_retained_reply(self.character, self.holder, fence, target, profile, badges)
             .await
         {
             Ok(allowed) => Ok(allowed),
@@ -941,7 +942,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             && let Some(conversation) = &mut outcome.conversation
         {
             for line in &mut conversation.lines {
-                *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+                *line = npc_talk::render_dialogue(line, &name);
             }
         }
         outcome
