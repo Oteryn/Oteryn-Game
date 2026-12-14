@@ -56,6 +56,8 @@ def build():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    # regenerate_content.py passes the content root to every authoring tool.
+    parser.add_argument("content", nargs="?")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     output = build()

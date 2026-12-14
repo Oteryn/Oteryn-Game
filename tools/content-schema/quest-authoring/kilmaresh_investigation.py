@@ -100,6 +100,8 @@ def build():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    # regenerate_content.py passes the content root to every authoring tool.
+    parser.add_argument("content", nargs="?")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     data = (json.dumps(build(), indent=2) + "\n").encode()

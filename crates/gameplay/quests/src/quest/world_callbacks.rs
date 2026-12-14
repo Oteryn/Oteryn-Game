@@ -2106,12 +2106,7 @@ fn extend_callbacks(
 }
 
 pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
-    let bytes = serde_json::to_vec(callback).map_err(|err| err.to_string())?;
-    let digest: String = Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(format!("oteryn:quest-world-plan/{digest}"))
+    published_markers::key(callback)
 }
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str =
