@@ -27,9 +27,50 @@ fn world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
 
 async fn return_to_town(client: &mut DevClientSession, world: &BundleWorld) -> TestResult<()> {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route_avoiding(world, from, |at| at == TOWN, route_available)
+    let path = route_to_temple(world, from, |at| at == TOWN)
         .ok_or_else(|| format!("no return route from {from:?} to {TOWN:?}"))?;
-    walk(client, world, &path).await
+    town_actions::walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    if arrived != TOWN {
+        return Err(format!("return from {from:?} reached {arrived:?}").into());
+    }
+    Ok(())
+}
+
+fn route_to_temple(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(world, from, goal, true, |at| {
+        route_available(at) && at != full_e2ef3_e2ei_d::WOLF_BLOCKED_LANDING
+    })
+}
+
+#[test]
+fn qualification_e2ef3_can_return_from_lubo_to_the_temple() -> TestResult<()> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            let vendor = TilePos {
+                x: 32488,
+                y: 32121,
+                floor: -7,
+            };
+            assert!(route_avoiding(&world, vendor, |at| at == TOWN, route_available).is_none());
+            let actions = route_to_temple(&world, vendor, |at| at == TOWN)
+                .ok_or("no authored route from Lubo's shop back to the temple")?;
+            assert!(
+                actions
+                    .iter()
+                    .any(|action| !matches!(action, TownAction::Step(_)))
+            );
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Lubo return route check panicked")??;
+    Ok(())
 }
 
 pub(super) async fn relogin_starter(
@@ -42,7 +83,7 @@ pub(super) async fn relogin_starter(
     // Quentin wanders up to two tiles from (32368, 32240, 7), which includes the
     // entry cell. Fresh admission requires the recorded cell to remain free after
     // logout, so use the north side of the temple beyond his wander radius.
-    let path = route(world, from, |at| {
+    let path = route_to_temple(world, from, |at| {
         at.y < TOWN.y
             && at.floor == TOWN.floor
             && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
@@ -57,7 +98,7 @@ pub(super) async fn relogin_starter(
             })
     })
     .ok_or("E2EF3 no unoccupied non-entry relog cell in the temple PZ")?;
-    walk(client, world, &path).await?;
+    town_actions::walk_town_actions(client, world, &path).await?;
     relogin(client, clients).await
 }
 

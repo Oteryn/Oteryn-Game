@@ -361,7 +361,7 @@ async fn wait<T>(
     }
 }
 
-const WOLF_BLOCKED_LANDING: TilePos = TilePos {
+pub(super) const WOLF_BLOCKED_LANDING: TilePos = TilePos {
     x: 32428,
     y: 32158,
     floor: -7,
