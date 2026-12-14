@@ -1,13 +1,25 @@
 use super::*;
 
 fn creatures() -> Vec<TaskBoardCreature> {
+    // Master draws only from its authored pool, so its rows use pool keys.
+    let mut master = include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'));
     (0..48)
-        .map(|i| TaskBoardCreature {
-            race: format!("oteryn:creature.taskboard_test_{i}"),
-            bestiary_stars: (i % 6) as u8,
-            experience: 100,
-            preyable: true,
-            prey_exclusive: false,
+        .map_while(|i| {
+            let stars = (i % 6) as u8;
+            let race = if stars >= 4 {
+                master.next()?.to_owned()
+            } else {
+                format!("oteryn:creature.taskboard_test_{i}")
+            };
+            Some(TaskBoardCreature {
+                race,
+                bestiary_stars: stars,
+                experience: 100,
+                preyable: true,
+                prey_exclusive: false,
+            })
         })
         .collect()
 }
@@ -2371,5 +2383,49 @@ fn completed_bounty_reroll_scenario() -> Result<(), TaskBoardRefusal> {
     );
     assert_eq!(data.bounty.state, BountyStatus::Selection);
     assert_eq!(balances.bounty_points, i64::from(selected.points));
+    Ok(())
+}
+
+#[test]
+fn weekly_master_draws_only_from_the_authored_master_pool() -> Result<(), TaskBoardRefusal> {
+    // A five-star creature outside the Master table never becomes a Master kill task.
+    let mut catalogue = creatures();
+    catalogue.insert(
+        0,
+        TaskBoardCreature {
+            race: "oteryn:creature.taskboard_test_outside_master".into(),
+            bestiary_stars: 5,
+            experience: 100,
+            preyable: true,
+            prey_exclusive: false,
+        },
+    );
+    let pool: BTreeSet<&str> =
+        include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::StartWeekly { difficulty: 3 },
+        &ctx,
+    )?;
+    let board = data
+        .weekly
+        .as_ref()
+        .ok_or(TaskBoardRefusal::MissingCatalogue)?;
+    assert!(!board.kills.is_empty());
+    assert!(
+        board
+            .kills
+            .iter()
+            .all(|task| pool.contains(task.race.as_str())),
+        "{:?}",
+        board.kills
+    );
     Ok(())
 }
