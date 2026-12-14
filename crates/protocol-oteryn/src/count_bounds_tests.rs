@@ -244,6 +244,10 @@ fn f26_spell_collection_counts_are_bounded_before_work() {
                 assert_eq!(work, (0, 0));
             } else {
                 assert!(work.0 <= p::MAX_EVENTS && work.1 <= count);
+                if !backed && count > 0 {
+                    assert_eq!(result, Err(p::Error::Malformed));
+                    assert_eq!(work, (0, 0), "reject an unbacked count before allocation");
+                }
                 if let Ok(value) = result {
                     assert_eq!(value.events.len(), count);
                     assert!(value.events.capacity() <= p::MAX_EVENTS);
