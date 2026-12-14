@@ -1,4 +1,4 @@
-use super::{TestResult, fixture::debug};
+use super::super::{TestResult, fixture::debug};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted},
