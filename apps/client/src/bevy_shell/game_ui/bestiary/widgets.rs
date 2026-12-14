@@ -269,10 +269,10 @@ pub(super) fn build(
                     .observe(super::toggle_tracking)
                     .id();
                 if tracking.checked {
-                    commands.entity(entity).insert(bevy::ui::Checked);
+                    commands.entity(entity).try_insert(bevy::ui::Checked);
                 }
                 if tracking.busy || panel.pending {
-                    commands.entity(entity).insert(InteractionDisabled);
+                    commands.entity(entity).try_insert(InteractionDisabled);
                 }
                 let image = if tracking.checked {
                     &skin.checked
