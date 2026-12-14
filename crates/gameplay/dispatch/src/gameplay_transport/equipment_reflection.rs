@@ -2,7 +2,10 @@
 use super::actor_spell::ChannelSpellStates;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use oteryn_gameplay_combat_rules::elite_bounty;
+
+mod amount;
+#[cfg(test)]
+mod tests;
 
 impl ChannelSpellStates {
     #[allow(clippy::too_many_arguments)]
@@ -99,16 +102,14 @@ impl ChannelSpellStates {
             distance,
             u64::try_from(snapshot.maximum_health).unwrap_or(0),
         );
-        let reflected = if self.elite_bounty(
+        let reflected = self.scale_equipment_reflection(
             runtime,
             target,
             session,
             &snapshot.state.policy.definition_key,
-        ) {
-            elite_bounty::outgoing(reflected)
-        } else {
-            reflected
-        };
+            reflected,
+            now,
+        );
         if reflected == 0 {
             return true;
         }
