@@ -372,9 +372,9 @@ fn plan_with_house<F: MapFacts>(
         let overlay = overlays.as_ref().and_then(|tiles| tiles[index]);
         let start = pool.len();
         let base = source.overlay.base();
-        let stored = view::compose_into(base, overlay, source.facts, pos, &mut pool)?;
+        let ground_speed = view::compose_into(base, overlay, source.facts, pos, &mut pool)?;
         let ground_speed = if channel_overlay
-            && stored == 0
+            && ground_speed == 0
             && super::cake_event::has_projected_bridge_floor(
                 base,
                 source.facts,
@@ -384,7 +384,7 @@ fn plan_with_house<F: MapFacts>(
             // Crystal 48227 supplies native walkable ground at source speed 150.
             150
         } else {
-            crate::map::boot::view_ground_speed(pos, stored)
+            ground_speed
         };
         append_house(pos, &mut pool);
         *slot = Slot {

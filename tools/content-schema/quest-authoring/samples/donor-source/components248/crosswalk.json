@@ -6042,7 +6042,7 @@
     "content/quests/definitions/quests-00100-00199.json": "8ac42cf01d3fcdf7c255d90e3c9e2f30c49e99320db181dcb21f9ec78411f309",
     "content/quests/definitions/quests-00200-00299.json": "1541632524c4587e3554e0ae751ab49f339f42d9aa4a55320c885bea1a6dad09",
     "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "69fb33e2ec9e025802ab0cdd2d7953e5deb98d5b77760012f702bde974d2c19f",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "fce2169997d80676db6ca22d2ab4d0a96294b852f462fce74b05d41f199280af",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [

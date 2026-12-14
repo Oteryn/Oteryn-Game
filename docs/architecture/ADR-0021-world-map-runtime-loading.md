@@ -57,8 +57,20 @@
   load and equivalence, negative and fuzz tests of the reader, and the §4.8 budgets measured.
   *Amendment (ARCH-ITEM-PACKETS-AMEND-1; `reviews/OTERYN_GAME_ARCH_BATCH_ITEM_EQUIP_PACKETS_2026-10-03.md`
   §1.11).* MAP-LOAD-1 also builds the map source of SPEED-1's ground-speed lookup seam from each
-  tile's ground item `ground_speed` (WO-0), with a test of a non-150 tile. Production keeps the 150
-  source until MAP-CLIENT-1 switches server and client together.
+  tile's ground item `ground_speed` (WO-0), with a test of a non-150 tile.
+
+  **2026-11-29 coordinator decision.** The server now paces player bundle steps from the map's
+  composed ground speed, falling back to the former Engineering value of 150 for tiles without a
+  stored speed. The client already uses the server's `StepOutcome.step_wait_ms` for local glides
+  and prewalk reconciliation (`apps/client/src/features/0013-paced-movement/protocol.rs:74-100`,
+  `apps/client/src/features/0013-paced-movement/input.rs:18-37`) and `motion.step_duration_ms`
+  for actor glides (`apps/client/src/features/0502-actor-motion/scene.rs:84`,
+  `apps/client/src/features/local-world-view/view.rs:293-306`), so the pacing switch is server-only.
+  The client's fixed fallback applies only to a zero wait receipt
+  (`apps/client/src/features/0013-paced-movement/protocol.rs:10-14`,
+  `crates/client-simulation/src/movement.rs:14`). Domain 17 publishes the stored speed or the
+  fallback for ground without waypoints, since the minimap identifies ground by a nonzero speed
+  (`apps/client/src/features/local-minimap/state.rs:336`).
 - **MAP-OVERLAY-1** (runtime and durability, hard worker, persistence review). It builds:
   - the per-channel overlay (§4.4);
   - the Ground rebuild after an unplanned restart, with origins re-hidden;

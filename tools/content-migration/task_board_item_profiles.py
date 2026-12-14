@@ -39,8 +39,15 @@ SOURCE_HASHES = {
 }
 SCHEMA = 'OTERYN_NATIVE_TASK_BOARD_ITEM_PROFILES/v1'
 TALISMAN = 51978
+CAPTURED_DELIVERY_COUNT = 436
 # Exact overlap with the accepted 045b51c2 native provider, not a global fill policy.
 EXISTING_NATIVE_IDS = frozenset((3364, 3371, 3557, 10310, 37109))
+# Global selects the stackable inkwell and basalt core. Keep 3509 in the donor
+# profile capture so existing instances of the original inkwell stay usable.
+GLOBAL_INKWELL = 28568
+GLOBAL_BASALT_CORE = 43859
+DONOR_INKWELL = 3509
+NEW_NATIVE_DELIVERIES = frozenset(range(54355, 54361))
 DELIVERY_CORRECTIONS = [{
     'source_item_id': 5800, 'item_id': 35588, 'amount': 50,
     'delivery_source': DELIVERY + ':64',
@@ -72,21 +79,57 @@ def canonical_bytes(value):
                       separators=(',', ':')).encode()
 
 
-def delivery_items(root=ROOT):
+def delivery_item_ids(root=ROOT):
     text = (root / CATALOGUE).read_text()
     body = text.split('pub const DELIVERY_ITEMS:', 1)[1].split('];', 1)[0]
-    rows = [(int(item.replace('_', '')), int(amount.replace('_', '')))
-            for item, amount in re.findall(
-                r'item_id:\s*([0-9_]+),\s*amount:\s*([0-9_]+)', body)]
-    if len(rows) != 436 or len({item for item, _ in rows}) != 436:
+    rows = [tuple(int(value.replace('_', '')) for value in row)
+            for row in re.findall(
+                r'WeeklyDeliveryItem::new\(\s*([0-9_]+),\s*([0-9_]+),\s*([0-9_]+)\s*\)',
+                body)]
+    ids = [item for item, _, _ in rows]
+    if len(ids) != 489 or len(set(ids)) != 489:
         raise ValueError('TASK_BOARD_DELIVERY_COHORT')
-    if any(not 0 < item <= 65535 or not 0 < amount <= 50 for item, amount in rows):
+    if any(not 0 < item <= 65535 or not 0 < low <= high <= 2**32 - 1
+           for item, low, high in rows):
         raise ValueError('TASK_BOARD_DELIVERY_BOUNDS')
-    return rows
+    return ids
 
 
 def cohort_ids(root=ROOT):
-    return {item for item, _ in delivery_items(root)} | {TALISMAN}
+    return set(delivery_item_ids(root)) | {TALISMAN}
+
+
+def profile_capture_delivery_ids(root=ROOT, *, captured_ids=None):
+    ids = delivery_item_ids(root)
+    if (DONOR_INKWELL in ids or GLOBAL_INKWELL not in ids or GLOBAL_BASALT_CORE not in ids):
+        raise ValueError('TASK_BOARD_GLOBAL_DELIVERY_IDENTITIES')
+    if captured_ids is None:
+        capture = json.loads((root / PATH).read_bytes())
+        captured_ids = {row['item_id'] for row in capture['delivery_items']}
+    if len(captured_ids) != CAPTURED_DELIVERY_COUNT or GLOBAL_BASALT_CORE in captured_ids:
+        raise ValueError('TASK_BOARD_CAPTURED_DELIVERY_COHORT')
+    donor_ids = [DONOR_INKWELL if item == GLOBAL_INKWELL else item for item in ids]
+    return [item for item in donor_ids if item in captured_ids]
+
+
+def portable_delivery_profiles(root):
+    from encounter_loot_item_admissions import facts
+    from outfit_reward_item_profiles import source_xml
+
+    if not NEW_NATIVE_DELIVERIES <= set(delivery_item_ids(root)):
+        raise ValueError('TASK_BOARD_NATIVE_DELIVERY_COHORT')
+    return facts(root, NEW_NATIVE_DELIVERIES, xml_override=source_xml(root))
+
+
+def validate_global_delivery_profiles(root, document):
+    ids = set(delivery_item_ids(root)) - set(profile_capture_delivery_ids(root))
+    keys = {f'oteryn:item.tibia.i{item}' for item in ids}
+    records = {row['production_definition']['production_key']: row for row in document['records']
+               if row['production_definition']['production_key'] in keys}
+    if records.keys() != keys:
+        raise ValueError('TASK_BOARD_GLOBAL_DELIVERY_PROFILE_MISSING')
+    for record in records.values():
+        validate_record(record)
 
 
 def qualify_delivery_rows(rows):
@@ -223,7 +266,8 @@ def capture_sources(sources, root=ROOT):
         r'\{\s*itemId\s*=\s*(\d+),\s*count\s*=\s*(\d+)\s*\}',
         sources[DELIVERY].decode())]
     delivery = qualify_delivery_rows(original_delivery)
-    if delivery != delivery_items(root):
+    if [item for item, _ in delivery] != profile_capture_delivery_ids(
+            root, captured_ids={item for item, _ in delivery}):
         raise ValueError('TASK_BOARD_DELIVERY_SOURCE_DRIFT')
     ids = {item for item, _ in delivery} | {TALISMAN}
     xml = source.xml_index(sources[XML])
@@ -268,15 +312,18 @@ def capture_sources(sources, root=ROOT):
 def admit(root, generated, profile_path, manifest_path, order, canonical):
     overlay = json.loads((root / PATH).read_bytes())
     records = overlay['records']
-    ids = cohort_ids(root)
+    captured_delivery = profile_capture_delivery_ids(root)
+    ids = set(captured_delivery) | {TALISMAN}
     keys = {f'oteryn:item.tibia.i{item}' for item in ids}
     if (overlay['schema'] != SCHEMA or overlay['source_revision'] != PIN
             or overlay.get('delivery_corrections') != DELIVERY_CORRECTIONS
             or overlay.get('binding_revision_qualifications') != BINDING_REVISION_QUALIFICATIONS
             or len(records) != len(keys)
             or {r['production_definition']['production_key'] for r in records} != keys
-            or overlay['delivery_items'] != [{'item_id': item, 'amount': amount}
-                                             for item, amount in delivery_items(root)]):
+            # This overlay records the pinned donor quantities for provenance.
+            # Only item identity is shared with the Global runtime ranges.
+            or [row['item_id'] for row in overlay['delivery_items']] != captured_delivery
+            or any(not 0 < row['amount'] <= 50 for row in overlay['delivery_items'])):
         raise ValueError('TASK_BOARD_PROFILE_SET')
     pinned = {r['path']: r['sha256'] for r in overlay['sources']}
     if any(pinned.get(path) != value for path, value in SOURCE_HASHES.items()):
@@ -321,7 +368,7 @@ def refresh_canonical_inputs(root, base):
     from import_cyclopedia_global import only_weight_changed
     path = root / PATH
     overlay = json.loads(path.read_bytes())
-    definitions = canonical_definitions(root, cohort_ids(root))
+    definitions = canonical_definitions(root, set(profile_capture_delivery_ids(root)) | {TALISMAN})
     for entry in overlay['canonical_inputs']:
         current = definitions[entry['key']][1]
         if digest(canonical_bytes(current)) == entry['definition_sha256']:

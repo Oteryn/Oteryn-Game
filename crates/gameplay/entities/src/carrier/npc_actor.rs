@@ -150,7 +150,7 @@ impl NpcPlacementTable {
 }
 
 impl ChannelRuntimeV1 {
-    /// Move an already admitted Rashid actor when the server-save weekday changes.
+    /// Move an already admitted Rashid actor when the server-save weekday destination changes.
     /// The pinned donor schedule teleports his existing actor and resets masterPos.
     /// Preserve the actor identity while advancing the ordinary visibility position revision.
     pub fn rotate_rashid_at(&mut self, unix_ms: i64) -> Result<bool, NpcPlacementError> {
@@ -604,10 +604,10 @@ mod tests {
 
     #[test]
     fn rashid_weekday_rotation_preserves_actor_and_does_not_recentre_wandering() {
-        let thursday_save = 9 * 3_600_000;
-        let friday_save = thursday_save + 86_400_000;
+        const THURSDAY_SAVE: i64 = 9 * 3_600_000;
+        const FRIDAY_SAVE: i64 = THURSDAY_SAVE + 86_400_000;
         let mut runtime = runtime(2);
-        let thursday = crate::rashid_schedule::destination_at(thursday_save).placement;
+        let thursday = crate::rashid_schedule::destination_at(THURSDAY_SAVE).placement;
         let actor = runtime
             .place_npcs(
                 &table(vec![npc(
@@ -632,7 +632,7 @@ mod tests {
             .borrow_movement_position()
             .commit_cardinal(original, wandered)
             .expect("wander");
-        assert_eq!(runtime.rotate_rashid_at(friday_save - 1), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(THURSDAY_SAVE), Ok(false));
         assert_eq!(
             runtime
                 .borrow_movement_position()
@@ -641,8 +641,8 @@ mod tests {
                 .position(),
             wandered
         );
-        assert_eq!(runtime.rotate_rashid_at(friday_save), Ok(true));
-        let friday = crate::rashid_schedule::destination_at(friday_save).placement;
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE), Ok(true));
+        let friday = crate::rashid_schedule::destination_at(FRIDAY_SAVE).placement;
         let moved = runtime
             .borrow_movement_position()
             .read(actor)
@@ -656,7 +656,7 @@ mod tests {
             }
         );
         assert_eq!(moved.revision(), 3);
-        assert_eq!(runtime.rotate_rashid_at(friday_save + 1), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE + 1), Ok(false));
     }
 
     #[test]
