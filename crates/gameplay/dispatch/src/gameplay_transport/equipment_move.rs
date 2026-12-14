@@ -437,7 +437,7 @@ pub(super) async fn observe_house_character_equipment(
     equipment_view(admission, equipment).await
 }
 
-async fn equipment_view(
+pub(super) async fn equipment_view(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     equipment: character_equipment::EquipmentSnapshot,
 ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {

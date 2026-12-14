@@ -245,6 +245,8 @@ enum StepDrainResult {
 /// cancellation or intervening turn can prevent resuming its original guards.
 pub(super) struct StepPublication<'a> {
     moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
+    recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
+    transport_generation: u64,
     actor: ExactActorRef,
     session: GameSessionId,
     origin: Option<MovementPositionSnapshot>,
@@ -256,6 +258,13 @@ pub(super) struct StepPublication<'a> {
 }
 
 impl StepPublication<'_> {
+    /// The detached read ended before any movement or gameplay write.
+    pub(super) fn recollect_from_origin(&mut self) {
+        *self.recollect_from = self
+            .origin
+            .map(|origin| (origin, self.transport_generation));
+    }
+
     pub(super) fn reserve(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -422,10 +431,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
         let mut moved = None;
-        let result = within_operation(
-            deadline,
-            self.ordinary_paced_step_at(actor, session, direction, expected, witness, &mut moved),
-        )
+        let result = within_operation(deadline, async {
+            let mut retry = None;
+            let mut expected = expected;
+            let mut expected_generation = None;
+            loop {
+                let mut recollect_from = None;
+                let result = self
+                    .ordinary_paced_step_at(
+                        actor,
+                        session,
+                        direction,
+                        expected,
+                        expected_generation,
+                        witness,
+                        &mut moved,
+                        &mut recollect_from,
+                    )
+                    .await;
+                let Some((origin, generation)) = recollect_from else {
+                    return result;
+                };
+                let retry =
+                    retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                if moved.is_some() || !retry.retries_changed_snapshot().await {
+                    return result;
+                }
+                // Requalify the entire read against the same physical step. A
+                // new transport, follow position or translation stays stale.
+                expected = Some(origin);
+                expected_generation = Some(generation);
+            }
+        })
         .await;
         result.unwrap_or_else(|_| {
             moved.unwrap_or_else(|| {
@@ -445,8 +482,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<MovementPositionSnapshot>,
+        expected_generation: Option<u64>,
         witness: Option<MovementWitness>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
+        recollect_from: &mut Option<(MovementPositionSnapshot, u64)>,
     ) -> (StepOutcome, Option<Duration>) {
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
@@ -728,6 +767,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if witness
             .is_some_and(|witness| !witness.is_current(&runtime, &states, actor, self.owner_now()))
             || states.is_dead(actor)
+            || expected_generation.is_some_and(|expected| expected != generation)
             || !states.current_cooldown_transport(actor, session, generation)
             || position.is_none()
             || runtime.read_actor_position(actor).ok() != position
@@ -979,6 +1019,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         let mut publication = StepPublication {
             moved,
+            recollect_from,
+            transport_generation: generation,
             actor,
             session,
             origin,

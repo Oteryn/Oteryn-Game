@@ -1,7 +1,7 @@
 //! The owner-facing producer and connection reads. All live reads use their runtime guard.
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
-use crate::content::{ReferenceItemField::Known, native_gameplay::NativeGameplayState};
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::{
     DurabilityError,
     admission_journal::party_target_binding::{
@@ -12,10 +12,10 @@ use crate::durability::{
     world_party::read_world_party_views_for_observations_in_transaction,
 };
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, connection::AdmittedSession, raid_notices::ServerMessageHub,
+    ComposedFreshAdmission, connection::AdmittedSession, kill_reward::loot_notice,
+    raid_notices::ServerMessageHub,
 };
 use oteryn_gameplay_entities::PartySnapshot;
-use oteryn_protocol_oteryn::zones_nologout::{MAX_SERVER_MOTD_BYTES, ServerMessage};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn analyser_snapshot(
@@ -94,8 +94,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::combat::LootDefinitionRef,
             u32,
         )],
+        corpse_looted: bool,
     ) {
-        if committed.is_empty() {
+        // A rolled corpse with no item is still reported as "nothing".
+        if committed.is_empty() && !corpse_looted {
             return;
         }
         let receipts = self.analyser_receipts(entry.target).await;
@@ -113,16 +115,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &receipts,
             index,
             (principal, &entry.creature),
-            party
-                .as_ref()
-                .filter(|(observed, party)| party.party_id.is_some() && observed.matches(&runtime))
-                .map(|(_, party)| {
-                    (
-                        &*self.states.server_messages,
-                        party,
-                        self.active_generation.and_then(|g| g.native_gameplay()),
-                    )
-                }),
+            Some((
+                &*self.states.server_messages,
+                party
+                    .as_ref()
+                    .filter(|(observed, party)| {
+                        party.party_id.is_some() && observed.matches(&runtime)
+                    })
+                    .map(|(_, party)| party),
+                self.active_generation
+                    .filter(|pin| {
+                        pin.identity().server_artifact_digest()
+                            == runtime.content_pin().server_artifact_digest()
+                    })
+                    .and_then(|pin| pin.native_gameplay()),
+            )),
             committed,
         );
     }
@@ -194,9 +201,9 @@ impl AnalyserStreams {
         receipts: &Mutex<DeathReceipts>,
         index: &crate::content::item_ref::ItemDefinitionIndex,
         kill: (&CapturedRewardPrincipal, &str),
-        party: Option<(
+        notice: Option<(
             &ServerMessageHub,
-            &PartySnapshot,
+            Option<&PartySnapshot>,
             Option<&NativeGameplayState>,
         )>,
         committed: &[(
@@ -218,13 +225,39 @@ impl AnalyserStreams {
         let Ok(mut receipts) = receipts.lock() else {
             return;
         };
-        let mut items = Vec::new();
-        let mut descriptions = Vec::new();
-        let mut gold = 0u64;
-        for (mint, definition, quantity) in committed {
-            if receipts.loot.contains(&mint.item_instance_id) {
-                continue;
+        let fresh = committed
+            .iter()
+            .filter(|(mint, _, _)| !receipts.loot.contains(&mint.item_instance_id))
+            .collect::<Vec<_>>();
+        if let Some((hub, party, native)) = notice
+            && !receipts.loot_reported
+        {
+            receipts.loot_reported = true;
+            let policy = runtime.companion_policy(creature).ok();
+            let name = native
+                .and_then(|native| loot_notice::creature_name(native, creature))
+                .or_else(|| policy.as_ref().map(|policy| policy.display_name.as_str()))
+                .unwrap_or(creature);
+            let lines = loot_notice::format_report(
+                name,
+                fresh.iter().map(|(_, definition, quantity)| {
+                    loot_notice::item_description(native, definition, *quantity)
+                }),
+            );
+            // The owner always sees its own corpse report; a party shares it.
+            let mut recipients = party
+                .map(|party| party_loot_recipients(runtime, principal, party))
+                .unwrap_or_default();
+            if recipients.is_empty() {
+                recipients.push(principal.session);
             }
+            for session in recipients {
+                hub.send_loot_report(session, &lines);
+            }
+        }
+        let mut items = Vec::new();
+        let mut gold = 0u64;
+        for (mint, definition, quantity) in fresh {
             let Some(item_type) = index.definition_ref(
                 &definition.family,
                 &definition.production_key,
@@ -240,41 +273,11 @@ impl AnalyserStreams {
             {
                 gold = gold.saturating_add(coin.worth() * u64::from(*quantity));
             }
-            if let Some((_, _, native)) = party {
-                let name = native
-                    .and_then(|native| {
-                        native.item_policy(&definition.production_key, &definition.revision_ref)
-                    })
-                    .and_then(|policy| match &policy.record().semantics.presentation {
-                        Known(presentation) => match &presentation.name {
-                            Known(name) => Some(name.as_str()),
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .unwrap_or(&definition.production_key);
-                descriptions.push(format!("{quantity} {name}"));
-            }
             items.push(AnalyserItemCount { item_type, count });
             receipts.loot.insert(mint.item_instance_id);
         }
         if items.is_empty() {
             return;
-        }
-        if let Some((hub, party, _)) = party {
-            let policy = runtime.companion_policy(creature).ok();
-            let name = policy
-                .as_ref()
-                .map_or(creature, |policy| policy.display_name.as_str());
-            let mut text = format!("Loot of {name}: {}.", descriptions.join(", "));
-            if text.len() > MAX_SERVER_MOTD_BYTES {
-                text.truncate(text.floor_char_boundary(MAX_SERVER_MOTD_BYTES - 3));
-                text.push_str("...");
-            }
-            let message = ServerMessage::StatusText(text);
-            for session in party_loot_recipients(runtime, principal, party) {
-                hub.send_current(session, message.clone());
-            }
         }
         for (ordinal, chunk) in items
             .chunks(oteryn_protocol_oteryn::analyser::MAX_ANALYSER_LOOT_ITEMS)

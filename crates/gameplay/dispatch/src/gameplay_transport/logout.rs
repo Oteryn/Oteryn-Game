@@ -440,6 +440,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             acknowledgement.hold.channel_switch = channel_switch;
             let mut kills = None;
             attempts += 1;
+            #[cfg(test)]
+            pause_durability_retry("before_logout_release").await;
             // The release future contains the full sequence of actor-end saves.
             // Keep it out of the enclosing logout future's stack frame.
             let step = Box::pin(self.release_attempt(
@@ -466,10 +468,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
-                ReleaseAttempt::Retry(stage) => match self
-                    .settle_unended(&store, actor, &mut acknowledgement.hold)
-                    .await
-                {
+                ReleaseAttempt::Retry(stage) => match if acknowledgement.hold.held {
+                    self.settle_unended(&store, actor, &mut acknowledgement.hold)
+                        .await
+                } else {
+                    // The attempt stopped before installing its write fence. It
+                    // submitted no terminal release, so there is nothing to settle.
+                    operator_event("event=logout_busy stage=release_retry_unfenced");
+                    UnendedSettle::Lifted
+                } {
                     // Retry only with this attempt's write fence lifted.
                     UnendedSettle::Lifted => {
                         retry_stage = Some(stage);

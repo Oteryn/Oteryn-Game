@@ -86,6 +86,8 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     action: usize,
 ) {
+    // Only a session with the Bestiary tracker asks for the card's tracker identity.
+    let tracker_selected = mailbox.cyclopedia_tracker.selected;
     let panel = &mut mailbox.properties.charm_progression;
     if !panel.selected || panel.pending {
         return;
@@ -199,8 +201,10 @@ pub(in crate::play) fn submit(
     let payload = if drops_requested {
         request.category = 0;
         wire::quick_loot::request(request)
-    } else {
+    } else if request.race == 0 || !tracker_selected {
         wire::encode_echo_request(request)
+    } else {
+        wire::encode_tracker_detail_request(request)
     };
     let Ok(payload) = payload else {
         panel.feedback = "Invalid creature catalogue request".into();

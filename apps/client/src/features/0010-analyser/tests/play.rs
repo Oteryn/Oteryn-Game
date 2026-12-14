@@ -703,6 +703,7 @@ impl crate::play::Outbox {
                 category: "Mammals".into(),
                 detail: String::new(),
                 echo_warden_completed: None,
+                tracker_key: None,
             });
     }
 }
