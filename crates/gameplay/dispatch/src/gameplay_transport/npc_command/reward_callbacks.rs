@@ -614,14 +614,16 @@ pub(super) fn prepare(
                     });
                 }
             }
-            let offers = offers.filter(|offer| available(offer.weekday)).filter(|offer| {
-                eroth_uses_authored != Some(true)
-                    || !offer.matches_npc(&context.2)
-                    || !offer
-                        .storage
-                        .iter()
-                        .any(|gate| gate.track == EROTH_LEGACY_TRACK)
-            });
+            let offers = offers
+                .filter(|offer| available(offer.weekday))
+                .filter(|offer| {
+                    eroth_uses_authored != Some(true)
+                        || !offer.matches_npc(&context.2)
+                        || !offer
+                            .storage
+                            .iter()
+                            .any(|gate| gate.track == EROTH_LEGACY_TRACK)
+                });
             // The Cyclops keeps each metal quote on refusal. Apply a failure
             // topic where the source changes it, including skirt delivery.
             failure_topic = match (context.2.as_str(), topic.number, text.as_str()) {
