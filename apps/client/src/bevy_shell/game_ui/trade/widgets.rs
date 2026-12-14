@@ -40,13 +40,13 @@ pub(super) fn build(
     let labels = row(commands, root);
     for label in ["Your offer", partner_name.unwrap_or("Their offer")] {
         let text = label_text(commands, skins, labels, label);
-        commands.entity(text).insert(Node {
+        commands.entity(text).try_insert(Node {
             width: px(80.),
             ..default()
         });
     }
     let grids = row(commands, root);
-    commands.entity(grids).insert((
+    commands.entity(grids).try_insert((
         ScrollArea,
         crate::bevy_shell::game_ui::install::RememberScroll("trade", 2),
         Node {
@@ -77,7 +77,7 @@ pub(super) fn build(
             commands.entity(grids).add_child(separator);
         }
         let side = row(commands, grids);
-        commands.entity(side).insert(Node {
+        commands.entity(side).try_insert(Node {
             flex_direction: FlexDirection::Column,
             width: px(80.),
             column_gap: px(0.),
@@ -274,7 +274,7 @@ fn label_text(commands: &mut Commands, skins: &Skins, parent: Entity, value: &st
             },
         ))
         .id();
-    commands.entity(label).insert(TextLayout::default());
+    commands.entity(label).try_insert(TextLayout::default());
     commands.entity(parent).add_child(label);
     label
 }
@@ -289,7 +289,7 @@ fn button(
 ) -> Entity {
     let mut button = commands.spawn((source::button(skins.buttons.clone(), width), action));
     if matches!(action.kind, Kind::Inspect(..)) {
-        button.insert(Node {
+        button.try_insert(Node {
             width: percent(100.),
             min_height: px(20.),
             padding: UiRect::all(px(2.)),
@@ -299,14 +299,14 @@ fn button(
         });
     }
     if !trade_action_enabled(panel, action.kind.action()) {
-        button.insert(InteractionDisabled);
+        button.try_insert(InteractionDisabled);
     }
     let button = button.observe(activate).id();
     let label = commands
         .spawn(source::button_caption(caption, skins.font.clone()))
         .id();
     if matches!(action.kind, Kind::Inspect(..)) {
-        commands.entity(label).insert(Node {
+        commands.entity(label).try_insert(Node {
             width: percent(100.),
             ..default()
         });
@@ -336,9 +336,9 @@ fn slot(
         },
     ));
     if offer.is_some() {
-        slot.insert((Button, action)).observe(activate);
+        slot.try_insert((Button, action)).observe(activate);
         if !trade_action_enabled(panel, action.kind.action()) {
-            slot.insert(InteractionDisabled);
+            slot.try_insert(InteractionDisabled);
         }
     }
     let slot = slot.id();
@@ -350,7 +350,7 @@ fn slot(
             label_text(commands, skins, slot, "?");
             if offer.count > 1 {
                 let count = label_text(commands, skins, slot, &offer.count.to_string());
-                commands.entity(count).insert(Node {
+                commands.entity(count).try_insert(Node {
                     position_type: PositionType::Absolute,
                     bottom: px(2.),
                     right: px(2.),

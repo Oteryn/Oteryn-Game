@@ -463,7 +463,7 @@ fn project(
             action.generation = generation;
             let blocked = blocked || analyser_blocked;
             if blocked && !disabled {
-                commands.entity(entity).insert(InteractionDisabled);
+                commands.entity(entity).try_insert(InteractionDisabled);
             }
             if !blocked && disabled {
                 commands.entity(entity).remove::<InteractionDisabled>();

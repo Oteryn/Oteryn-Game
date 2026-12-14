@@ -400,7 +400,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -459,7 +459,7 @@ fn button(
             source::button(skin.buttons.clone(), 160.),
             Action { key, kind },
         ))
-        .insert(Node {
+        .try_insert(Node {
             min_width: px(80.),
             max_width: percent(100.),
             min_height: px(24.),
@@ -473,11 +473,11 @@ fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(title, skin.font.clone()))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

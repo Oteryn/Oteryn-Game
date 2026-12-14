@@ -22,12 +22,7 @@ fn definitions(mailbox: &Mailbox, action: &BarAction) -> Vec<u32> {
                 sub_type,
                 ..
             } if super::item_actions::item_source(mailbox, *definition, *sub_type).is_some()
-                && !mailbox
-                    .spell_catalog
-                    .catalog
-                    .entries()
-                    .iter()
-                    .any(|entry| entry.rune_item == Some(definition.get())) =>
+                && super::item_actions::rune_entry(mailbox, *definition).is_none() =>
             {
                 Some(definition.get())
             }

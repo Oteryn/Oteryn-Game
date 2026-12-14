@@ -917,6 +917,7 @@ pub enum Slot {
     NpcOccupied {
         generation: u64,
         key: Arc<str>,
+        placement_cell: LocalPosition,
         /// Authored placement, retained when cadence moves the live NPC.
         placement: LocalPosition,
         position: VersionedPosition,

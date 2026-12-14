@@ -23,7 +23,7 @@ pub(super) fn build(
     let bar = section::bar(commands, parent);
     add_choices(commands, bar, skins, &draft.audio_device, vec![]);
     let task = bevy_tasks::IoTaskPool::get().spawn(async { crate::play::audio_device_names() });
-    commands.entity(bar).insert(DeviceList {
+    commands.entity(bar).try_insert(DeviceList {
         task,
         saved: draft.audio_device.clone(),
     });
@@ -73,7 +73,10 @@ fn add_choices(
             &format!("sound.device.{caption}"),
             name == saved,
         );
-        commands.entity(button).insert(Device(name)).observe(select);
+        commands
+            .entity(button)
+            .try_insert(Device(name))
+            .observe(select);
     }
 }
 
