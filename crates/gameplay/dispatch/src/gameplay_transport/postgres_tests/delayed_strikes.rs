@@ -42,7 +42,7 @@ enum Case {
     EchoSelfOrigin,
     Grenade,
     GrenadeBlocked,
-    GrenadeHeld { position_cast: bool },
+    GrenadeHeld { distance: i32, position_cast: bool },
     GrenadeSelfOrigin,
     Pz,
     StageZero,
@@ -102,14 +102,18 @@ fn delayed_strikes_postgres_grenade_rejects_solid_endpoint_without_cost_marker_o
 }
 
 #[test]
-fn delayed_strikes_postgres_grenade_hotkey_uses_caster_and_position_cast_uses_aim() -> TestResult {
+fn delayed_strikes_postgres_grenade_resolves_held_target_and_cursor() -> TestResult {
     grenade(
-        Case::GrenadeHeld { position_cast: true },
+        Case::GrenadeHeld { distance: 6, position_cast: true },
         "delayed_grenade_aim",
     )?;
     grenade(
-        Case::GrenadeHeld { position_cast: false },
-        "delayed_grenade_hotkey",
+        Case::GrenadeHeld { distance: 4, position_cast: false },
+        "delayed_grenade_held_in_range",
+    )?;
+    grenade(
+        Case::GrenadeHeld { distance: 5, position_cast: false },
+        "delayed_grenade_held_out_of_range",
     )
 }
 
@@ -577,7 +581,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .position();
         let offset_x = match plan.case {
             Case::EchoCorners | Case::EchoHeldTarget | Case::EchoSelfOrigin => -1,
-            Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => 6,
+            Case::GrenadeHeld { distance, .. } => distance,
+            Case::GrenadeSelfOrigin => 6,
             _ => match plan.tag {
                 "monk_flurry" => 3,
                 "monk_takedown" => 4,
@@ -807,7 +812,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             };
             let (intent_target, expected_marker) = match plan.case {
                 Case::GrenadeBlocked => (wire_position(blocked), None),
-                Case::GrenadeHeld { position_cast: true } => {
+                Case::GrenadeHeld { position_cast: false, distance: 4 } => {
+                    (actor_spell::SpellTarget::AttackTarget, Some(position))
+                }
+                Case::GrenadeHeld { position_cast: true, .. } => {
                     let aimed = crate::foundation::MovementLocalPosition {
                         // Aim within Divine Grenade's four-tile range, with the rat still held at six.
                         x: caster.x + 4,
@@ -833,7 +841,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 assert_eq!(
                     attack::decode_attack_intent_result(&results[0].1).map_err(debug)?,
                     attack::AttackIntentDisposition::Ok,
-                    "the monster six tiles away is held"
+                    "the monster is held"
                 );
             }
             let disposition = actor_spell::decode_spell_cast_result(
@@ -1293,7 +1301,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
             assert_eq!(
                 state.cooldowns.spells.get(*key).map(|ready| ready.get() - cast_at),
-                Some(16_000_000),
+                Some(14_000_000),
                 "paid grade-three cooldown"
             );
             // Make the live range clearly distinguishable from the planted range,

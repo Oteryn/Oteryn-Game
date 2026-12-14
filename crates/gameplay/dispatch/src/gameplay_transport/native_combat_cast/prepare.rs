@@ -492,6 +492,17 @@ async fn prepare_spatial(
             {
                 position
             }
+            SpellTarget::None | SpellTarget::AttackTarget if is_divine_grenade => {
+                delayed_strikes::grenade::held_origin(
+                    runtime,
+                    states,
+                    actor,
+                    current.position(),
+                    spell,
+                    attack_target,
+                    now,
+                )?
+            }
             SpellTarget::None | SpellTarget::AttackTarget if is_delayed => {
                 if spell
                     .authored
