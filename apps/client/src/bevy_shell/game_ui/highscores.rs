@@ -1,5 +1,8 @@
 //! Highscores presentation over the retained snapshot and request owner.
 #[cfg(test)]
+#[path = "../../features/0009-highscores/tests/e2e_s11.rs"]
+mod e2e_s11;
+#[cfg(test)]
 mod live_tests;
 mod model;
 #[cfg(test)]
