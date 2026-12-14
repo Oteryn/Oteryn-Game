@@ -984,7 +984,6 @@ impl CallbackCastOwner {
                 };
             }
         }
-        self.casts.retain(|c| !c.done.iter().all(|d| *d));
         if self.casts.len() >= 64 || self.memos.len() >= 1024 {
             return Err(AttackError::LedgerFull);
         }

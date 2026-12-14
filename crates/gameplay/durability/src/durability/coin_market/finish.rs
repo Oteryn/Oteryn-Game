@@ -62,59 +62,12 @@ pub(super) fn request(p: &Plan) -> Result<PlatformRequest> {
         _ => return Err(invalid()),
     })
 }
-/// Platform refusals that prove the reserve never committed under its key; a timeout,
-/// `unavailable` or `idempotency_conflict` proves nothing and keeps the hold for reconcile.
-fn terminal_refusal(code: &str) -> bool {
-    matches!(
-        code,
-        "insufficient_transferable"
-            | "account_inactive"
-            | "transfer_blocked"
-            | "unknown_account"
-            | "invalid"
-    )
-}
-/// A terminal refusal of the first send of an opening reserve: the offer was never created,
-/// so its held fee returns to the seller once and the offer closes. A refusal of a retry
-/// proves nothing about an earlier send whose reply was lost, so the hold stays for
-/// reconcile or expiry. Returns false for every case that releases nothing.
-pub(super) async fn refused(
-    tx: &mut PgConnection,
-    world: &str,
-    operation: &str,
-    code: &str,
-) -> Result<bool> {
-    if !terminal_refusal(code) {
-        return Ok(false);
-    }
-    let Some(p) = load(tx, operation, world).await? else {
-        return Ok(false);
-    };
-    if p.phase != 0 || p.kind != "reserve" {
-        return Ok(false);
-    }
-    // `load` holds the row lock; the worker committed this count before its send.
-    let attempts: i32 = sqlx::query_scalar(
-        "SELECT attempts FROM game_coin_operations WHERE operation_id=$1::uuid AND world_id=$2::uuid",
-    )
-    .bind(operation)
-    .bind(world)
-    .fetch_one(&mut *tx)
-    .await?;
-    if attempts != 1 {
-        return Ok(false);
+pub(super) async fn refund_fee(tx: &mut PgConnection, world: &str, operation: &str) -> Result<()> {
+    let p = load(tx, operation, world).await?.ok_or_else(invalid)?;
+    if p.phase != 2 || p.kind != "reserve" || p.held == 0 {
+        return Ok(());
     }
     lock_accounts(tx, world, std::slice::from_ref(&p.account)).await?;
-    let n = sqlx::query(
-        "UPDATE game_coin_market_offers SET remaining=0,state=3 WHERE offer_id=$1::uuid AND state=0",
-    )
-    .bind(required(&p.sell_offer)?)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if n != 1 {
-        return Err(invalid());
-    }
     gold(
         tx,
         operation,
@@ -127,9 +80,13 @@ pub(super) async fn refused(
         0,
     )
     .await?;
-    sqlx::query("UPDATE game_coin_operations SET phase=1,held_gold=0,last_error=$2 WHERE operation_id=$1::uuid AND phase=0").bind(operation).bind(code).execute(tx).await?;
-    Ok(true)
+    sqlx::query("UPDATE game_coin_operations SET phase=1,held_gold=0 WHERE operation_id=$1::uuid")
+        .bind(operation)
+        .execute(tx)
+        .await?;
+    Ok(())
 }
+
 pub(super) async fn execute(
     tx: &mut PgConnection,
     world: &str,
@@ -138,14 +95,9 @@ pub(super) async fn execute(
 ) -> Result<()> {
     let mut p = load(tx, operation, world).await?.ok_or_else(invalid)?;
     if p.phase != 0 {
-        return Ok(());
+        return late_refused_reserve(tx, &p, proof).await;
     }
-    if proof.request() != &request(&p)?
-        || proof.receipt().account_id != required(&p.seller)?
-        || proof.receipt().amount != p.amount.to_string()
-    {
-        return Err(invalid());
-    }
+    matches_proof(&p, proof)?;
     let accounts = [Some(p.account.clone()), p.seller.clone(), p.buyer.clone()]
         .into_iter()
         .flatten()
@@ -300,9 +252,12 @@ pub(super) async fn execute(
             }
         }
         "release" => {
-            let n=sqlx::query("UPDATE game_coin_market_offers SET remaining=0,state=3 WHERE offer_id=$1::uuid AND state=2 AND remaining=$2").bind(required(&p.sell_offer)?).bind(p.amount).execute(&mut *tx).await?.rows_affected();
-            if n != 1 {
-                return Err(invalid());
+            // A release without an offer returns a reservation whose sell a refusal closed.
+            if let Some(sell) = &p.sell_offer {
+                let n=sqlx::query("UPDATE game_coin_market_offers SET remaining=0,state=3 WHERE offer_id=$1::uuid AND state=2 AND remaining=$2").bind(sell).bind(p.amount).execute(&mut *tx).await?.rows_affected();
+                if n != 1 {
+                    return Err(invalid());
+                }
             }
         }
         _ => return Err(invalid()),
@@ -314,4 +269,70 @@ pub(super) async fn execute(
     }
     sqlx::query("UPDATE game_coin_operations SET phase=$2,held_gold=0,last_error='' WHERE operation_id=$1::uuid").bind(operation).bind(if p.phase==2{2_i16}else{1_i16}).execute(tx).await?;
     Ok(())
+}
+
+fn matches_proof(p: &Plan, proof: &ReceiptProof) -> Result<()> {
+    if proof.request() != &request(p)?
+        || proof.receipt().account_id != required(&p.seller)?
+        || proof.receipt().amount != p.amount.to_string()
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// A slower reconciler can bring the Platform's reservation for a sell after another one
+/// recorded a final refusal, which already closed the offer and released its fee. Release
+/// that reservation on the Platform once; no gold moves again.
+async fn late_refused_reserve(tx: &mut PgConnection, p: &Plan, proof: &ReceiptProof) -> Result<()> {
+    if p.kind != "reserve" || p.phase != 1 {
+        return Ok(());
+    }
+    let refused: bool = sqlx::query_scalar(
+        "SELECT last_error<>'' FROM game_coin_operations WHERE operation_id=$1::uuid",
+    )
+    .bind(&p.operation)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !refused {
+        return Ok(());
+    }
+    matches_proof(p, proof)?;
+    let child: String =
+        sqlx::query_scalar("SELECT game_market_identity($1::uuid,'coin-refused-release')::text")
+            .bind(&p.operation)
+            .fetch_one(&mut *tx)
+            .await?;
+    let queued: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_coin_operations WHERE operation_id=$1::uuid)",
+    )
+    .bind(&child)
+    .fetch_one(&mut *tx)
+    .await?;
+    if queued {
+        return Ok(());
+    }
+    let child = Plan {
+        operation: child,
+        world: p.world.clone(),
+        actor: p.actor.clone(),
+        account: p.account.clone(),
+        kind: "release".into(),
+        seller: p.seller.clone(),
+        buyer: None,
+        seller_character: p.seller_character.clone(),
+        buyer_character: None,
+        buy_offer: None,
+        // The refusal closed the offer; this release only returns the Platform reservation.
+        sell_offer: None,
+        reservation: p.reservation.clone(),
+        parent: Some(p.operation.clone()),
+        amount: p.amount,
+        price: p.price,
+        fee: 0,
+        held: 0,
+        binding: p.binding.clone(),
+        phase: 0,
+    };
+    prepare::insert(tx, &child).await
 }

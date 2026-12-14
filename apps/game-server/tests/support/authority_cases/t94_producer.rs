@@ -4,6 +4,9 @@ use crate::durability::world_event_outcomes::{Disposition, EventBinding};
 use crate::native_admission_source::world_event_outcomes::{Snapshot, digest};
 use sqlx::Row;
 
+/// The stored receipts of the refused and the valid correction.
+type ReceiptPair = (Option<Vec<u8>>, Option<Vec<u8>>);
+
 #[test]
 fn t94_postgres_persistence_replay_fencing_and_commit_boundaries() -> TestResult {
     let Some(admin) = configured_admin() else {
@@ -363,7 +366,7 @@ async fn case(h: &Harness) -> TestResult {
     let remaining:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_t94_publications),(SELECT count(*) FROM game_t94_subjects WHERE final_state AND octet_length(record)=0),(SELECT count(*) FROM game_t94_native_receipts WHERE octet_length(receipt)=0 AND expired_at IS NOT NULL)").fetch_one(&h.pool).await?;
     assert_eq!(remaining, (0, 1, 3));
     assert_eq!(h.root.t94_produce(&authority).await?, Disposition::Pending);
-    season_case(h, &authority)
+    season_case(h, &authority, false)
         .await
         .map_err(|e| format!("T94 season: {e:?}"))?;
     sqlx::query("UPDATE game_t94_control SET recovery_generation=2")
@@ -395,9 +398,52 @@ impl crate::native_admission_source::account_characters::EpochFence for TestFenc
     }
 }
 
+#[test]
+fn world_event_correction_worker_receipts_refusal_and_applies_successor() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            runtime()
+                .map_err(debug)?
+                .block_on(async {
+                    let h = Harness::create(admin, "t94_correction_liveness", false).await?;
+                    let result: TestResult = async {
+                        let seal = h.recovery.seal_current().map_err(debug)?;
+                        let authority = h
+                            .root
+                            .open_character_authority(&seal)
+                            .await
+                            .map_err(debug)?;
+                        assert_eq!(
+                            h.root
+                                .t94_initialize(
+                                    &authority,
+                                    "oteryn:game:primary",
+                                    &mut TestFence(0)
+                                )
+                                .await?,
+                            Disposition::Applied,
+                        );
+                        season_case(&h, &authority, true).await
+                    }
+                    .await;
+                    let cleanup = h.cleanup().await;
+                    result.and(cleanup)
+                })
+                .map_err(debug)
+        })?
+        .join()
+        .map_err(|_| "correction liveness scenario panicked")?
+        .map_err(Into::into)
+}
+
 async fn season_case(
     h: &Harness,
     a: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    liveness_only: bool,
 ) -> TestResult {
     use crate::durability::world_event_outcomes::{Contribution, SeasonBinding};
     use crate::native_admission_source::world_event_outcomes::{Challenge, SeasonRecord};
@@ -467,6 +513,9 @@ async fn season_case(
         revision: 2,
         withdraw: true,
     };
+    if liveness_only {
+        return exercise_correction_liveness(h, a, &correction).await;
+    }
     let request:String=sqlx::query_scalar("INSERT INTO game_t94_corrections(request,approved) VALUES($1,true) RETURNING request_id::text").bind(serde_json::to_vec(&correction)?).fetch_one(&h.pool).await?;
     assert_eq!(h.root.t94_produce(a).await?, Disposition::Applied);
     assert_eq!(h.root.t94_produce(a).await?, Disposition::Applied);
@@ -523,6 +572,64 @@ async fn season_case(
     );
     Ok(())
 }
+async fn exercise_correction_liveness(
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    correction: &crate::durability::world_event_outcomes::Contribution,
+) -> TestResult {
+    let refused: String = sqlx::query_scalar(
+        "INSERT INTO game_t94_corrections(request,approved,created_at)
+         VALUES($1,true,clock_timestamp()-interval '1 second') RETURNING request_id::text",
+    )
+    .bind(b"{}".as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let valid: String = sqlx::query_scalar(
+        "INSERT INTO game_t94_corrections(request,approved)
+         VALUES($1,true) RETURNING request_id::text",
+    )
+    .bind(serde_json::to_vec(correction)?)
+    .fetch_one(&h.pool)
+    .await?;
+    let receipts = async || -> TestResult<ReceiptPair> {
+        Ok(sqlx::query_as(
+            "SELECT (SELECT receipt FROM game_t94_corrections WHERE request_id=$1::uuid),
+                    (SELECT receipt FROM game_t94_corrections WHERE request_id=$2::uuid)",
+        )
+        .bind(&refused)
+        .bind(&valid)
+        .fetch_one(&h.pool)
+        .await?)
+    };
+    assert_eq!(receipts().await?, (None, None));
+    for _ in 0..4 {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            h.root.t94_produce(authority),
+        )
+        .await??;
+    }
+    let (refused_receipt, valid_receipt) = receipts().await?;
+    let refused_receipt = refused_receipt.ok_or("refusal must have a terminal receipt")?;
+    let valid_receipt = valid_receipt.ok_or("the next correction must apply")?;
+    let (_, refused_result, _): (String, String, u64) = serde_json::from_slice(&refused_receipt)?;
+    let (_, valid_result, _): (String, String, u64) = serde_json::from_slice(&valid_receipt)?;
+    assert_eq!(refused_result, "REFUSED_MALFORMED");
+    assert_eq!(valid_result, "APPLIED");
+    assert_eq!(
+        latest_season(h, &correction.season_id).await?.season[0].standings[0].total_score,
+        "0"
+    );
+    for _ in 0..2 {
+        assert_eq!(h.root.t94_produce(authority).await?, Disposition::Pending);
+    }
+    assert_eq!(
+        receipts().await?,
+        (Some(refused_receipt), Some(valid_receipt))
+    );
+    Ok(())
+}
+
 async fn latest_season(
     h: &Harness,
     season: &str,

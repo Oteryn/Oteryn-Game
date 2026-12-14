@@ -72,9 +72,14 @@ pub mod damage_element;
 pub mod death_protection;
 #[cfg(test)]
 mod decoder_fuzz_support;
+#[cfg(any(test, feature = "decoder-fuzz"))]
+#[doc(hidden)]
+pub mod decoder_robustness;
 pub mod depot;
 pub mod depot_search;
 pub mod entity_names;
+#[cfg(test)]
+mod envelope_properties;
 pub mod exiva;
 pub mod fishing;
 pub mod forge_preview;

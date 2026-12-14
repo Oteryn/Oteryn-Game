@@ -172,3 +172,85 @@ fn floor_exhaust_focus_preserves_movement_pacification_but_resets_spell_groups()
     assert_eq!(cooldowns.group_ready_at(STAIRHOP_COOLDOWN_KEY), Some(until));
     assert_eq!(cooldowns.group_ready_at("healing"), None);
 }
+
+#[test]
+fn focus_applies_each_reset_rule_to_the_correct_cooldown_family() {
+    use crate::cast::STAIRHOP_COOLDOWN_KEY;
+    use crate::native_actor_states::{CooldownResetRule, FocusPlan};
+    use oteryn_gameplay_content::content::spell_data::{Carrier, HarmonyRole, SpellBook};
+
+    let mut builder = spell();
+    builder.harmony_role = Some(HarmonyRole::Builder);
+    let mut spender = builder.clone();
+    spender.key = "fixture:spender".into();
+    spender.harmony_role = Some(HarmonyRole::Spender);
+    if let Carrier::Instant { words, .. } = &mut spender.carrier {
+        *words = "fixture spender".into();
+    }
+    let book = SpellBook::new(vec![builder, spender]).expect("distinct spells");
+    let builder = book.spells[0].key.as_str();
+    let spender = book.spells[1].key.as_str();
+    let expires = SemanticTimeMicros::from_micros(1250);
+    let base = Cooldowns {
+        spells: [builder, spender, "unknown"]
+            .map(|key| (key.into(), expires))
+            .into(),
+        groups: [builder, spender, "unknown", STAIRHOP_COOLDOWN_KEY]
+            .map(|key| (key.into(), expires))
+            .into(),
+    };
+    // Each row says whether an ordinary entry and a spender entry must remain.
+    let rules = [
+        (CooldownResetRule::Preserve, true, true),
+        (CooldownResetRule::Clear, false, false),
+        (CooldownResetRule::SpenderOnly, true, false),
+    ];
+    for (individual_reset, keep_builder, keep_spender) in rules {
+        for (group_with_spell_reset, keep_builder_group, keep_spender_group) in rules {
+            for (group_without_spell_reset, keep_unknown_group, _) in rules {
+                let mut cooldowns = base.clone();
+                cooldowns.reset_for_focus(
+                    &book,
+                    &FocusPlan {
+                        harmony_after: 0,
+                        gained_charges: 0,
+                        serene_after: true,
+                        forced_until: None,
+                        arm_forced_serene: false,
+                        effect_asset_binding: "fixture:focus".into(),
+                        healing: None,
+                        individual_reset,
+                        group_without_spell_reset,
+                        group_with_spell_reset,
+                        rearm_cast_cooldowns: false,
+                    },
+                );
+                assert_eq!(
+                    cooldowns.spell_ready_at(builder),
+                    keep_builder.then_some(expires)
+                );
+                assert_eq!(
+                    cooldowns.spell_ready_at(spender),
+                    keep_spender.then_some(expires)
+                );
+                assert_eq!(cooldowns.spell_ready_at("unknown"), Some(expires));
+                assert_eq!(
+                    cooldowns.group_ready_at(builder),
+                    keep_builder_group.then_some(expires)
+                );
+                assert_eq!(
+                    cooldowns.group_ready_at(spender),
+                    keep_spender_group.then_some(expires)
+                );
+                assert_eq!(
+                    cooldowns.group_ready_at("unknown"),
+                    keep_unknown_group.then_some(expires)
+                );
+                assert_eq!(
+                    cooldowns.group_ready_at(STAIRHOP_COOLDOWN_KEY),
+                    Some(expires)
+                );
+            }
+        }
+    }
+}

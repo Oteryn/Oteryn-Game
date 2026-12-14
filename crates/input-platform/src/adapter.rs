@@ -315,7 +315,7 @@ impl InputPlatformAdapter {
             return Ok(Vec::new());
         }
         let Some(code) = code else {
-            return Ok(self.process_device_loss());
+            return Ok(Vec::new());
         };
         let Ok(key) = KeyCode::new(code) else {
             return Ok(self.process_device_loss());

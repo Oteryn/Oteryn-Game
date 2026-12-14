@@ -30,6 +30,7 @@ def fixture(workspace_root="/repo"):
         "oteryn-synthetic-client-harness": "tools/synthetic-client-harness",
         "oteryn-simulation-determinism": "crates/simulation-determinism",
         "oteryn-foundation": "crates/foundation",
+        "oteryn-gameplay-dispatch": "crates/gameplay/dispatch",
     }
     edges = {
         "oteryn-game-server": ["oteryn-foundation", "oteryn-simulation-determinism"],
@@ -296,8 +297,7 @@ def test_deploy_inputs_use_exact_consumer_routing(module):
     assert result["rust"] is True and result["reason"] == "server-only-exact-consumer-closure", result
 
 
-def run_main(module, event_name):
-    world = "content/world/project.json"
+def run_main(module, event_name, path="content/world/project.json", consumers=None):
     saved = (module.pr_file_records, module.candidate_modes_safe, module.candidate_reference_consumers)
     keys = ("GITHUB_EVENT_NAME", "GITHUB_OUTPUT", "EXPECTED_HEAD")
     previous_env = {key: os.environ.get(key) for key in keys}
@@ -308,10 +308,10 @@ def run_main(module, event_name):
         output = Path(directory) / "output"
         output.write_text("", encoding="utf-8")
         try:
-            module.pr_file_records = lambda: ([{"filename": world, "status": "modified"}], 1, True)
+            module.pr_file_records = lambda: ([{"filename": path, "status": "modified"}], 1, True)
             module.candidate_modes_safe = lambda sha: True
             module.candidate_reference_consumers = lambda metadata, sha, paths: {
-                path: {module.SERVER, "oteryn-foundation"} for path in paths
+                path: ({module.SERVER, "oteryn-foundation"} if consumers is None else consumers) for path in paths
             }
             os.environ.update(GITHUB_OUTPUT=str(output), EXPECTED_HEAD="a" * 40)
             if event_name is None:
@@ -337,6 +337,11 @@ def test_main_defers_content_only_for_pull_request_events(module):
     outputs = run_main(module, "pull_request")
     assert outputs["rust"] == "false" and outputs["windows"] == "false", outputs
     assert outputs["reason"] == module.CONTENT_DEFERRED_REASON, outputs
+    assert outputs["integration"] == "true", outputs
+    assert run_main(module, "pull_request", "content/world/runtime.json", set())["integration"] == "true"
+    assert run_main(module, "pull_request", ".github/workflows/codeql.yml", set())["integration"] == "false"
+    assert run_main(module, "pull_request", "docs/guide.md", set())["integration"] == "false"
+    assert run_main(module, "pull_request", "crates/gameplay/dispatch/src/lib.rs", set())["integration"] == "true"
     assert outputs["world_bundle"] == "true", outputs
     assert outputs["routing_health"] == "modelled", outputs
     for event_name in ("merge_group", "push", "pull_request_target", None):

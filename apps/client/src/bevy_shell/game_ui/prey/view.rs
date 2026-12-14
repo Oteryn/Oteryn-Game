@@ -91,7 +91,7 @@ pub(super) fn project(
         );
         commands
             .entity(toggle)
-            .insert(Name::new("prey.tracker.toggle"));
+            .try_insert(Name::new("prey.tracker.toggle"));
     }
     if let Some(confirmed) = &panel.confirmed {
         label(
@@ -222,7 +222,7 @@ pub(super) fn project(
             );
             commands
                 .entity(confirm)
-                .insert(Name::new("prey.wildcard.confirm"));
+                .try_insert(Name::new("prey.wildcard.confirm"));
             button(
                 &mut commands,
                 &skin,
@@ -306,7 +306,7 @@ pub(super) fn project(
                     );
                     commands
                         .entity(availability)
-                        .insert(FreeReroll(slot.free_reroll_at));
+                        .try_insert(FreeReroll(slot.free_reroll_at));
                     label(
                         &mut commands,
                         &skin,
@@ -429,7 +429,7 @@ pub(super) fn project(
                     );
                     commands
                         .entity(choose)
-                        .insert(Name::new(format!("prey.wildcard.choose.{id}")));
+                        .try_insert(Name::new(format!("prey.wildcard.choose.{id}")));
                 }
                 for kind in slot_actions(slot.state) {
                     let (kind, text) = match kind {

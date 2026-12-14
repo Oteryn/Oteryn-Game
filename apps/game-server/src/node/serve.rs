@@ -2907,6 +2907,7 @@ struct Readiness<'a> {
     proof: &'a NodeIncarnationProof,
     scope: RuntimeScopeRefV1,
     generation: u64,
+    activation_sequence: u64,
     config: &'a NodeConfig,
 }
 
@@ -2937,10 +2938,11 @@ impl Readiness<'_> {
         // shutdown budget, or a bounded number of times at boot.
         let mut attempt = 0;
         let current = loop {
-            let loaded = match self.await_holder(budget).await {
-                Ok(()) => guards.load(std::slice::from_ref(&key)).await,
-                Err(error) => Err(error),
-            };
+            let loaded = async {
+                self.await_holder(budget).await?;
+                guards.load(std::slice::from_ref(&key)).await
+            }
+            .await;
             match loaded {
                 Ok(mut rows) => break rows.pop().flatten(),
                 Err(error) => {
@@ -3082,25 +3084,32 @@ impl Readiness<'_> {
                 let outcome = match self.await_holder(budget).await {
                     Ok(()) => {
                         self.root
-                            .publish_runtime_readiness(self.proof, &publication)
+                            .publish_runtime_readiness_for_activation(
+                                self.proof,
+                                &publication,
+                                ready.then_some(self.activation_sequence),
+                            )
                             .await
                     }
                     Err(error) => Err(AssignmentError::from(error)),
                 };
                 match outcome {
-                    Ok(
+                    Ok(None) => {
+                        return Err(BootError::ContentActivation("no issuance for ready scope"));
+                    }
+                    Ok(Some(
                         GuardPublicationDisposition::Applied
                         | GuardPublicationDisposition::Existing,
-                    ) => {
+                    )) => {
                         event(&format!(
                             "event=readiness ready={ready} ownership_generation={}",
                             self.generation
                         ));
                         return Ok(publication);
                     }
-                    Ok(
+                    Ok(Some(
                         GuardPublicationDisposition::Stale | GuardPublicationDisposition::Conflict,
-                    ) => break,
+                    )) => break,
                     Err(
                         AssignmentError::NotCurrentHolder
                         | AssignmentError::InvalidInput
@@ -4687,6 +4696,10 @@ async fn boot_and_serve(
         proof: &proof,
         scope,
         generation,
+        activation_sequence: active_content
+            .active()
+            .ok_or(BootError::ContentActivation("active generation"))?
+            .activation_sequence(),
         config,
     };
     // A signal while binding: never publish ready after shutdown was requested.
@@ -5858,7 +5871,8 @@ source_authority = "OTERYN_GAME_JOURNAL"
                 let result: TestResult = async {
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
-                    let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, config: &config};
+                    let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, activation_sequence: 1, config: &config};
+                    readiness_postgres_tests::seed_readiness_issuance(&h, readiness.scope).await?;
                     h.pool.execute("REVOKE EXECUTE ON FUNCTION game_runtime_attest_readiness(BYTEA,UUID,NUMERIC,BYTEA) FROM oteryn_game_runtime").await?;
                     h.root.await_ready().await?;
                     let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {

@@ -9,6 +9,8 @@ The workflow is informational. It runs nightly, on manual dispatch, and on
 pull requests carrying the `full-stack-e2e` label. Manual runs can choose a
 Platform branch, tag or full commit SHA. The default is Platform `main`. The
 job summary records both the resolved SHA and the unchanged node-boot pin.
+Pushes to Game `main` publish the two production runtimes to GHCR after both
+builds succeed. Pull requests and manual dispatches build without publishing.
 
 ## Run locally
 
@@ -42,6 +44,43 @@ images tagged by that local run. Use the same
 explicit project name across separate commands. The default for an individual
 invocation is `ofs-$$`.
 
+## Pull or update the GHCR images
+
+Use the same Game and Platform checkouts as the selected images so the node
+config and Platform fixtures match the runtime revisions. The runner checks
+the images' OCI revision labels before starting the stack.
+
+```sh
+export PLATFORM_SOURCE=/absolute/path/to/Oteryn-Platform
+export COMPOSE_PROJECT_NAME=ofs-registry
+export FULL_STACK_IMAGES=ghcr
+bash tools/qualification/full_stack/docker.sh up
+```
+
+The default tags are `latest`. To pin releases, set these variables before
+`up`, substituting the full source commit SHA of each repository.
+
+```sh
+export FULL_STACK_GAME_IMAGE="ghcr.io/oteryn/oteryn-full-stack-game:<game-sha>"
+export FULL_STACK_PORTAL_IMAGE="ghcr.io/oteryn/oteryn-full-stack-portal:<platform-sha>"
+```
+
+For an initialized project, use the generated Compose environment to refresh
+its selected tags in place. It contains the project nonce, image references,
+and mount paths. When moving to a release that changes the fixture inputs,
+check out those source revisions and use `docker.sh down` followed by
+`docker.sh up` to regenerate the fixture.
+
+```sh
+state_root="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/oteryn-full-stack-$(id -u)"
+source "$state_root/$COMPOSE_PROJECT_NAME/compose.env.sh"
+stack=(docker compose -p "$COMPOSE_PROJECT_NAME" -f tools/qualification/full_stack/compose/compose.yml)
+"${stack[@]}" pull && "${stack[@]}" up -d
+```
+
+`docker.sh down` preserves pulled images. Leave `FULL_STACK_IMAGES` unset
+to build locally.
+
 Docker allocates loopback host ports. To request specific ports, set
 `FULL_STACK_HTTPS_PORT`, `FULL_STACK_GAME_PORT`, `FULL_STACK_INTERNAL_PORT`
 or `FULL_STACK_GATEWAY_PORT` before `up`. The database ports stay on the
@@ -63,6 +102,11 @@ leave it at `main` to resolve main once. The Portal matrix entry always runs.
 To add the client entry, set `client_artifact_run_id` to a run in this
 repository with a `full-stack-native-client` artifact containing
 `oteryn-client` and `assets/`. Both entries call `docker.sh test`.
+
+For a build timing comparison, dispatch the same Game ref and `platform_ref`
+twice. Set `cold_build=true` on the first run to bypass cache reads and seed
+the caches. After the image build job completes, dispatch with
+`cold_build=false` and compare the two runtime build steps and their cache logs.
 
 The separate node-boot qualification retains its privileged mode for the
 production operator and file-ownership tests. That lane checks the root

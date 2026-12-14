@@ -17,6 +17,7 @@ from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
     KnobTests,
     PgObserveTests,
+    ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
     StageDumpTests,
@@ -715,6 +716,9 @@ class KnownFailRowsTests(unittest.TestCase):
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                # The client replay gate has its own tests; this one covers the W19a check.
+                'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
+                '|| command python3 "$@"; }',
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
@@ -837,6 +841,7 @@ psql_admin() {
     case "$(cat)" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
+        "SELECT EXISTS ("*) echo t ;;
         "SELECT count(*)"*) echo 1 ;;
         *) return 1 ;;
     esac
@@ -858,6 +863,7 @@ sleep() { :; }
                 "node_boot_row_selection",
                 "w19a_rows",
                 "await_log",
+                "assert_ready_activation",
                 "node_complete_assignment",
             )
         )
