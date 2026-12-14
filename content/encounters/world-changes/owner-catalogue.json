@@ -1981,8 +1981,18 @@
       },
       "binding": {
         "source_corpse": 4178,
-        "lake_bounds": [32597, 32642, 32630, 32671, 7],
-        "water_states": [4610, 12561, 12563],
+        "lake_bounds": [
+          32597,
+          32642,
+          32630,
+          32671,
+          7
+        ],
+        "water_states": [
+          4610,
+          12561,
+          12563
+        ],
         "shimmer_swimmer": 12557,
         "personal_restriction_hours": 20
       },

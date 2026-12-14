@@ -611,7 +611,10 @@ pub(crate) async fn apply(
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(Err(QuestRefusal::StageMismatch));
         };
-        let Some(draw) = super::quest_corpse::transform(tx, fence, command, callback, carried, proof, admission.native).await? else {
+        let Some((_, _, permit)) = proof.corpse() else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        let Some(draw) = super::quest_corpse::transform(tx, fence, command, callback, carried, proof, permit, admission.native).await? else {
             return Ok(Err(QuestRefusal::StageMismatch));
         };
         let selected = rule.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;

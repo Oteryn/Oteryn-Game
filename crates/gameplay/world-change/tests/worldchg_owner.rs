@@ -110,7 +110,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 13));
+    assert_eq!((ready, qualified), (0, 14));
     assert_eq!(entries.len(), 43);
     for key in [
         "river_runs_deep",
