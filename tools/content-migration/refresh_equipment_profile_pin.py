@@ -491,6 +491,10 @@ def source_speed_pin(source, qengine):
         f"oteryn:item.tibia.i{item}": speed
         for item, speed in {
             3456: None,
+            # Oramond survey rewards are not equipment and carry no speed.
+            9233: None,
+            9235: None,
+            9251: None,
             16110: 15,
             16112: 15,
             19357: 10,

@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from lower_global_item_admissions import apply_admissions, qualify
+from lower_global_item_admissions import ROOT, apply_admissions, header_holds, qualify
 
 
 def known(value):
@@ -111,6 +111,19 @@ class GlobalAdmissionTests(unittest.TestCase):
     def test_positive_native_stack_requires_a_bounded_maximum(self):
         self.profile["semantics"]["stack"]["value"]["stack_max"] = known(101)
         self.assertEqual(self.qualify(), (None, "native_stack_unresolved"))
+
+    def test_callback_reference_keeps_the_task_board_admission(self):
+        # Liquid Black takes the Drowned Library key as its item_on_target tool.
+        # The task board pins that key's lowered definition, so it is not held.
+        holds = header_holds(ROOT, set())
+        self.assertNotIn("oteryn:item.tibia.i14009", holds)
+
+    def test_railway_references_keep_their_global_admission(self):
+        # Beregar's railway takes the golem parts and pick it names; each keeps
+        # the Global admission it had before the railway referenced it.
+        holds = header_holds(ROOT, set())
+        for number in (3460, 9114, 9115):
+            self.assertNotIn(f"oteryn:item.tibia.i{number}", holds)
 
     def test_replay_is_idempotent(self):
         source = (

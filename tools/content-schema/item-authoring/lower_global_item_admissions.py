@@ -55,6 +55,7 @@ MAIL_FACTS = "tools/content-schema/native-gameplay/mail-item-facts.json"
 QUEST_REWARDS = "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
 WRITABLE_PROFILES = "content/items/writable-profiles.json"
 WRITING_ADMISSION = "tools/content-schema/native-gameplay/writing-item-profiles.json"
+TASK_BOARD_PROFILES = "tools/content-schema/native-gameplay/task-board-item-profiles.json"
 
 
 def group_value(record, name):
@@ -213,7 +214,16 @@ def header_holds(root, ground_carriers):
     # The authored callback's XML custody path depends on the Reference header.
     # Keep that path so its richer native mechanics survive ordinary composition.
     _, authored_items, _ = _requested_inputs(root)
-    keys.update(authored_items)
+    # The task board pins the lowered definition of its cohort. An authored
+    # callback that only names one of those Items reuses that admission.
+    task_board = {
+        row["key"] for row in read(root / TASK_BOARD_PROFILES)["canonical_inputs"]
+    }
+    # An Item that only the Beregar railway names keeps its Global admission;
+    # the railway reuses it. Items another authored owner names stay sealed.
+    _, without_railway, _ = _requested_inputs(root, railway=False)
+    railway = set(authored_items) - set(without_railway)
+    keys.update(set(authored_items) - task_board - railway)
     for key in keys:
         holds.setdefault(key, "sealed_owner_header")
     return holds

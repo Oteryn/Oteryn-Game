@@ -3778,7 +3778,11 @@ mod tests {
             .collect();
         assert_eq!(admitted.len(), 1_196);
         // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP.
-        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len() + 9);
+        // Q115 quest rewards, draws and world contributions qualify ten more.
+        assert_eq!(
+            state.item_profiles().count(),
+            10_818 + admitted.len() + 9 + 10
+        );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
             let record = policy.record();

@@ -432,7 +432,7 @@ def requested_keys(root, extra_keys=()):
     return keys
 
 
-def _requested_inputs(root, extra_keys=()):
+def _requested_inputs(root, extra_keys=(), railway=True):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     from quest_chest_bindings import (
@@ -485,10 +485,11 @@ def _requested_inputs(root, extra_keys=()):
     quest_content_items.difference_update(EXPLORER_WORLD_CHANGE_ITEMS)
     keys.update(quest_content_items)
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
-    beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
-    beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
-    keys.update(beregar_inputs)
-    authored_keys.update(beregar_inputs)
+    if railway:
+        beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
+        beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
+        keys.update(beregar_inputs)
+        authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
     for relative in (

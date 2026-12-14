@@ -32,9 +32,10 @@ const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
     hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
 const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
     hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
-// q115 Hero of Rathleton shared trials after the corrected reward.
+// q115 Hero of Rathleton shared trials after the corrected reward, measured on
+// the q115 integration with the merged definition shards.
 const HERO_OF_RATHLETON_SHARED_TRIALS: DefinitionHash =
-    hash(b"cf154cf0af0b471d681833d2df80ad7188100286514a354efdd822358d5e8691");
+    hash(b"79e99288daedf04cfefa2e9406898c67de39c80578dbf6bd62464b61061a2a16");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
 
@@ -47,9 +48,10 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     // 7b refreshed the canonical definition shards in unchanged World and death plans.
     (
         "oteryn:quest.ferumbras_ascension_quest",
-        &[hash(
-            b"cfbe0f34f479cd65636e04cb2b29c1c9b5d27500ea7a4d9c4100761ae3fbfa18",
-        )],
+        &[
+            hash(b"cfbe0f34f479cd65636e04cb2b29c1c9b5d27500ea7a4d9c4100761ae3fbfa18"),
+            hash(b"c9614803abac9e9cdb96af08601474400e960c1c1388bbde9904c04d92095c07"),
+        ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
     (
@@ -61,30 +63,34 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.formogar_mine_hoist",
-        &[hash(
-            b"ff6592b450f3109f26b747d2eb5716504b4e9c7ccc01ebe86a3b219e9f2aecd1",
-        )],
+        &[
+            hash(b"ff6592b450f3109f26b747d2eb5716504b4e9c7ccc01ebe86a3b219e9f2aecd1"),
+            hash(b"e0e38cb69881c06e1a9b6b7ac60335f9c94e0ec80c6e1971662ff4de13f186b4"),
+        ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
-        &[hash(
-            b"e39d95544d44880af493fb7011a1a6f581d157232be7973057dcde3949ef4f97",
-        )],
+        &[
+            hash(b"e39d95544d44880af493fb7011a1a6f581d157232be7973057dcde3949ef4f97"),
+            hash(b"3e13cdfd3d36e4fe51ae826dc0b258d9a062beb07ea1e13f8ee50dfddf97d8d9"),
+        ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
         "oteryn:quest.goblin_merchant_quest",
-        &[hash(
-            b"87a062b9d364b343b206b5ed38e835aeba5ceb0f0e030576ec61a7cbf639ad6a",
-        )],
+        &[
+            hash(b"87a062b9d364b343b206b5ed38e835aeba5ceb0f0e030576ec61a7cbf639ad6a"),
+            hash(b"b9cb0ad88bb9e097ccfba668b87a46a3e102f7eea3f2b04ea17a682671cee1e7"),
+        ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
         "oteryn:quest.grave_danger_quest",
-        &[hash(
-            b"784168195dd16ec7cd1007cb17ce8362cfaec1fd0bc37737e3a6c6e2eae6c27d",
-        )],
+        &[
+            hash(b"784168195dd16ec7cd1007cb17ce8362cfaec1fd0bc37737e3a6c6e2eae6c27d"),
+            hash(b"9eef7f07fa91b2c50b9574c23cecb5e15d2e0b187f64fdd3da18331fc5f7fe67"),
+        ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
@@ -96,16 +102,18 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.grimvale_quest",
-        &[hash(
-            b"11eb9d299865b29402a774cf752b6dcadd66db2b04df9539457c9ea55c9c65fa",
-        )],
+        &[
+            hash(b"11eb9d299865b29402a774cf752b6dcadd66db2b04df9539457c9ea55c9c65fa"),
+            hash(b"ef3df3c33b1fea7c5f61f91e6742cbff0699f8be5e1b966df95964b9e54c5ac7"),
+        ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
         "oteryn:quest.heart_of_destruction_quest",
-        &[hash(
-            b"d4edc7d6010986c505e3a5cbe11596ebe3cf60a962abc2bafdcb27508fd3898e",
-        )],
+        &[
+            hash(b"d4edc7d6010986c505e3a5cbe11596ebe3cf60a962abc2bafdcb27508fd3898e"),
+            hash(b"7f1dc616a7292a665eece5de19bdb772d7a5d0ebc14b843e3b11505976ebb5c9"),
+        ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
     ),
     (
@@ -124,16 +132,18 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.hidden_threats_quest",
-        &[hash(
-            b"f6ac5ee5cc728e9d470d405b4ff0bb13cddf40105dca8726058804139bd4bc77",
-        )],
+        &[
+            hash(b"f6ac5ee5cc728e9d470d405b4ff0bb13cddf40105dca8726058804139bd4bc77"),
+            hash(b"a4e2b91f1e736667e4caccd31e536546dba54b7780d3d9965b66b23857b666c7"),
+        ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
     (
         "oteryn:quest.hydra_egg_quest",
-        &[hash(
-            b"15c20041a1cc64224322050b8af47c6eb623d682897a6fc8c18224bb9da17035",
-        )],
+        &[
+            hash(b"15c20041a1cc64224322050b8af47c6eb623d682897a6fc8c18224bb9da17035"),
+            hash(b"6a9b7d76153521f4df14c66edfb5956bbd6b44b0047d441614109d7447925e7d"),
+        ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
     (
@@ -422,6 +432,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59"),
             hash(b"983ca7d7ec7db4c43718493cfd9cce425f48b13ae505f818cc0a24b8ebfa6dc8"),
+            hash(b"e5c50b4a244dfad94510fcde2d623182719619abd309a674a18432a81dfb191e"),
         ],
         FORGOTTEN_KNOWLEDGE_PREMIUM,
     ),
