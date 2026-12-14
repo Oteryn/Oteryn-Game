@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1792;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -756,6 +756,20 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
     }
 }
 
+/// Ballot outcomes are mutually exclusive within one topic.
+pub fn civic_alternatives(left: &Callback, right: &Callback) -> bool {
+    use oteryn_gameplay_world_change::owner::civic::rathleton;
+    left.selector == right.selector
+        && left.trigger == Trigger::StepIn
+        && right.trigger == Trigger::StepIn
+        && !left.has_personal_state()
+        && !right.has_personal_state()
+        && rathleton().is_some_and(|election| {
+            matches!((election.route(&left.key), election.route(&right.key)),
+                (Some(a), Some(b)) if a.topic == b.topic && a.choice != b.choice)
+        })
+}
+
 impl Callback {
     /// A fenced single-player STEP may stage inside its own bounded room.
     /// Runtime admission still rejects every other player in that room.
@@ -957,6 +971,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qm48-mammoth.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/rathleton-civic.json"
     ))?);
     callbacks.push(super::barbarian_mead::callback()?);
     callbacks.extend(parse(include_str!(
@@ -1293,6 +1310,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 !coffin_pair
                     && !separate_mounds
                     && !phase::exclusive(peer, callback)
+                    && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)
                     && !guarded_routes::disjoint(callback, peer)
