@@ -1,5 +1,6 @@
 //! PrepareDeath rewards ride the source death cursor ahead of ordinary death work.
 use super::*;
+use crate::content::prepare_death_reward::prepare_death_reward;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
 use crate::durability::character_progression::{
     CharacterProgressionError, ExperienceRewardOccurrence,
@@ -11,7 +12,6 @@ use crate::durability::quest_state::{
 use oteryn_gameplay_entities::carrier::native_source_death::{
     PrepareDeathPlayer, SourceCreatureDeathSeal,
 };
-use oteryn_gameplay_quests::quest::source_deaths::prepare_death_reward;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

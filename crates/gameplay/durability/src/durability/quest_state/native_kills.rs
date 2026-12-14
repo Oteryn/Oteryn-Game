@@ -232,7 +232,13 @@ impl NativeQuestDeath {
                 }
                 NativeDeathSource::PrepareReward(_) => self
                     .prepare_reward()
-                    .is_some_and(|rule| rule.valid_transition(catalogue)),
+                    .is_some_and(|rule| {
+                        oteryn_gameplay_quests::quest::source_deaths::valid_prepare_death_transition(
+                            catalogue,
+                            rule.transition,
+                            rule.received_track,
+                        )
+                    }),
                 NativeDeathSource::ArbazilothHard { .. } => self.definition_hash.is_none()
                     && self.creature
                         == oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED
@@ -243,11 +249,11 @@ impl NativeQuestDeath {
 
     pub(super) fn prepare_reward(
         &self,
-    ) -> Option<&'static oteryn_gameplay_quests::quest::source_deaths::PrepareDeathReward> {
+    ) -> Option<&'static oteryn_gameplay_content::content::prepare_death_reward::PrepareDeathReward> {
         let NativeDeathSource::PrepareReward(seal) = &self.source else {
             return None;
         };
-        let rule = oteryn_gameplay_quests::quest::source_deaths::prepare_death_reward(
+        let rule = oteryn_gameplay_content::content::prepare_death_reward::prepare_death_reward(
             seal.definition_key(),
         )?;
         (self.definition_hash.is_none()

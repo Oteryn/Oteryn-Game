@@ -8,7 +8,8 @@ use crate::foundation::{
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_gameplay_quests::quest::{loader::load_embedded_quest_state, source_deaths};
+use crate::content::prepare_death_reward;
+use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 use std::{num::NonZeroU64, sync::Arc};
 
@@ -19,7 +20,7 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         super::reset();
-        let rule = source_deaths::prepare_death_reward("oteryn:creature.the_pale_worm")
+        let rule = prepare_death_reward::prepare_death_reward("oteryn:creature.the_pale_worm")
             .ok_or("Poltergeist rule")?;
         let candidate = crate::content::bosses::activity_template::captured_boss_levers()
             .map_err(debug)?

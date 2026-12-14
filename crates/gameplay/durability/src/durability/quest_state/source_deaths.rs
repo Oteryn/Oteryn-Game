@@ -139,7 +139,7 @@ impl SourceDeathContext {
 pub(super) async fn grant_prepare_achievement(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
-    rule: &oteryn_gameplay_quests::quest::source_deaths::PrepareDeathReward,
+    rule: &oteryn_gameplay_content::content::prepare_death_reward::PrepareDeathReward,
     occurrence: &[u8],
 ) -> StoredResult<()> {
     super::super::account_achievement::grant_missing(

@@ -843,7 +843,7 @@ impl DurabilityRoot {
             || request
                 .transition_key
                 .starts_with(oteryn_gameplay_quests::quest::authored_bindings::door_use::PREFIX)
-            || oteryn_gameplay_quests::quest::source_deaths::is_prepare_death_transition(
+            || oteryn_gameplay_content::content::prepare_death_reward::is_prepare_death_transition(
                 &request.transition_key,
             )
             || oteryn_gameplay_quests::quest::source_deaths::rule(&request.transition_key)

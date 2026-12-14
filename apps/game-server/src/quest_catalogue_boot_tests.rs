@@ -252,7 +252,14 @@ fn computed_transitions_refuse_and_the_event_line_counts_them() -> TestResult {
                     .as_str()
                     .is_some_and(|track| grizzly_tracks.iter().any(|owned| owned == track))
             });
-        assert_eq!(not_supported, computed || grizzly_fragment, "{key}");
+        // A native death rule may refine a SOURCE-computed transition into an exact one.
+        let refined = oteryn_gameplay_quests::quest::source_deaths::rule(key)
+            .is_some_and(|rule| rule.refines_computed());
+        assert_eq!(
+            not_supported,
+            (computed && !refined) || grizzly_fragment,
+            "{key}"
+        );
     }
     assert!(refused > 0 && explicit > 0 && inexact_effects > 0);
     assert_eq!(

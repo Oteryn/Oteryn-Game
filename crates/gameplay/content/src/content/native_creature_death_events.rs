@@ -1,11 +1,11 @@
 //! Immutable copied CreatureEvent registrations for the canonical deferred death phase.
 //! Constructors remain inside Content; a descriptor grants no HP, Map or Item authority.
 use super::native_gameplay::{CreatureProfilesDocument, NativeGameplayState};
+use super::prepare_death_reward::{PrepareDeathReward, prepare_death_reward};
 use super::{
     ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData, ProjectV2DefinitionRef,
     ProjectV2Family,
 };
-use oteryn_gameplay_quests::quest::source_deaths::{PrepareDeathReward, prepare_death_reward};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

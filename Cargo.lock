@@ -5199,7 +5199,6 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "oteryn-gameplay-domain",
- "oteryn-gameplay-quests",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
  "oteryn-world-bundle",
