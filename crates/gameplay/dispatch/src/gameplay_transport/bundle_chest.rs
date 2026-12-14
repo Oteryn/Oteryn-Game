@@ -391,7 +391,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 self.holder,
                                 fence,
                                 request,
-                                &NativeItemWeights(native).with_suspended_imbuements(self, self.premium_coordinator),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await?;
                         // A freeze refusal leaves the claim untouched. Arm recovery only
@@ -406,7 +407,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 fence,
                                 &mut candidate,
                                 Some(self.achievements.len()),
-                                &NativeItemWeights(native).with_suspended_imbuements(self, self.premium_coordinator),
+                                &NativeItemWeights(native)
+                                    .with_suspended_imbuements(self, self.premium_coordinator),
                             )
                             .await
                     },

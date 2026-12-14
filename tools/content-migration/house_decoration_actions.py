@@ -724,7 +724,11 @@ if __name__ == '__main__':
     if args.golden_display:
         catalogue = with_golden_display(json.loads((ROOT / CATALOGUE).read_bytes()),
                                         args.golden_display.read_bytes())
-        outputs = ((CATALOGUE, encode(catalogue)), (GATED_SQL, gated_sql(catalogue)))
+        # The profiles packet fingerprints the catalogue it was captured with.
+        profiles = json.loads((ROOT / PROFILES).read_bytes())
+        profiles['catalogue_sha256'] = hashlib.sha256(encode(catalogue)).hexdigest()
+        outputs = ((CATALOGUE, encode(catalogue)), (PROFILES, encode(profiles)),
+                   (GATED_SQL, gated_sql(catalogue)))
     else:
         if not (args.crystal and args.canary):
             parser.error('--crystal and --canary are required for a full capture')

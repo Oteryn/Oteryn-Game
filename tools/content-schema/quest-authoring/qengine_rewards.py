@@ -3380,9 +3380,17 @@ def build():
         if golden_source_prices(inputs[donor]) != prices:
             raise ValueError("Golden commissioners disagree on prices")
         identity = f"oteryn:npc.{npc}"
-        sources = [f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}", golden_sources[1]]
+        sources = [
+            f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}",
+            golden_sources[1],
+        ]
         callbacks.extend(
-            {**row, "key": row["key"].replace("/l10-", "/questpc7-commission-") + "-" + npc, "npc": identity, "sources": sources}
+            {
+                **row,
+                "key": row["key"].replace("/l10-", "/questpc7-commission-") + "-" + npc,
+                "npc": identity,
+                "sources": sources,
+            }
             for row in king_callbacks
         )
         offers.extend({**row, "npc": identity} for row in king_offers)
@@ -4996,8 +5004,11 @@ def build():
         c for c in authored["callbacks"] if c["key"] not in smith_keys
     ]
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
-    bridge = next(c for c in authored["callbacks"]
-                  if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
+    bridge = next(
+        c
+        for c in authored["callbacks"]
+        if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge"
+    )
     for relocation in bridge["effects"]["scene"]["relocations"]:
         relocation["occupants"] = "top"
     generated[authored_path] = encoded(authored)

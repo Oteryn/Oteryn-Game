@@ -5160,7 +5160,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
@@ -5205,7 +5205,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
@@ -5250,7 +5250,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
@@ -5295,7 +5295,7 @@
       "failure_message": null,
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
@@ -5333,7 +5333,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -5436,7 +5436,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -5474,7 +5474,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -5577,7 +5577,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -5615,7 +5615,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -5718,7 +5718,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
@@ -5756,7 +5756,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
@@ -5859,7 +5859,7 @@
       },
       "success_message": null,
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]

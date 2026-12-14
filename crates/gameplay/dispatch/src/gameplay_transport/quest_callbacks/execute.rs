@@ -1248,7 +1248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         rule.minimum.floor.into(),
                         rule.maximum.floor.into(),
                     )?;
-                    crate::map::floor::prepare_scripted_quest_teleport_facing(
+                    crate::map::floor::prepare_quest_teleport_with_policy(
                         runtime,
                         self.movement_cells(),
                         actor,
@@ -1262,7 +1262,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         blocked,
                         &closed,
                         facing,
-                        false,
+                        QuestTeleportPolicy::Strict,
                     )
                     .ok()
                 })
