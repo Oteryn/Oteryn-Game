@@ -285,7 +285,10 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
     }
 
     run_connection_test(|| async {
-        use crate::gameplay_transport::capabilities::SELECTED_CAPACITY;
+        use crate::gameplay_transport::capabilities::{
+            BUNDLE_WORLD_OFFERED_CAPABILITIES, SELECTED_CAPACITY,
+        };
+        use oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1;
         use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1;
         let registry: serde_json::Value =
             serde_json::from_str(oteryn_protocol_oteryn::PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
@@ -300,6 +303,20 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
         let selected = fresh_capability_selection(&FullBundle, &every_id)
             .await
             .ok_or("fully composed bundle selection exceeded capacity")?;
+        assert!(selected.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        let boot_subset =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected.as_slice())
+                .ok_or("boot selection exceeded capacity")?;
+        assert!(!boot_subset.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        assert_eq!(
+            retained_fresh_capability_selection(&FullBundle, selected.as_slice()).await,
+            Some(selected),
+        );
+        let without_live_producers = Authority::new(Err(AdmissionRefusal::Rejected));
+        assert_eq!(
+            retained_fresh_capability_selection(&without_live_producers, selected.as_slice()).await,
+            None,
+        );
         assert!(
             selected.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1),
             "fully composed bundle omitted capability 744"
