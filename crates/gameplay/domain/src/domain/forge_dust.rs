@@ -1,6 +1,6 @@
 //! Forge dust (IMBUE-FORGE-0 §9, FORGE-1a): a per-Character balance from 0 to the dust limit,
-//! and the D1230 limit `100 + 20*n` for `n` in 0..=225. The general next cost `25+n`
-//! and maximum are PARITY_WIKI; the base and increment are GUI/CIPSOFT evidence.
+//! and the Tibia Global progression: +20 per purchase, costing 25 Dust plus the
+//! current upgrade stage, up to 4,600.
 //! Gain and Spend preserve the unlocked limit. LimitRaise is a checked value plan;
 //! only its native receipt/ledger owner may commit it.
 
@@ -11,13 +11,13 @@ use std::fmt::{self, Display, Formatter};
 pub const DUST_LIMIT_MIN: u16 = 100;
 /// `IMBFORGE0-RL-08`: the highest dust limit.
 pub const DUST_LIMIT_MAX: u16 = 4_600;
-pub const DUST_LIMIT_UPGRADES_MAX: u16 = 225;
 const DUST_LIMIT_STEP: u16 = 20;
-const DUST_LIMIT_FIRST_COST: u32 = 25;
+pub const DUST_LIMIT_UPGRADES_MAX: u16 = (DUST_LIMIT_MAX - DUST_LIMIT_MIN) / DUST_LIMIT_STEP;
+const HISTORICAL_V2_CAP: u16 = 325;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgeDustError {
-    /// The limit is outside the exact D1230 progression or its count is invalid.
+    /// The limit is outside the supported stored range or its count is invalid.
     InvalidLimit,
     MaximumLimitReached,
     /// The balance is above the limit.
@@ -31,7 +31,7 @@ pub enum ForgeDustError {
 impl Display for ForgeDustError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::InvalidLimit => "forge dust limit must be an exact D1230 stage from 100 to 4600",
+            Self::InvalidLimit => "invalid stored forge dust limit or upgrade count",
             Self::MaximumLimitReached => "forge dust limit is already at its maximum",
             Self::BalanceAboveLimit => "forge dust balance must not exceed its limit",
             Self::ZeroAmount => "forge dust amount must be positive",
@@ -49,9 +49,11 @@ pub struct DustLimit(u16);
 impl DustLimit {
     pub const INITIAL: Self = Self(DUST_LIMIT_MIN);
 
+    /// Accept current stages and historical one-point limits for reads and replay.
     pub fn new(value: u16) -> Result<Self, ForgeDustError> {
-        if (DUST_LIMIT_MIN..=DUST_LIMIT_MAX).contains(&value)
-            && (value - DUST_LIMIT_MIN).is_multiple_of(DUST_LIMIT_STEP)
+        if (DUST_LIMIT_MIN..=HISTORICAL_V2_CAP).contains(&value)
+            || ((HISTORICAL_V2_CAP + 1..=DUST_LIMIT_MAX).contains(&value)
+                && (value - DUST_LIMIT_MIN).is_multiple_of(DUST_LIMIT_STEP))
         {
             Ok(Self(value))
         } else {
@@ -67,29 +69,29 @@ impl DustLimit {
         if upgrades > DUST_LIMIT_UPGRADES_MAX {
             return Err(ForgeDustError::InvalidLimit);
         }
-        let limit = upgrades
-            .checked_mul(DUST_LIMIT_STEP)
-            .and_then(|increase| DUST_LIMIT_MIN.checked_add(increase))
-            .ok_or(ForgeDustError::InvalidLimit)?;
-        Self::new(limit)
+        Ok(Self(DUST_LIMIT_MIN + DUST_LIMIT_STEP * upgrades))
     }
 
-    /// Only a validated D1230 value has a count. Historical persisted rows must
-    /// first pass the migration's complete legacy-history check; never round them.
+    /// The current stage, rounded down for historical one-point limits.
     pub fn upgrade_count(self) -> u16 {
         (self.0 - DUST_LIMIT_MIN) / DUST_LIMIT_STEP
     }
 
     pub fn next_upgrade(self) -> Result<(u32, Self), ForgeDustError> {
-        let count = self.upgrade_count();
-        if count == DUST_LIMIT_UPGRADES_MAX {
+        if self.0 >= DUST_LIMIT_MAX {
             return Err(ForgeDustError::MaximumLimitReached);
         }
-        let next = count.checked_add(1).ok_or(ForgeDustError::InvalidLimit)?;
-        let cost = DUST_LIMIT_FIRST_COST
-            .checked_add(u32::from(count))
-            .ok_or(ForgeDustError::InvalidLimit)?;
-        Ok((cost, Self::from_upgrade_count(next)?))
+        if !(self.0 - DUST_LIMIT_MIN).is_multiple_of(DUST_LIMIT_STEP) {
+            return Err(ForgeDustError::InvalidLimit);
+        }
+        Ok((
+            25 + u32::from(self.upgrade_count()),
+            Self(self.0 + DUST_LIMIT_STEP),
+        ))
+    }
+
+    fn historical_v2_upgrade(self) -> Option<(u32, Self)> {
+        (self.0 < HISTORICAL_V2_CAP).then(|| (u32::from(self.0) - 75, Self(self.0 + 1)))
     }
 }
 
@@ -169,6 +171,22 @@ impl ForgeDustBalance {
     /// supply a cost, resulting limit, or a fabricated earlier unlock count.
     pub fn raise_limit(self) -> Result<DustLimitRaise, ForgeDustError> {
         let (amount, limit) = self.limit.next_upgrade()?;
+        self.apply_limit_raise(amount, limit)
+    }
+
+    /// Validate historical one-point ledger and receipt rows during replay.
+    pub fn matches_historical_v2_raise(self, after: Self, amount: u32) -> bool {
+        self.limit
+            .historical_v2_upgrade()
+            .and_then(|(cost, limit)| self.apply_limit_raise(cost, limit).ok())
+            .is_some_and(|raise| raise.amount == amount && raise.after == after)
+    }
+
+    fn apply_limit_raise(
+        self,
+        amount: u32,
+        limit: DustLimit,
+    ) -> Result<DustLimitRaise, ForgeDustError> {
         let spent = self.spend(amount)?;
         Ok(DustLimitRaise {
             before: self,
@@ -210,15 +228,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn limit_accepts_only_exact_d1230_stages() {
+    fn limit_accepts_global_and_grandfathered_stages() {
         assert_eq!(DustLimit::new(99), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::new(100).map(DustLimit::get), Ok(100));
         assert_eq!(DustLimit::new(4_600).map(DustLimit::get), Ok(4_600));
-        assert_eq!(DustLimit::new(101), Err(ForgeDustError::InvalidLimit));
-        assert_eq!(DustLimit::new(225), Err(ForgeDustError::InvalidLimit));
-        assert_eq!(DustLimit::new(226), Err(ForgeDustError::InvalidLimit));
+        assert!(DustLimit::new(101).is_ok());
+        assert!(DustLimit::new(325).is_ok());
+        assert_eq!(DustLimit::new(326), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::new(4_601), Err(ForgeDustError::InvalidLimit));
         assert_eq!(DustLimit::INITIAL.get(), 100);
+    }
+
+    #[test]
+    fn next_upgrade_uses_global_twenty_point_steps_and_cap() -> Result<(), ForgeDustError> {
+        let (cost, limit) = DustLimit::INITIAL.next_upgrade()?;
+        assert_eq!((cost, limit.get()), (25, 120));
+        let (cost, limit) = limit.next_upgrade()?;
+        assert_eq!((cost, limit.get()), (26, 140));
+        let (cost, limit) = DustLimit::new(4_580)?.next_upgrade()?;
+        assert_eq!((cost, limit.get()), (249, 4_600));
+        assert_eq!(
+            limit.next_upgrade(),
+            Err(ForgeDustError::MaximumLimitReached)
+        );
+        assert_eq!(
+            DustLimit::new(101)?.next_upgrade(),
+            Err(ForgeDustError::InvalidLimit)
+        );
+        Ok(())
     }
 
     #[test]

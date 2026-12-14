@@ -409,7 +409,8 @@ fn deferred_step_reaches_session_as_typed_refusal() -> Result<(), Box<dyn Error>
     use oteryn_session::{Admission, Session};
 
     run_connection_test(|| async {
-        let admitted = positioned()?;
+        let mut admitted = positioned()?;
+        admitted.continuity.house_input_pending = Some(true);
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::default(),
             replacement_steps: RefCell::default(),

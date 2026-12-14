@@ -90,6 +90,12 @@ impl super::PreferenceStore {
             .get(definition.get() as usize - 1)?;
         key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
     }
+
+    pub(in crate::play) fn item_definition_ref(source_id: u32) -> Option<u32> {
+        let key = format!("oteryn:item.tibia.i{source_id}");
+        let index = catalogue().ok()?.active.binary_search(&key.as_str()).ok()?;
+        u32::try_from(index + 1).ok()
+    }
 }
 
 #[derive(Clone, Copy)]

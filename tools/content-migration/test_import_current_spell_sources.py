@@ -135,6 +135,10 @@ class CurrentSourceImportTests(unittest.TestCase):
                 # Global profile removes that cap at final registration only.
                 self.assertEqual(imported_spell["targeting"]["range_tiles"], 5)
                 self.assertNotIn("range_tiles", profile["spell"]["targeting"])
+            if imported_spell["identity"]["key"] == "candidate:spell/rune/animate_dead_rune":
+                # S27 1e.4 supersedes the donor aggression flag at registration.
+                self.assertTrue(imported_spell["targeting"]["aggressive"])
+                self.assertFalse(profile["spell"]["targeting"]["aggressive"])
             self.assertEqual(
                 registered_by_name[key]["bundle"]["spell"], profile["spell"], key
             )

@@ -11,8 +11,8 @@ pub(super) fn exact(candidate: &Callback) -> bool {
             .effects
             .encounter
             .as_ref()
-            .and_then(|encounter| encounter.phase)
-            != Some(EncounterPhase::Arbaziloth)
+            .and_then(|encounter| encounter.phase.as_ref())
+            != Some(&EncounterPhase::Arbaziloth)
     {
         return false;
     }

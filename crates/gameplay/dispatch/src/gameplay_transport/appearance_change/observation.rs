@@ -291,7 +291,9 @@ async fn observation_fence(
         .await
     {
         Ok(fence) => Ok(fence),
-        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+        Err(CharacterAuthorityError::Unavailable(error)) => Err(
+            crate::gameplay_transport::periodic_read_contention("appearance_fence", error)
+        ),
         Err(_) => Ok(None),
     }
 }

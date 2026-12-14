@@ -294,3 +294,11 @@ impl RecipeEvidence {
 #[cfg(test)]
 #[path = "embedded_tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn quest_documents() -> impl Iterator<Item = (&'static str, &'static str)> {
+    CANONICAL_QUEST_SHARDS
+        .iter()
+        .chain(ORIGINAL_SHARDS)
+        .copied()
+}

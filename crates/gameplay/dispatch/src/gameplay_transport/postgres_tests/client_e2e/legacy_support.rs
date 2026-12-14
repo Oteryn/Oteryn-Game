@@ -19,6 +19,7 @@ pub(super) enum Case {
     Add0146,
     BrowseField,
     DailyBoost,
+    DailyBoostAfterRelog,
     DepotDetail,
     DepotSearch,
     E01,
@@ -162,11 +163,17 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?
         };
-        prepare_current_session(&h).await?;
-        let recovery = if matches!(case, Case::P22c) {
-            Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        let recovery = if matches!(case, Case::DailyBoostAfterRelog) {
+            let recovery = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(recovery)
         } else {
-            None
+            prepare_current_session(&h).await?;
+            if matches!(case, Case::P22c) {
+                Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+            } else {
+                None
+            }
         };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -603,6 +610,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0012
                 | Case::Add0066
                 | Case::DailyBoost
+                | Case::DailyBoostAfterRelog
                 | Case::P09
                 | Case::P10
                 | Case::P14
@@ -728,7 +736,9 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0083 => 83,
             Case::Add0146 => 146,
             Case::BrowseField => 230,
-            Case::DailyBoost => 151,
+            Case::DailyBoost | Case::DailyBoostAfterRelog => {
+                wire::daily_boost::CAPABILITY_DAILY_BOOST_V1
+            }
             Case::DepotDetail | Case::DepotSearch | Case::E08 => {
                 wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1
             }
@@ -808,6 +818,9 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             vec![capability]
         };
+        if matches!(case, Case::DailyBoostAfterRelog) {
+            supported.push(wire::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1);
+        }
         if matches!(case, Case::S08) {
             supported.push(wire::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
         }
@@ -921,6 +934,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
+            Case::DailyBoostAfterRelog => super::daily_boost::exercise_relog(&owner, admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
             Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
@@ -1040,7 +1054,7 @@ async fn seed_values(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx)
         .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);

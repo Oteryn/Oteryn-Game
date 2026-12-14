@@ -441,7 +441,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 366 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // QENGINE2 captures 374 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -463,7 +463,18 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
 
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
     match key {
-        "oteryn:item.tibia.i3456" | "oteryn:item.tibia.i31266" | "oteryn:item.tibia.i31268" => None,
+        "oteryn:item.tibia.i3456"
+        | "oteryn:item.tibia.i31266"
+        | "oteryn:item.tibia.i31268"
+        // Demon's Lullaby reward dolls are not equipment and carry no speed.
+        | "oteryn:item.tibia.i12178"
+        | "oteryn:item.tibia.i12575"
+        | "oteryn:item.tibia.i12576"
+        | "oteryn:item.tibia.i12577"
+        | "oteryn:item.tibia.i12578"
+        | "oteryn:item.tibia.i30362"
+        | "oteryn:item.tibia.i30363"
+        | "oteryn:item.tibia.i30364" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),
@@ -510,7 +521,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 366);
+    assert_eq!(added_keys.len(), 374);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -534,6 +545,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i11701",
             "oteryn:item.tibia.i12171",
             "oteryn:item.tibia.i12173",
+            "oteryn:item.tibia.i12178",
             "oteryn:item.tibia.i12186",
             "oteryn:item.tibia.i12187",
             "oteryn:item.tibia.i12189",
@@ -544,6 +556,10 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i12533",
             "oteryn:item.tibia.i12534",
             "oteryn:item.tibia.i12535",
+            "oteryn:item.tibia.i12575",
+            "oteryn:item.tibia.i12576",
+            "oteryn:item.tibia.i12577",
+            "oteryn:item.tibia.i12578",
             "oteryn:item.tibia.i12599",
             "oteryn:item.tibia.i12601",
             "oteryn:item.tibia.i12785",
@@ -722,6 +738,9 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i30344",
             "oteryn:item.tibia.i30345",
             "oteryn:item.tibia.i3035",
+            "oteryn:item.tibia.i30362",
+            "oteryn:item.tibia.i30363",
+            "oteryn:item.tibia.i30364",
             "oteryn:item.tibia.i30401",
             "oteryn:item.tibia.i30402",
             "oteryn:item.tibia.i30403",
@@ -1056,7 +1075,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 313);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 321);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1122,7 +1141,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // W18 rotation adds 27 source rows with a qualified zero speed bonus.
         ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
-        ("qengine-reward-item-profiles.json", 366),
+        ("qengine-reward-item-profiles.json", 374),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -1,0 +1,3076 @@
+{
+  "callbacks": [
+    {
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "monsters": [
+            {
+              "creature": "oteryn:creature.tazhadur",
+              "position": {
+                "floor": -8,
+                "x": 32018,
+                "y": 32465
+              }
+            }
+          ],
+          "phase": {
+            "wave_sequence": {
+              "exit": {
+                "floor": -12,
+                "x": 33234,
+                "y": 32278
+              },
+              "timeout_seconds": 1800,
+              "waves": []
+            }
+          },
+          "players": [
+            {
+              "from": {
+                "floor": -12,
+                "x": 33234,
+                "y": 32276
+              },
+              "to": {
+                "floor": -8,
+                "x": 32015,
+                "y": 32465
+              }
+            }
+          ],
+          "room_max": {
+            "floor": -8,
+            "x": 32028,
+            "y": 32475
+          },
+          "room_min": {
+            "floor": -8,
+            "x": 32008,
+            "y": 32455
+          }
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-tazhadur-entry",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "reversible": false,
+      "selector": {
+        "appearance": 8649,
+        "native": {
+          "appearance": 8649,
+          "ordinal": 1,
+          "position": {
+            "floor": -12,
+            "x": 33234,
+            "y": 32276
+          }
+        },
+        "position": {
+          "floor": -12,
+          "x": 33234,
+          "y": 32276
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_entrance_teleport.lua:1-89"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/tazhadur_entered_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 1,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        },
+        {
+          "maximum": 200,
+          "minimum": 200,
+          "preserve": true,
+          "set": 200,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/dragon_counter"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-tazhadur-return",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 8649,
+        "native": {
+          "appearance": 8649,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32013,
+            "y": 32467
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32013,
+          "y": 32467
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_exit_teleport.lua:1-40"
+      ],
+      "storage": [],
+      "teleport": {
+        "floor": -12,
+        "x": 33234,
+        "y": 32278
+      },
+      "trigger": "step_in"
+    },
+    {
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "monsters": [
+            {
+              "creature": "oteryn:creature.kalyassa",
+              "position": {
+                "floor": -8,
+                "x": 32079,
+                "y": 32459
+              }
+            }
+          ],
+          "phase": {
+            "wave_sequence": {
+              "exit": {
+                "floor": -5,
+                "x": 33162,
+                "y": 31320
+              },
+              "timeout_seconds": 1800,
+              "waves": []
+            }
+          },
+          "players": [
+            {
+              "from": {
+                "floor": -5,
+                "x": 33160,
+                "y": 31320
+              },
+              "to": {
+                "floor": -8,
+                "x": 32078,
+                "y": 32456
+              }
+            }
+          ],
+          "room_max": {
+            "floor": -8,
+            "x": 32089,
+            "y": 32469
+          },
+          "room_min": {
+            "floor": -8,
+            "x": 32069,
+            "y": 32449
+          }
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-kalyassa-entry",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "reversible": false,
+      "selector": {
+        "appearance": 8646,
+        "native": {
+          "appearance": 8646,
+          "ordinal": 2,
+          "position": {
+            "floor": -5,
+            "x": 33160,
+            "y": 31320
+          }
+        },
+        "position": {
+          "floor": -5,
+          "x": 33160,
+          "y": 31320
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_entrance_teleport.lua:1-89"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/kalyassa_entered_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 1,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        },
+        {
+          "maximum": 200,
+          "minimum": 5,
+          "preserve": true,
+          "set": 5,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-kalyassa-return",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 8646,
+        "native": {
+          "appearance": 8646,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32076,
+            "y": 32457
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32076,
+          "y": 32457
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_exit_teleport.lua:1-40"
+      ],
+      "storage": [],
+      "teleport": {
+        "floor": -5,
+        "x": 33162,
+        "y": 31320
+      },
+      "trigger": "step_in"
+    },
+    {
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "monsters": [
+            {
+              "creature": "oteryn:creature.zorvorax",
+              "position": {
+                "floor": -8,
+                "x": 32015,
+                "y": 32396
+              }
+            }
+          ],
+          "phase": {
+            "wave_sequence": {
+              "exit": {
+                "floor": -11,
+                "x": 33002,
+                "y": 31595
+              },
+              "timeout_seconds": 1800,
+              "waves": []
+            }
+          },
+          "players": [
+            {
+              "from": {
+                "floor": -11,
+                "x": 33003,
+                "y": 31593
+              },
+              "to": {
+                "floor": -8,
+                "x": 32008,
+                "y": 32396
+              }
+            }
+          ],
+          "room_max": {
+            "floor": -8,
+            "x": 32025,
+            "y": 32406
+          },
+          "room_min": {
+            "floor": -8,
+            "x": 32005,
+            "y": 32386
+          }
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-zorvorax-entry",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "reversible": false,
+      "selector": {
+        "appearance": 8648,
+        "native": {
+          "appearance": 8648,
+          "ordinal": 2,
+          "position": {
+            "floor": -11,
+            "x": 33003,
+            "y": 31593
+          }
+        },
+        "position": {
+          "floor": -11,
+          "x": 33003,
+          "y": 31593
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_entrance_teleport.lua:1-89"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/zorvorax_entered_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 1,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        },
+        {
+          "maximum": 200,
+          "minimum": 3,
+          "preserve": true,
+          "set": 3,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/secrets_counter"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-zorvorax-return",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 8648,
+        "native": {
+          "appearance": 8648,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32006,
+            "y": 32395
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32006,
+          "y": 32395
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_exit_teleport.lua:1-40"
+      ],
+      "storage": [],
+      "teleport": {
+        "floor": -11,
+        "x": 33002,
+        "y": 31595
+      },
+      "trigger": "step_in"
+    },
+    {
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "monsters": [
+            {
+              "creature": "oteryn:creature.gelidrazah_the_frozen",
+              "position": {
+                "floor": -8,
+                "x": 32079,
+                "y": 32400
+              }
+            }
+          ],
+          "phase": {
+            "wave_sequence": {
+              "exit": {
+                "floor": -4,
+                "x": 32278,
+                "y": 31367
+              },
+              "timeout_seconds": 1800,
+              "waves": []
+            }
+          },
+          "players": [
+            {
+              "from": {
+                "floor": -4,
+                "x": 32276,
+                "y": 31367
+              },
+              "to": {
+                "floor": -8,
+                "x": 32076,
+                "y": 32402
+              }
+            }
+          ],
+          "room_max": {
+            "floor": -8,
+            "x": 32089,
+            "y": 32410
+          },
+          "room_min": {
+            "floor": -8,
+            "x": 32069,
+            "y": 32390
+          }
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-gelidrazah_the_frozen-entry",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "reversible": false,
+      "selector": {
+        "appearance": 8647,
+        "native": {
+          "appearance": 8647,
+          "ordinal": 1,
+          "position": {
+            "floor": -4,
+            "x": 32276,
+            "y": 31367
+          }
+        },
+        "position": {
+          "floor": -4,
+          "x": 32276,
+          "y": 31367
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_entrance_teleport.lua:1-89"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/gelidrazah_the_frozen_entered_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 1,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        },
+        {
+          "maximum": 200,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/gelidrazah_access"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-gelidrazah_the_frozen-return",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 8647,
+        "native": {
+          "appearance": 8647,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32077,
+            "y": 32404
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32077,
+          "y": 32404
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_exit_teleport.lua:1-40"
+      ],
+      "storage": [],
+      "teleport": {
+        "floor": -4,
+        "x": 32278,
+        "y": 31367
+      },
+      "trigger": "step_in"
+    },
+    {
+      "item_on_target": {
+        "count": 1,
+        "item": "oteryn:item.tibia.i24939",
+        "selected_instance": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-offer-scale",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25157,
+        "native": {
+          "appearance": 25157,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 33046,
+            "y": 32712
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 33046,
+          "y": 32712
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_sacrifice_items.lua:1-47"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 3,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/scale"
+        }
+      ],
+      "trigger": "use",
+      "use_range": 2
+    },
+    {
+      "item_on_target": {
+        "count": 1,
+        "item": "oteryn:item.tibia.i24940",
+        "selected_instance": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-offer-tooth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25158,
+        "native": {
+          "appearance": 25158,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 33048,
+            "y": 32712
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 33048,
+          "y": 32712
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_sacrifice_items.lua:1-47"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 3,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/tooth"
+        }
+      ],
+      "trigger": "use",
+      "use_range": 2
+    },
+    {
+      "item_on_target": {
+        "count": 1,
+        "item": "oteryn:item.tibia.i24941",
+        "selected_instance": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-offer-horn",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25166,
+        "native": {
+          "appearance": 25166,
+          "ordinal": 2,
+          "position": {
+            "floor": -3,
+            "x": 33046,
+            "y": 32711
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 33046,
+          "y": 32711
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_sacrifice_items.lua:1-47"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 3,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/horn"
+        }
+      ],
+      "trigger": "use",
+      "use_range": 2
+    },
+    {
+      "item_on_target": {
+        "count": 1,
+        "item": "oteryn:item.tibia.i24942",
+        "selected_instance": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-offer-bones",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25166,
+        "native": {
+          "appearance": 25166,
+          "ordinal": 2,
+          "position": {
+            "floor": -3,
+            "x": 33048,
+            "y": 32711
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 33048,
+          "y": 32711
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_sacrifice_items.lua:1-47"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 3,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/bones"
+        }
+      ],
+      "trigger": "use",
+      "use_range": 2
+    },
+    {
+      "effects": {
+        "scripted_teleport": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-enter",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25160,
+        "native": {
+          "appearance": 25160,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 33047,
+            "y": 32712
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 33047,
+          "y": 32712
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_lair_entrance.lua:1-23"
+      ],
+      "storage": [
+        {
+          "maximum": 4,
+          "minimum": 4,
+          "read_only": true,
+          "set": 4,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "teleport": {
+        "floor": -9,
+        "x": 31994,
+        "y": 32391
+      },
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "scripted_teleport": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-leave",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25160,
+        "native": {
+          "appearance": 25160,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 31994,
+            "y": 32390
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 31994,
+          "y": 32390
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_lair_entrance.lua:1-23"
+      ],
+      "storage": [
+        {
+          "maximum": 4,
+          "minimum": 4,
+          "read_only": true,
+          "set": 4,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "teleport": {
+        "floor": -3,
+        "x": 33047,
+        "y": 32713
+      },
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "scripted_teleport": true
+      },
+      "key": "oteryn:quest-callback/first-dragon-lair-to-kizar",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 25166,
+        "native": {
+          "appearance": 25166,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 31994,
+            "y": 32389
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 31994,
+          "y": 32389
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_last_teleport.lua:1-41",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "storage": [
+        {
+          "maximum": 4,
+          "minimum": 4,
+          "read_only": true,
+          "set": 4,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/access_cave"
+        }
+      ],
+      "teleport": {
+        "floor": -14,
+        "x": 33597,
+        "y": 30994
+      },
+      "trigger": "use"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-kizar-to-finale",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 1949,
+        "native": {
+          "appearance": 1949,
+          "ordinal": 1,
+          "position": {
+            "floor": -14,
+            "x": 33597,
+            "y": 30996
+          }
+        },
+        "position": {
+          "floor": -14,
+          "x": 33597,
+          "y": 30996
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_last_teleport.lua:1-41",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "storage": [],
+      "teleport": {
+        "floor": -14,
+        "x": 33585,
+        "y": 30990
+      },
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-oasis",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 4541,
+        "native": {
+          "appearance": 4541,
+          "ordinal": 1,
+          "position": {
+            "floor": -7,
+            "x": 33135,
+            "y": 32652
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 33135,
+          "y": 32652
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_zorvorax_secrets.lua:1-43",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 2,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/secrets_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/oasis"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-stone-circle",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 3657,
+        "native": {
+          "appearance": 3657,
+          "ordinal": 1,
+          "position": {
+            "floor": -7,
+            "x": 32345,
+            "y": 31693
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32345,
+          "y": 31693
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_zorvorax_secrets.lua:1-43",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 2,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/secrets_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/stone-circle"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "key": "oteryn:quest-callback/first-dragon-suntower",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 6217,
+        "native": {
+          "appearance": 6217,
+          "ordinal": 1,
+          "position": {
+            "floor": -7,
+            "x": 32697,
+            "y": 31718
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32697,
+          "y": 31718
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_zorvorax_secrets.lua:1-43",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 2,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/secrets_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/suntower"
+        }
+      ],
+      "trigger": "step_in"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3026"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32647-32091",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32647,
+            "y": 32091
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32647,
+          "y": 32091
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32647-32091"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i9058"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32577-31896",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 3,
+          "position": {
+            "floor": -7,
+            "x": 32577,
+            "y": 31896
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32577,
+          "y": 31896
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32577-31896"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3010"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32171-32974",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -7,
+            "x": 32171,
+            "y": 32974
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32171,
+          "y": 32974
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32171-32974"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3039"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33016-32614",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -6,
+            "x": 33016,
+            "y": 32614
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 33016,
+          "y": 32614
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33016-32614"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i281"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32809-32546",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -6,
+            "x": 32809,
+            "y": 32546
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 32809,
+          "y": 32546
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32809-32546"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3037"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33224-31647",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -7,
+            "x": 33224,
+            "y": 31647
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 33224,
+          "y": 31647
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33224-31647"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16120"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32808-31580",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 32808,
+            "y": 31580
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 32808,
+          "y": 31580
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32808-31580"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3038"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32960-31461",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 32960,
+            "y": 31461
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 32960,
+          "y": 31461
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32960-31461"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i282"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33340-31411",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -7,
+            "x": 33340,
+            "y": 31411
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 33340,
+          "y": 31411
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33340-31411"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16119"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32046-32894",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 32046,
+            "y": 32894
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32046,
+          "y": 32894
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32046-32894"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3028"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32242-31390",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -5,
+            "x": 32242,
+            "y": 31390
+          }
+        },
+        "position": {
+          "floor": -5,
+          "x": 32242,
+          "y": 31390
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32242-31390"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i22193"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33055-32393",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24880,
+        "native": {
+          "appearance": 24880,
+          "ordinal": 3,
+          "position": {
+            "floor": -10,
+            "x": 33055,
+            "y": 32393
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 33055,
+          "y": 32393
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33055-32393"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16121"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33613-31811",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -9,
+            "x": 33613,
+            "y": 31811
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 33613,
+          "y": 31811
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33613-31811"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3030"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33677-31753",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24880,
+        "native": {
+          "appearance": 24880,
+          "ordinal": 2,
+          "position": {
+            "floor": -6,
+            "x": 33677,
+            "y": 31753
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 33677,
+          "y": 31753
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33677-31753"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3044"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32701-31458",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -5,
+            "x": 32701,
+            "y": 31458
+          }
+        },
+        "position": {
+          "floor": -5,
+          "x": 32701,
+          "y": 31458
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32701-31458"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3027"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32873-32900",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 32873,
+            "y": 32900
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 32873,
+          "y": 32900
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32873-32900"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3040"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32765-31019",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 32765,
+            "y": 31019
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 32765,
+          "y": 31019
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32765-31019"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3035"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32208-31849",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 32208,
+            "y": 31849
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32208,
+          "y": 31849
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32208-31849"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i16122"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33260-32228",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 33260,
+            "y": 32228
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 33260,
+          "y": 32228
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33260-32228"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i16126"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32024-32602",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -10,
+            "x": 32024,
+            "y": 32602
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32024,
+          "y": 32602
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "add_at_least",
+            "minimum": 1,
+            "value": 1
+          },
+          "from": {
+            "kind": "between",
+            "maximum": 19,
+            "minimum": -1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32024-32602"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "encounter": {
+          "minimum_level": 40,
+          "monsters": [
+            {
+              "creature": "oteryn:creature.fallen_challenger",
+              "position": {
+                "floor": -14,
+                "x": 33613,
+                "y": 31019
+              }
+            },
+            {
+              "creature": "oteryn:creature.fallen_challenger",
+              "position": {
+                "floor": -14,
+                "x": 33617,
+                "y": 31019
+              }
+            },
+            {
+              "creature": "oteryn:creature.fallen_challenger",
+              "position": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31019
+              }
+            },
+            {
+              "creature": "oteryn:creature.fallen_challenger",
+              "position": {
+                "floor": -14,
+                "x": 33613,
+                "y": 31026
+              }
+            },
+            {
+              "creature": "oteryn:creature.fallen_challenger",
+              "position": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31026
+              }
+            }
+          ],
+          "phase": {
+            "wave_sequence": {
+              "exit": {
+                "floor": -14,
+                "x": 33597,
+                "y": 30994
+              },
+              "timeout_seconds": 1200,
+              "waves": [
+                {
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.spirit_of_fertility",
+                      "position": {
+                        "floor": -14,
+                        "x": 33617,
+                        "y": 31022
+                      }
+                    }
+                  ],
+                  "morph": {
+                    "appearance": 3657,
+                    "creature": "oteryn:creature.angry_plant",
+                    "tile": {
+                      "floor": -14,
+                      "x": 33608,
+                      "y": 31022
+                    }
+                  }
+                },
+                {
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.somewhat_beatable",
+                      "position": {
+                        "floor": -14,
+                        "x": 33613,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.somewhat_beatable",
+                      "position": {
+                        "floor": -14,
+                        "x": 33617,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.somewhat_beatable",
+                      "position": {
+                        "floor": -14,
+                        "x": 33621,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.somewhat_beatable",
+                      "position": {
+                        "floor": -14,
+                        "x": 33613,
+                        "y": 31026
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.somewhat_beatable",
+                      "position": {
+                        "floor": -14,
+                        "x": 33621,
+                        "y": 31026
+                      }
+                    }
+                  ]
+                },
+                {
+                  "linked_health": true,
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33613,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33617,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33621,
+                        "y": 31019
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33613,
+                        "y": 31026
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33617,
+                        "y": 31026
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.dragon_essence",
+                      "position": {
+                        "floor": -14,
+                        "x": 33621,
+                        "y": 31026
+                      }
+                    }
+                  ]
+                },
+                {
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.the_first_dragon",
+                      "position": {
+                        "floor": -14,
+                        "x": 33617,
+                        "y": 31023
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "players": [
+            {
+              "from": {
+                "floor": -14,
+                "x": 33582,
+                "y": 30993
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33583,
+                "y": 30993
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33584,
+                "y": 30993
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33582,
+                "y": 30994
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33583,
+                "y": 30994
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33584,
+                "y": 30994
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33582,
+                "y": 30995
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33583,
+                "y": 30995
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33584,
+                "y": 30995
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33582,
+                "y": 30996
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33583,
+                "y": 30996
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33584,
+                "y": 30996
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33582,
+                "y": 30997
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33583,
+                "y": 30997
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            },
+            {
+              "from": {
+                "floor": -14,
+                "x": 33584,
+                "y": 30997
+              },
+              "to": {
+                "floor": -14,
+                "x": 33621,
+                "y": 31023
+              }
+            }
+          ],
+          "room_max": {
+            "floor": -14,
+            "x": 33631,
+            "y": 31037
+          },
+          "room_min": {
+            "floor": -14,
+            "x": 33603,
+            "y": 31009
+          }
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-source-finale",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_premium": true,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 8911,
+        "native": {
+          "appearance": 8911,
+          "ordinal": 3,
+          "position": {
+            "floor": -14,
+            "x": 33583,
+            "y": 30992
+          }
+        },
+        "position": {
+          "floor": -14,
+          "x": 33583,
+          "y": 30992
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_lever.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/creaturescripts_death_somewhat_beatable.lua:3-22",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/creaturescripts_death_dragon_essence.lua:3-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/movements_heaven_blossom.lua:1-19"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/source_finale_entered_at"
+        },
+        {
+          "effect": {
+            "kind": "add",
+            "value": 0
+          },
+          "from": {
+            "end": [
+              2,
+              12
+            ],
+            "kind": "in_annual_window",
+            "start": [
+              1,
+              14
+            ]
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/source_event_calendar"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 1,
+          "minimum": 1,
+          "preserve": true,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i25088"
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_mask_claimed_at"
+      },
+      "key": "oteryn:quest-callback/first-dragon-mask",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 2478,
+        "native": {
+          "appearance": 2478,
+          "ordinal": 2,
+          "position": {
+            "floor": -13,
+            "x": 33616,
+            "y": 31015
+          }
+        },
+        "position": {
+          "floor": -13,
+          "x": 33616,
+          "y": 31015
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_rewards.lua:1-80",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 432000
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_mask_claimed_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 2,
+          "minimum": 2,
+          "preserve": true,
+          "set": 2,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i24390"
+            },
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i11658"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i21801"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i9660"
+            },
+            {
+              "count": 3,
+              "item": "oteryn:item.tibia.i22721"
+            },
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i3041"
+            },
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i3037"
+            },
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i3039"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i5954"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i21194"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i23508"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i10420"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i11703"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i14012"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i9665"
+            },
+            {
+              "count": 2,
+              "item": "oteryn:item.tibia.i10304"
+            }
+          ],
+          "count": 1,
+          "item": "oteryn:item.tibia.i2854"
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_backpack_claimed_at"
+      },
+      "key": "oteryn:quest-callback/first-dragon-backpack",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24863,
+        "native": {
+          "appearance": 24863,
+          "ordinal": 2,
+          "position": {
+            "floor": -13,
+            "x": 33617,
+            "y": 31015
+          }
+        },
+        "position": {
+          "floor": -13,
+          "x": 33617,
+          "y": 31015
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_rewards.lua:1-80",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "end": [
+              2,
+              12
+            ],
+            "kind": "new_annual_window",
+            "start": [
+              1,
+              14
+            ]
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_backpack_claimed_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 2,
+          "minimum": 2,
+          "preserve": true,
+          "set": 2,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers"
+        }
+      ],
+      "trigger": "use"
+    },
+    {
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i25089"
+        },
+        "item_reward_cycle": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_feathers_claimed_at"
+      },
+      "key": "oteryn:quest-callback/first-dragon-feathers",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 2478,
+        "native": {
+          "appearance": 2478,
+          "ordinal": 2,
+          "position": {
+            "floor": -13,
+            "x": 33618,
+            "y": 31015
+          }
+        },
+        "position": {
+          "floor": -13,
+          "x": 33618,
+          "y": 31015
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_rewards.lua:1-80",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
+      ],
+      "state_ops": [
+        {
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_feathers_claimed_at"
+        }
+      ],
+      "storage": [
+        {
+          "maximum": 2,
+          "minimum": 2,
+          "preserve": true,
+          "set": 2,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers"
+        }
+      ],
+      "trigger": "use"
+    }
+  ],
+  "schema": 1
+}

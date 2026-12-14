@@ -107,7 +107,9 @@ pub(super) fn catalogue_filters(
                 ))
                 .id()
         });
-        commands.entity(field).insert(FilterEditor { key, kind });
+        commands
+            .entity(field)
+            .try_insert(FilterEditor { key, kind });
         commands.entity(filters).add_child(field);
     }
     let depot = drafts.field(
@@ -123,7 +125,7 @@ pub(super) fn catalogue_filters(
                 .observe(change_depot)
                 .id();
             if filter.depot_only {
-                commands.entity(depot).insert(bevy::ui::Checked);
+                commands.entity(depot).try_insert(bevy::ui::Checked);
             }
             let caption = commands
                 .spawn((
@@ -142,7 +144,7 @@ pub(super) fn catalogue_filters(
             depot
         },
     );
-    commands.entity(depot).insert(FilterDepot(key));
+    commands.entity(depot).try_insert(FilterDepot(key));
     commands.entity(filters).add_child(depot);
     let apply = commands
         .spawn((
@@ -173,7 +175,7 @@ pub(super) fn change_depot(
         && offers::current(&owner, &state, control.0).is_some()
     {
         if event.value {
-            commands.entity(event.source).insert(bevy::ui::Checked);
+            commands.entity(event.source).try_insert(bevy::ui::Checked);
         } else {
             commands.entity(event.source).remove::<bevy::ui::Checked>();
         }

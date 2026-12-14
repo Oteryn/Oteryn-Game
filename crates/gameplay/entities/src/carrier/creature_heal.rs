@@ -107,6 +107,9 @@ impl ChannelRuntimeV1 {
         sequence: u64,
         server_draw: i64,
     ) -> Result<OwnerDamageResult, CarrierError> {
+        if self.carrier.linked_encounter_roster(actor).is_some() {
+            return Err(CarrierError::PositionContextMismatch);
+        }
         if registration.world != self.content.world_id()
             || registration.activation != self.content.activation_sequence()
             || registration.server != self.content.server_artifact_digest()
@@ -245,6 +248,12 @@ impl ChannelRuntimeV1 {
         }
         if requests.len() > 64 {
             return Err(CarrierError::AllocationFailed);
+        }
+        if requests
+            .iter()
+            .any(|(actor, _, _, _)| self.carrier.linked_encounter_roster(*actor).is_some())
+        {
+            return Err(CarrierError::PositionContextMismatch);
         }
         let original_len = requests.len();
         let (expanded, original_map) = self.expand_encounter_heals(requests)?;

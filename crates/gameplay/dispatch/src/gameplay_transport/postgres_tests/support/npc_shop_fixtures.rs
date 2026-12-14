@@ -461,7 +461,7 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 .initialize_first_entry_position(deps.actor)
                 .map_err(debug)?;
             seed_main_backpack(&h, &[]).await?;
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 100_000, 180)
@@ -777,13 +777,13 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             )
             .await?;
             // Bank settlement is available only in the activated type-2 audit tuple.
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 1000, 180).await?;
         } else if packed_multiple || options_only || legacy {
             if matches!(case, ShopScenario::PackedBuyMaximumBank) {
-                sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+                sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                     .execute(&h.pool)
                     .await?;
                 super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 1000, 180).await?;

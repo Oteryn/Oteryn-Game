@@ -1271,12 +1271,7 @@ pub struct RawCastDurableFacts {
     pub command: CommandRef,
     pub fence: CurrentCharacterItemFence,
 }
-fn stored_u16(row: &sqlx::postgres::PgRow, key: &str) -> Result<u16> {
-    u16::try_from(row.try_get::<i32, _>(key)?).map_err(|_| rejected("corrupt Character skill"))
-}
-fn stored_u64(row: &sqlx::postgres::PgRow, key: &str) -> Result<u64> {
-    u64::try_from(row.try_get::<i64, _>(key)?).map_err(|_| rejected("corrupt Character progress"))
-}
+
 pub async fn read_raw_cast_facts_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &EquipmentAuthority,
@@ -1307,31 +1302,16 @@ async fn read_lifecycle_facts_in_transaction(
     let loyalty: i64 = sqlx::query_scalar("SELECT COALESCE((SELECT loyalty_points FROM game_account_loyalty_projections WHERE account_id=encode($1,'hex')::uuid),0)")
         .bind(authority.account.as_slice()).fetch_one(&mut **tx).await?;
     let loyalty_points = u32::try_from(loyalty).map_err(|_| rejected("corrupt account loyalty"))?;
-    let row=sqlx::query("SELECT vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
-        .bind(authority.fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or(EquipmentError::Rejected("current classed Character build"))?;
-    let skills = [
-        ("fist_level", "fist_tries"),
-        ("club_level", "club_tries"),
-        ("sword_level", "sword_tries"),
-        ("axe_level", "axe_tries"),
-        ("distance_level", "distance_tries"),
-        ("shielding_level", "shielding_tries"),
-        ("fishing_level", "fishing_tries"),
-    ]
-    .map(|(level, tries)| Ok((stored_u16(&row, level)?, stored_u64(&row, tries)?)))
-    .into_iter()
-    .collect::<Result<Vec<_>>>()?;
-    let build = super::character_build::DurableBuildState::new(
-        row.try_get::<String, _>("vocation")?,
-        (
-            stored_u16(&row, "magic_level")?,
-            stored_u64(&row, "mana_spent")?,
-        ),
-        skills
-            .try_into()
-            .map_err(|_| EquipmentError::Rejected("Character seven skills"))?,
-    )
-    .map_err(|_| EquipmentError::Rejected("invalid Character build"))?;
+    let row = sqlx::query(concat!(
+        "SELECT b.*, ",
+        durable_build_binding_column!(),
+        " FROM game_character_build_state b WHERE b.character_id=encode($1,'hex')::uuid FOR SHARE OF b",
+    ))
+    .bind(authority.fence.character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx).await?
+    .ok_or(EquipmentError::Rejected("current classed Character build"))?;
+    let build = super::character_build::DurableBuildState::stored_with_mana_policy(&row)
+        .map_err(|_| EquipmentError::Rejected("invalid Character build"))?;
     let level: Option<i64> = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
         .bind(authority.fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     // D88 bootstrap-only state (Crystal 201189f8 schema.sql:76,80): familiar Login
@@ -1586,7 +1566,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = super::db::begin_background_read_transaction(holder, deadline).await?;
                     let authority = assert_current_equipment_in_transaction(
                         &mut tx,
                         &record,

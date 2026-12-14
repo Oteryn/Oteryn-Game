@@ -14,6 +14,39 @@ pub use world_projection::WorldSpawnProjection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpawnSourceId(pub u16);
 
+/// A spawn lifecycle event logged through the structured `world` logging module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpawnLogEvent {
+    Death,
+    Respawn,
+}
+
+pub(super) fn log_spawn_event(
+    event: SpawnLogEvent,
+    actor: ExactActorRef,
+    source: SpawnSourceId,
+    ordinal: usize,
+    owner_time_ms: u64,
+) {
+    use oteryn_error_codes::{FieldValue, Level, Line, emit};
+
+    let line = match event {
+        SpawnLogEvent::Death => Line::new(Level::Info, "world", "creature_death"),
+        SpawnLogEvent::Respawn => Line::new(Level::Info, "world", "creature_respawn"),
+    };
+    let identity = u128::from_be_bytes(actor.placement_identity());
+    emit(
+        "oteryn-game-server",
+        &line
+            .field("creature_id", FieldValue::Owned(format!("{identity:032x}")))
+            .field(
+                "spawn_id",
+                FieldValue::Owned(format!("{}:{}", source.0, ordinal)),
+            )
+            .field("owner_time_ms", FieldValue::U64(owner_time_ms)),
+    );
+}
+
 /// §4.3/§4.8: one spawn source's content-declared definition. Code never invents these
 /// values; a missing one is a content-validation failure at a higher layer, not here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -808,6 +841,40 @@ impl ChannelRuntimeV1 {
         debug_assert!(points.windows(2).all(|pair| pair[0].0 < pair[1].0));
         points
     }
+
+    /// Correlate a catalogue creature key and home cell with the current spawn incarnation.
+    /// A duplicate point, a missing actor or an active replacement species has no exact answer.
+    pub fn creature_spawn_actor(
+        &self,
+        key: &str,
+        home: MovementLocalPosition,
+    ) -> Option<ExactActorRef> {
+        self.owner_fence().ok()?;
+        let home = LocalPosition {
+            x: home.x,
+            y: home.y,
+            floor: home.floor,
+        };
+        let mut matches = self.carrier.spawns.iter().flat_map(|spawn| {
+            spawn
+                .definition
+                .placement_cells
+                .iter()
+                .zip(&spawn.definition.points)
+                .zip(&spawn.cells)
+                .filter_map(move |((cell, point), state)| {
+                    (*cell == home && point.base_creature == key).then_some((point, state))
+                })
+        });
+        let (point, state) = matches.next()?;
+        if matches.next().is_some() || !point.enabled || point.creature_target_identity != key {
+            return None;
+        }
+        state
+            .live
+            .filter(|actor| self.carrier.creature_alive(&self.continuity, *actor))
+    }
+
     /// The pending respawn occurrence of `point`, if any.
     pub fn pending_respawn(&self, point: spawn::SpawnPoint) -> Option<spawn::PendingRespawn> {
         self.spawn_schedule.pending(point)

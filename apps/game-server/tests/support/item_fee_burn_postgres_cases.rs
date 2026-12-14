@@ -105,8 +105,7 @@ impl Harness {
             oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM,
             "canonical target is PostgreSQL 18.6"
         );
-        oteryn_gameplay_durability::GAME_MIGRATOR
-            .run(&mut connection)
+        oteryn_gameplay_durability::migrate_before_type2_activation_for_test(&mut connection)
             .await?;
         connection.close().await?;
         let pool = PgPool::connect(&url).await?;

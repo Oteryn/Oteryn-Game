@@ -20,8 +20,10 @@ pub(super) fn valid(quest: &BoundQuest, operation: &StateOperation) -> bool {
             }
             Some((minimum, maximum))
         }
-        StateCondition::Any => None,
-        StateCondition::ElapsedAtLeast { .. } | StateCondition::ElapsedLessThan { .. } => {
+        StateCondition::Any | StateCondition::InAnnualWindow { .. } => None,
+        StateCondition::ElapsedAtLeast { .. }
+        | StateCondition::ElapsedLessThan { .. }
+        | StateCondition::NewAnnualWindow { .. } => {
             if track.minimum < 0 {
                 return false;
             }

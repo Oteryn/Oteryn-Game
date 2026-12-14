@@ -96,7 +96,7 @@ pub(super) fn edit_click(
     {
         commands
             .entity(*entity)
-            .insert(MenuEntry {
+            .try_insert(MenuEntry {
                 slot: *slot,
                 generation: owner.generation(),
                 choice,
@@ -110,7 +110,7 @@ pub(super) fn edit_click(
         {
             commands
                 .entity(*entity)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
         }
     }
     menu.0 = Some(layer);

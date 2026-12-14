@@ -415,7 +415,10 @@ pub(super) async fn write_checkpoint_with_nested_crusher(
                              WHERE e.item_instance_id = i.item_instance_id \
                                AND e.character_id = encode($2,'hex')::uuid) \
                  OR game_item_dispenser_checkpoint_held(i.item_instance_id, \
-                     encode($2,'hex')::uuid,encode($3,'hex')::uuid) OR $4) AS held \
+                     encode($2,'hex')::uuid,encode($3,'hex')::uuid) OR $4 \
+                 OR ($5 AND EXISTS (SELECT 1 FROM game_item_nested_entries n \
+                      WHERE n.item_instance_id=i.item_instance_id \
+                        AND game_item_timed_nested_parent(n.parent_item_instance_id,encode($2,'hex')::uuid,n.world_id)))) AS held \
            FROM game_item_instances i \
           WHERE i.item_instance_id = encode($1,'hex')::uuid FOR UPDATE OF i",
     )
@@ -423,6 +426,7 @@ pub(super) async fn write_checkpoint_with_nested_crusher(
     .bind(holder.as_bytes().as_slice())
     .bind(request.transaction_id.as_slice())
     .bind(nested_crusher)
+    .bind(request.values.charges().is_some())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(item) = item else {
@@ -742,21 +746,26 @@ pub(super) async fn write_expiry_with_nested_crusher(
                   WHERE s.item_instance_id=i.item_instance_id AND s.character_id=encode($2,'hex')::uuid) AS equipment_slot, \
                 COALESCE(e.parent_item_instance_id,n.parent_item_instance_id)::text AS parent, \
                 COALESCE(e.placement_ordinal,n.placement_ordinal)::text AS ordinal, \
+                n.item_instance_id IS NOT NULL AS nested, \
                 (EXISTS (SELECT 1 FROM game_item_container_entries c \
                           WHERE c.parent_item_instance_id = i.item_instance_id) \
                  OR EXISTS (SELECT 1 FROM game_item_corpse_container_entries c \
+                             WHERE c.parent_item_instance_id = i.item_instance_id) \
+                 OR EXISTS (SELECT 1 FROM game_item_nested_entries c \
                              WHERE c.parent_item_instance_id = i.item_instance_id)) \
                   AS has_contents \
            FROM game_item_instances i \
            LEFT JOIN game_item_container_entries e \
              ON e.item_instance_id = i.item_instance_id \
             AND e.character_id = encode($2,'hex')::uuid \
-           LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id AND $3 \
+           LEFT JOIN game_item_nested_entries n ON n.item_instance_id=i.item_instance_id \
+            AND ($3 OR ($4 AND game_item_timed_nested_parent(n.parent_item_instance_id,encode($2,'hex')::uuid,n.world_id))) \
           WHERE i.item_instance_id = encode($1,'hex')::uuid FOR UPDATE OF i",
     )
     .bind(request.item_instance_id.as_slice())
     .bind(holder.as_bytes().as_slice())
     .bind(nested_crusher)
+    .bind(request.reason == ExpireReason::ChargesExhausted)
     .fetch_optional(&mut *connection)
     .await?;
     let Some(item) = item else {
@@ -965,7 +974,7 @@ pub(super) async fn write_expiry_with_nested_crusher(
             .rows_affected()
                 == 1
     } else {
-        let removal = if nested_crusher {
+        let removal = if item.try_get::<bool, _>("nested")? {
             sqlx::query("DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(request.item_instance_id.as_slice())
         } else {
