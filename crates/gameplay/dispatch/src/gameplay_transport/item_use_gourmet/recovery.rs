@@ -127,7 +127,7 @@ pub(in crate::gameplay_transport) async fn restore_house(
     combat_build.install(&mut prepared)?;
     crate::gameplay_transport::condition_persistence::restore(
         &mut prepared,
-        restored_conditions.as_ref(),
+        restored_conditions,
         gourmet,
         now.get(),
         saved.rest,

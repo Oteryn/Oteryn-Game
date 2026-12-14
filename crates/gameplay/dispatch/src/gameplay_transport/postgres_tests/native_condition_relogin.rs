@@ -49,12 +49,24 @@ fn pve_logout_block_survives_fresh_admission_until_original_deadline_postgres() 
     on_thread(admin, Case::PveLogout)
 }
 
+#[test]
+fn spell_cooldowns_postgres_relogin_keep_remaining_time_and_drop_expired() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::Cooldowns)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Condition,
     Environment,
     PveLogout,
+    Cooldowns,
 }
+
+const SPELL_COOLDOWN_US: u64 = 60_000_000;
+const GROUP_COOLDOWN_US: u64 = 10_000_000;
 
 fn on_thread(admin: String, case: Case) -> TestResult {
     std::thread::Builder::new()
@@ -150,6 +162,28 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             )
             .ok_or("fixture spell state")?;
     }
+    let cooled_spell = deps.spells.spells.first().ok_or("fixture spell")?.key.clone();
+    if case == Case::Cooldowns {
+        use oteryn_simulation_determinism::SemanticTimeMicros as T;
+        let runtime = deps.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, deps.actor, session)
+            .ok_or("fixture cooldown state")?;
+        let now = owner.owner_now().get();
+        state
+            .cooldowns
+            .spells
+            .insert(cooled_spell.clone(), T::from_micros(now + SPELL_COOLDOWN_US));
+        state
+            .cooldowns
+            .groups
+            .insert("healing".into(), T::from_micros(now + GROUP_COOLDOWN_US));
+        state.cooldowns.groups.insert(
+            oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY.into(),
+            T::from_micros(now + SPELL_COOLDOWN_US),
+        );
+    }
     let applied_at = install_conditions(&owner, &deps, with_environment).await?;
     if case == Case::PveLogout {
         let runtime = owner.runtime.lock().await;
@@ -210,7 +244,20 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
     assert_eq!(ends_in, DURATION_US - elapsed_at_save);
 
-    if original_retry.is_some() {
+    if case == Case::Cooldowns {
+        let keys: Vec<&str> = saved
+            .spell_cooldowns
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let spell_key = format!("spell:{cooled_spell}");
+        assert_eq!(
+            keys,
+            ["group:healing", spell_key.as_str()],
+            "logout saves the live spell and group deadlines, never the stair-hop guard"
+        );
+    }
+    if original_retry.is_some() || case == Case::Cooldowns {
         // Age the durable checkpoint without sleeping or changing actor clocks.
         let aged = sqlx::query(
             "UPDATE game_character_condition_snapshots SET saved_at = saved_at - $2 * interval '1 millisecond' \
@@ -300,6 +347,38 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             fresh_owner.logout_session(fresh).await,
             LogoutReply::Result(LogoutResult::Accepted)
         );
+        return Ok(());
+    }
+    if case == Case::Cooldowns {
+        let runtime = fresh_deps.runtime.lock().await;
+        let states = fresh_owner.states.spell_states.lock().await;
+        let state = states
+            .get(
+                &runtime,
+                fresh.runtime_actor.ok_or("fresh actor")?,
+                fresh.game_session_id,
+            )
+            .ok_or("fresh spell state")?;
+        let now = fresh_owner.owner_now().get();
+        assert!(
+            state.cooldowns.groups.is_empty(),
+            "a group cooldown shorter than the offline time has expired: {:?}",
+            state.cooldowns.groups
+        );
+        let left = state
+            .cooldowns
+            .spell_ready_at(&cooled_spell)
+            .ok_or("the spell cooldown must survive relog")?
+            .get()
+            .checked_sub(now)
+            .ok_or("restored spell cooldown is still active")?;
+        let offline_us = u64::from(PVE_OFFLINE_MS) * 1000;
+        assert!(
+            left > 0 && left <= SPELL_COOLDOWN_US - offline_us,
+            "the restored deadline subtracts the time spent offline: {left}"
+        );
+        assert_eq!(state.cooldowns.spells.len(), 1);
+        eprintln!("SPELL_COOLDOWNS_RELOGIN POSTGRES_CASE_COMPLETED left_us={left}");
         return Ok(());
     }
     let restored = {
