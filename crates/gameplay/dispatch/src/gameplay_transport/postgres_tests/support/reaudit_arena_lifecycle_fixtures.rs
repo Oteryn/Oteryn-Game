@@ -25,6 +25,8 @@ pub(super) enum Physical {
     SomersaultFx,
     NativeWave,
     PublicNativeWave,
+    /// Public entry beside another participant's preparing battle, this many tiles east.
+    Join(i32),
 }
 
 pub(super) fn physical() -> TestResult {
@@ -130,7 +132,11 @@ pub(super) fn physical_context(
             )?;
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
-        let public_native = matches!(case, Physical::PublicNativeWave);
+        let join = match case {
+            Physical::Join(distance) => Some(distance),
+            _ => None,
+        };
+        let public_native = matches!(case, Physical::PublicNativeWave) || join.is_some();
         let source_hall =
             public_native || matches!(case, Physical::Source | Physical::RotationRestart);
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
@@ -414,6 +420,9 @@ pub(super) fn physical_context(
         } else {
             None
         };
+        if let Some(distance) = join {
+            return assert_join_distance(&owner, &mut admitted, distance).await;
+        }
         let entered = drome_exchange(
             &owner,
             &mut admitted,
@@ -1405,6 +1414,63 @@ async fn assert_public_native_wave(
     }
     let retry = drome_exchange(owner, admitted, wire::DromeAction::Enter).await?;
     assert_eq!((retry.disposition, retry.phase), (4, 0));
+    Ok(())
+}
+
+/// A second participant joins a preparing battle only from its gathering area (3 tiles).
+/// Elsewhere in the hall its Enter is an ordinary refusal; the connection stays served.
+async fn assert_join_distance(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    distance: i32,
+) -> TestResult {
+    use crate::durability::tibiadrome::ROTATION_SECONDS;
+    use oteryn_protocol_oteryn::arena as wire;
+    let status = drome_exchange(owner, admitted, wire::DromeAction::Status).await?;
+    assert_eq!((status.disposition, status.phase), (1, 0));
+    let rotation = (status.rotation_ends / ROTATION_SECONDS)
+        .checked_sub(1)
+        .ok_or("active rotation boundary")?;
+    let actor = admitted.runtime_actor.ok_or("joining participant")?;
+    let session = admitted.game_session_id;
+    let center = crate::foundation::MovementLocalPosition {
+        x: source_map::ENTRY.x + distance,
+        ..source_map::ENTRY
+    };
+    let first_session = crate::foundation::GameSessionId::decode(&id(94)).map_err(debug)?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime
+            .reserve_fresh_session(first_session)
+            .map_err(debug)?;
+        let first = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(first)
+            .map_err(debug)?;
+        let expected = runtime.read_actor_position(first).map_err(debug)?;
+        runtime
+            .relocate_arena_player(first, first_session, expected, center)
+            .map_err(debug)?;
+        owner
+            .states
+            .tibiadrome
+            .test_seed_preparing_battle(first_session, first, center, rotation)?;
+    }
+    let entered = drome_exchange(owner, admitted, wire::DromeAction::Enter).await?;
+    let runtime = owner.runtime.lock().await;
+    if distance <= 3 {
+        assert_eq!((entered.disposition, entered.phase), (1, 1));
+        assert!(runtime.is_tibiadrome(actor));
+        assert!(owner.states.tibiadrome.test_is_live(session));
+    } else {
+        assert_eq!((entered.disposition, entered.phase), (2, 0));
+        assert!(!runtime.is_tibiadrome(actor));
+        assert!(!owner.states.tibiadrome.test_is_live(session));
+    }
+    assert!(
+        owner.states.tibiadrome.test_is_live(first_session),
+        "the first participant's preparing battle is untouched"
+    );
     Ok(())
 }
 
