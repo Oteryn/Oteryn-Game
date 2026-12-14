@@ -23,6 +23,15 @@ pub(super) struct OrdinaryItemCreation {
     pub(super) item: DefinitionRef,
 }
 
+fn caster_front(
+    caster: TilePosition,
+    facing: Option<MovementFacing>,
+) -> Result<TilePosition, SpellCastDisposition> {
+    plans::player_spell_front(plan_position(caster), facing.map(direction).map(delta))
+        .map(cast_position)
+        .map_err(|_| SpellCastDisposition::Rejected)
+}
+
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
 use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
     player_support_rune, selects_player_for_damage,
