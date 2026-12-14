@@ -1,0 +1,1017 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.gunther",
+      "keywords": [
+        "mission",
+        "adventurer"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/podzilla/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "I saw a giant plant heading for the mainland. Will you help stop it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gunther",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/podzilla/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "voting"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ask me about a voting topic."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "topic"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You can vote on a shortcut."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "topic"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You can vote on a shortcut or dungeon."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "topic"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You can vote on a shortcut, dungeon or boss."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "boss"
+      ],
+      "topic": 2,
+      "next_topic": 5,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Choose a boss option: bullwark, lisa, glooth fairy."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "dungeon"
+      ],
+      "topic": 2,
+      "next_topic": 4,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Choose a dungeon option: golems, minotaurs, wrath of evil."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "shortcut"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Choose a shortcut option: minotaurs, fungi, catacombs."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "catacomb",
+        "catacombs"
+      ],
+      "topic": 3,
+      "next_topic": 14,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for catacombs."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "fungi"
+      ],
+      "topic": 3,
+      "next_topic": 12,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for fungi."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "minotaur",
+        "minotaurs"
+      ],
+      "topic": 3,
+      "next_topic": 10,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for minotaurs."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "golem",
+        "golems"
+      ],
+      "topic": 4,
+      "next_topic": 16,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for golems."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "minotaur",
+        "minotaurs"
+      ],
+      "topic": 4,
+      "next_topic": 18,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for minotaurs."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "wrath",
+        "wrath of evil"
+      ],
+      "topic": 4,
+      "next_topic": 20,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for wrath of evil."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "bullwark"
+      ],
+      "topic": 5,
+      "next_topic": 22,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for bullwark."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "glooth fairy"
+      ],
+      "topic": 5,
+      "next_topic": 26,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for glooth fairy."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "lisa"
+      ],
+      "topic": 5,
+      "next_topic": 24,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Say 1 to cast one vote for lisa."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 10,
+      "next_topic": 11,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for minotaurs?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 11,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 11,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 12,
+      "next_topic": 13,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for fungi?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 13,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 13,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 14,
+      "next_topic": 15,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for catacombs?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 15,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 15,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 16,
+      "next_topic": 17,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for golems?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 17,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 17,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 18,
+      "next_topic": 19,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for minotaurs?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 19,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 19,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 20,
+      "next_topic": 21,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for wrath of evil?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 21,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 21,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 22,
+      "next_topic": 23,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for bullwark?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 23,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 23,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 24,
+      "next_topic": 25,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for lisa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 25,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 25,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "1"
+      ],
+      "topic": 26,
+      "next_topic": 27,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you want to cast one vote for glooth fairy?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "no"
+      ],
+      "topic": 27,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Very well."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 27,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have no votes to spend."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    }
+  ]
+}

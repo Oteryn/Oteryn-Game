@@ -789,6 +789,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
@@ -883,6 +884,36 @@ pub(super) fn retain_cyclops_predecessor(active: &mut QuestStateCatalogue) -> Re
                 .into_iter()
                 .map(|(key, track)| (key, track.initial))
                 .collect(),
+        });
+    Ok(())
+}
+
+/// Existing Oramond saves predate Marvin's debit transitions, with identical track defaults.
+pub(super) fn retain_oramond_ballot_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.oramond_quest";
+    let mut previous = catalogue.transitions.clone();
+    for callback in load()?.iter().filter(|callback| {
+        callback
+            .key
+            .starts_with("oteryn:quest-reward/rathleton/cast-")
+    }) {
+        if previous
+            .remove(&participant_key(&callback.key, 0))
+            .is_none()
+        {
+            return Err(format!("missing Oramond ballot debit {}", callback.key));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
         });
     Ok(())
 }
