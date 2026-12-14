@@ -87,7 +87,8 @@ pub(super) async fn assert_corpse_source(
                    (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))))
           AND g.spatial_position=$6 AND g.stack_ordinal=$8
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-          AND CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+          AND CASE WHEN r.loot_table_family='PlayerDeath' THEN true
+               WHEN r.corpse_top_damage_character_id IS NULL THEN
                 game_bakragore_corpse_loot_proven(i.item_instance_id, encode($1,'hex')::uuid)
               ELSE g.scope_kind=1 AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
                 OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
@@ -473,7 +474,8 @@ impl DurabilityRoot {
                 // The activation is locked by the equipment fence. A new Ground insertion
                 // gets a unique stack ordinal, so each transfer can recheck this exact placement.
                 let corpses=sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,g.stack_ordinal,
-                        CASE WHEN r.corpse_top_damage_character_id IS NULL THEN
+                        CASE WHEN r.loot_table_family='PlayerDeath' THEN true
+               WHEN r.corpse_top_damage_character_id IS NULL THEN
                           EXISTS(SELECT 1 FROM game_item_corpse_container_entries e
                             WHERE e.parent_item_instance_id=i.item_instance_id
                               AND game_bakragore_corpse_loot_proven(i.item_instance_id,e.item_instance_id))

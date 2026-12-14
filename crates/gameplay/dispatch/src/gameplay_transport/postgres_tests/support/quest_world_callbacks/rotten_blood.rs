@@ -288,7 +288,7 @@ pub(in super::super) async fn paid(
         .bank_deposit(authority, owner.holder, fence.item_fence(), request)
         .await
         .map_err(debug)?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&h.pool)
         .await?;
     let before = owner
