@@ -371,6 +371,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_arito_reward_predecessor(&mut lowered.catalogue)
@@ -1300,6 +1302,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
             include_str!("../../../../../content/quests/world-callbacks/spike-objectives.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/gravedigger-of-drefia.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
@@ -1572,6 +1577,22 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/secret-library/{suffix}")));
         }
         assert_eq!(expected.len() - before_secret_library, 8);
+        let before_foolish = expected.len();
+        for suffix in [
+            "age-cloth",
+            "cat-basket",
+            "collect-sulphur",
+            "cut-flower",
+            "scare-kazzan",
+            "seat-cushion",
+            "shave-emperor",
+            "swap-crates",
+            "watch-to-past",
+            "watch-to-present",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
+        }
+        assert_eq!(expected.len() - before_foolish, 10);
         for task in [
             "blue-djinns",
             "green-djinns",
@@ -1582,6 +1603,11 @@ mod tests {
             assert!(expected.insert(format!(
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
+        }
+        for callback in crate::quest::world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks/rathleton-civic.json"
+        ))? {
+            assert!(expected.insert(callback.key));
         }
         assert_eq!(
             callbacks

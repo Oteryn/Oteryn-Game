@@ -1,0 +1,862 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hmm. You could be of assistance, I presume. I need several body parts. I will reward you adequately. Interested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission02",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Ah hello, young friend! Did you bring me two ghoul snacks as requested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission04",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Ah hello again! You look as if you could, er, lend me a hand or two? Yes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes? You have it? You what? Not in the amphoras? You picked it off someone else?!? ...",
+        "Well, the important thing is that you have it. Let's see if it's still in good shape. {Give} it to me."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission10",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes, yes, hello. Tell me if you lost something. If not, do you have that stimulated brain with you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission12",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello, hello. Let's come to the point - did you find me some intestines?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 7,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission14",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Good. As you may have gathered, the body parts you brought need to be assembled to form a whole body. ...",
+        "This will happen through a necromantic ritual that we - or rather, you - now have to prepare. ...",
+        "In a first step, it will involve retrieving specific artefacts of dark magic and hallowing the altars of the dark powers with them. ...",
+        "After that, you will have to speak an ancient incantation to animate the body and fuse my soul within. ...",
+        "But first things first. Are you ready to {undertake} the hallowing of the five altars?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission17",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission18",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Are you still here? Come on, let's not laze about, go to the Gardens of Night - where? ...",
+        "East of the Necromancer Halls, you can't miss it, just look for a lot of dark and white sand, dried trees, and priestesses! ...",
+        "Or got a {problem} with finding bones? Hah!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 10,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission34",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission35",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Well, it is a rather long story. The short version: I had friends - no need to snigger. ...",
+        "We were five highly brilliant dark summoners. We joined our forces to find the scroll of Youth and Life Eternal. ...",
+        "But when we finally found it after years of toiling and danger, we quarreled over who could have it. The scroll tore. ...",
+        "We each retained one piece of the scroll. Well, that was a long time ago. ...",
+        "But I think I have a clue where we can find the first piece of the scroll. Would you go looking?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 11,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission42",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission43",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes? Do you have the {scroll} piece? "
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 12,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission50",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission51",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Ah, hello! I take it you have the next scroll piece for me, {yes}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 13,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission58",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello - what? You have the {scroll} piece, you say?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 15,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission68",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission69",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello, young apprentice. Do you have that scroll piece from the priestess?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "scroll"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 18,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Welcome, welcome! Finally! The last {scroll} piece.... you do have it, haven't you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 16,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Don't keep me waiting. The last scroll piece - were you able to {restore} it?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission35",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission36",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "So someone sent you after a scroll, eh? A stroll for a scroll! <chuckles> Sounds like an old-fashioned necromancer thing. ...",
+        "Well, this piece here is a rather fascinating thing - see those strange blood stains? - ...",
+        "My predecessors have had it for quite a while without finding out more - I was hoping to investigate, but there's always so much to do! ...",
+        "Ah, so you want it, too? Well, do me a favour: fetch two samples and assist in my experiment, in exchange for the scroll piece. Yes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission37",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello hello! Did you bring those blood samples?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission40",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission41",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello hello! Did Hello hello! Well now, painted all those blood pagodas properly?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission41",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission42",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello hell- oh, you've come for the scroll, haven't you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission44",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission45",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Lost. Hidden. The keys are shadow names. Find them, they will talk to me and reveal what is hidden. Will you go on that quest?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission48",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes. Have you gone there and found what you sought?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "any_topic": false,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission48",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Tell me. Begin with the colour."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "bronze"
+      ],
+      "topic": 3,
+      "any_topic": false,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission48",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes. The shadows say this is true. The beauty of House Dunesea, name it."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "floating"
+      ],
+      "topic": 4,
+      "any_topic": false,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission48",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "The floating gardens. Too beautiful to lie asleep in the memory of men. Yes. The name that is no more in Darkstone?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "scroll",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission60",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission61",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello, brother. You come with a question to me, I believe?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "any_topic": false,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission60",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission61",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "And what is it you want? Do you bring news from the undead, or do you seek a dark {artefact}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "artefact",
+        "yes"
+      ],
+      "topic": 2,
+      "any_topic": false,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission60",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission61",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "The scroll piece there? The symbols look promising, but it is incomplete. ...",
+        "It is of little use to us. But it seems to be of interest to you ...",
+        "In exchange for the scroll piece, you must assist me with something. {Agreed}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission66",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission67",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hello, brother. You have finished the dance?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zarifan",
+      "keywords": [
+        "magic"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "...Tell me...the first... magic word."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zarifan",
+      "keywords": [
+        "friendship"
+      ],
+      "topic": 1,
+      "any_topic": false,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes... YES... friendship... now... second word?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zarifan",
+      "keywords": [
+        "lives"
+      ],
+      "topic": 2,
+      "any_topic": false,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Yes... YES... friendship... lives... now third word?"
+      ]
+    }
+  ]
+}

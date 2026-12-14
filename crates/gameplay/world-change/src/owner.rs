@@ -1,4 +1,6 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
+pub mod civic;
+
 use crate::daily::DailyWorldChanges;
 use serde::Deserialize;
 use std::sync::OnceLock;

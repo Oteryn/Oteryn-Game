@@ -119,6 +119,244 @@ fn native_focus_without_literal_greeting_is_wire_encodable() {
     oteryn_protocol_oteryn::npc_service::encode_npc_conversation(&answer).expect("normal reply");
 }
 
+fn authored_merchant_model() -> Result<crate::content::NpcServiceModel, Box<dyn std::error::Error>>
+{
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )?;
+    Ok(catalogue.service_model_for_project()?)
+}
+
+#[test]
+fn all_authored_merchants_with_dialogue_are_in_the_live_talk_book()
+-> Result<(), Box<dyn std::error::Error>> {
+    let model = authored_merchant_model()?;
+    use oteryn_gameplay_quests::quest::{authored_bindings, npc_rules, reward_callbacks};
+    let programs = npc_rules::NpcRuleCatalog::runtime()?;
+    let authored = authored_bindings::native_dialogue_npcs()?;
+    let rewards = reward_callbacks::load()?;
+    let native = programs
+        .programs()
+        .iter()
+        .flat_map(|program| program.document.rules.iter().map(|rule| rule.npc.as_str()))
+        .chain(
+            rewards
+                .iter()
+                .filter(|reward| reward.carried_item.is_none())
+                .map(|reward| reward.npc.as_str()),
+        )
+        .chain(std::iter::once("oteryn:npc.viola"))
+        .chain(authored.iter().map(String::as_str))
+        .collect::<std::collections::BTreeSet<_>>();
+    let book =
+        NpcTalkBook::from_model_with_native_quests(&model, &native.into_iter().collect::<Vec<_>>());
+    let missing: Vec<_> = model
+        .npcs()
+        .iter()
+        .filter(|(reference, npc)| {
+            book.get(&reference.key).is_none()
+                && npc.dialogue.is_some()
+                && npc.services.iter().any(|service| {
+                    model.services().get(service).is_some_and(|entry| {
+                        !entry.offers.is_empty() || !entry.held_offers.is_empty()
+                    })
+                })
+        })
+        .map(|(reference, _)| reference.key.as_str())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "missing authored merchants ({}): {missing:?}",
+        missing.len()
+    );
+    assert!(
+        !book
+            .get("oteryn:npc.blind_orc")
+            .ok_or("Blind Orc catalogue entry")?
+            .matches_greeting("hi"),
+        "standard greetings must not bypass the Blind Orc's Orcish negotiation"
+    );
+    Ok(())
+}
+
+#[test]
+fn authored_merchant_greeting_opens_focus_and_trade() -> Result<(), Box<dyn std::error::Error>> {
+    let model = authored_merchant_model()?;
+    let book = Arc::new(NpcTalkBook::from_model(&model));
+    for (key, item_key) in [
+        ("oteryn:npc.xodet", "oteryn:item.tibia.i266"),
+        ("oteryn:npc.coltrayne", "oteryn:item.tibia.i21470"),
+    ] {
+        let (runtime, actor, session, npc) = fixture_for(2, key);
+        let chat = chat_with(session, Arc::clone(&book));
+        let conversations = NpcConversations::default();
+        let greeting = conversations.converse(&chat, &runtime, actor, session, &intent(npc, "hi"));
+        assert_eq!(greeting.disposition, NpcIntentDisposition::Ok, "{key}");
+        let greeting = greeting.conversation.ok_or("merchant greeting")?;
+        assert_eq!(greeting.open, Some((npc, NpcConversationState::Open)));
+        let source = model
+            .npcs()
+            .iter()
+            .find(|(reference, _)| reference.key == key)
+            .and_then(|(_, npc)| npc.bank_dialogue.as_ref())
+            .ok_or("authored merchant dialogue")?;
+        assert_eq!(greeting.lines, source.greet, "{key}");
+        let offer = book
+            .get(key)
+            .ok_or("merchant talk entry")?
+            .offers()
+            .iter()
+            .find(|offer| {
+                offer.item.key == item_key
+                    && offer.direction == ProjectV2ServiceOfferDirection::SellToPlayer
+            })
+            .ok_or("authored offer sale")?;
+        let index = ItemDefinitionIndex::decode(&serde_json::to_vec(&serde_json::json!({
+            "schema": crate::content::item_ref::ITEM_KEYS_SCHEMA,
+            "records": [[item_key, offer.item.revision]],
+        }))?)?;
+        let trade = conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, "trade"),
+            at(BASE),
+            Some(&index),
+        );
+        assert_eq!(trade.disposition, NpcIntentDisposition::Ok);
+        assert_eq!(
+            trade.conversation.ok_or("merchant trade reply")?.lines,
+            source.send_trade
+        );
+        let window = trade.window.ok_or("merchant trade window")?;
+        let (seller, catalogue_revision) = window.open.ok_or("open trade window")?;
+        assert_eq!(seller, npc);
+        let buy = &NpcTradeIntent {
+            npc_actor: npc,
+            catalogue_revision,
+            offer_index: 0,
+            side: NpcTradeSide::Buy,
+            quantity: 1,
+            expected_unit_price: u32::try_from(offer.unit_price)?,
+        };
+        assert_eq!(
+            conversations
+                .trade_in(&chat, &runtime, actor, session, buy, Some(&index))
+                .map_err(|_| "merchant must accept the displayed purchase quote")?
+                .item_key,
+            item_key
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn authored_merchant_without_a_walkaway_line_closes_silently()
+-> Result<(), Box<dyn std::error::Error>> {
+    let model = authored_merchant_model()?;
+    let book = Arc::new(NpcTalkBook::from_model(&model));
+    let (runtime, actor, session, npc) = fixture_for(TALK_RANGE_TILES + 1, "oteryn:npc.coltrayne");
+    let chat = chat_with(session, book);
+    let npc_actor = runtime.visible_entities().npcs[0].actor;
+    let conversations = NpcConversations::default();
+    let focus = || {
+        chat.converse(session, |engaged| *engaged = Some(npc_actor))
+            .ok_or("merchant focus")
+    };
+
+    focus()?;
+    let closed = conversations.converse(&chat, &runtime, actor, session, &intent(npc, "trade"));
+    assert_eq!(closed.disposition, NpcIntentDisposition::NotInRange);
+    let closed = closed.conversation.ok_or("explicit range closure")?;
+    assert_eq!(closed.open, None);
+    assert!(closed.lines.is_empty());
+
+    focus()?;
+    assert!(chat.close_out_of_range(&runtime, session));
+    assert_eq!(chat.engaged(session), None);
+    assert!(
+        conversations
+            .follow(&chat, &runtime, session, None)
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn lubo_shop_focus_and_paradox_topic_emit_distinct_npc_deltas() {
+    use crate::foundation::decode_wire_envelope;
+    use crate::gameplay_transport::connection::npc_conversation_delta;
+    use oteryn_protocol_oteryn::decode_state_delta;
+    use oteryn_protocol_oteryn::npc_service::{
+        STATE_DOMAIN_NPC_CONVERSATION, decode_npc_conversation,
+    };
+
+    let key = "oteryn:npc.lubo";
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )
+    .expect("committed NPC catalogue");
+    let model = catalogue
+        .service_model_for_project()
+        .expect("service model");
+    let book = NpcTalkBook::from_model_with_native_quests(&model, &[key]);
+    let (runtime, actor, session, npc) = fixture_for(2, key);
+    let chat = chat_with(session, Arc::new(book));
+    let conversations = NpcConversations::default();
+    let say = |text, micros| {
+        conversations.talk(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            at(micros),
+        )
+    };
+
+    let unfocused = say("crunor's cottage", BASE);
+    assert_eq!(unfocused.disposition, NpcIntentDisposition::NoConversation);
+    assert!(unfocused.conversation.is_none());
+
+    // TibiaWiki Lubo transcript and the Fandom Paradox Tower Quest spoiler.
+    for (revision, text, expected) in [
+        (
+            0,
+            "hello",
+            "Welcome to my adventurer shop, Aela! What do you need?",
+        ),
+        (
+            1,
+            "crunor's cottage",
+            "Ah yes, I remember my grandfather talking about that name. This house used to be an inn a long time ago. My family bought it from some of these flower guys.",
+        ),
+    ] {
+        let outcome = say(text, BASE + (revision + 1) * 300_000);
+        assert_eq!(outcome.disposition, NpcIntentDisposition::Ok, "{text}");
+        let mut conversation = outcome.conversation.expect("conversation update");
+        for line in &mut conversation.lines {
+            *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, "Aela");
+        }
+        let (_, frame, _) =
+            npc_conversation_delta(1, revision, revision, &conversation).expect("NPC delta");
+        let envelope = decode_wire_envelope(&frame).expect("envelope");
+        let delta = decode_state_delta(envelope.payload()).expect("state delta");
+        assert_eq!(delta.domain_id, STATE_DOMAIN_NPC_CONVERSATION);
+        assert_eq!(
+            (delta.base_revision, delta.new_revision),
+            (revision, revision + 1)
+        );
+        let decoded = decode_npc_conversation(delta.payload).expect("NPC conversation");
+        assert_eq!(decoded.open, Some((npc, NpcConversationState::Open)));
+        assert_eq!(decoded.lines, [expected], "{text}");
+    }
+}
+
 #[test]
 fn a_conversation_opens_answers_and_closes() {
     let (runtime, actor, session, npc) = fixture(2);
