@@ -201,6 +201,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             752,
             // Party invitation and disband notices add 754.
             754,
+            // Outgoing charm damage attribution adds 755.
+            755,
         ]
     );
 }

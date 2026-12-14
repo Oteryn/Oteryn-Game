@@ -287,6 +287,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     // Party invitation and disband notices on the same delta (754, requires 576).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+    // Outgoing charm damage names the charm and exact target (755, requires 6 and 10).
+    analyser_transport::CAPABILITY_ANALYSER_CHARM_SOURCE_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
