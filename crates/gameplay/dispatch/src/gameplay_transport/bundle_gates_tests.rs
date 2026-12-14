@@ -201,6 +201,7 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Composed native callbacks retain the existing open monster gate.
             ("gameplay_transport/primal_callbacks/normal.rs", 1),
+            ("gameplay_transport/postgres_tests/creature_move.rs", 1),
             ("gameplay_transport/kill_reward.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),

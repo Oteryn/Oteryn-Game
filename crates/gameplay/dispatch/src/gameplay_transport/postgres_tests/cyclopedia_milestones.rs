@@ -511,7 +511,7 @@ fn discovery_milestone_roster_is_playable_on_the_world_pin() -> TestResult {
     assert_eq!(
         mains.into_iter().collect::<Vec<_>>(),
         [
-            1, 2, 3, 4, 7, 8, 9, 11, 14, 16, 17, 19, 20, 22, 23, 24, 25, 27, 355, 434
+            1, 2, 3, 4, 7, 8, 9, 11, 14, 16, 17, 19, 20, 22, 23, 24, 25, 27, 305, 355, 434
         ],
     );
     Ok(())
