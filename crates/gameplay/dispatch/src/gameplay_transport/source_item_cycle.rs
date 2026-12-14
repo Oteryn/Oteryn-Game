@@ -474,7 +474,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // fresh scope and lane checks, so a due corpse stage does not wait a
             // whole sweep for a holder that another pass held. Other outcomes,
             // including unknown commits, keep the ordinary sweep cadence.
-            let retry_at = self.owner_now().get().saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
+            let retry_at = self
+                .owner_now()
+                .get()
+                .saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(retry_at);
         }

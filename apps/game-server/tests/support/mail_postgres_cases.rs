@@ -572,7 +572,18 @@ fn native_inbox_mints_empty_gold_pouch_and_sql_refuses_other_containers() -> Tes
                 // Exercise the SQL boundary directly under the runtime role.
                 // Its shape check precedes the digest check, so require the shape error.
                 spec["outputs"][0]["key"] = "fixture:other-container".into();
-                let mut connection = (match h.root.checkout_ready().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), }).map_err(debug)?;
+                let mut connection = (match h.root.checkout_ready().checkout_outcome() {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy),
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })
+                .map_err(debug)?;
                 let error = sqlx::query(
                     "SELECT game_reward_claim_inbox_mint_reserve(
                        encode($1,'hex')::uuid, $2::text::numeric, encode($3,'hex')::uuid,
