@@ -99,6 +99,51 @@ fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
 }
 
 #[test]
+fn fresh_promotion_snapshot_needs_only_one_holder_pass_postgres() -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::promotion_login::PromotionSnapshot;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("promotion-login-holder", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "promotion_login_holder", true, false).await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            let session = dependencies.admitted.game_session_id;
+            let fence = owner
+                .current_quest_fence_durable(session).await?
+                .ok_or("active admission fence")?.item_fence();
+            {
+                let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    owner.admit_promotion(session, Some(fence))
+                ));
+                let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+
+                // Reserve the next pass for a different owner while login reads its snapshot.
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("next holder reservation")?;
+                reading.await.map_err(debug)?;
+                assert_eq!(
+                    owner.states.premium_sessions.lock().map_err(debug)?.promotion_snapshot(session),
+                    PromotionSnapshot::Known(false),
+                );
+                drop(queued);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-holder", || {
         run(async |admin| {
