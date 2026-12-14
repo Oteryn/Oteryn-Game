@@ -175,7 +175,7 @@ async fn authorize_retained_command(
         return Ok(false);
     };
     authority
-        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .reauthorize_retained_reply(admitted, binding.target, binding.profile, &badges)
         .await
         .map_err(|_| ServeEnd::Disconnected)
 }

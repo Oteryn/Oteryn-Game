@@ -214,7 +214,7 @@ pub(super) use serve::discarded_guard_refusal;
 pub(crate) use serve::reject_unavailable_use;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::{
-    regression_grizzly_step_capacity, regression_routed_step_with_wait,
+    melee_tick_test, regression_grizzly_step_capacity, regression_routed_step_with_wait,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -321,6 +321,11 @@ struct ConnectionTraceContext {
 
 tokio::task_local! {
     static CONNECTION_TRACE: ConnectionTraceContext;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static AFTER_COMMAND_INPUT_GUARDS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {

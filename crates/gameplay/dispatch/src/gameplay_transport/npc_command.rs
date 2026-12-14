@@ -238,6 +238,20 @@ impl NpcConversations {
             topic.rollback_request(occurrence);
         }
     }
+    /// Releases the confirmed choice that a refusal before retention leaves behind.
+    pub fn cancel_dawnport_choice(
+        &self,
+        session: GameSessionId,
+        occurrence: crate::durability::character_build::BuildOccurrence,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(topic) = sessions
+                .get_mut(&session)
+                .and_then(|state| state.vocation.as_mut())
+        {
+            topic.cancel_unretained(occurrence);
+        }
+    }
     #[allow(
         dead_code,
         reason = "D1220: A2 NPC caller clears the confirmed topic after actual durable completion; D1173 integration is pending."

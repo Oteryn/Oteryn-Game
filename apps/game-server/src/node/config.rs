@@ -144,6 +144,7 @@ pub struct PlatformConfig {
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
     /// Optional dedicated client identity shared by Store purchase and delivery.
     pub store: Option<StoreConfig>,
+    pub prey_store_v2: Option<PreyStoreConfig>,
     /// `oteryn-game-list-characters-for-account-v1` §3. Absent: the
     /// projection publisher does not run. Endpoint, peer name and trust roots
     /// are those above.
@@ -281,6 +282,22 @@ pub struct BootstrapIntentsConfig {
 pub struct StoreConfig {
     pub client_certificate_file: PathBuf,
     pub client_key_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreyStoreConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
+    pub capability: String,
+    pub contract_version: u8,
+    pub source_authority: String,
+    pub world_id: String,
+    /// Explicit selection installed by the Game and Platform operators.
+    #[serde(default)]
+    pub peer_selected: bool,
+    #[serde(default)]
+    pub sales_enabled: bool,
 }
 
 /// The Character Authority host's own projection identity (never the evidence
@@ -474,6 +491,8 @@ pub struct NodeConfig {
     /// Explicit disposable node-boot fixture opt-in; never enabled by default.
     #[serde(default)]
     pub qualification_fixture: bool,
+    /// Dedicated node-boot account allowed to request one forced taming draw.
+    pub qualification_taming_account: Option<String>,
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
@@ -774,6 +793,15 @@ impl NodeConfig {
         {
             return reject("qualification_fixture");
         }
+        if self
+            .qualification_taming_account
+            .as_ref()
+            .is_some_and(|account| {
+                !self.qualification_fixture || super::uuid_bytes(account).is_none()
+            })
+        {
+            return reject("qualification_taming_account");
+        }
         if self.server_motd.len() > oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES {
             return reject("server_motd");
         }
@@ -905,6 +933,20 @@ impl NodeConfig {
                 if !absolute(path) {
                     return reject(key);
                 }
+            }
+        }
+        if let Some(prey) = &platform.prey_store_v2 {
+            let (_, capability, revision) =
+                crate::native_admission_source::store::prey_v2::CAPABILITY;
+            if prey.capability != capability
+                || prey.contract_version != revision
+                || prey.source_authority != platform.source_authority
+                || prey.world_id != self.scope.world_id
+                || !absolute(&prey.client_certificate_file)
+                || !absolute(&prey.client_key_file)
+                || (prey.sales_enabled && !prey.peer_selected)
+            {
+                return reject("platform.prey_store_v2");
             }
         }
         if let Some(intents) = &platform.bootstrap_intents {
@@ -1744,6 +1786,19 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
             "database = \"oteryn_node_boot_other\"",
         );
         assert!(NodeConfig::parse(other.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn qualification_taming_account_requires_disposable_fixture_configuration() {
+        let account = "qualification_taming_account = \"01934f10-7c00-7000-8000-000000000002\"";
+        assert!(NodeConfig::parse(format!("{account}\n{NODE}").as_bytes()).is_err());
+        let disposable = format!("qualification_fixture = true\n{account}\n{NODE}")
+            .replace("database = \"oteryn\"", "database = \"oteryn_node_boot\"")
+            .replace(
+                "oteryn:runtime:world-1:channel-1",
+                "oteryn:runtime:node-boot",
+            );
+        assert!(NodeConfig::parse(disposable.as_bytes()).is_ok());
     }
 
     #[test]

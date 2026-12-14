@@ -135,6 +135,7 @@ pub(in super::super) enum Case {
     Conversions,
     CurrentDust,
     DustLimit,
+    DustProgression(u16),
     DustCap,
     Refusals,
     Fences,
@@ -151,6 +152,7 @@ pub(in super::super) enum Case {
     Integrity,
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
+    TransferFee { carried: i64, bank: i64 },
     Items(Operation),
 }
 
@@ -159,11 +161,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -207,6 +204,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        let preview = matches!(
+            case,
+            Case::Preview | Case::Items(Operation::Transfer) | Case::TransferFee { .. }
+        );
         deps.runtime
             .lock()
             .await
@@ -224,12 +225,14 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
-            Case::Preview
-            | Case::Items(_)
+            Case::Preview => (300, 300),
+            Case::Items(_)
             | Case::Integrity
             | Case::CoreRefusal
-            | Case::MixedFee(_) => (1000, 1000),
+            | Case::MixedFee(_)
+            | Case::TransferFee { .. } => (1000, 1000),
             Case::Refusals => (59, 100),
+            Case::DustProgression(limit) => (i64::from(limit), limit),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
                     crate::domain::forge_dust::DUST_LIMIT_UPGRADES_MAX,
@@ -249,7 +252,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if matches!(case, Case::Preview) {
+        if preview {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -270,14 +273,15 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 "Preview fixture requires its active pinned item index"
             );
         }
-        if matches!(
-            case,
-            Case::Preview
-                | Case::RevisionChanged
-                | Case::DustStageChanged
-                | Case::LegacyBudget
-                | Case::LegacyLogin
-        ) {
+        if preview
+            || matches!(
+                case,
+                Case::RevisionChanged
+                    | Case::DustStageChanged
+                    | Case::LegacyBudget
+                    | Case::LegacyLogin
+            )
+        {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
                 .await
@@ -299,6 +303,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::Conversions => super::conversions(&h, &owner, &mut admitted).await?,
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
+            Case::DustProgression(limit) => {
+                super::dust_progression(&h, &owner, &mut admitted, limit).await?
+            }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
@@ -336,6 +343,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::CoreRefusal => {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
+            }
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
