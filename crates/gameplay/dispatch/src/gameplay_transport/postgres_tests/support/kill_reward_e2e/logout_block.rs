@@ -80,15 +80,12 @@ pub(super) async fn qualify(
                 MessageType::SnapshotChunk => {
                     let (_, domains) = decode_snapshot_chunk(frame.payload())?;
                     for domain in domains {
-                        match domain.domain_id {
-                            attack::STATE_DOMAIN_ACTOR_COMBAT_STATE => {
-                                locked = Some(
-                                    attack::decode_actor_combat_state(domain.payload)
-                                        .map_err(debug)?
-                                        .in_fight,
-                                );
-                            }
-                            _ => {}
+                        if domain.domain_id == attack::STATE_DOMAIN_ACTOR_COMBAT_STATE {
+                            locked = Some(
+                                attack::decode_actor_combat_state(domain.payload)
+                                    .map_err(debug)?
+                                    .in_fight,
+                            );
                         }
                     }
                 }

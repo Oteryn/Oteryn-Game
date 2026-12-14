@@ -815,7 +815,7 @@ async fn conform(
     // A client selects from what this World offers. Keep the largest offered set the actor
     // can still join with, so every command a real client could send is driven.
     let (selection, excluded) = joinable_selection(owner, actor).await?;
-    actor.continuity.selected_capabilities = selection.clone();
+    actor.continuity.selected_capabilities = selection;
     let selected = |command: u32| selection.command_selected(command);
     let registered = generator::registered_command_ids()?;
     eprintln!(
@@ -943,18 +943,17 @@ async fn conform(
                     );
                 }
                 if let Some(original) = step.replay_of {
-                    if let Some(Some((_, first))) = answers.get(original).filter(|_| !expired) {
-                        if answer.status != CommandStatus::DuplicateReplay
-                            || answer.payload != first.payload
-                        {
-                            fail(
-                                "replay",
-                                format!(
-                                    "replay answered {:?} {:02x?}, original {:?} {:02x?}",
-                                    answer.status, answer.payload, first.status, first.payload
-                                ),
-                            );
-                        }
+                    if let Some(Some((_, first))) = answers.get(original).filter(|_| !expired)
+                        && (answer.status != CommandStatus::DuplicateReplay
+                            || answer.payload != first.payload)
+                    {
+                        fail(
+                            "replay",
+                            format!(
+                                "replay answered {:?} {:02x?}, original {:?} {:02x?}",
+                                answer.status, answer.payload, first.status, first.payload
+                            ),
+                        );
                     }
                     let own_after = probes
                         .owned(&h.pool, actor_character, actor_account)
