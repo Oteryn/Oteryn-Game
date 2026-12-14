@@ -95,6 +95,7 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 // A Wrath hunt credits live hunters at the lethal instant.
                 Some(1_700_000_000_000_000),
                 &hunters,
+                None,
             );
             let expected = if shared {
                 vec![id(1), id(2)]
@@ -156,6 +157,7 @@ fn spike_native_deaths_credit_each_eligible_shared_party_member() -> Result<(), 
                 Some(at),
                 None,
                 &party_members,
+                None,
             );
             let recipients: Vec<_> = frozen
                 .native

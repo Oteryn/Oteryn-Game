@@ -1321,7 +1321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(outcome(UseDisposition::StaleState));
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(outcome(UseDisposition::Rejected));
         };
         let Some(fence) = self
@@ -1372,6 +1372,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 std::sync::Arc::clone(catalogue),
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,

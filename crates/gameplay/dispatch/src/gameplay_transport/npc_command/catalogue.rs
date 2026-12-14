@@ -401,7 +401,6 @@ pub(super) fn prepare(
                 | "oteryn:quest.the_ape_city_quest"
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
-                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.wrath_of_the_emperor_quest"
         )
     }) {
