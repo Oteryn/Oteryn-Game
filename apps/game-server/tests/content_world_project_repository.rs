@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "940b728a156aaf6057baf6fa85ba1dfb94304419a91713f80eda61c203ccc9b1",
+        "1d9c3566627230f67658c0c7240754b271d1e0aaca5eca9b76beffe071580a3a",
     ),
     (
         "definitions/declarations.json",
-        29_054_544,
-        "566b831e1120d3d90b4a8cdf99b48c5af0603efaa572775cfb47258f313a88fa",
+        29_061_942,
+        "c8558279c88124f920110bd5f805f73f77fb7bd88e52ecf8a5c2b4110f34485a",
     ),
     (
         "definitions/reference.json",
-        27_957_120,
-        "c75e4ac29e678280b6a92a0c261cf9ffdf770b8c6840228bd7bb64f41289a216",
+        27_959_205,
+        "3330be7eff3397e8234cc8d8409d6505a716523e7f1dd7020b9a3e928dede983",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "b85fa44251942ff9c5d86803549bcc7b69e5c1e46899031ee641f74fb0ee2235",
+        "54ba2f07d615f85974d48b8401a79125094f2f4f1f72e77b9e88ec68b93f6add",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "2879a5dddcebed4d70df76b4f85ad67e55047183e8221c5d598884c60d02c263",
+        "2c5225fe61c094c5c0c6c99295143a8f841f20e85f3b2482b9c053369ce105db",
     ),
     (
         "provenance/imports.json",
         6_777_747,
-        "240d7c8caff406dc53393a2d18d899f74959677e303062cb00fdb5b334ff9d57",
+        "c8c7473b2cfbc367734d931269c6ed24fde55e7a10a35a8ade4deec5647069c3",
     ),
     (
         "provenance/sources.json",
         1_759_710,
-        "547b884c8c2e88e7afd948a9a80d65b28f37bd6da7091551463d0a594bf587a4",
+        "ab514126142ba07746f5f0c889201299fea96e94427d7432ae9a15da907f1416",
     ),
     (
         "worlds/world.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "6d5277e0f56ec1b1502dc503ab1f3de0a48c8c9a0ad7a5f6397cd2db10860ee6";
+const TREE_SHA256: &str = "0856bb0c7233411914aaa09f24313de276fd3b31312cd9311ff2ca85032b9fd0";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.

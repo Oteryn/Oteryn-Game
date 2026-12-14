@@ -37,14 +37,14 @@ const SHARDS: [(&str, &[u8]); 5] = [
         ),
     ),
     (
-        "content/creatures/definitions/creatures-02000-02135.json",
+        "content/creatures/definitions/creatures-02000-02137.json",
         include_bytes!(
-            "../../../../../../content/creatures/definitions/creatures-02000-02135.json"
+            "../../../../../../content/creatures/definitions/creatures-02000-02137.json"
         ),
     ),
 ];
-const CREATURE_COUNT: usize = 2_136;
-const CREATURE_BINDING_COUNT: usize = 2_153;
+const CREATURE_COUNT: usize = 2_138;
+const CREATURE_BINDING_COUNT: usize = 2_155;
 const BESTIARY_COUNT: usize = 834;
 
 #[derive(Deserialize)]
@@ -607,7 +607,7 @@ mod tests {
                 .iter()
                 .all(|(_, bytes)| bytes.len() <= limits().max_document_bytes)
         );
-        assert_eq!(limits().max_reference_records, 2_136);
+        assert_eq!(limits().max_reference_records, 2_138);
     }
 
     #[test]
