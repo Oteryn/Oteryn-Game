@@ -25,7 +25,7 @@ use oteryn_protocol_oteryn::{
     decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
@@ -292,6 +292,19 @@ pub(in crate::qualification) async fn drain_through_logout(
     })
     .await
     .map_err(|_| "logout reply was not received before the drain deadline")?
+}
+
+/// The next read after the accepted result must be clean EOF. Even a partial
+/// frame is trailing data, so read a byte instead of treating a framing EOF as closure.
+pub(super) async fn require_logout_eof(stream: &mut (impl AsyncRead + Unpin)) -> TestResult {
+    let mut byte = [0];
+    let count = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut byte))
+        .await
+        .map_err(|_| "transport did not close after accepted logout")??;
+    if count != 0 {
+        return Err("trailing bytes after accepted logout".into());
+    }
+    Ok(())
 }
 
 /// Looks up a named player, NPC or creature in the current visibility store or in the
