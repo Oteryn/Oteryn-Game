@@ -130,20 +130,32 @@ async fn prepare_settled_house(
             WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
             ORDER BY activation_sequence DESC LIMIT 1
          ), property AS (
-            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+            INSERT INTO game_house_properties AS current_property(world_id,house_key,kind,state,rent_gold,content_digest,
                 owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
             SELECT a.world_id,$3,'private_house',3,$4,a.server_artifact_digest,
                 c.character_id,c.account_id,game_character_uuid_v7(),statement_timestamp()+interval '30 days'
             FROM activation a JOIN game_character_roots c USING(world_id)
             WHERE c.character_id=encode($5,'hex')::uuid
-            ON CONFLICT (world_id,house_key) DO NOTHING RETURNING *
+            ON CONFLICT (world_id,house_key) DO UPDATE SET
+                state=EXCLUDED.state, owner_character_id=EXCLUDED.owner_character_id,
+                owner_account_id=EXCLUDED.owner_account_id, acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref,
+                paid_until=EXCLUDED.paid_until, ownership_generation=current_property.ownership_generation+1,
+                revision=current_property.revision+1
+            WHERE current_property.state=1 AND current_property.kind=EXCLUDED.kind
+              AND current_property.rent_gold=EXCLUDED.rent_gold AND current_property.content_digest=EXCLUDED.content_digest
+            RETURNING *
          ), slot AS (
             INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
             SELECT owner_account_id,world_id,house_key FROM property
          )
-         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         INSERT INTO game_house_ownership AS current_owner(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
          SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref
-         FROM property",
+         FROM property
+         ON CONFLICT (world_id,house_key) DO UPDATE SET
+             owner_character_id=EXCLUDED.owner_character_id, ownership_revision=EXCLUDED.ownership_revision,
+             acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref
+         WHERE current_owner.owner_character_id IS NULL
+           AND current_owner.ownership_revision+1=EXCLUDED.ownership_revision",
     )
     .bind(world.as_slice())
     .bind(channel.as_slice())
@@ -612,7 +624,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn w18_fixture_opens_auction_for_boot_admitted_vacant_property() -> TestResult {
+    fn w18_fixture_prepares_auctions_and_ownership_for_boot_admitted_properties() -> TestResult {
         use crate::bestiary_postgres_harness::{self as fixture, Harness};
 
         let Some(admin) = fixture::configured_admin() else {
@@ -644,14 +656,17 @@ mod tests {
                         .bind(digest.as_slice())
                         .execute(&h.pool)
                         .await?;
-                        let keys = ["oteryn:content.house.alai_flats_flat_01".into(),
+                        let keys: [String; 2] = ["oteryn:content.house.alai_flats_flat_01".into(),
                                     "oteryn:content.house.alai_flats_flat_02".into()];
                         let rents = [100_i64, 200];
+                        let (_, stock, rent) = authored_owned_house()?;
+                        let admitted_keys = [keys[0].clone(), OWNED_HOUSE.to_owned()];
                         sqlx::query(
                             "WITH admitted AS (
                                  INSERT INTO game_house_properties
                                     (world_id,house_key,kind,rent_gold,content_digest)
-                                 VALUES (encode($1,'hex')::uuid,$2,'private_house',$3,$4)
+                                 SELECT encode($1,'hex')::uuid,house_key,'private_house',rent,$4
+                                 FROM unnest($2::text[],$3::bigint[]) AS house(house_key,rent)
                                  RETURNING world_id,house_key,ownership_generation
                              )
                              INSERT INTO game_house_ownership
@@ -660,8 +675,8 @@ mod tests {
                              FROM admitted",
                         )
                         .bind(world.as_slice())
-                        .bind(&keys[0])
-                        .bind(rents[0])
+                        .bind(admitted_keys.as_slice())
+                        .bind([rents[0], rent].as_slice())
                         .bind(digest.as_slice())
                         .execute(&h.pool)
                         .await?;
@@ -679,13 +694,14 @@ mod tests {
                         .await?;
                         assert_eq!(open_keys, keys);
                         let character = fixture::id(fixture::CHARACTER);
-                        let (_, stock, rent) = authored_owned_house()?;
+                        prepare_settled_house(&mut connection, &world, &channel, &character, rent).await?;
                         prepare_settled_house(&mut connection, &world, &channel, &character, rent).await?;
                         let settled: bool = sqlx::query_scalar(
                             "SELECT EXISTS (
                                 SELECT 1 FROM game_house_properties p JOIN game_house_ownership o USING (world_id,house_key)
                                 WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2
                                   AND p.state=3 AND o.owner_character_id=encode($3,'hex')::uuid
+                                  AND p.ownership_generation=2 AND o.ownership_revision=2
                             )",
                         )
                         .bind(world.as_slice())
