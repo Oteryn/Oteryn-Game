@@ -1,0 +1,177 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.rottin_wood_and_the_married_men_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/rottin_wood_and_married_men/actions_corpse",
+            "semantics": {
+              "item_id": 12189,
+              "mission_storage": "Storage.Quest.U8_7.RottinWoodAndTheMarriedMen.Mission03",
+              "required_mission_value": 1,
+              "counter": "rottinwood-corpsecount",
+              "counter_below": 5,
+              "effects": {
+                "counter_increment": 1,
+                "gold": 100,
+                "consume": 1,
+                "update_tracked_quest_with_unchanged_storage": true
+              },
+              "update_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/quests.lua",
+                "line": 499
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_corpse.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/rottin_wood_and_married_men/actions_trap",
+            "semantics": {
+              "item_id": 12186,
+              "target_item_id": 10480,
+              "required_mission03": 1,
+              "counter": "rottinwood-trap-count",
+              "default_count": 0,
+              "place_below_or_equal": 4,
+              "place": {
+                "item_id": 12187,
+                "count": 1,
+                "position_operand": "toPosition",
+                "consume_used_item": 1,
+                "counter_increment": 1
+              },
+              "fifth_placement_also_starts_merchant_ambush": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_trap.lua",
+              "line": 80
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/rottin_wood_and_married_men/moviment_trap",
+            "semantics": {
+              "step_item_id": 12187,
+              "creature_type": "monster",
+              "lowercase_creature_name": "travelling merchant",
+              "effects": {
+                "remove_creature": true,
+                "transform_step_item_to": 12189
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/moviment_trap.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_corpse.lua",
+        "line": 16
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/rottin_wood_and_married_men/actions_corpse",
+            "semantics": {
+              "item_id": 12189,
+              "mission_storage": "Storage.Quest.U8_7.RottinWoodAndTheMarriedMen.Mission03",
+              "required_mission_value": 1,
+              "counter": "rottinwood-corpsecount",
+              "counter_below": 5,
+              "effects": {
+                "counter_increment": 1,
+                "gold": 100,
+                "consume": 1,
+                "update_tracked_quest_with_unchanged_storage": true
+              },
+              "update_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/quests.lua",
+                "line": 499
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_corpse.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/rottin_wood_and_married_men/actions_trap",
+            "semantics": {
+              "item_id": 12186,
+              "target_item_id": 10480,
+              "required_mission03": 1,
+              "counter": "rottinwood-trap-count",
+              "default_count": 0,
+              "place_below_or_equal": 4,
+              "place": {
+                "item_id": 12187,
+                "count": 1,
+                "position_operand": "toPosition",
+                "consume_used_item": 1,
+                "counter_increment": 1
+              },
+              "fifth_placement_also_starts_merchant_ambush": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_trap.lua",
+              "line": 80
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/rottin_wood_and_married_men/moviment_trap",
+            "semantics": {
+              "step_item_id": 12187,
+              "creature_type": "monster",
+              "lowercase_creature_name": "travelling merchant",
+              "effects": {
+                "remove_creature": true,
+                "transform_step_item_to": 12189
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/rottin_wood_and_married_men/moviment_trap.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/rottin_wood_and_married_men/actions_corpse.lua",
+        "line": 16
+      }
+    }
+  ],
+  "unresolved": []
+}

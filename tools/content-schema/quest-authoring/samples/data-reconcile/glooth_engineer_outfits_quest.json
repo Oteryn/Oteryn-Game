@@ -1,0 +1,113 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.glooth_engineer_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/8",
+            "semantics": {
+              "outfit_ids": [
+                610,
+                618
+              ],
+              "base": {
+                "keyword": "outfit",
+                "requires": {
+                  "DarkTrails.Mission18": 1,
+                  "DarkTrails.Outfit": "< 1"
+                },
+                "writes": {
+                  "DarkTrails.Outfit": 1
+                }
+              },
+              "add_ons": [
+                {
+                  "addon": 2,
+                  "voting_points_at_least": 6
+                },
+                {
+                  "addon": 1,
+                  "voting_points_at_least": 3
+                }
+              ],
+              "operation": "The addon keyword requires DarkTrails.Outfit == 1. Evaluate addon 2 before addon 1. Each branch needs its own GloothEngineerOutfits addon flag below 1, grants both looks and writes that flag to 1. The handled branches clear the dialogue topic."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 85
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 93
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 97
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/ezebeth.lua",
+                "line": 103
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/ezebeth.lua",
+        "line": 80
+      }
+    }
+  ],
+  "unresolved": []
+}

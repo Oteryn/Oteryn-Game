@@ -1,0 +1,34 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.sinatuki_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "keyword": "Nupi",
+        "requirements": {
+          "Storage.Quest.U8_0.BarbarianTest.Questline": 3,
+          "Storage.Quest.U8_0.TheIceIslands.Questline": 5
+        },
+        "requirement_operator": ">=",
+        "fish_in_check_order": [
+          7158,
+          7159
+        ],
+        "consume": "For the first eligible fish ID, consume 100 if available, otherwise 99 if available, then stop.",
+        "reward": {
+          "item_id": 7290,
+          "count": 5
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/sinatuki.lua",
+        "line": 54
+      }
+    }
+  ],
+  "unresolved": []
+}

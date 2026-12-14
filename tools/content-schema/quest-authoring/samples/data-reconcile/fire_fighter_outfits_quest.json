@@ -1,0 +1,160 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fire_fighter_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/14",
+            "semantics": {
+              "outfit_ids": [
+                1569,
+                1568
+              ],
+              "achievement": "Friendly Fire",
+              "addons": [
+                {
+                  "item_id": 39544,
+                  "addon": 1,
+                  "monster_loot_chance": 250
+                },
+                {
+                  "item_id": 39545,
+                  "addon": 2,
+                  "monster_loot_chance": 250
+                }
+              ],
+              "operation": "On Magma Bubble death, resolve damage-map entries to players and grant both base looks to a player who has neither. The outfit pieces are configured drops from that boss. Using a piece requires premium, the base outfit and an unowned addon. Grant the matching addon for both looks and consume one piece. If both addons are now present, award Friendly Fire."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 88
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 97
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 98
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_primal_ordeal/creaturescripts_magma_bubble_death.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/primal_ordeal_quest/magma_bubble.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/primal_ordeal_quest/magma_bubble.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/monster/quests/primal_ordeal_quest/magma_bubble.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 73389
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/items/items.xml",
+                "line": 73393
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 38
+      }
+    }
+  ],
+  "unresolved": []
+}

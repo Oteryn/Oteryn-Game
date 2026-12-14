@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.skeleton_decoration_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/shardsof_ancient_winters/tyrsung"
+      },
+      "recipe_digest": "sha256:4e65f2d4696303a421b8ff55f341ad37ba1fe5d21ed440e995a167144c945fbb",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.tyrsung"
+      },
+      "pg_case": "r4_c03_skeleton_decoration_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

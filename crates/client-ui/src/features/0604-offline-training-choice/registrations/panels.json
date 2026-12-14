@@ -1,0 +1,12 @@
+{
+  "mechanic": "0604-offline-training-choice",
+  "kind": "panels",
+  "id": "0604-offline-training-choice-panel",
+  "status": "supported",
+  "entry": "view.rs::comparison_text",
+  "not_applicable": {
+    "state": "The existing 0054 Training panel owns comparison state and the shared offline logout receipt.",
+    "input": "The existing 0054 Training form submits the skill choice buttons.",
+    "settings": "This capability does not introduce a client setting."
+  }
+}

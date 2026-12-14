@@ -1,0 +1,162 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.penciljack",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.penciljack",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.penciljack",
+      "revision": "definition-r1"
+    },
+    "display_name": "Penciljack",
+    "name_forms": {
+      "plural": "Penciljack"
+    },
+    "stats": {
+      "max_health": 150000,
+      "experience": 35000,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 150000
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "resistances": [
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": -5,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "death",
+        "reduction_percent": {
+          "numerator": 50,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": -5,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "inspection": {
+      "description": "Penciljack"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "immunities": {
+      "damage_types": [],
+      "conditions": []
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.penciljack",
+      "revision": "definition-r1"
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.penciljack.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.penciljack.defense-2-healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "summons": {
+      "entries": [
+        {
+          "creature": {
+            "family": "Creature",
+            "key": "oteryn:creature.muse_of_penciljack",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100,
+          "count": 1
+        }
+      ],
+      "max_summons": 4
+    },
+    "movement": {
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.penciljack",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

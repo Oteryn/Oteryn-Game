@@ -1,0 +1,16 @@
+{
+  "id": 723,
+  "name": "GUILD_WAR_ESCROW_V1",
+  "owner_decision": "PR #3703 review repair",
+  "owner": "Game Guild durable owner",
+  "requires": [
+    103
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "extends_capability_commands": [
+    119
+  ],
+  "offered": true,
+  "offer_gate": "Field 5 and kinds 3 and 4 of command 119 require selection of this capability. Capability 103 retains declaration and acceptance."
+}

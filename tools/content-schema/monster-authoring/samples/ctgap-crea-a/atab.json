@@ -1,0 +1,408 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.atab",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.atab",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.atab",
+        "revision": "definition-r1"
+      },
+      "display_name": "Atab",
+      "stats": {
+        "max_health": 8100,
+        "experience": 6800,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 8100
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "inspection": {
+        "description": "Atab"
+      },
+      "resistances": [],
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bosstiary": {
+        "category": "bane",
+        "prowess_kills": 25,
+        "expertise_kills": 100,
+        "mastery_kills": 300,
+        "prowess_points": 5,
+        "expertise_points": 15,
+        "mastery_points": 30
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.atab",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.atab",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "fire": true,
+          "poison": true,
+          "energy": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "hostile": true,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-2", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-3", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-4", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-5", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-6", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.atab.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.atab",
+        "revision": "definition-r1"
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      },
+      "appearance": {
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": [],
+        "asset_binding": "canary.appearance:outfit/1701"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.atab",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i44438", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2232, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i44439", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2232, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i44440", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2232, "skip_later_same_item_after_success": false}
+      ]
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-1", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-2", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-2", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-3", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 5, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-3", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-4", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 2, "needs_target": true, "needs_direction": false, "area": {"matrix": {"north": ["xxx", "xCx", "xxx"]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-4", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-5", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 5, "needs_target": true, "needs_direction": false, "area": {"matrix": {"north": [".....x.....", "...xxxxx...", "..xxxxxxx..", ".xxxxxxxxx.", ".xxxxxxxxx.", "xxxxxCxxxxx", ".xxxxxxxxx.", ".xxxxxxxxx.", "..xxxxxxx..", "...xxxxx...", ".....x....."]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-5", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.atab.ability-6", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "area": {"matrix": {"north": ["..xxx..", ".xxxxx.", "xxxxxxx", "xxxcxxx", "xxxxxxx", ".xxxxx.", "..xxx.."]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.atab.ability-6", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-1", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-1", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-2", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-2", "revision": "definition-r1"}, "mitigated_by": ["armor", "shield"]},
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-3", "revision": "definition-r1"}, "operation": "damage", "damage_type": "earth", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-3", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-4", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-4", "revision": "definition-r1"}, "mitigated_by": ["armor"]},
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-5", "revision": "definition-r1"}, "operation": "damage", "damage_type": "energy", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-5", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.atab.ability-6", "revision": "definition-r1"}, "operation": "damage", "damage_type": "death", "formula": {"family": "Formula", "key": "oteryn:formula.creature.atab.ability-6", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 450, "maximum": 550}},
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-2", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 150, "maximum": 735}},
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-3", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 450, "maximum": 625}},
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-4", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 300, "maximum": 650}},
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-5", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 2000, "maximum": 3800}},
+      {"identity": {"key": "oteryn:formula.creature.atab.ability-6", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 450, "maximum": 715}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Atab",
+    "actual_name": "Atab",
+    "race_id": 2438,
+    "client_identity": {
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+      "table": "bosses",
+      "source_id": 2438,
+      "source_index": 397,
+      "record_sha256": "f88b6eb5a2765e686aeb9e75bb3b62a5e69a003e3fe87a2ebd009315c0aed333",
+      "staged_15_30_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json"
+    },
+    "appearance": {
+      "look_type": 1701,
+      "client": {
+        "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+        "table": "bosses",
+        "source_id": 2438,
+        "source_index": 397,
+        "record_sha256": "f88b6eb5a2765e686aeb9e75bb3b62a5e69a003e3fe87a2ebd009315c0aed333",
+        "staged_15_30_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json"
+      }
+    },
+    "implemented": "13.30.14423",
+    "primarytype": "Iks",
+    "spawntype": "Regular",
+    "bosstiaryclass": "Bane",
+    "energy_reaction": "Weak to energy. Energy hits charge the energy explosion.",
+    "paralysis_immune": true,
+    "boss": true,
+    "uses_spells": true,
+    "behavior": "Damage from eligible players can teleport them to the trap room and restore Atab to full health. Wiki estimates the chance at about 10%.",
+    "abilities": [
+      {"kind": "healing", "amount": {"minimum": 450, "maximum": 550}, "scene": {"spell": "buffspell", "effect": "Green Sparkles Effect", "effect_on_caster": "yes"}},
+      {"kind": "ability", "name": "Melee", "amount": {"minimum": 150, "maximum": 735}, "scene": {"spell": "1sqmstrike", "effect": ""}},
+      {"kind": "ability", "name": "Poison Strike", "amount": {"minimum": 450, "maximum": 625}, "element": "poison", "scene": {"spell": "5sqmstrike", "effect": "Poison Effect 2", "missile": "Rocks Missile", "missile_distance": "5/5"}},
+      {"kind": "ability", "name": "Distance Berserk", "amount": {"minimum": 300, "maximum": 650}, "element": "physical", "scene": {"spell": "1sqmballtarget", "effect": "Trembling Effect", "missile": "Throwing Axe Missile", "missile_distance": "2/2"}},
+      {"kind": "ability", "name": "Ultimate Energy Explosion", "amount": {"minimum": 2000, "maximum": 3800}, "element": "energy", "scene": {"spell": "5sqmballtarget", "effect": "Purple Electricity Effect", "missile": "Throwing Club Missile", "missile_distance": "5/5"}},
+      {"kind": "ability", "name": "Death GFB", "amount": {"minimum": 450, "maximum": 715}, "element": "death", "scene": {"spell": "3sqmball2self", "effect": "Death Effect", "effect_on_caster": "Death Effect"}}
+    ],
+    "loot": [
+      {"name": "Broken Mitmah Necklace", "count": {"minimum": 1, "maximum": 1}, "item_id": 44438, "item": {"family": "Item", "key": "oteryn:item.tibia.i44438", "revision": "definition-r1"}, "sample": {"drops": 486, "count": "1", "total_items": 486}},
+      {"name": "Crystal of the Mitmah", "count": {"minimum": 1, "maximum": 1}, "item_id": 44439, "item": {"family": "Item", "key": "oteryn:item.tibia.i44439", "revision": "definition-r1"}, "sample": {"drops": 472, "count": "1", "total_items": 472}},
+      {"name": "Yapunac Dagger", "count": {"minimum": 1, "maximum": 1}, "item_id": 44440, "item": {"family": "Item", "key": "oteryn:item.tibia.i44440", "revision": "definition-r1"}, "sample": {"drops": 265, "count": "1", "total_items": 265}},
+      {"name": "Idol of Tukh", "count": {"minimum": 1, "maximum": 1}, "wiki_item_ids": [44436], "sample": {"drops": 13, "count": "1", "total_items": 13}},
+      {"name": "The Mitmah East Key", "count": {"minimum": 1, "maximum": 1}, "wiki_item_ids": [44673], "sample": {"drops": 4, "count": "1", "total_items": 4}, "conditional": "First kill of Atab"}
+    ],
+    "loot_sample": {
+      "game_version": "8.6",
+      "kills": 1223
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Atab", "page_id": 104173, "revision_id": 1153599, "content_sha256": "53218b64d38953e74d676620aea5910bc0fe5ad822ec0fd7824052017e6781cb"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Atab", "page_id": 104473, "revision_id": 1201470, "content_sha256": "f50740532f8e36a14986b49a9193043e8a5642cd7b27c390cab411a01e567a23"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Broken Mitmah Necklace", "page_id": 104243, "revision_id": 1202855, "content_sha256": "79d48d893d3b3f61638104b2fa9604e9ccf4a7276b86e870cf6ff0d537476e5c"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal of the Mitmah", "page_id": 104245, "revision_id": 1202895, "content_sha256": "d9c7b1932a4b2b04af12bbcb0a429235cd1a9b7cbcb7411e32b361a47633066a"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Yapunac Dagger", "page_id": 104247, "revision_id": 1203210, "content_sha256": "980f6c6d22fb0cbbb284bdaea07b55b00f33f829d62fc468bd93bd46e8e9ff1a"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Idol of Tukh", "page_id": 104239, "revision_id": 1047483, "content_sha256": "4efeed1b5515d00573fab09b9a919949aa57c2e87d2fe9f2928abf6ab74fec03"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "The Mitmah East Key", "page_id": 104298, "revision_id": 1047489, "content_sha256": "13f39c63618fbef6a63706bddf5e208e9d9ad7f17dc337c9aa76090962c53a3d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"},
+      {"kind": "oteryn_balance_estimate", "ledger_sha256": "3ac6eef2ecf660f6a79e491bec879c70d4cafc553fdeb0a114a8d1d137f496d6", "qualification": "OWNER_ACCEPTED_NON_GLOBAL_ESTIMATE", "evidence_classification": "DERIVED", "global_parity": false, "owner_acceptance": "2026-12-02 CTGAP-CREA-A owner correction to reuse established authoring rules. Existing October 2 loot rarity median policy."}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Atab", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2438].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Exact current-client name match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2438].source_id", "kind": "field", "status": "metadata_only", "destination": "/observations/race_id", "resolution": "Exact current-client name match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2438]", "kind": "field", "status": "metadata_only", "destination": "/observations/client_identity", "resolution": "Exact current-client identity and matching 15.30 shard when the record is unchanged."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2438].look.field_1", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Look type decoded from the client appearance submessage."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 55, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 14, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 23, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "destination": "/observations/spawntype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 71, "source_field": "bosstiaryclass", "kind": "field", "status": "metadata_only", "destination": "/observations/bosstiaryclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 59, "source_field": "notes", "kind": "field", "status": "metadata_only", "destination": "/observations/energy_reaction", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 38, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 39, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 43, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 42, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "destination": "/observations/paralysis_immune", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 42, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 22, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 18, "source_field": "usespells", "kind": "field", "status": "metadata_only", "destination": "/observations/uses_spells", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 41, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 41, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 40, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 33, "source_field": "behaviour", "kind": "field", "status": "metadata_only", "destination": "/observations/behavior", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/0", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/1", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/2", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/3", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/4", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/5", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample/game_version", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 64, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Broken Mitmah Necklace", "source_line": 3, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0/item_id", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44438", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 7, "source_field": "Broken Mitmah Necklace", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/0/sample", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 65, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1", "resolution": "Archived field observation."},
+      {"source_index": 5, "source_file": "Crystal of the Mitmah", "source_line": 3, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1/item_id", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44439", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 8, "source_field": "Crystal of the Mitmah", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/1/sample", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 66, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Yapunac Dagger", "source_line": 3, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2/item_id", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44440", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 9, "source_field": "Yapunac Dagger", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/2/sample", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 67, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3", "resolution": "Archived field observation."},
+      {"source_index": 7, "source_file": "Idol of Tukh", "source_line": 3, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3/wiki_item_ids", "resolution": "Wiki IDs are retained. A unique matching drop definition was not established."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 10, "source_field": "Idol of Tukh", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/3/sample", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 68, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4", "resolution": "Archived field observation."},
+      {"source_index": 8, "source_file": "The Mitmah East Key", "source_line": 3, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4/wiki_item_ids", "resolution": "Wiki IDs are retained. A unique matching drop definition was not established."},
+      {"source_index": 2, "source_file": "Loot Statistics:Atab", "source_line": 11, "source_field": "The Mitmah East Key", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/4/sample", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "m.get('speed', 110)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback. Missing speed uses 110."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('armor', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback. Missing armor uses zero."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('defense', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback. Missing defense uses zero."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "flags.get('critChance', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback. Missing critical chance uses zero."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "The published maximum is the initial health in the absence of a separate start-health value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "monster.health = {hp}", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 derives both health values from the same accepted HP field."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Uses the archived actual name and article when present."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "monster.description =", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 builds inspection from the article and actual name."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "'resistances': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 804, "source_field": "damage_immune =", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Oteryn authoring fallback. No stated damage immunity."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 43, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "Source visibility flag implies invisibility immunity under the D44 mapping."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 293, "source_field": "'invis_immune': lua(boolean", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "D44 converts senseinvis to the invisible immunity."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 42, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/0", "resolution": "Archived paralysis immunity."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "flags.get('attackable', True)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "flags.get('healthHidden', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "flags.get('familiar', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'can_walk': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'pass_through': False", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "flags.get('canPushCreatures', False)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "'can_target': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "flags.get('targetDistance', 1)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "flags.get('staticAttackChance', 95)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "'event_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light.get('level', 0)", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "'audio': {'event_bindings': []}", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flags.get('hostile', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback. Hostile is the unnamed monster default."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flags.get('runHealth', 0)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback. No exact numerical flee threshold; defaults to zero."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette if appearance_key else []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'attachment_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'visual_effect_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 4, "source_file": "imports/cipsoft-appearances/outfits/outfits-01200-01349.json", "source_line": 1, "source_field": "outfit[source_id=1701]", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Confirmed client outfit 1701 at appearance source index 1261."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1128, "source_field": "appearance_key = asset(f'canary.appearance:outfit/", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Established source-look binding namespace."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 71, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Uses the archived Bosstiary category."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 712, "source_field": "buffspell", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "'armor', 'shield'", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1/mitigated_by", "resolution": "Converter mitigation for melee or non-melee physical damage."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 14, "source_field": "1sqmstrike", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 26, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 32, "source_field": "5sqmstrike", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2687, "source_field": "body['mitigated_by'] = ['armor']", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3/mitigated_by", "resolution": "Converter mitigation for melee or non-melee physical damage."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 274, "source_field": "1sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 28, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/4", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 337, "source_field": "5sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/5", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/5", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 9, "source_file": "Module:SceneBuilder/data", "source_line": 553, "source_field": "3sqmball2self", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/4/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/4/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/4/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44438", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 10, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 22, "source_field": "lootmuitoraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Established median 2232 ppm from 1330 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44439", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 10, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 22, "source_field": "lootmuitoraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Established median 2232 ppm from 1330 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 4, "source_file": "content/items/definitions/items-25500-25999.json", "source_line": 1, "source_field": "Item.identity for 44440", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Atab", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 10, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 22, "source_field": "lootmuitoraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Established median 2232 ppm from 1330 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 4, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 8, "source_file": "The Mitmah East Key", "source_line": 16, "source_field": "notes", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/4/conditional", "resolution": "The first-kill condition belongs to quest or encounter state."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "'algorithm': 'IndependentBernoulli'", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Established loot algorithm for scheduled source entries."}
+    ]
+  },
+  "catalog": {
+    "assets": [
+      "canary.appearance:outfit/1701"
+    ],
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i44438", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i44439", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i44440", "revision": "definition-r1"}
+    ]
+  }
+}

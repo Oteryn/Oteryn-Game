@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.a_pirates_tail",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The shortcut and wave callbacks use position-indexed and randomized encounter operands, and the kill callbacks use distinct damage-map recipients. The full set of operands across those source scopes remains unverified. Wiki walkthroughs do not specify those donor callback operands."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The shortcut and wave callbacks use position-indexed and randomized encounter operands, and the kill callbacks use distinct damage-map recipients. The full set of operands across those source scopes remains unverified. Wiki walkthroughs do not specify those donor callback operands."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Set OTERYN_CLIENT_SCENARIO to this file and OTERYN_CLIENT_EVENT_LOG to a writable path.
+# Set OTERYN_OAUTH_CLIENT_ID=oteryn-game-client-staging.
+# Set BROWSER to the absolute path of browser_shim.py. Use the seeded Platform credentials,
+# native connection settings, and asset roots for the live stack.
+# Set OTERYN_WORLD and OTERYN_CHANNEL when the directory offers multiple routes.
+# OTERYN_CHARACTER_ID preselects the seeded character in the desktop picker.
+# Use a clean XDG configuration directory or pass isolated --preferences and --login-settings.
+
+[[steps]]
+kind = "login"
+timeout_seconds = 120
+
+[[steps]]
+kind = "select_character"
+timeout_seconds = 30
+
+[[steps]]
+kind = "await_admitted"
+timeout_seconds = 60

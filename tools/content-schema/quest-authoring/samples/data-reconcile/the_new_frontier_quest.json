@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_new_frontier_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The corruption hole and snake-head teleporter read uncertain progress tracks. Donor storage checks alone do not establish their intended quest bindings or the spectator-specific arena writes."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The corruption hole and snake-head teleporter read uncertain progress tracks. Donor storage checks alone do not establish their intended quest bindings or the spectator-specific arena writes."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded level 77 applies only to the last mission, while Ongulf opens the questline without that level predicate. A quest-wide minimum is unverified."
+    }
+  ]
+}

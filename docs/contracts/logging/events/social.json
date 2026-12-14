@@ -1,0 +1,142 @@
+{
+  "module": "social",
+  "owner": "crates",
+  "events": [
+    {
+      "event": "account_achievement_integrity_fault",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Seeded from current server code."
+    },
+    {
+      "event": "enforcement_alarm",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Bounded enforcement transport refusal, reconcile drift or overdue result; no payload or target identity."
+    },
+    {
+      "event": "platform_stream_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stream",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Platform stream polling failed."
+    },
+    {
+      "event": "platform_stream_page",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stream",
+        "applied",
+        "replayed",
+        "stale",
+        "skipped"
+      ],
+      "codes": [],
+      "note": "Platform stream page applied."
+    },
+    {
+      "event": "premium_overview_wait",
+      "level": "info",
+      "span": false,
+      "fields": ["reason", "attempt"],
+      "codes": [],
+      "note": "Bounded retry for the admitted actor's first durable Premium snapshot."
+    },
+    {
+      "event": "premium_snapshot_pull_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "pull_error",
+        "account",
+        "attempt",
+        "status",
+        "retry_ms"
+      ],
+      "codes": [],
+      "note": "Retryable Premium snapshot pull failure with a bounded kind. Account is the first eight hex digits. The first attempt is zero. Status is zero for transport, timeout or nonce failures."
+    },
+    {
+      "event": "premium_snapshot_result",
+      "level": "info",
+      "span": false,
+      "fields": ["account_ref", "authority_revision", "reason", "elapsed_ms", "error"],
+      "codes": [],
+      "note": "Final snapshot outcome and receipt-to-durable-result latency. The account reference is local to this process. The error class is redacted."
+    },
+    {
+      "event": "premium_snapshot_retry",
+      "level": "info",
+      "span": false,
+      "fields": ["account_ref", "authority_revision", "reason", "elapsed_ms", "attempt"],
+      "codes": [],
+      "note": "A refused holder checkout before any Premium transaction began."
+    },
+    {
+      "event": "premium_snapshot_validation",
+      "level": "info",
+      "span": false,
+      "fields": ["account_ref", "authority_revision", "reason", "elapsed_ms"],
+      "codes": [],
+      "note": "Validation result for a received Premium snapshot. Invalid or missing revisions may be unknown."
+    },
+    {
+      "event": "profile_b_alarm",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "operation",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Bounded Profile-B transport/fence alarm; never identities, entitlements, payloads or credentials."
+    },
+    {
+      "event": "security_revocation_stream_ack",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "result",
+        "cursor",
+        "page",
+        "read_at_ms",
+        "applied",
+        "replayed",
+        "lag_ms"
+      ],
+      "codes": [],
+      "note": "GPO-4 committed Game checkpoint and observed delivery lag. Contains no player identities or credentials."
+    },
+    {
+      "event": "security_revocation_stream_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "result"
+      ],
+      "codes": [],
+      "note": "GPO-4 native read or application refusal, including unknown commit. Contains no credential or identity."
+    },
+    {
+      "event": "security_revocation_stream_page",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "result"
+      ],
+      "codes": [],
+      "note": "P1-a successfully applied page, including empty. Contains no credential or identity."
+    }
+  ]
+}

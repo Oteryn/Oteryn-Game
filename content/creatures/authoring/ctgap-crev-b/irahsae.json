@@ -1,0 +1,161 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "display_name": "Irahsae",
+    "stats": {
+      "max_health": 35000,
+      "experience": 25000,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 35000
+    },
+    "resistances": [
+      {
+        "damage_type": "earth",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "fire"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "Irahsae"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "bosstiary": {
+      "category": "nemesis",
+      "prowess_kills": 1,
+      "expertise_kills": 3,
+      "mastery_kills": 5,
+      "prowess_points": 10,
+      "expertise_points": 30,
+      "mastery_points": 60
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "energy": false,
+        "fire": true,
+        "poison": false
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.irahsae.attack-1",
+          "revision": "definition-r1"
+        },
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 600
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/359",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 4,
+      "color_binding": "canary.appearance:light-color/180"
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.irahsae",
+      "revision": "definition-r1"
+    },
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3034",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      }
+    ],
+    "algorithm": "IndependentBernoulli"
+  }
+}

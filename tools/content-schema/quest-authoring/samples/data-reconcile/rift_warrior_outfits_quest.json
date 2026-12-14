@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.rift_warrior_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Cledwyn’s two 100-token addon exchanges require base outfit 845 or 846. Crystal’s Ferumbras reward grants addon mask 3 to outfit 846. Neither held source callback establishes the initial base-outfit entitlement, so that requirement cannot be assigned from their code."
+    }
+  ]
+}

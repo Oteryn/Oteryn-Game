@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "aliases": [
+    {
+      "claim": "oteryn:reward-claim.quest.u7_8.oriental_outfits.coral_comb",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6193,
+      "project_position": {
+        "x": 32088,
+        "y": 32780,
+        "z": 11
+      },
+      "appearance": 2472,
+      "ordinal": 1,
+      "sources": [
+        "tools/content-schema/quest-authoring/samples/chests/manifest.json: crystalserver chest.lua line 2100, UID 6193",
+        "content/world/placements/region-z11-x125-y128.b3:sha256:1863d1b5f009ad0784d8d835bad2b474d0a2017ac7c17aa2da91bef44db7a285 selector 32088,32780,11 ordinal 1 has appearance 2472 and the tile has no unique tags"
+      ]
+    }
+  ]
+}

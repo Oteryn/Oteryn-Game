@@ -1,0 +1,23 @@
+[
+ {
+  "id": "L13-296",
+  "test": "oteryn_client::play::tests::feature_0062_stash::special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296",
+  "observed": "A delayed enable is accepted after disable and the stash is selected outside depot access.",
+  "expected": "Stash and market remain disabled outside depot access and ignore stale availability.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-302",
+  "test": "oteryn_client::play::tests::feature_0153_depot_search::depot_search_observed_remains_actionable_after_dropped_close_and_reconnect_observed_defect_l13_302",
+  "observed": "Logout/recovery leaves depot search selected and open when the close frame was lost.",
+  "expected": "Recovery closes depot search and prevents further actions without fresh admission.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-304",
+  "test": "oteryn_client::play::feature_0150_house_podium::protocol::regression_tests::podium_details_reordering_retains_the_observed_stale_selection_observed_defect_l13_304",
+  "observed": "A delayed revision-1 projection replaces revision 2, including selection, direction, and flags.",
+  "expected": "The newest podium selection, direction, and visibility flags are retained.",
+  "result": "reducer"
+ }
+]

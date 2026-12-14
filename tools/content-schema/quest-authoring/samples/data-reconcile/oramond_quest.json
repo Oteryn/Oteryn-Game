@@ -1,0 +1,323 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.oramond_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/oramond/actions_glooth_fairy_lever",
+            "semantics": {
+              "condition": "Game storage GlobalStorage.GloothFairyTimer >= current epoch seconds",
+              "if_true": "Refuse with cooldown message",
+              "if_false": {
+                "set_timer_seconds": 900,
+                "schedule_room_transfer_seconds": 60
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/actions_glooth_fairy_lever.lua",
+              "line": 61
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_mono_detector",
+            "semantics": {
+              "item_id": 21192,
+              "mission_disallowed_if": "stat == 0 or stat >= 2",
+              "state_key": "MONO_DETECTOR_MAP[player:getGuid()]",
+              "if_missing": "Draw and store a position, then notify the player and return. Choose the primary rectangle if the player is inside it, otherwise choose the secondary rectangle.",
+              "primary_bounds": [
+                [
+                  33612,
+                  31867,
+                  10
+                ],
+                [
+                  33679,
+                  31983,
+                  10
+                ]
+              ],
+              "secondary_bounds": [
+                [
+                  33607,
+                  31905,
+                  11
+                ],
+                [
+                  33664,
+                  31953,
+                  11
+                ]
+              ],
+              "random_coordinates": "Closed integer bounds, x and y drawn independently, z fixed",
+              "if_present": "Report nearby only if abs(dx) <= 15 and abs(dy) <= 15 and dz == 0 from current player position."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua",
+              "line": 45
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_strange_probing_device",
+            "semantics": {
+              "item_id": 21208,
+              "mission_disallowed_if": "stat == 0 or stat >= 2",
+              "condition": "fromPosition equals item position, current GUID target and item position exist, and item is within 15 tiles of the target in both x and y on the same floor",
+              "success": {
+                "remove_used_item": true,
+                "set_probing_mission": 2
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua",
+              "line": 85
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers",
+            "semantics": {
+              "active_item_ids": [
+                21039,
+                21040
+              ],
+              "transform_to": 21792,
+              "revert_after_seconds": 120,
+              "at_mission_20": {
+                "set_ancient_sewers_mission": 21,
+                "set_dark_trails_mission_03_to_if_below_1": 1
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+              "line": 20
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_powder_of_the_stars/actions_blue_pollen",
+            "semantics": {
+              "condition": {
+                "item_id": 21088
+              },
+              "transform_to": 21090,
+              "reward": {
+                "item_id": 21089,
+                "count": 1
+              },
+              "revert_after_seconds": 600
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua",
+              "line": 19
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/to_take_roots/actions_to_take_roots",
+            "semantics": {
+              "active_item_ids": [
+                21104,
+                21105
+              ],
+              "success_roll": {
+                "min": 1,
+                "max": 100,
+                "op": "<=",
+                "value": 50
+              },
+              "success_reward": {
+                "item_id": 21291,
+                "count": 1
+              },
+              "either_result_transform_offset": 2,
+              "revert_after_seconds": 120
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/to_take_roots/actions_to_take_roots.lua",
+              "line": 12
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/oramond/actions_glooth_fairy_lever.lua",
+        "line": 61
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/oramond/actions_glooth_fairy_lever",
+            "semantics": {
+              "condition": "Game storage GlobalStorage.GloothFairyTimer >= current epoch seconds",
+              "if_true": "Refuse with cooldown message",
+              "if_false": {
+                "set_timer_seconds": 900,
+                "schedule_room_transfer_seconds": 60
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/actions_glooth_fairy_lever.lua",
+              "line": 61
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_mono_detector",
+            "semantics": {
+              "item_id": 21192,
+              "mission_disallowed_if": "stat == 0 or stat >= 2",
+              "state_key": "MONO_DETECTOR_MAP[player:getGuid()]",
+              "if_missing": "Draw and store a position, then notify the player and return. Choose the primary rectangle if the player is inside it, otherwise choose the secondary rectangle.",
+              "primary_bounds": [
+                [
+                  33612,
+                  31867,
+                  10
+                ],
+                [
+                  33679,
+                  31983,
+                  10
+                ]
+              ],
+              "secondary_bounds": [
+                [
+                  33607,
+                  31905,
+                  11
+                ],
+                [
+                  33664,
+                  31953,
+                  11
+                ]
+              ],
+              "random_coordinates": "Closed integer bounds, x and y drawn independently, z fixed",
+              "if_present": "Report nearby only if abs(dx) <= 15 and abs(dy) <= 15 and dz == 0 from current player position."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua",
+              "line": 45
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/probing/actions_mono_detector_strange_probing_device_actions_strange_probing_device",
+            "semantics": {
+              "item_id": 21208,
+              "mission_disallowed_if": "stat == 0 or stat >= 2",
+              "condition": "fromPosition equals item position, current GUID target and item position exist, and item is within 15 tiles of the target in both x and y on the same floor",
+              "success": {
+                "remove_used_item": true,
+                "set_probing_mission": 2
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/probing/actions_mono_detector_strange_probing_device.lua",
+              "line": 85
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_ancient_sewers/actions_the_ancient_sewers",
+            "semantics": {
+              "active_item_ids": [
+                21039,
+                21040
+              ],
+              "transform_to": 21792,
+              "revert_after_seconds": 120,
+              "at_mission_20": {
+                "set_ancient_sewers_mission": 21,
+                "set_dark_trails_mission_03_to_if_below_1": 1
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua",
+              "line": 20
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/the_powder_of_the_stars/actions_blue_pollen",
+            "semantics": {
+              "condition": {
+                "item_id": 21088
+              },
+              "transform_to": 21090,
+              "reward": {
+                "item_id": 21089,
+                "count": 1
+              },
+              "revert_after_seconds": 600
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/the_powder_of_the_stars/actions_blue_pollen.lua",
+              "line": 19
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/oramond/to_take_roots/actions_to_take_roots",
+            "semantics": {
+              "active_item_ids": [
+                21104,
+                21105
+              ],
+              "success_roll": {
+                "min": 1,
+                "max": 100,
+                "op": "<=",
+                "value": 50
+              },
+              "success_reward": {
+                "item_id": 21291,
+                "count": 1
+              },
+              "either_result_transform_offset": 2,
+              "revert_after_seconds": 120
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/oramond/to_take_roots/actions_to_take_roots.lua",
+              "line": 12
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/oramond/actions_glooth_fairy_lever.lua",
+        "line": 61
+      }
+    }
+  ],
+  "unresolved": []
+}

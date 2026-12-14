@@ -1,0 +1,28 @@
+{
+  "query_id": "kills_by_creature",
+  "filters": {
+    "query_id": "kills_by_creature",
+    "params": {"creature_type_id": "oteryn:creature.rat"},
+    "from": "2026-11-04T00:00:00Z",
+    "to": "2026-11-05T00:00:00Z",
+    "grain": "day"
+  },
+  "metric_revision": "adm-g14-retained-physical-creature-deaths-v1",
+  "watermark": null,
+  "completeness": "PARTIAL",
+  "context": {
+    "world_id": "019a5620-0000-7000-8000-000000000011",
+    "world_age_days": 1,
+    "active_characters": null,
+    "ruleset_revision": "test-rules",
+    "content_revision": "test-content"
+  },
+  "rows": [
+    {
+      "bucket_start": "2026-11-04T00:00:00Z",
+      "creature_type_id": "oteryn:creature.rat",
+      "boss": false,
+      "kills": "3"
+    }
+  ]
+}

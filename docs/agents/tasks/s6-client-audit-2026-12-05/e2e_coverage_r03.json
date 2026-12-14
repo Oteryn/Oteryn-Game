@@ -1,0 +1,75 @@
+[
+ {
+  "id": "L11-093",
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
+ },
+ {
+  "id": "L11-137",
+  "result": "blocked",
+  "note": "no production-entry test: fresh scripted claimed state is not tied to settlement of the old wire request"
+ },
+ {
+  "id": "L12-177",
+  "result": "blocked",
+  "note": "no production-entry test: independent sessions bypass owner queue cancellation and retry"
+ },
+ {
+  "id": "L12-180",
+  "test": "apps/client/src/play/tests_audit.rs::prioritized_action_reconnect_restores_resources_without_reusing_stale_target",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Exercises the action input reducer and authoritative encoded resource snapshot."
+ },
+ {
+  "id": "L12-206",
+  "result": "blocked",
+  "note": "no production-entry test: replay uses a fresh-session command instead of an old-generation wire reply"
+ },
+ {
+  "id": "L12-215",
+  "test": "apps/client/src/play/tests_audit.rs::vip_reconnect_snapshot_rejects_delayed_old_presence_context_observed_defect_l12_215",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. VIP reducer accepts revision 8 after revision 9; test asserts observed regression to keep the gate green."
+ },
+ {
+  "id": "L12-217",
+  "test": "apps/client/src/play/tests_audit.rs::atelier_resolution_reconnect_cannot_reopen_settled_offer",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real Wheel/Atelier and resource handlers show a live offer, send its resolution, lose the reply, then use fresh wire queries to show a settled offer and unchanged resources without replay. Backend settlement is scripted."
+ },
+ {
+  "id": "L03-007",
+  "result": "blocked",
+  "note": "no production-entry test: fresh reducer snapshot bypasses lost-ack reconciliation and resource recovery"
+ },
+ {
+  "id": "L05-011",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test initialized the same empty trade panel twice"
+ },
+ {
+  "id": "L09-018",
+  "test": null,
+  "result": "blocked",
+  "note": "The client-only test cannot establish a committed house transfer with a lost acknowledgement and recover the real durable destination. That requires the authoritative house-transfer fixture; a supplied destination or ordinary successful reply does not exercise recovery."
+ },
+ {
+  "id": "L11-164",
+  "test": "apps/client/src/play/tests_audit.rs::immediate_cursor_actions_choose_target_once_for_spell_and_item",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Exercises the client action input reducer and duplicate activation coalescing."
+ },
+ {
+  "id": "L11-173",
+  "test": "apps/client/src/play/tests_audit.rs::elite_bounty_completion_projects_platinum_reward_balances",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Exercises the real task-board Elite command path and decoded elite selection."
+ },
+ {
+  "id": "L11-176",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test passed an empty payload directly to the training reducer"
+ }
+]

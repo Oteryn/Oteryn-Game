@@ -1,0 +1,503 @@
+use super::*;
+use crate::{
+    combat_input::PlayCommand,
+    play::{Outbox, PlayLink},
+};
+use oteryn_client_runtime::npc_shop::resources::ResourceBalances;
+use oteryn_session::{AppliedDelta, npc_service};
+use std::{
+    future::Future,
+    pin::pin,
+    task::{Context, Waker},
+};
+use tokio::sync::{mpsc, oneshot};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+struct ShopPeer {
+    reply: NpcIntentDisposition,
+    refresh: NpcIntentDisposition,
+    balances: Option<oneshot::Receiver<Result<(), SessionError>>>,
+    late_window: Option<oneshot::Receiver<SessionEvent>>,
+    events: Vec<SessionEvent>,
+    calls: Vec<u64>,
+    fail_request: bool,
+}
+
+impl Default for ShopPeer {
+    fn default() -> Self {
+        Self {
+            reply: NpcIntentDisposition::Ok,
+            refresh: NpcIntentDisposition::Ok,
+            balances: None,
+            late_window: None,
+            events: Vec::new(),
+            calls: Vec::new(),
+            fail_request: false,
+        }
+    }
+}
+
+impl Stepper for ShopPeer {
+    fn npc_shop_selected(&self) -> bool {
+        true
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        matches!(capability, 3 | npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1)
+            || capability == 272 && self.balances.is_some()
+    }
+
+    async fn npc_trade(
+        &mut self,
+        intent: &npc_service::NpcTradeIntent,
+    ) -> Result<NpcIntentDisposition, SessionError> {
+        self.calls.push(intent.catalogue_revision);
+        if self.fail_request {
+            return Err(SessionError::SessionUnusable);
+        }
+        Ok(self.reply)
+    }
+
+    async fn npc_shop(
+        &mut self,
+        command: &NpcShopCommand,
+    ) -> Result<NpcShopResponse, SessionError> {
+        self.calls.push(command.0.catalogue_revision);
+        if self.fail_request {
+            return Err(SessionError::SessionUnusable);
+        }
+        let result = match (self.reply, command.0.action) {
+            (NpcIntentDisposition::Ok, npc_shop::NpcShopAction::Look) => npc_shop::NpcShopResult {
+                disposition: self.reply,
+                look_text: "A polished shield".into(),
+                sold_units: 0,
+                total_gold_units: 0,
+            },
+            (NpcIntentDisposition::Ok, npc_shop::NpcShopAction::SellAll) => {
+                npc_shop::NpcShopResult {
+                    disposition: self.reply,
+                    look_text: String::new(),
+                    sold_units: 1,
+                    total_gold_units: 12,
+                }
+            }
+            (disposition, _) => npc_shop::NpcShopResult::refused(disposition),
+        };
+        Ok(NpcShopResponse {
+            status: CommandStatus::Accepted,
+            result: Some(result),
+        })
+    }
+
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        let payload = match command.kind {
+            npc_service::COMMAND_TYPE_NPC_TRADE_INTENT => {
+                let (intent, packed) =
+                    npc_service::decode_npc_trade_intent_for(&command.payload, true)
+                        .map_err(|_| SessionError::SessionUnusable)?;
+                assert!(packed);
+                npc_service::encode_npc_intent_result(self.npc_trade(&intent).await?)
+            }
+            npc_shop::COMMAND_TYPE_NPC_SHOP => {
+                let (intent, equipped) =
+                    npc_shop::decode_npc_shop_intent_for(&command.payload, true)
+                        .map_err(|_| SessionError::SessionUnusable)?;
+                assert!(equipped);
+                let reply = self.npc_shop(&NpcShopCommand(intent)).await?;
+                let result = reply.result.ok_or(SessionError::SessionUnusable)?;
+                npc_shop::encode_npc_shop_result(&result)
+                    .map_err(|_| SessionError::SessionUnusable)?
+            }
+            _ => return Err(SessionError::SessionUnusable),
+        };
+        Ok(oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        })
+    }
+
+    async fn npc_talk(
+        &mut self,
+        intent: &npc_service::NpcTalkIntent,
+    ) -> Result<NpcIntentDisposition, SessionError> {
+        assert_eq!(intent.text, "trade");
+        Ok(self.refresh)
+    }
+
+    async fn npc_resources(&mut self) -> Result<Option<ResourceBalances>, SessionError> {
+        if let Some(reply) = self.balances.take() {
+            reply.await.map_err(|_| SessionError::SessionUnusable)??;
+        }
+        Ok(Some(ResourceBalances {
+            carried_gold: 120,
+            ..Default::default()
+        }))
+    }
+
+    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+        if let Some(window) = self.late_window.take() {
+            self.events
+                .push(window.await.map_err(|_| SessionError::SessionUnusable)?);
+        }
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        std::mem::take(&mut self.events)
+    }
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+pub(super) fn catalogue(revision: u64) -> SessionEvent {
+    SessionEvent::NpcTradeWindow(AppliedDelta {
+        server_sequence: revision + 1,
+        base_revision: revision,
+        new_revision: revision + 1,
+        value: npc_service::NpcTradeWindow {
+            open: Some((offer().npc_actor, revision)),
+            offers: [NpcTradeSide::Sell, NpcTradeSide::Buy]
+                .into_iter()
+                .map(|side| npc_service::NpcOffer {
+                    item_definition_ref: 42,
+                    side,
+                    count: 1,
+                    unit_price: 12,
+                })
+                .collect(),
+            details: Vec::new(),
+        },
+    })
+}
+
+fn setup(peer: &ShopPeer) -> (PlayLink, mpsc::UnboundedReceiver<PlayCommand>, Outbox) {
+    let (link, commands, outbox) = play_channel();
+    outbox.npc_shop_initialize(peer);
+    outbox.push(vec![catalogue(7)]);
+    (link, commands, outbox)
+}
+
+#[derive(Clone, Copy)]
+enum Entry {
+    Trade,
+    Look,
+    SellAll,
+    RawLook,
+    RawSellAll,
+    PackedBuy,
+    EquippedSellAll,
+}
+
+impl Entry {
+    const ALL: [Self; 7] = [
+        Self::Trade,
+        Self::Look,
+        Self::SellAll,
+        Self::RawLook,
+        Self::RawSellAll,
+        Self::PackedBuy,
+        Self::EquippedSellAll,
+    ];
+
+    fn submit(self, link: &PlayLink) {
+        let shop = link.npc_shop_panel().live;
+        let quote = shop.quotes()[0];
+        match self {
+            Self::Trade => link.npc_trade_request(quote, 1),
+            Self::PackedBuy => {
+                link.npc_shop_options(oteryn_client_ui::npc_shop::ShopOptions {
+                    buy_in_backpacks: true,
+                    ..shop.options
+                });
+                link.npc_trade_request(shop.quotes()[1], 1);
+            }
+            Self::EquippedSellAll => {
+                link.npc_shop_options(oteryn_client_ui::npc_shop::ShopOptions {
+                    ignore_equipped: false,
+                    ..shop.options
+                });
+                link.npc_sell_all_request(quote);
+            }
+            Self::Look => link.npc_shop_look_request(quote),
+            Self::SellAll => {
+                link.npc_sell_all_request(quote);
+            }
+            Self::RawLook | Self::RawSellAll => {
+                if let Some(intent) = shop.look(quote) {
+                    link.npc_shop_request(if matches!(self, Self::RawLook) {
+                        Intent::Look(intent)
+                    } else {
+                        Intent::SellAll(intent)
+                    });
+                }
+            }
+        }
+    }
+}
+
+async fn run(
+    outbox: &Outbox,
+    peer: &mut ShopPeer,
+    command: PlayCommand,
+) -> Result<(), SessionError> {
+    match command {
+        PlayCommand::NpcTrade(intent) => outbox.npc_trade_run(peer, &intent).await,
+        PlayCommand::NpcShop(command) => outbox.npc_shop_run(peer, &command).await,
+        _ => Err(SessionError::SessionUnusable),
+    }
+}
+
+fn is_pending(link: &PlayLink) -> bool {
+    let panel = link.npc_shop_panel();
+    panel.pending || panel.live.pending || panel.live.pending_pack_in_backpacks.is_some()
+}
+
+#[tokio::test]
+async fn npc_shop_raw_entries_reject_retired_quote_after_terminal_reply() -> TestResult {
+    for (entry, side) in [
+        (Entry::RawLook, Intent::Look as fn(_) -> _),
+        (Entry::RawSellAll, Intent::SellAll),
+    ] {
+        let mut peer = ShopPeer::default();
+        let (link, mut commands, outbox) = setup(&peer);
+        entry.submit(&link);
+        assert!(is_pending(&link));
+        run(&outbox, &mut peer, commands.try_recv()?).await?;
+        assert!(!is_pending(&link));
+        assert_eq!(peer.calls, [7]);
+        outbox.push(vec![catalogue(8)]);
+        link.npc_shop_request(side(npc_shop::NpcShopIntent {
+            offer_index: 0,
+            ..offer()
+        }));
+        assert!(
+            matches!(commands.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
+            "raw entry accepted revision 7 after revision 8 was published"
+        );
+        entry.submit(&link);
+        run(&outbox, &mut peer, commands.try_recv()?).await?;
+        assert_eq!(peer.calls, [7, 8]);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_shop_stale_waits_for_late_catalogue_after_acknowledgement() -> TestResult {
+    let (send, receive) = oneshot::channel();
+    let mut peer = ShopPeer {
+        reply: NpcIntentDisposition::Stale,
+        late_window: Some(receive),
+        ..Default::default()
+    };
+    let (link, mut commands, outbox) = setup(&peer);
+    Entry::Trade.submit(&link);
+    peer.events.push(catalogue(7));
+    let mut action = pin!(run(&outbox, &mut peer, commands.try_recv()?));
+    let poll = action
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()));
+    assert!(
+        poll.is_pending() && is_pending(&link),
+        "a stale reply or an old window released the shop"
+    );
+    for entry in Entry::ALL {
+        entry.submit(&link);
+    }
+    assert!(matches!(
+        commands.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    send.send(catalogue(8))
+        .map_err(|_| "catalogue receiver dropped")?;
+    action.await?;
+    assert!(!is_pending(&link));
+    assert_eq!(link.npc_shop_panel().live.quotes()[0].revision, 8);
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_shop_close_retires_queued_actions_even_if_same_catalogue_reopens() -> TestResult {
+    for entry in Entry::ALL {
+        let mut peer = ShopPeer::default();
+        let (link, mut commands, outbox) = setup(&peer);
+        entry.submit(&link);
+        let retired = commands.try_recv()?;
+        outbox.push(vec![SessionEvent::NpcTradeWindow(AppliedDelta {
+            server_sequence: 9,
+            base_revision: 8,
+            new_revision: 9,
+            value: Default::default(),
+        })]);
+        assert!(
+            !is_pending(&link),
+            "server close left the pending owner occupied"
+        );
+        outbox.push(vec![catalogue(7)]);
+        entry.submit(&link);
+        run(&outbox, &mut peer, retired).await?;
+        assert!(
+            peer.calls.is_empty(),
+            "a retired queued action reached the session"
+        );
+        assert!(is_pending(&link));
+        run(&outbox, &mut peer, commands.try_recv()?).await?;
+        assert_eq!(peer.calls, [7]);
+        assert!(!is_pending(&link));
+        entry.submit(&link);
+        let obsolete = commands.try_recv()?;
+        outbox.push(vec![catalogue(8)]);
+        assert!(
+            is_pending(&link),
+            "an open catalogue update settled a queued action"
+        );
+        run(&outbox, &mut peer, obsolete).await?;
+        assert_eq!(
+            peer.calls,
+            [7],
+            "an obsolete open quote reached the session"
+        );
+        assert!(!is_pending(&link));
+        drop(commands);
+        entry.submit(&link);
+        assert!(
+            !is_pending(&link),
+            "closed command channel left a pending action"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_trade_scope_reset_retires_packed_request() -> TestResult {
+    let mut peer = ShopPeer::default();
+    let (link, mut commands, outbox) = setup(&peer);
+    Entry::Trade.submit(&link);
+    assert_eq!(
+        link.npc_shop_panel().live.pending_pack_in_backpacks,
+        Some(false)
+    );
+    outbox.reset_unbound_scope();
+    assert!(
+        !is_pending(&link),
+        "activity reset left the packed trade pending"
+    );
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    assert!(peer.calls.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_shop_follow_up_errors_release_only_their_own_action() -> TestResult {
+    for reset in [false, true] {
+        let (send, receive) = oneshot::channel();
+        let mut peer = ShopPeer {
+            balances: Some(receive),
+            ..Default::default()
+        };
+        let (link, mut commands, outbox) = setup(&peer);
+        Entry::SellAll.submit(&link);
+        let mut action = pin!(run(&outbox, &mut peer, commands.try_recv()?));
+        assert!(
+            action
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        assert!(
+            is_pending(&link),
+            "Sell All released before the failing balance reply"
+        );
+        if reset {
+            outbox.reset_unbound_scope();
+            Entry::Look.submit(&link);
+        }
+        send.send(Err(SessionError::SessionUnusable))
+            .map_err(|_| "balance receiver dropped")?;
+        assert!(matches!(action.await, Err(SessionError::SessionUnusable)));
+        assert_eq!(
+            is_pending(&link),
+            reset,
+            "balance error released the wrong request"
+        );
+        if reset {
+            assert!(matches!(commands.try_recv()?, PlayCommand::NpcShop(_)));
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_shop_refusals_publish_feedback_and_release_the_gate() -> TestResult {
+    let (send, receive) = oneshot::channel();
+    let mut peer = ShopPeer {
+        reply: NpcIntentDisposition::Rejected,
+        balances: Some(receive),
+        ..Default::default()
+    };
+    let (link, mut commands, outbox) = setup(&peer);
+    Entry::SellAll.submit(&link);
+    {
+        let mut action = pin!(run(&outbox, &mut peer, commands.try_recv()?));
+        assert!(
+            action
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        Entry::RawLook.submit(&link);
+        assert!(
+            matches!(commands.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
+            "refusal allowed a new action before its balance read completed"
+        );
+        send.send(Ok(())).map_err(|_| "balance receiver dropped")?;
+        action.await?;
+    }
+    assert!(!is_pending(&link));
+    assert_eq!(
+        link.npc_shop_panel().feedback,
+        Some("NPC shop request rejected")
+    );
+    peer.reply = NpcIntentDisposition::Stale;
+    peer.refresh = NpcIntentDisposition::NotInRange;
+    Entry::Look.submit(&link);
+    run(&outbox, &mut peer, commands.try_recv()?).await?;
+    let panel = link.npc_shop_panel();
+    assert!(!is_pending(&link));
+    assert!(panel.live.feedback.contains("Quote refresh refused"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn npc_shop_command_errors_rollback_every_entry() -> TestResult {
+    for entry in Entry::ALL {
+        let mut peer = ShopPeer {
+            fail_request: true,
+            ..Default::default()
+        };
+        let (link, mut commands, outbox) = setup(&peer);
+        entry.submit(&link);
+        assert!(matches!(
+            run(&outbox, &mut peer, commands.try_recv()?).await,
+            Err(SessionError::SessionUnusable)
+        ));
+        assert!(
+            !is_pending(&link),
+            "the exchange failed without retiring its request"
+        );
+        assert_eq!(peer.calls, [7]);
+    }
+    Ok(())
+}

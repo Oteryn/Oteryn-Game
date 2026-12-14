@@ -1,0 +1,13 @@
+{
+  "id": 731,
+  "name": "ACTOR_SPELL_CATALOG_DIRECTION_V1",
+  "owner_decision": "#3638",
+  "owner": "Channel spell catalog and native action bar",
+  "requires": [
+    287
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "When selected with capability 287, domain 100 snapshots and replacement deltas may include optional boolean field 12 on each catalog entry. Omission means the directional-instant classification is unavailable. With capability 731 unselected, field 12 is omitted from every entry."
+}

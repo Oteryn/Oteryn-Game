@@ -1,0 +1,153 @@
+[
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-378",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      378
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-379",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      379
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-380",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      380
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-392",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      392
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-393",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      393
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-394",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      394
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-395",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "State and actions are server-owned."
+    },
+    "commands": [
+      395
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-641",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "The proficiency catalogue and XP are server-owned."
+    },
+    "commands": [
+      641
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "handlers",
+    "id": "0195-weapon-proficiency-660",
+    "status": "supported",
+    "direction": "client_to_server",
+    "capability": 195,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "The catalogue and progress are server-owned."
+    },
+    "commands": [
+      660
+    ]
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "keybindings",
+    "id": "0195-weapon-proficiency-open",
+    "status": "supported",
+    "context": "gameplay",
+    "chord": "CTRL+SHIFT+P",
+    "entry": "input.rs::open_key"
+  },
+  {
+    "mechanic": "0195-weapon-proficiency",
+    "kind": "panels",
+    "id": "0195-weapon-proficiency-panel",
+    "status": "supported",
+    "entry": "view.rs::panel_text"
+  }
+]

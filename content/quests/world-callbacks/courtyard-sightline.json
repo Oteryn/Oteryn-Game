@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-courtyard-sightline-notice",
+      "quest": "oteryn:quest.authored.courtyard_sightline",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32708,
+          "y": 31307,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "track_initials": {
+        "oteryn:quest-progress/courtyard-sightline/stage": 0
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/courtyard-sightline/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "A mason marked a line across the paving. It points south to the nearest corner of the sundial. Use that corner to inspect it.",
+      "sources": [
+        "oteryn-authored:courtyard-sightline/v1"
+      ],
+      "requires_world_admission": true,
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-callback/authored-courtyard-sightline-inspect",
+      "quest": "oteryn:quest.authored.courtyard_sightline",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32708,
+          "y": 31310,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 8320,
+        "ordinal": 1,
+        "native": {
+          "position": {
+            "x": 32708,
+            "y": 31310,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 8320
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "track_initials": {
+        "oteryn:quest-progress/courtyard-sightline/stage": 0
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/courtyard-sightline/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "A matching notch cuts the rim. The two marks let a mason set the dial back in line when the paving was repaired.",
+      "sources": [
+        "oteryn-authored:courtyard-sightline/v1"
+      ],
+      "requires_world_admission": true,
+      "completes": true
+    }
+  ]
+}

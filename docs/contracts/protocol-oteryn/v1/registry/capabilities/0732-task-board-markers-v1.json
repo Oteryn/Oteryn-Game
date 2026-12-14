@@ -1,0 +1,13 @@
+{
+  "id": 732,
+  "name": "TASK_BOARD_MARKERS_V1",
+  "owner_decision": "Issue #3693",
+  "owner": "Fenced Task Board owner",
+  "requires": [
+    72
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only; the Task Board catalogue and durable Character/session fence remain mandatory."
+}

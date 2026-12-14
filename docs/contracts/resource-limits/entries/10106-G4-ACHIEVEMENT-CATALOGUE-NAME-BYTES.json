@@ -1,0 +1,20 @@
+{
+  "id": "G4-ACHIEVEMENT-CATALOGUE-NAME-BYTES",
+  "owner_contract": "OTERYN_GAME_ACHIEVEMENT_FEED_V1.md",
+  "resource": "catalogue name bytes",
+  "unit": "UTF-8 bytes",
+  "hard_maximum": 128,
+  "configurable_range": {
+    "minimum": 128,
+    "maximum": 128
+  },
+  "failure_category": "INVALID_INPUT",
+  "allocation_impact": "Refuse the private artifact as a unit.",
+  "client_visible": false,
+  "boundary_tests": [
+    "tools/game-platform-catalog/test_build.py:test_achievement_feed_refuses_invalid_catalogue_without_replacing_pair"
+  ],
+  "consumers": [
+    "tools/game-platform-catalog/producer.py"
+  ]
+}

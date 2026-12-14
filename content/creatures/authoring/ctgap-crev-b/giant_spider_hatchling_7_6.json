@@ -1,0 +1,100 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.giant_spider_hatchling_7_6",
+      "revision": "definition-r1"
+    },
+    "display_name": "giant spider hatchling 7.6",
+    "name_forms": {
+      "article": "a",
+      "plural": "giant spider hatchling 7.6s"
+    },
+    "stats": {
+      "experience": 0,
+      "max_health": 100,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 100
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.giant_spider_hatchling_7_6",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.giant_spider_hatchling_7_6",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a giant spider hatchling 7.6"
+    },
+    "resistances": [],
+    "immunities": {
+      "conditions": [],
+      "damage_types": []
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.giant_spider_hatchling_7_6",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "fire": true,
+        "energy": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.giant_spider_hatchling_7_6",
+      "revision": "definition-r1"
+    },
+    "light": {
+      "level": 5,
+      "color_binding": "canary.appearance:light-color/215"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

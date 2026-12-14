@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed player.stats.set v1 payloads",
+  "$defs": {
+    "character_revision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$"
+    },
+    "nonnegative_i64": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18})$"
+    },
+    "preview_digest": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1000
+        },
+        "tries": {
+          "$ref": "#/$defs/nonnegative_i64"
+        }
+      },
+      "required": [
+        "level",
+        "tries"
+      ]
+    },
+    "changes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "progression": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "total_experience": {
+              "$ref": "#/$defs/nonnegative_i64"
+            }
+          },
+          "required": [
+            "level",
+            "total_experience"
+          ]
+        },
+        "skills": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fist": {
+              "$ref": "#/$defs/skill"
+            },
+            "club": {
+              "$ref": "#/$defs/skill"
+            },
+            "sword": {
+              "$ref": "#/$defs/skill"
+            },
+            "axe": {
+              "$ref": "#/$defs/skill"
+            },
+            "distance": {
+              "$ref": "#/$defs/skill"
+            },
+            "shielding": {
+              "$ref": "#/$defs/skill"
+            },
+            "fishing": {
+              "$ref": "#/$defs/skill"
+            }
+          },
+          "minProperties": 1
+        },
+        "magic": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "level": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "mana_spent": {
+              "$ref": "#/$defs/nonnegative_i64"
+            }
+          },
+          "required": [
+            "level",
+            "mana_spent"
+          ]
+        },
+        "health": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "mana": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "capacity_centi_ounces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "stamina_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2520
+        },
+        "blessings": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expected_character_revision": {
+          "$ref": "#/$defs/character_revision"
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        },
+        "preview_digest": {
+          "$ref": "#/$defs/preview_digest"
+        }
+      },
+      "required": [
+        "expected_character_revision",
+        "changes"
+      ]
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/changes"
+        },
+        "after": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ]
+    }
+  }
+}

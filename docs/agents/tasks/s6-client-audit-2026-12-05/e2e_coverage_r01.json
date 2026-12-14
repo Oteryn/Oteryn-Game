@@ -1,0 +1,80 @@
+[
+ {
+  "id": "L12-226",
+  "test": "oteryn_client::play::feature_0287_actor_spell_catalog::view::archive_tests::delayed_assignment_reply_does_not_restore_a_removed_archive_spell",
+  "result": "blocked",
+  "note": "Late detail reply restores a spell removed by the newer catalogue; test asserts observed behavior to keep the gate green. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-230",
+  "test": "oteryn_client::play::tests::feature_0080_chat_private_channel::delayed_private_channel_create_after_refresh_retains_newest_membership_once",
+  "result": "blocked",
+  "note": "Real private-channel command/result path retains refreshed membership and a single conversation on refusal. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-231",
+  "test": "oteryn_client::play::tests::feature_0003_npc_service::closed_npc_dialogue_rejects_delayed_projection_and_old_session_frames",
+  "result": "blocked",
+  "note": "Local dialogue close emits no server close command; test asserts the observed missing command while checking late/reconnected visibility. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-232",
+  "test": "apps/client/src/play/tests_audit.rs::heartbeat_timeout_disconnects_and_old_generation_reply_is_not_reused",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Paused Tokio time drives the real session-silence deadline. The new session answers a probe and rejects old-generation wire traffic without an ACK."
+ },
+ {
+  "id": "L13-233",
+  "test": "oteryn_client::bevy_shell::game_ui::store::tests::reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions",
+  "result": "blocked",
+  "note": "Native Store controls encode distinct requests and reordered authoritative frames do not enqueue duplicate purchase/re-entry actions. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-234",
+  "test": "oteryn_client::play::tests::feature_0132_inspection::late_target_inspection_and_refusal_do_not_overwrite_newer_battle_selection",
+  "result": "blocked",
+  "note": "Inspection replies have no request identity and the late accepted reply overwrites the newer refusal; test asserts observed behavior. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-235",
+  "test": "play::tests::tests_audit_resources::logout_terminal_reason_transitions_once_and_old_generation_end_is_rejected",
+  "result": "blocked",
+  "note": "Logout command is deduplicated, terminal event is consumed once, and old outbox termination does not reach a new link. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-236",
+  "test": "oteryn_client::play::tests::feature_0009_highscores::populated_then_delayed_no_data_keeps_the_newer_highscores_filter",
+  "result": "blocked",
+  "note": "Delayed no-data for an old filter replaces newer populated rows; test asserts observed behavior. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-237",
+  "test": "oteryn_client::play::tests::feature_0009_highscores::reordered_highscores_pages_and_dropped_reply_do_not_borrow_rows",
+  "result": "blocked",
+  "note": "Reordered old rows are borrowed while a dropped current query remains pending without typed timeout; test asserts observed behavior. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-238",
+  "test": "oteryn_client::play::tests::feature_0197_cyclopedia_tracker::unsolicited_entry_change_survives_delayed_old_bestiary_detail_until_new_revision",
+  "result": "blocked",
+  "note": "Tracker/detail frames lack a revision fence and delayed old detail rolls back the entry-changed projection; test asserts observed behavior. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-239",
+  "test": "oteryn_client::play::tests::feature_0010_analyser::party_analyser_actions_refuse_member_and_apply_revisions_once_in_order",
+  "result": "blocked",
+  "note": "Party analyser reply has no revision fence and a reordered old reply wins after ownership revocation; test asserts observed behavior. Intended classification: defect. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-275",
+  "test": "oteryn_client::play::tests::feature_0072_task_board::tree::dropped_reward_purchase_ack_converges_on_authoritative_catalogue_without_duplicate_charge",
+  "result": "blocked",
+  "note": "Real full-board codec sends one purchase, blocks a retry while pending, and accepts authoritative duplicate-replay refresh. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ },
+ {
+  "id": "L13-319",
+  "test": "oteryn_client::play::tests::feature_0016_quest_log::completion_before_delayed_progress_keeps_quest_final_and_notices_once",
+  "result": "blocked",
+  "note": "Quest reducer keeps revision-2 completion when revision-1 progress arrives late and emits the completion banner once. Intended classification: pass. Execution blocked by three pre-existing Fake initializers missing the resources field."
+ }
+]

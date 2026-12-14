@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "aliases": [
+    {
+      "claim": "oteryn:reward-claim.quest.key.id3700",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 5024,
+      "project_position": {
+        "x": 32842,
+        "y": 32225,
+        "z": 8
+      },
+      "appearance": 2472,
+      "ordinal": 1,
+      "sources": [
+        "oteryn:quest.the_pits_of_inferno_quest",
+        "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "content/world/placements/region-z08-x128-y125.b3"
+      ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.corpse_book",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6203,
+      "project_position": {
+        "x": 32854,
+        "y": 32325,
+        "z": 11
+      },
+      "appearance": 5972,
+      "ordinal": 4,
+      "sources": [
+        "oteryn:quest.the_pits_of_inferno_quest",
+        "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "content/world/placements/region-z11-x128-y126.b3"
+      ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.corpse_pirate_bp",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6204,
+      "project_position": {
+        "x": 32832,
+        "y": 32277,
+        "z": 10
+      },
+      "appearance": 5972,
+      "ordinal": 1,
+      "sources": [
+        "oteryn:quest.the_pits_of_inferno_quest",
+        "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "content/world/placements/region-z10-x128-y126.b3"
+      ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_9.the_pits_of_inferno.reward_chest_bp",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6205,
+      "project_position": {
+        "x": 32826,
+        "y": 32232,
+        "z": 11
+      },
+      "appearance": 2472,
+      "ordinal": 1,
+      "sources": [
+        "oteryn:quest.the_pits_of_inferno_quest",
+        "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "content/world/placements/region-z11-x128-y125.b3"
+      ]
+    }
+  ]
+}

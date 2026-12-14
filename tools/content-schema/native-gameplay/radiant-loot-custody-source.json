@@ -1,0 +1,20 @@
+{
+  "schema": "OTERYN_RADIANT_LOOT_CUSTODY_SOURCE/v1",
+  "crystal": {
+    "path": "data/items/items.xml",
+    "revision": "00ce02a57ca5a12e48f32a3476e37471167e4c3f",
+    "sha256": "13a8773e34085daad1a716465c0510060d1f2255c4bc69995fd160c8b4afcece"
+  },
+  "appearances_sha256": "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2",
+  "items": [
+    {"id": 51442, "name": "blank imbuement scroll", "primarytype": "documents and papers", "weight": 250},
+    {"id": 51443, "name": "etcher", "primarytype": null, "weight": 150},
+    {"id": 54355, "name": "tatty robe", "primarytype": "creature products", "weight": 230},
+    {"id": 54356, "name": "broken arrow", "primarytype": "creature products", "weight": 90},
+    {"id": 54357, "name": "book of faith", "primarytype": "creature products", "weight": 270},
+    {"id": 54358, "name": "ceremonial bowl", "primarytype": "creature products", "weight": 310},
+    {"id": 54359, "name": "golden belt", "primarytype": "creature products", "weight": 140},
+    {"id": 54360, "name": "loose prayer beads", "primarytype": "creature products", "weight": 160},
+    {"id": 54362, "name": "gilded bell", "primarytype": "creature products", "weight": 80}
+  ]
+}

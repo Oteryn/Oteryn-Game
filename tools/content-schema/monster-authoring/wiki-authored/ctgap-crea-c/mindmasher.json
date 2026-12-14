@@ -1,0 +1,1360 @@
+{
+  "wiki_title": "Mindmasher",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "display_name": "Mindmasher",
+      "inspection": {
+        "description": "Mindmasher"
+      },
+      "stats": {
+        "max_health": 9500,
+        "experience": 6000,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 9500
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": [
+          "earth"
+        ]
+      },
+      "bosstiary": {
+        "category": "bane",
+        "prowess_kills": 25,
+        "expertise_kills": 100,
+        "mastery_kills": 300,
+        "prowess_points": 5,
+        "expertise_points": 15,
+        "mastery_points": 30
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "poison": true,
+          "energy": false,
+          "fire": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mindmasher.ability-1",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 100
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mindmasher.ability-3",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 50,
+            "maximum": 700
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mindmasher.ability-4",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mindmasher.ability-2",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 5,
+            "maximum": 20
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mindmasher.ability-7",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "summons": {
+        "entries": [
+          {
+            "creature": {
+              "family": "Creature",
+              "key": "oteryn:creature.mindmasher_weak",
+              "revision": "definition-r1"
+            },
+            "count": 4,
+            "interval_ms": 2000,
+            "chance_percent": 100
+          }
+        ],
+        "max_summons": 4
+      },
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/403",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3031",
+            "revision": "definition-r1"
+          },
+          "min_count": 43,
+          "max_count": 233,
+          "probability_percent": 100.0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3035",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 4,
+          "probability_percent": 76.2712,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14083",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 100.0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14225",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14753",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3097",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 23.7288,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i238",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 47.4576,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i239",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 52.5424,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3032",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 38.9831,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3029",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 44.0678,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10392",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3346",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 33.8983,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3037",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3326",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3271",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14088",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14087",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mindmasher.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mindmasher.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mindmasher.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mindmasher.ability-2",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mindmasher.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mindmasher.ability-3",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mindmasher.ability-4",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mindmasher.ability-4",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mindmasher.ability-7",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mindmasher.ability-7",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mindmasher.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mindmasher.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mindmasher.ability-2",
+          "revision": "definition-r1"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mindmasher.ability-2",
+          "revision": "definition-r1"
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mindmasher.ability-3",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "mana_drain",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mindmasher.ability-3",
+          "revision": "definition-r1"
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mindmasher.ability-4",
+          "revision": "definition-r1"
+        },
+        "operation": "condition",
+        "condition": {
+          "type": "drunk",
+          "lifetime": "fixed_duration"
+        },
+        "duration_ms": 10000
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mindmasher.ability-7",
+          "revision": "definition-r1"
+        },
+        "operation": "condition",
+        "condition": {
+          "type": "invisible",
+          "lifetime": "fixed_duration"
+        },
+        "duration_ms": 10000
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mindmasher.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mindmasher.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mindmasher.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Creature",
+        "key": "oteryn:creature.mindmasher_weak",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3031",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3035",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14083",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14225",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14753",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3097",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i238",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i239",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3032",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3029",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i10392",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3346",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3037",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3326",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3271",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14088",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14087",
+        "revision": "definition-r1"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/403"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mindmasher", "page_id": 58873, "revision_id": 1181383, "content_sha256": "91c28e588a361036f13d8bd063e1f36828d540ea9207cd0bc6b7f98994bf0608"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bosstiary/Categories", "page_id": 98544, "revision_id": 943607, "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Mindmasher", "page_id": 58880, "revision_id": 1187776, "content_sha256": "0229c6688b9a9eb2206b43028a5adba468fd79557c97b0e5299c7256c47175d6"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Compound Eye", "page_id": 56933, "revision_id": 1202885, "content_sha256": "3b89232c29532c0266610bc90d18f59b0f933a79c51dae1cd5df06d0c3471fbe"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dung Ball", "page_id": 56943, "revision_id": 1202939, "content_sha256": "a1a15dcc9740a5376a412a4f30664401a7de71adf02ed9c21851fddefbbc5264"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dung Ball (Quest)", "page_id": 58852, "revision_id": 1115126, "content_sha256": "c0e6ed7482582dafc37e718a451c5ca64205dd1c0aa479560e0347f6683c3c8e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dwarven Ring", "page_id": 2177, "revision_id": 1194084, "content_sha256": "703acc86f079fa7716d58fc9c6a1c56354a453b7fcd4aefaea823de836b335ba"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Health Potion", "page_id": 20058, "revision_id": 1183256, "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Emerald", "page_id": 1502, "revision_id": 1113766, "content_sha256": "a70e266268ef8da1fb2eec9a01760dce710ddcd8651fdc2e1c11c0e99908f947"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Sapphire", "page_id": 3652, "revision_id": 1113963, "content_sha256": "f7f9d719cfb983008d7539ce9a5e47a9034914018465ac650793a539835bb1b6"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Twin Hooks", "page_id": 42167, "revision_id": 1147685, "content_sha256": "cb0872e787e34a10d60f960462bd16d72bc107b26c09b001b4ce4e06d1f5ab8c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ripper Lance", "page_id": 4864, "revision_id": 1202800, "content_sha256": "bf44d6ced161385133778790b57af04d979bf3175f687f6a30fb40b635b8e737"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Yellow Gem", "page_id": 3650, "revision_id": 1051517, "content_sha256": "3e020adc6b950f5b4c07bdbf3a9207ec17fcedf26961c85b9b359f3f3c5d8896"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Epee", "page_id": 9856, "revision_id": 1147262, "content_sha256": "599b05ff7c8f53fafc06f5f5ef2ee9f2fb3b053a3a9663073bd140bcc2c56946"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Spike Sword", "page_id": 2412, "revision_id": 1147206, "content_sha256": "c708091cad7a5546a4ab18e1670899fe8273ed960fd204fb96ac7902826d138f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Shimmering Pearl", "page_id": 20292, "revision_id": 1211259, "content_sha256": "6c764f166885456c2b7ac6b51b25afb0b599d5568b02eaa26a65d0692f7abadf"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Carapace Shield", "page_id": 56351, "revision_id": 1209339, "content_sha256": "675078efab717decafe75281883248a10f77002ce5a36de98f757498310fdf62"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Grasshopper Legs", "page_id": 56575, "revision_id": 1147737, "content_sha256": "b10ee0c4240e086e017dd2d639dc6a033b8af1b9e725c5f3e2cddbd794a0d56e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[source_id=855]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 33, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 32, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 9, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 11, "source_field": "secondarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /secondarytype."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 14, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 12, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 39, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 4, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 22, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 22, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 15, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 16, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 20, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 18, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 18, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00300-00449.json", "source_line": 1, "source_field": "records[source_id=403]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=855].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 60, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 31, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/2."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "Named target-directed effect from the Wiki."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/3."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_target", "resolution": "Named target-directed effect from the Wiki."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2705, "source_field": "duration_ms", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3/duration_ms", "resolution": "Authoring fallback. Converter fallback condition duration."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Stated condition type. Fixed-duration authoring uses the converter duration rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/4."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/5."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/interval_ms", "resolution": "Authoring fallback. Apply the default cast interval to the described summon."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0/chance_percent", "resolution": "Authoring fallback. Apply the default cast chance to the described summon."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/max_summons", "resolution": "Use the stated number of simultaneous copies as the cap."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/summons/entries/0", "resolution": "Summon identity and exact stated count when available. The overall limit and schedule remain unknown."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 36, "source_field": "behaviour", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/6."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 36, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 36, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2705, "source_field": "duration_ms", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4/duration_ms", "resolution": "Authoring fallback. Converter fallback condition duration."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 36, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Stated condition type. Fixed-duration authoring uses the converter duration rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 36, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 6, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 7, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 41, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Coin."},
+      {"source_index": 5, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3031 for Gold Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3031 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 41, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 11, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 42, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Platinum Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Platinum Coin."},
+      {"source_index": 6, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3035 for Platinum Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3035 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 42, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 12, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 43, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Compound Eye."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Compound Eye."},
+      {"source_index": 7, "source_file": "Compound Eye", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14083 for Compound Eye."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14083 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 9, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 44, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Dung Ball."},
+      {"source_index": 8, "source_file": "Dung Ball", "source_line": 9, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14225 for Dung Ball."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14225 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 45, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Dung Ball (Quest)."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Dung Ball (Quest)."},
+      {"source_index": 9, "source_file": "Dung Ball (Quest)", "source_line": 8, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14753 for Dung Ball (Quest)."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14753 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 46, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Dwarven Ring."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 18, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Dwarven Ring."},
+      {"source_index": 10, "source_file": "Dwarven Ring", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3097 for Dwarven Ring."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-18000-18499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3097 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 18, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 18, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 47, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Great Mana Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Great Mana Potion."},
+      {"source_index": 11, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 238 for Great Mana Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 238 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 14, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 48, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Great Health Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Great Health Potion."},
+      {"source_index": 12, "source_file": "Great Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 239 for Great Health Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 239 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 13, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 49, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Emerald."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 16, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Emerald."},
+      {"source_index": 13, "source_file": "Small Emerald", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3032 for Small Emerald."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3032 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 16, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 16, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Sapphire."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 15, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Sapphire."},
+      {"source_index": 14, "source_file": "Small Sapphire", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3029 for Small Sapphire."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3029 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 15, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 51, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Twin Hooks."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 20, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Twin Hooks."},
+      {"source_index": 15, "source_file": "Twin Hooks", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 10392 for Twin Hooks."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-00000-00499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 10392 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 52, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Ripper Lance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 17, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ripper Lance."},
+      {"source_index": 16, "source_file": "Ripper Lance", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3346 for Ripper Lance."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3346 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 17, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 17, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 53, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Yellow Gem."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 19, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Yellow Gem."},
+      {"source_index": 17, "source_file": "Yellow Gem", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3037 for Yellow Gem."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3037 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Epee."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 22, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Epee."},
+      {"source_index": 18, "source_file": "Epee", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3326 for Epee."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3326 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Spike Sword."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 21, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Spike Sword."},
+      {"source_index": 19, "source_file": "Spike Sword", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3271 for Spike Sword."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3271 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 56, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Giant Shimmering Pearl."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 24, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Shimmering Pearl."},
+      {"source_index": 20, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 281 for Giant Shimmering Pearl."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-16000-16499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 281 exists in content/items."},
+      {"source_index": 20, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 282 for Giant Shimmering Pearl."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-16000-16499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 282 exists in content/items."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 57, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Carapace Shield."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 23, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Carapace Shield."},
+      {"source_index": 21, "source_file": "Carapace Shield", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14088 for Carapace Shield."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14088 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 58, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Grasshopper Legs."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 25, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Grasshopper Legs."},
+      {"source_index": 22, "source_file": "Grasshopper Legs", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14087 for Grasshopper Legs."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14087 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
+      {"source_index": 4, "source_file": "Loot Statistics:Mindmasher", "source_line": 3, "source_field": "noinclude", "kind": "field", "status": "metadata_only", "resolution": "Sample logs combine Dung Ball and Dung Ball (Quest), so neither gets a sample-based rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 0, "source_file": "Mindmasher", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": null,
+    "wiki_infobox_name": "Mindmasher",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 188,
+      "source_id": 855,
+      "name": "Mindmasher",
+      "record_sha256": "3893a3b6ad0a92b91bc8c4f4fc32f0f5329e697129c06bc4e9495e32eb36ef82",
+      "look_hex": "089303120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_id": 855,
+      "name": "Mindmasher",
+      "record_sha256": "3893a3b6ad0a92b91bc8c4f4fc32f0f5329e697129c06bc4e9495e32eb36ef82"
+    },
+    "wiki_race_id": 855,
+    "race_id": 855,
+    "implemented": "9.50",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Hive Born",
+    "secondarytype": "Insects",
+    "maxdmg": "?",
+    "boss": true,
+    "paralysis_immune": true,
+    "damage_taken_percent": {
+      "earth": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "walksthrough": "Poison",
+    "walksaround": "Energy, Fire",
+    "client_outfit": {
+      "look_type": 403,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 13,
+        "observed_magnitude_or_effect": "0-100",
+        "element": "physical"
+      },
+      {
+        "kind": "healing",
+        "name": "Self Healing",
+        "line": 13,
+        "observed_magnitude_or_effect": "5-20",
+        "element": "healing"
+      },
+      {
+        "kind": "ability",
+        "name": "Mana Drain",
+        "line": 13,
+        "observed_magnitude_or_effect": "50-700",
+        "element": "mana drain"
+      },
+      {
+        "kind": "ability",
+        "name": "causes heavy drunkness",
+        "line": 13,
+        "condition": "drunk"
+      },
+      {
+        "kind": "ability",
+        "name": "makes you drown for some time",
+        "line": 13,
+        "element": "drowning"
+      },
+      {
+        "kind": "summon",
+        "name": "Mindmasher (Weak)",
+        "line": 13,
+        "element": "summon",
+        "observed_summon_count": 4
+      },
+      {
+        "kind": "ability",
+        "name": "Invisibility",
+        "element": "invisible",
+        "line": 36,
+        "source_title": "Mindmasher"
+      }
+    ],
+    "loot_sample": {
+      "kills": 59,
+      "version_label": "9.5",
+      "table_template": "Loot2",
+      "source_index": 4
+    },
+    "loot_observations": [
+      {
+        "name": "Gold Coin",
+        "infobox_line": 41,
+        "wiki_quantity": "0-199",
+        "sample_drops": 59,
+        "sample_quantity": "43-233",
+        "sample_line": 11,
+        "item_ids": [
+          3031
+        ]
+      },
+      {
+        "name": "Platinum Coin",
+        "infobox_line": 42,
+        "wiki_quantity": "0-4",
+        "sample_drops": 45,
+        "sample_quantity": "1-4",
+        "sample_line": 12,
+        "item_ids": [
+          3035
+        ]
+      },
+      {
+        "name": "Compound Eye",
+        "infobox_line": 43,
+        "wiki_quantity": "0-2",
+        "sample_drops": 59,
+        "sample_quantity": "1-2",
+        "sample_line": 9,
+        "item_ids": [
+          14083
+        ]
+      },
+      {
+        "name": "Dung Ball",
+        "infobox_line": 44,
+        "item_ids": [
+          14225
+        ]
+      },
+      {
+        "name": "Dung Ball (Quest)",
+        "infobox_line": 45,
+        "sample_drops": 59,
+        "sample_quantity": "1-3",
+        "sample_line": 10,
+        "item_ids": [
+          14753
+        ]
+      },
+      {
+        "name": "Dwarven Ring",
+        "infobox_line": 46,
+        "sample_drops": 14,
+        "sample_quantity": "1",
+        "sample_line": 18,
+        "item_ids": [
+          3097
+        ]
+      },
+      {
+        "name": "Great Mana Potion",
+        "infobox_line": 47,
+        "wiki_quantity": "0-2",
+        "sample_drops": 28,
+        "sample_quantity": "1-2",
+        "sample_line": 14,
+        "item_ids": [
+          238
+        ]
+      },
+      {
+        "name": "Great Health Potion",
+        "infobox_line": 48,
+        "wiki_quantity": "0-2",
+        "sample_drops": 31,
+        "sample_quantity": "1-2",
+        "sample_line": 13,
+        "item_ids": [
+          239
+        ]
+      },
+      {
+        "name": "Small Emerald",
+        "infobox_line": 49,
+        "wiki_quantity": "0-2",
+        "sample_drops": 23,
+        "sample_quantity": "1-2",
+        "sample_line": 16,
+        "item_ids": [
+          3032
+        ]
+      },
+      {
+        "name": "Small Sapphire",
+        "infobox_line": 50,
+        "wiki_quantity": "0-2",
+        "sample_drops": 26,
+        "sample_quantity": "1-2",
+        "sample_line": 15,
+        "item_ids": [
+          3029
+        ]
+      },
+      {
+        "name": "Twin Hooks",
+        "infobox_line": 51,
+        "sample_drops": 6,
+        "sample_line": 20,
+        "item_ids": [
+          10392
+        ]
+      },
+      {
+        "name": "Ripper Lance",
+        "infobox_line": 52,
+        "sample_drops": 20,
+        "sample_quantity": "1",
+        "sample_line": 17,
+        "item_ids": [
+          3346
+        ]
+      },
+      {
+        "name": "Yellow Gem",
+        "infobox_line": 53,
+        "sample_drops": 9,
+        "sample_quantity": "1",
+        "sample_line": 19,
+        "item_ids": [
+          3037
+        ]
+      },
+      {
+        "name": "Epee",
+        "infobox_line": 54,
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 22,
+        "item_ids": [
+          3326
+        ]
+      },
+      {
+        "name": "Spike Sword",
+        "infobox_line": 55,
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 21,
+        "item_ids": [
+          3271
+        ]
+      },
+      {
+        "name": "Giant Shimmering Pearl",
+        "infobox_line": 56,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 24,
+        "item_ids": [
+          281,
+          282
+        ],
+        "unresolved": "The source does not allocate a configured rate to these item variants."
+      },
+      {
+        "name": "Carapace Shield",
+        "infobox_line": 57,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 23,
+        "item_ids": [
+          14088
+        ]
+      },
+      {
+        "name": "Grasshopper Legs",
+        "infobox_line": 58,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 25,
+        "item_ids": [
+          14087
+        ]
+      }
+    ],
+    "loot_sample_ambiguity": "Sample logs combine Dung Ball and Dung Ball (Quest), so neither gets a sample-based rate."
+  },
+  "authoring_fallbacks": [
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_direction",
+    "/monster/behavior/defenses/0/interval_ms",
+    "/monster/behavior/defenses/0/chance_percent",
+    "/dependencies/abilities/2/range_tiles",
+    "/dependencies/abilities/2/needs_direction",
+    "/monster/behavior/attacks/1/interval_ms",
+    "/monster/behavior/attacks/1/chance_percent",
+    "/dependencies/abilities/3/range_tiles",
+    "/dependencies/abilities/3/needs_direction",
+    "/dependencies/effects/3/duration_ms",
+    "/monster/behavior/attacks/2/interval_ms",
+    "/monster/behavior/attacks/2/chance_percent",
+    "/monster/behavior/summons/entries/0/interval_ms",
+    "/monster/behavior/summons/entries/0/chance_percent",
+    "/dependencies/abilities/4/range_tiles",
+    "/dependencies/abilities/4/needs_direction",
+    "/dependencies/effects/4/duration_ms",
+    "/monster/behavior/defenses/1/interval_ms",
+    "/monster/behavior/defenses/1/chance_percent",
+    "/monster/loot/entries/0/skip_later_same_item_after_success",
+    "/monster/loot/entries/1/skip_later_same_item_after_success",
+    "/monster/loot/entries/2/skip_later_same_item_after_success",
+    "/monster/loot/entries/3/min_count",
+    "/monster/loot/entries/3/max_count",
+    "/monster/loot/entries/3/probability_percent",
+    "/monster/loot/entries/3/skip_later_same_item_after_success",
+    "/monster/loot/entries/4/min_count",
+    "/monster/loot/entries/4/max_count",
+    "/monster/loot/entries/4/probability_percent",
+    "/monster/loot/entries/4/skip_later_same_item_after_success",
+    "/monster/loot/entries/5/skip_later_same_item_after_success",
+    "/monster/loot/entries/6/skip_later_same_item_after_success",
+    "/monster/loot/entries/7/skip_later_same_item_after_success",
+    "/monster/loot/entries/8/skip_later_same_item_after_success",
+    "/monster/loot/entries/9/skip_later_same_item_after_success",
+    "/monster/loot/entries/10/min_count",
+    "/monster/loot/entries/10/max_count",
+    "/monster/loot/entries/10/probability_percent",
+    "/monster/loot/entries/10/skip_later_same_item_after_success",
+    "/monster/loot/entries/11/skip_later_same_item_after_success",
+    "/monster/loot/entries/12/min_count",
+    "/monster/loot/entries/12/max_count",
+    "/monster/loot/entries/12/probability_percent",
+    "/monster/loot/entries/12/skip_later_same_item_after_success",
+    "/monster/loot/entries/13/min_count",
+    "/monster/loot/entries/13/max_count",
+    "/monster/loot/entries/13/probability_percent",
+    "/monster/loot/entries/13/skip_later_same_item_after_success",
+    "/monster/loot/entries/14/min_count",
+    "/monster/loot/entries/14/max_count",
+    "/monster/loot/entries/14/probability_percent",
+    "/monster/loot/entries/14/skip_later_same_item_after_success",
+    "/monster/loot/entries/15/min_count",
+    "/monster/loot/entries/15/max_count",
+    "/monster/loot/entries/15/probability_percent",
+    "/monster/loot/entries/15/skip_later_same_item_after_success",
+    "/monster/loot/entries/16/min_count",
+    "/monster/loot/entries/16/max_count",
+    "/monster/loot/entries/16/probability_percent",
+    "/monster/loot/entries/16/skip_later_same_item_after_success",
+    "/monster/loot/algorithm",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for physical, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "field passage for energy, fire",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "loot algorithm, configured chances, and incomplete quantities"
+  ]
+}

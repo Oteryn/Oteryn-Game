@@ -1,0 +1,407 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.desert_dungeon_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever",
+            "operands": [
+              "/rules/1/otherwise/8",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "operation": "For every row require a top creature that is a player of the specified base vocation and the sacrifice item at its altar. Append passing players in config order. Only after every row passes, iterate those players in the same order, remove the row sacrifice if still present and teleport that player to the row destination.",
+              "slots": [
+                {
+                  "base_vocation": "SORCERER",
+                  "player_position": [
+                    32677,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32679,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_item_id": 3059,
+                  "destination": [
+                    32671,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "DRUID",
+                  "player_position": [
+                    32669,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32667,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_item_id": 3585,
+                  "destination": [
+                    32673,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "PALADIN",
+                  "player_position": [
+                    32673,
+                    32085,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32083,
+                    8
+                  ],
+                  "sacrifice_item_id": 3349,
+                  "destination": [
+                    32670,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "KNIGHT",
+                  "player_position": [
+                    32673,
+                    32093,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32094,
+                    8
+                  ],
+                  "sacrifice_item_id": 3264,
+                  "destination": [
+                    32672,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "MONK",
+                  "player_position": [
+                    32673,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32088,
+                    8
+                  ],
+                  "sacrifice_item_id": 50181,
+                  "destination": [
+                    32674,
+                    32071,
+                    8
+                  ]
+                }
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 59
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 78
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 82
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+        "line": 50
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/desert_dungeon_quest/actions_desert_dungeon_lever",
+            "operands": [
+              "/rules/1/otherwise/8",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "operation": "For every row require a top creature that is a player of the specified base vocation and the sacrifice item at its altar. Append passing players in config order. Only after every row passes, iterate those players in the same order, remove the row sacrifice if still present and teleport that player to the row destination.",
+              "slots": [
+                {
+                  "base_vocation": "SORCERER",
+                  "player_position": [
+                    32677,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32679,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_item_id": 3059,
+                  "destination": [
+                    32671,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "DRUID",
+                  "player_position": [
+                    32669,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32667,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_item_id": 3585,
+                  "destination": [
+                    32673,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "PALADIN",
+                  "player_position": [
+                    32673,
+                    32085,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32083,
+                    8
+                  ],
+                  "sacrifice_item_id": 3349,
+                  "destination": [
+                    32670,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "KNIGHT",
+                  "player_position": [
+                    32673,
+                    32093,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32094,
+                    8
+                  ],
+                  "sacrifice_item_id": 3264,
+                  "destination": [
+                    32672,
+                    32071,
+                    8
+                  ]
+                },
+                {
+                  "base_vocation": "MONK",
+                  "player_position": [
+                    32673,
+                    32089,
+                    8
+                  ],
+                  "sacrifice_position": [
+                    32673,
+                    32088,
+                    8
+                  ],
+                  "sacrifice_item_id": 50181,
+                  "destination": [
+                    32674,
+                    32071,
+                    8
+                  ]
+                }
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 59
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 78
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+                "line": 82
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/desert_dungeon_quest/actions_desert_dungeon_lever.lua",
+        "line": 50
+      }
+    },
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/desert2",
+      "value": {
+        "item_id": 3084,
+        "quantity": 1,
+        "charges_remaining": 250,
+        "unique_id": 6158,
+        "additional_sources": [
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/items/items.xml",
+            "line": 7309
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/system/quest_reward_common.lua",
+            "line": 241
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/lua/functions/items/container_functions.cpp",
+            "line": 183
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/items/item.cpp",
+            "line": 337
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1819
+      }
+    }
+  ],
+  "unresolved": []
+}

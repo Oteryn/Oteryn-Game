@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_hidden_city_of_beregar_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The ladder checks the uncertain dwarven_legs track. The donor files show reads and wagon movement, while the ladder’s exact track binding and complete tile-effect mapping remain unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The ladder checks the uncertain dwarven_legs track. The donor files show reads and wagon movement, while the ladder’s exact track binding and complete tile-effect mapping remain unverified."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded level 100 applies to the Firewalker Boots route. It does not establish an enforced minimum for the whole Beregar quest."
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "race_id": 2544,
+  "boss": false,
+  "damage_taken_percent": {
+    "physical": 100,
+    "earth": 100,
+    "fire": 100,
+    "death": 100,
+    "energy": 100,
+    "holy": 100,
+    "ice": 100,
+    "life_drain": 100,
+    "drowning": 100,
+    "healing": 100
+  },
+  "paralyze_immune": false,
+  "infobox": {
+    "attacktype": "None",
+    "maxdmg": "0",
+    "usespells": "no",
+    "implemented": "13.40.54ea79",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Insects",
+    "spawntype": "Regular"
+  },
+  "archived_place": "Candia, Carlin, Edron Surroundings, Thais",
+  "outfit": {
+    "look_type": 1735,
+    "colors": {
+      "head": 0,
+      "body": 0,
+      "legs": 0,
+      "feet": 0
+    },
+    "addons": 0
+  },
+  "soul_core": {
+    "item_id": 49162,
+    "key": "oteryn:item.tibia.i49162",
+    "materializable": false
+  },
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/event_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "exact_match",
+  "tibiadata": {
+    "race_slug": "waferpaperbutterfly",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

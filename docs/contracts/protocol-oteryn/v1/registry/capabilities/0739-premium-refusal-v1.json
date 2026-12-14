@@ -1,0 +1,10 @@
+{
+  "id": 739,
+  "name": "PREMIUM_REFUSAL_V1",
+  "owner_decision": "PREMCHAN authenticated admission refusal",
+  "owner": "Game admission transport",
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Only a client selecting capability 739 receives ADMISSION_PREMIUM_REQUIRED (1126) with the premium trigger in ProtocolError."
+}

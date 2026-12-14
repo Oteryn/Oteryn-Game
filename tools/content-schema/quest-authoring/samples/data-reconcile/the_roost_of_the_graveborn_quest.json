@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_roost_of_the_graveborn_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Bone Overlord definition provides a creature identity. It does not attach it to the quest or define the mission chain or rewards."
+    }
+  ]
+}

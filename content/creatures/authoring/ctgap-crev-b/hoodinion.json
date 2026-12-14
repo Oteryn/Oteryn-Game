@@ -1,0 +1,102 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.hoodinion",
+      "revision": "definition-r1"
+    },
+    "display_name": "hoodinion",
+    "name_forms": {
+      "article": "a",
+      "plural": "hoodinions"
+    },
+    "stats": {
+      "max_health": 800,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 800
+    },
+    "immunities": {
+      "conditions": [
+        "paralyze",
+        "invisible"
+      ],
+      "damage_types": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.hoodinion",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.hoodinion",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a hoodinion"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.hoodinion",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "movement": {
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.hoodinion",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

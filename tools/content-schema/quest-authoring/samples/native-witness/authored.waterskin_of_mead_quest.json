@@ -1,0 +1,70 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.waterskin_of_mead_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s3",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:8018ef09f2a050d913208f1ecd7b010121894ae99e71b418d4ca85eb1588baeb",
+      "native": {
+        "path": "content/quests/world-callbacks/l6-item-rewards.json",
+        "entry": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "pg_case": "l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s4",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:8018ef09f2a050d913208f1ecd7b010121894ae99e71b418d4ca85eb1588baeb",
+      "native": {
+        "path": "content/quests/world-callbacks/l6-item-rewards.json",
+        "entry": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "pg_case": "l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "/reward_intents/2",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:8018ef09f2a050d913208f1ecd7b010121894ae99e71b418d4ca85eb1588baeb",
+      "native": {
+        "path": "content/quests/world-callbacks/l6-item-rewards.json",
+        "entry": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/l6/waterskin-of-mead"
+      },
+      "pg_case": "l6_mead_native_barrel_requires_mission_and_mints_complete_filled_bag",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

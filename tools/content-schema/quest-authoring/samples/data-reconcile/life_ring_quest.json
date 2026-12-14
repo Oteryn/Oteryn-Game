@@ -1,0 +1,94 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.life_ring_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "action_id": 30007,
+        "bridge_tiles": [
+          [
+            32410,
+            32232,
+            10
+          ],
+          [
+            32411,
+            32232,
+            10
+          ],
+          [
+            32412,
+            32232,
+            10
+          ],
+          [
+            32410,
+            32231,
+            10
+          ],
+          [
+            32411,
+            32231,
+            10
+          ],
+          [
+            32412,
+            32231,
+            10
+          ]
+        ],
+        "transforms": {
+          "2772": {
+            "tile_from": 4610,
+            "tile_to": 5770,
+            "lever_to": 2773
+          },
+          "otherwise": {
+            "tile_from": 5770,
+            "tile_to": 4610,
+            "lever_to": 2772
+          }
+        },
+        "creature_relocation": {
+          "receiver": "top creature of each existing bridge tile",
+          "destination": [
+            32409,
+            32231,
+            10
+          ],
+          "requires_transform": false
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/thais_quest/actions_life_ring_lever.lua",
+        "line": 18
+      }
+    },
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/lifering",
+      "value": {
+        "item_id": 3085,
+        "count": 1,
+        "charges": 200
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1599
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The lever callback gives the bridge tile coordinates and effects, but it does not establish the complete chest route and verified map linkage from that switch to the chest. The item hold and the lever interaction hold have independent evidence."
+    }
+  ]
+}

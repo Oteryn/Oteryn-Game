@@ -1,0 +1,548 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/solitary_frost_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/solitary_frost_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/solitary_frost_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "solitary frost dragon",
+      "name_forms": {
+        "article": "a",
+        "plural": "solitary frost dragons"
+      },
+      "stats": {
+        "max_health": 1800,
+        "experience": 2100,
+        "speed": 106,
+        "armor": 38,
+        "initial_health": 1800,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {
+          "damage_type": "physical",
+          "reduction_percent": {
+            "numerator": 5,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "death",
+          "reduction_percent": {
+            "numerator": 10,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "holy",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "healing",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        }
+      ],
+      "immunities": {
+        "damage_types": [
+          "earth",
+          "fire",
+          "ice",
+          "life_drain"
+        ],
+        "conditions": [
+          "paralyze"
+        ]
+      },
+      "inspection": {
+        "description": "a solitary frost dragon"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/solitary_frost_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 250,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "movement": {
+        "field_permissions": {
+          "energy": false,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/solitary_frost_dragon/melee-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 220
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/solitary_frost_dragon/spell-2",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 200
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/solitary_frost_dragon/spell-3",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 380
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/solitary_frost_dragon/spell-4",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 120
+          }
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/solitary_frost_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/solitary_frost_dragon/melee-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/solitary_frost_dragon/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/solitary_frost_dragon/spell-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/solitary_frost_dragon/effect-2",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/solitary_frost_dragon/spell-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/solitary_frost_dragon/effect-3",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/solitary_frost_dragon/spell-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/solitary_frost_dragon/effect-4",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/solitary_frost_dragon/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/solitary_frost_dragon/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:effect/solitary_frost_dragon/effect-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/solitary_frost_dragon/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "mitigated_by": [
+          "armor"
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:effect/solitary_frost_dragon/effect-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "life_drain",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/solitary_frost_dragon/ability-3",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/solitary_frost_dragon/effect-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "ice",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/solitary_frost_dragon/ability-4",
+          "revision": "wiki-2026-12-02"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/solitary_frost_dragon/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/solitary_frost_dragon/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/solitary_frost_dragon/ability-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/solitary_frost_dragon/ability-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Solitary Frost Dragon", "page_id": 99100, "revision_id": 1181576, "content_sha256": "baae71a80eb87e685bedce290acf006f07b88551c0a041bddc8bade516053825"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 37, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Observed creature speed in the archived infobox."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 8, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 22, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 38, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 19, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 20, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 20, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 23, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 24, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 25, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/1", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 26, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 27, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 28, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 29, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/2", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 30, "source_field": "hpDrainDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/3", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 32, "source_field": "healMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 21, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Melee ability."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "physical mitigation", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Established mitigation rule for the modeled physical ability. Global configuration is unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Oteryn ability identity and kind for the stated Smoke Strike ability."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2686, "source_field": "physical mitigation", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1/mitigated_by", "resolution": "Established mitigation rule for the modeled physical ability. Global configuration is unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Oteryn ability identity and kind for the stated Smoke Wave ability."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Oteryn ability identity and kind for the stated Ice Berserk ability."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Archived article prepended to the inspected name."},
+      {"source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Oteryn authoring fallback (Global unverified). D24 represents an absent outfit with no presentation binding. This is only the candidate rendering fallback."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1143, "source_field": "palette_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback (Global unverified). No palette or attachment is attached to the absent outfit."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1143, "source_field": "attachment_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback (Global unverified). No palette or attachment is attached to the absent outfit."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "99100"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "Solitary Frost Dragon", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "solitary frost dragon", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 4, "source_field": "actualname"},
+    "race_id": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 1, "source_field": "race_id"},
+    "outfit": {"state": "UNKNOWN", "reason": "No exact client creature or boss row and no numeric outfit in the archived infobox."},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 1, "source_field": "mitigation"},
+    "max_damage": {"state": "KNOWN", "value": "{{Max Damage|physical=420|lifedrain=380|ice=360}}", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 16, "source_field": "maxdmg"},
+    "implemented": {"state": "KNOWN", "value": "12.90.12182", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 34, "source_field": "implemented"},
+    "taxonomy_class": {"state": "KNOWN", "value": "Reptiles", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 12, "source_field": "creatureclass"},
+    "taxonomy": {"state": "KNOWN", "value": "Dragons", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 13, "source_field": "primarytype"},
+    "attack_type": {"state": "KNOWN", "value": "Melee", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 43, "source_field": "attacktype"},
+    "uses_spells": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 42, "source_field": "usespells"},
+    "is_boss": {"state": "KNOWN", "value": false, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 14, "source_field": "isboss"},
+    "pushable": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 17, "source_field": "pushable", "source_text": "?"},
+    "push_items": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 18, "source_field": "pushobjects", "source_text": "?"},
+    "modifier.physical": {"state": "KNOWN", "value": 95, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 23, "source_field": "physicalDmgMod"},
+    "modifier.earth": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 24, "source_field": "earthDmgMod"},
+    "modifier.fire": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 25, "source_field": "fireDmgMod"},
+    "modifier.death": {"state": "KNOWN", "value": 90, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 26, "source_field": "deathDmgMod"},
+    "modifier.energy": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 27, "source_field": "energyDmgMod"},
+    "modifier.holy": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 28, "source_field": "holyDmgMod"},
+    "modifier.ice": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 29, "source_field": "iceDmgMod"},
+    "modifier.life_drain": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 30, "source_field": "hpDrainDmgMod"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 31, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 32, "source_field": "healMod"},
+    "paralyze_immune": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 21, "source_field": "paraimmune"},
+    "ability.1.Melee": {"state": "KNOWN", "value": {"name": "Melee", "wikitext": "{{Ability|[[Melee]]|0-220|element=physical}}", "magnitude": {"minimum": 0, "maximum": 220}}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.2.Smoke Strike": {"state": "KNOWN", "value": {"name": "Smoke Strike", "wikitext": "{{Ability|[[Physical Damage|Smoke Strike]]|0-200; does [[Physical Damage]]|element=physical}}", "magnitude": {"minimum": 0, "maximum": 200}}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.3.Smoke Wave": {"state": "KNOWN", "value": {"name": "Smoke Wave", "wikitext": "{{Ability|[[Life Drain|Smoke Wave]]|0-380|element=lifedrain}}", "magnitude": {"minimum": 0, "maximum": 380}}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.4.Ice Wave": {"state": "KNOWN", "value": {"name": "Ice Wave", "wikitext": "{{Ability|[[Paralyze|Ice Wave]]|very strong [[Paralyze]]|element=|condition=slowed}}"}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability_omission.Ice Wave": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.5.Avalanche (0-240) or (strong Paralyze)": {"state": "KNOWN", "value": {"name": "Avalanche (0-240) or (strong Paralyze)", "wikitext": "{{Ability|[[Avalanche (Rune)|Avalanche]] (0-240) or (strong [[Paralyze]])|element=|condition=slowed}}"}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability_omission.Avalanche (0-240) or (strong Paralyze)": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.6.Ice Berserk": {"state": "KNOWN", "value": {"name": "Ice Berserk", "wikitext": "{{Ability|[[Berserk|Ice Berserk]]|0-120|element=ice}}", "magnitude": {"minimum": 0, "maximum": 120}}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.7.Smoke Berserk": {"state": "KNOWN", "value": {"name": "Smoke Berserk", "wikitext": "{{Ability|[[Paralyze|Smoke Berserk]]|strong [[Paralyze]]|element=|condition=slowed}}"}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability_omission.Smoke Berserk": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.8.Self-Healing": {"state": "KNOWN", "value": {"name": "Self-Healing", "wikitext": "{{Ability|[[Self-Healing]]|200~|element=healing}}"}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability_omission.Self-Healing": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability.9.Haste": {"state": "KNOWN", "value": {"name": "Haste", "wikitext": "{{Haste}}"}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "ability_omission.Haste": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 15, "source_field": "abilities"},
+    "loot": {"state": "KNOWN", "value": [], "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 41, "source_field": "loot"},
+    "empty_loot_template_meaning": {"state": "KNOWN", "value": "This creature drops no loot.", "source_index": 2, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "Loot Table empty list"},
+    "voice_observations": {"state": "KNOWN", "value": {"entry_count": 4, "notes": "Mode, timing and chance are unstated."}, "source_index": 0, "source_file": "Solitary Frost Dragon", "source_line": 33, "source_field": "sounds"}
+  }
+}

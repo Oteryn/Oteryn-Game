@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.bored_mini_world_change",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Wyda reward exchange and giant-spider death handler do not establish an accepted monster attachment or event schedule. The wiki describes the event and herb but cannot establish the missing donor bindings."
+    }
+  ]
+}

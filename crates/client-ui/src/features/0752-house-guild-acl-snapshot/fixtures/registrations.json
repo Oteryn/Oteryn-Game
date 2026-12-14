@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0752-house-guild-acl-snapshot",
+    "kind": "handlers",
+    "id": "0752-house-guild-acl-snapshot-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 752,
+    "entry_owner": "native",
+    "entry": "features/0049-house/state.rs::Panel::apply",
+    "test": "features/0049-house/tests/play.rs::house_acl_editor_loads_guild_selectors_and_saves_its_revision",
+    "shared_commands": [
+      57
+    ],
+    "not_applicable": {
+      "state": "The existing House panel retains the loaded selector text.",
+      "protocol": "The existing House ACL query carries the negotiated snapshot extension.",
+      "view": "The House access editor displays the loaded guild rules.",
+      "input": "The House access editor uses the existing load and save actions.",
+      "settings": "The House snapshot extension adds no client settings."
+    }
+  }
+]

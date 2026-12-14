@@ -1,0 +1,4 @@
+name=loop_training
+commands=66,67
+[route]
+training(authority, session, command).await?

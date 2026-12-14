@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.kilmaresh_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Canary’s Narsai, Tefrit and Yonan NPCs supply their own progress writers. Those writes do not establish the corresponding Crystal member-track bindings or the full callback and receiver mapping across the held variants."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Canary’s Narsai, Tefrit and Yonan NPCs supply their own progress writers. Those writes do not establish the corresponding Crystal member-track bindings or the full callback and receiver mapping across the held variants."
+    }
+  ]
+}

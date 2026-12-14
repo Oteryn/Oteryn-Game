@@ -1,0 +1,73 @@
+[
+ {
+  "id": "L13-276",
+  "test": "apps/client/src/features/0063-market/input/coins/tests.rs::coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect_observed_defect_l13_276",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real coin command/result reducer; asserts documented observed stale replacement."
+ },
+ {
+  "id": "L13-281",
+  "test": "apps/client/src/features/0199-cyclopedia-character/tests/play.rs::actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia_observed_defect_l13_281",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real encoded GeneralStats frames and Cyclopedia reducer; asserts documented observed rollback."
+ },
+ {
+  "id": "L13-283",
+  "result": "blocked",
+  "note": "no production-entry test: client ACK assertion does not exercise server RTT sampling or visible latency"
+ },
+ {
+  "id": "L13-284",
+  "test": null,
+  "result": "blocked",
+  "note": "Stale ACK credit and RTT samples are owned by server Liveness, not the client heartbeat responder. The client test cannot establish the server sample invariant by comparing probe IDs."
+ },
+ {
+  "id": "L13-285",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_creature_refresh_retains_remote_mana_and_vocation_identity",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded PartyResult frames retain the remote entity and final mana/vocation."
+ },
+ {
+  "id": "L13-286",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_shield_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_286",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real PartyResult reducer asserts documented observed stale icon rollback."
+ },
+ {
+  "id": "L13-287",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_skull_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_287",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real PartyResult reducer asserts documented observed stale skull rollback."
+ },
+ {
+  "id": "L13-288",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_health_newer_heal_is_not_rolled_back_by_older_damage_observed_defect_l13_288",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real PartyResult reducer asserts documented observed stale health rollback."
+ },
+ {
+  "id": "L13-289",
+  "test": "apps/client/src/features/0042-party/tests/play.rs::party_refresh_reconstructs_hidden_status_without_leaking_fields",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded refresh removes hidden health, mana and skull fields."
+ },
+ {
+  "id": "L13-290",
+  "test": "apps/client/src/features/0199-cyclopedia-character/tests/play.rs::delayed_old_vocation_does_not_replace_new_live_vocation_observed_defect_l13_290",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real encoded GeneralStats frames and Cyclopedia reducer assert documented observed rollback."
+ },
+ {
+  "id": "L13-292",
+  "test": "apps/client/src/features/0004-item-view-move/protocol.rs::inventory_definition_aggregate_converges_with_reordered_item_delta_observed_defect_l13_292",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real inventory codec and mailbox reducer assert documented observed tier-count rollback."
+ },
+ {
+  "id": "L13-293",
+  "test": "apps/client/src/features/0150-house-podium/protocol.rs::podium_retry_loads_owned_character_monster_and_boss_catalogues_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real podium command/result reducer retries a dropped open and retains one owned boss selection."
+ }
+]

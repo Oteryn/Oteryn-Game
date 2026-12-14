@@ -1,0 +1,77 @@
+{
+  "definitions": [
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3371",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i7419",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i7416",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i5886",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3370",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3055",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3351",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3051",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3049",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3053",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i239",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i5879",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3031",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3035",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": [
+    "canary.appearance:outfit/208"
+  ]
+}

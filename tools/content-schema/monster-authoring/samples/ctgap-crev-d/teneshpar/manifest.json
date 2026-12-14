@@ -1,0 +1,1236 @@
+{
+  "sources": [
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Teneshpar",
+      "page_id": 48598,
+      "revision_id": 1181374,
+      "content_sha256": "3992cf48503a4d4adbb2eb4cb2db037a0fc4011d3a37bbce366f6f62a86a0d00"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bosstiary/Categories",
+      "page_id": 98544,
+      "revision_id": 943607,
+      "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Talon",
+      "page_id": 2939,
+      "revision_id": 1113914,
+      "content_sha256": "efae83639289df77d8b25dd99e96ed3e113d506b9f94c6a9375a6f9ddff65da1"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Teneshpar",
+      "page_id": 99109,
+      "revision_id": 998116,
+      "content_sha256": "7871103109a29e59a667b4ecf1f2b038ffea5f2a404a0a59139ae3ff752b3c44"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / name",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/display_name",
+      "resolution": "Exact Global client name."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/race_id. Exact Global client race ID."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 13,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Creature boss classification. This does not imply reward-chest eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Membership in the Global client boss table corroborates the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 4,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/max_health",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 5,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/experience",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 39,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/speed",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 24,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/physical. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 24,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/0",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 25,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/earth. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 25,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/0",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 26,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/fire. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 26,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/1",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 27,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/death. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 27,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/1",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 28,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/energy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 28,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/2",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 9,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/illusionable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 7,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/summonable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 8,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/convinceable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 18,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pushable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 19,
+      "source_field": "pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_items",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/can_walk",
+      "resolution": "Archived movement description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 20,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/fire",
+      "resolution": "Named field avoidance or traversal."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 20,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/energy",
+      "resolution": "Named field avoidance or traversal."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 20,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/poison",
+      "resolution": "Named field avoidance or traversal."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 41,
+      "source_field": "strategy",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/attackable",
+      "resolution": "The archive records killing this creature or tells players to kill it."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/behaviour. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 15,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/maxdmg. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 35,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/implemented. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 10,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/creatureclass. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 11,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/primarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 12,
+      "source_field": "secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/secondarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 46,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/status. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 42,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/archived_place. Historical place reference."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / look",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/outfit. Exact appearance ID. Client look decoding reads field 1 for the look type, field 2 for palette and field 3 for addons."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/asset_binding",
+      "resolution": "Look type expressed in the existing authoring asset-binding format."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/palette_bindings",
+      "resolution": "Nonzero palette IDs from the exact client look."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 649 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/attachment_bindings",
+      "resolution": "Addon bits from the exact client look."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 17,
+      "source_field": "lightradius",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light/level",
+      "resolution": "Exact archived light level."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 16,
+      "source_field": "lightcolor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light/color_binding",
+      "resolution": "Exact archived light color ID."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 47,
+      "source_field": "bosstiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/category",
+      "resolution": "Exact archived Bosstiary category."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/prowess_kills",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/expertise_kills",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/mastery_kills",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/prowess_points",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/expertise_points",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Bosstiary/Categories",
+      "source_line": 40,
+      "source_field": "Nemesis Bosses thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/bosstiary/mastery_points",
+      "resolution": "Exact tier values in the archived category table."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/0. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/formulas/0",
+      "resolution": "Exact archived numeric range."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/0",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 99,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/0/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 99,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/0/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Avalanche",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/1. Archived ability description."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 174,
+      "source_field": "D44 omitted ability",
+      "kind": "field",
+      "status": "approved_omission",
+      "resolution": "Avalanche. No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drunkenness",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/2. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drunkenness",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/1",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2705,
+      "source_field": "abilities / Drunkenness",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/1",
+      "resolution": "Template substitution. Converter supplies the fixed-condition duration when none is provided."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drunkenness",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/1/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/1/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/1/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/1/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/1/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/1/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Invisibility",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/3. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Invisibility",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/2",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2705,
+      "source_field": "abilities / Invisibility",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/2",
+      "resolution": "Template substitution. Converter supplies the fixed-condition duration when none is provided."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Invisibility",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/2/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/2/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/2/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/2/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses/0/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses/0/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Sudden Death Rune",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/4. Archived ability description."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 174,
+      "source_field": "D44 omitted ability",
+      "kind": "field",
+      "status": "approved_omission",
+      "resolution": "Sudden Death Rune. No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drowning",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/5. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drowning",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/3",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2766,
+      "source_field": "abilities / Drowning",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/3",
+      "resolution": "Template substitution. Wiki specifies 45 ticks of 20 damage. The converter supplies the condition tick interval and after-interval first tick."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Drowning",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/3/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/3/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/3/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 101,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/3/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/2/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/2/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Healing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/6. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Healing",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/formulas/1",
+      "resolution": "Exact archived numeric range."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Healing",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/4",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 14,
+      "source_field": "abilities / Healing",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/4/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/4/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/4/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2696,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/4/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses/1/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 100,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses/1/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 44,
+      "source_field": "loot / Talon",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0. Exact archived loot entry."
+    },
+    {
+      "source_index": 4,
+      "source_file": "Talon",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0/item_id. Exact Wiki item ID resolved in content/items/definitions/items-17500-17999.json."
+    },
+    {
+      "source_index": 5,
+      "source_file": "Loot Statistics:Teneshpar",
+      "source_line": 7,
+      "source_field": "Talon / times, amount",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot/0/sample. Observed kill sample. A sample bound is not an exact Global drop-table bound."
+    },
+    {
+      "source_index": 5,
+      "source_file": "Loot Statistics:Teneshpar",
+      "source_line": 3,
+      "source_field": "Loot2_RC",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot. Reward-chest evidence. Combined anomaly samples are retained as pooled observations, not per-variant probabilities."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/armor",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/defense",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/critical_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Teneshpar",
+      "source_line": 4,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/initial_health",
+      "resolution": "D44 uses Wiki HP for both max and initial health."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "Description from name forms",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/inspection/description",
+      "resolution": "D44 combines the archived name article, when present, and the authoritative display name."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/damage_reflection",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/healing_from_damage",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/conditions",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/health_hidden",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/is_familiar",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pass_through",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_creatures",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/hostile",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/can_target",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/sense_invisible",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/target_distance_tiles",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/flee_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/event_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/audio",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    }
+  ]
+}

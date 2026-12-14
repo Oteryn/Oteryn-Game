@@ -1,0 +1,239 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-battle-lever",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33813,
+          "y": 32584,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 8911,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:50-59",
+        "https://tibia.fandom.com/wiki/The_Cradle_of_Monsters_Quest/Spoiler#Final_Battle"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33812,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.the_monster",
+              "position": {
+                "x": 33845,
+                "y": 32591,
+                "floor": -12
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33828,
+            "y": 32584,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33846,
+            "y": 32598,
+            "floor": -12
+          }
+        }
+      },
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/last-attempt",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-leave-arena",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33829,
+            "y": 32591,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 34111
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33810,
+        "y": 32587,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:17-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-lever-room-entry",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33792,
+            "y": 32581,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 34111
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33806,
+        "y": 32584,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:25-26"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-lever-room-exit",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33804,
+            "y": 32584,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 34111
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33792,
+        "y": 32579,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:27-28"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-mount-lever",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33782,
+            "y": 32584,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 8911
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cradle-of-monsters/mount-claimed",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": [
+          "oteryn:quest.cradle_of_monsters"
+        ]
+      },
+      "effects": {
+        "mount_reward": {
+          "mount": "oteryn:content.mount.mutated_abomination_mount"
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:(33782,32584,12)",
+        "https://www.tibiawiki.com.br/index.php?curid=58075&oldid=419807",
+        "https://tibia.fandom.com/?curid=101339",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/XML/mounts.xml:235"
+      ]
+    }
+  ]
+}

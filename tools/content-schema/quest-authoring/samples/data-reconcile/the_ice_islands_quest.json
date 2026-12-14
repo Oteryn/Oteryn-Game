@@ -1,0 +1,1323 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_ice_islands_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/barbarian_test/action_horn",
+            "operands": [
+              {
+                "target": "canary:interaction/barbarian_test/action_horn#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_and_required_tile_items_present",
+                  "trigger_item_id": 7140,
+                  "items": [
+                    {
+                      "position": [
+                        32201,
+                        31154,
+                        7
+                      ],
+                      "item_id": 7142
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                  "line": 8
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_horn#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_and_required_tile_items_present",
+                  "trigger_item_id": 7141,
+                  "items": [
+                    {
+                      "position": [
+                        32253,
+                        31049,
+                        5
+                      ],
+                      "item_id": 7174
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                  "line": 12
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_horn#rule:5:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_has_item",
+                  "position": [
+                    32253,
+                    31049,
+                    5
+                  ],
+                  "item_id": 7174
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                  "line": 14
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_horn#rule:23:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_has_condition",
+                  "condition_type": "CONDITION_DRUNK"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                  "line": 36
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_horn#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "area_combat_health",
+                  "caster": "player",
+                  "damage_type": "COMBAT_PHYSICALDAMAGE",
+                  "center": "player.position",
+                  "area_argument": 0,
+                  "min_argument": -10,
+                  "max_argument": -30,
+                  "magic_effect": "CONST_ME_POFF"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+                  "line": 33
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/barbarian_test/action_mead",
+            "operands": [
+              {
+                "target": "canary:interaction/barbarian_test/action_mead#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "random_integer_gt",
+                  "first": 1,
+                  "last": 5,
+                  "threshold": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/barbarian_test/action_mead.lua",
+                  "line": 7
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_mead#rule:7:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "success_sips_gte",
+                  "progress": "Storage.Quest.U8_0.BarbarianTest.MeadSuccessSips",
+                  "value": 10
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                  "line": 15
+                }
+              },
+              {
+                "target": "canary:interaction/barbarian_test/action_mead#rule:15:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "questline_in_and_total_sips_gte",
+                  "progress": "Storage.Quest.U8_0.BarbarianTest.Questline",
+                  "values": [
+                    1,
+                    2
+                  ],
+                  "count_progress": "Storage.Quest.U8_0.BarbarianTest.MeadTotalSips",
+                  "minimum_count": 20
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+                  "line": 28
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/actions_anthill",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_anthill#rule:7:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_target_item_and_position_equal",
+                  "trigger_item_id": 7244,
+                  "target_item_id": 4940,
+                  "position": [
+                    32360,
+                    31365,
+                    7
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_anthill.lua",
+                  "line": 13
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/actions_charm",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "operand": "callback.toPosition",
+                  "position": [
+                    32138,
+                    31113,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+                  "line": 17
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "operand": "callback.toPosition",
+                  "position": [
+                    32119,
+                    30992,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+                  "line": 24
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:14:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "operand": "callback.toPosition",
+                  "position": [
+                    32180,
+                    31069,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+                  "line": 31
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:20:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "operand": "callback.toPosition",
+                  "position": [
+                    32210,
+                    31027,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+                  "line": 38
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/actions_yakchal",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_target_item_and_position_equal",
+                  "trigger_item_id": 3249,
+                  "target_item_id": 7362,
+                  "position": [
+                    32205,
+                    31002,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 16
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "global_storage_lt_server_unix_time",
+                  "progress": "GlobalStorage.Yakchal"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 17
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "random_integer_equals",
+                  "first": 1,
+                  "last": 2,
+                  "value": 2
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 19
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "declare_locals",
+                  "names": [
+                    "creature",
+                    "pos"
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 27
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_position",
+                  "minimum": [
+                    32193,
+                    30985,
+                    14
+                  ],
+                  "maximum": [
+                    32215,
+                    31014,
+                    14
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 31
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:3",
+                "value": {
+                  "kind": "effect",
+                  "operation": "schedule_summon_waves",
+                  "minimum": [
+                    32193,
+                    30985,
+                    14
+                  ],
+                  "maximum": [
+                    32215,
+                    31014,
+                    14
+                  ],
+                  "draws_per_wave": 70,
+                  "waves": [
+                    {
+                      "monster": "ice golem",
+                      "delay_ms": 0,
+                      "selection_probability": {
+                        "numerator": 1,
+                        "denominator": 2
+                      }
+                    },
+                    {
+                      "monster": "ice witch",
+                      "delay_ms": 10000,
+                      "selection_probability": {
+                        "numerator": 1,
+                        "denominator": 3
+                      }
+                    },
+                    {
+                      "monster": "crystal spider",
+                      "delay_ms": 20000,
+                      "selection_probability": {
+                        "numerator": 1,
+                        "denominator": 4
+                      }
+                    },
+                    {
+                      "monster": "frost dragon",
+                      "delay_ms": 30000,
+                      "selection_probability": {
+                        "numerator": 1,
+                        "denominator": 5
+                      }
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+                  "line": 28
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/creaturescripts_husky_kill",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/creaturescripts_husky_kill#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "increment_damage_contributors_storage",
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.HuskyKill",
+                  "increment": 1,
+                  "fallback_for_nil_or_false": 0,
+                  "eligibility": "Each damage-map entry that resolves to Player(key)",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1075
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/creaturescripts_husky_kill.lua",
+                  "line": 4
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/movements_helheim",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/movements_helheim#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "send_magic_effect_at_relative_positions",
+                  "origin": "callback.position",
+                  "offsets": [
+                    [
+                      -1,
+                      -1,
+                      0
+                    ],
+                    [
+                      -1,
+                      0,
+                      0
+                    ],
+                    [
+                      -1,
+                      1,
+                      0
+                    ],
+                    [
+                      0,
+                      -1,
+                      0
+                    ],
+                    [
+                      0,
+                      1,
+                      0
+                    ],
+                    [
+                      1,
+                      -1,
+                      0
+                    ],
+                    [
+                      1,
+                      0,
+                      0
+                    ],
+                    [
+                      1,
+                      1,
+                      0
+                    ]
+                  ],
+                  "magic_effect": "CONST_ME_MORTAREA"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/movements_helheim.lua",
+                  "line": 19
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_ice_islands_quest/movements_nibelor_dog_led",
+            "operands": [
+              {
+                "target": "canary:interaction/the_ice_islands_quest/movements_nibelor_dog_led#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_player_position",
+                  "routes": [
+                    {
+                      "from_position": [
+                        32367,
+                        31058,
+                        7
+                      ],
+                      "to_position": [
+                        32407,
+                        31067,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                      "required_value": 8
+                    },
+                    {
+                      "from_position": [
+                        32409,
+                        31066,
+                        7
+                      ],
+                      "to_position": [
+                        32365,
+                        31059,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                      "required_value": 8
+                    },
+                    {
+                      "from_position": [
+                        32303,
+                        31081,
+                        7
+                      ],
+                      "to_position": [
+                        32329,
+                        31045,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                      "required_value": 3
+                    },
+                    {
+                      "from_position": [
+                        32327,
+                        31045,
+                        7
+                      ],
+                      "to_position": [
+                        32301,
+                        31080,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                      "required_value": 3
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua",
+                  "line": 39
+                }
+              },
+              {
+                "target": "canary:interaction/the_ice_islands_quest/movements_nibelor_dog_led#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "dispatch_sled_routes",
+                  "routes": [
+                    {
+                      "from_position": [
+                        32367,
+                        31058,
+                        7
+                      ],
+                      "to_position": [
+                        32407,
+                        31067,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                      "required_value": 8
+                    },
+                    {
+                      "from_position": [
+                        32409,
+                        31066,
+                        7
+                      ],
+                      "to_position": [
+                        32365,
+                        31059,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                      "required_value": 8
+                    },
+                    {
+                      "from_position": [
+                        32303,
+                        31081,
+                        7
+                      ],
+                      "to_position": [
+                        32329,
+                        31045,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                      "required_value": 3
+                    },
+                    {
+                      "from_position": [
+                        32327,
+                        31045,
+                        7
+                      ],
+                      "to_position": [
+                        32301,
+                        31080,
+                        7
+                      ],
+                      "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                      "required_value": 3
+                    }
+                  ],
+                  "requires_remove_item": {
+                    "item_id": 3582,
+                    "count": 1
+                  },
+                  "rejection_position": "callback.fromPosition",
+                  "success_effect": "CONST_ME_TELEPORT"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua",
+                  "line": 36
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+        "line": 8
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/barbarian_test/action_horn#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_and_required_tile_items_present",
+              "trigger_item_id": 7140,
+              "items": [
+                {
+                  "position": [
+                    32201,
+                    31154,
+                    7
+                  ],
+                  "item_id": 7142
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+              "line": 8
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_horn#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_and_required_tile_items_present",
+              "trigger_item_id": 7141,
+              "items": [
+                {
+                  "position": [
+                    32253,
+                    31049,
+                    5
+                  ],
+                  "item_id": 7174
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+              "line": 12
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_horn#rule:5:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_has_item",
+              "position": [
+                32253,
+                31049,
+                5
+              ],
+              "item_id": 7174
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+              "line": 14
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_horn#rule:23:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_has_condition",
+              "condition_type": "CONDITION_DRUNK"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+              "line": 36
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_horn#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "area_combat_health",
+              "caster": "player",
+              "damage_type": "COMBAT_PHYSICALDAMAGE",
+              "center": "player.position",
+              "area_argument": 0,
+              "min_argument": -10,
+              "max_argument": -30,
+              "magic_effect": "CONST_ME_POFF"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+              "line": 33
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_mead#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "random_integer_gt",
+              "first": 1,
+              "last": 5,
+              "threshold": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/barbarian_test/action_mead.lua",
+              "line": 7
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_mead#rule:7:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "success_sips_gte",
+              "progress": "Storage.Quest.U8_0.BarbarianTest.MeadSuccessSips",
+              "value": 10
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+              "line": 15
+            }
+          },
+          {
+            "target": "canary:interaction/barbarian_test/action_mead#rule:15:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "questline_in_and_total_sips_gte",
+              "progress": "Storage.Quest.U8_0.BarbarianTest.Questline",
+              "values": [
+                1,
+                2
+              ],
+              "count_progress": "Storage.Quest.U8_0.BarbarianTest.MeadTotalSips",
+              "minimum_count": 20
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/barbarian_test/action_mead.lua",
+              "line": 28
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_anthill#rule:7:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_target_item_and_position_equal",
+              "trigger_item_id": 7244,
+              "target_item_id": 4940,
+              "position": [
+                32360,
+                31365,
+                7
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_anthill.lua",
+              "line": 13
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "operand": "callback.toPosition",
+              "position": [
+                32138,
+                31113,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+              "line": 17
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "operand": "callback.toPosition",
+              "position": [
+                32119,
+                30992,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+              "line": 24
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:14:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "operand": "callback.toPosition",
+              "position": [
+                32180,
+                31069,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+              "line": 31
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_charm#rule:20:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "operand": "callback.toPosition",
+              "position": [
+                32210,
+                31027,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_charm.lua",
+              "line": 38
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_target_item_and_position_equal",
+              "trigger_item_id": 3249,
+              "target_item_id": 7362,
+              "position": [
+                32205,
+                31002,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 16
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "global_storage_lt_server_unix_time",
+              "progress": "GlobalStorage.Yakchal"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 17
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "random_integer_equals",
+              "first": 1,
+              "last": 2,
+              "value": 2
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 19
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "declare_locals",
+              "names": [
+                "creature",
+                "pos"
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 27
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_position",
+              "minimum": [
+                32193,
+                30985,
+                14
+              ],
+              "maximum": [
+                32215,
+                31014,
+                14
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 31
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/actions_yakchal#unresolved:3",
+            "value": {
+              "kind": "effect",
+              "operation": "schedule_summon_waves",
+              "minimum": [
+                32193,
+                30985,
+                14
+              ],
+              "maximum": [
+                32215,
+                31014,
+                14
+              ],
+              "draws_per_wave": 70,
+              "waves": [
+                {
+                  "monster": "ice golem",
+                  "delay_ms": 0,
+                  "selection_probability": {
+                    "numerator": 1,
+                    "denominator": 2
+                  }
+                },
+                {
+                  "monster": "ice witch",
+                  "delay_ms": 10000,
+                  "selection_probability": {
+                    "numerator": 1,
+                    "denominator": 3
+                  }
+                },
+                {
+                  "monster": "crystal spider",
+                  "delay_ms": 20000,
+                  "selection_probability": {
+                    "numerator": 1,
+                    "denominator": 4
+                  }
+                },
+                {
+                  "monster": "frost dragon",
+                  "delay_ms": 30000,
+                  "selection_probability": {
+                    "numerator": 1,
+                    "denominator": 5
+                  }
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua",
+              "line": 28
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/creaturescripts_husky_kill#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "increment_damage_contributors_storage",
+              "progress": "Storage.Quest.U8_0.TheIceIslands.HuskyKill",
+              "increment": 1,
+              "fallback_for_nil_or_false": 0,
+              "eligibility": "Each damage-map entry that resolves to Player(key)",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/creaturescripts_husky_kill.lua",
+              "line": 4
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/movements_helheim#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "send_magic_effect_at_relative_positions",
+              "origin": "callback.position",
+              "offsets": [
+                [
+                  -1,
+                  -1,
+                  0
+                ],
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  -1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  -1,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ],
+              "magic_effect": "CONST_ME_MORTAREA"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/movements_helheim.lua",
+              "line": 19
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/movements_nibelor_dog_led#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_player_position",
+              "routes": [
+                {
+                  "from_position": [
+                    32367,
+                    31058,
+                    7
+                  ],
+                  "to_position": [
+                    32407,
+                    31067,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                  "required_value": 8
+                },
+                {
+                  "from_position": [
+                    32409,
+                    31066,
+                    7
+                  ],
+                  "to_position": [
+                    32365,
+                    31059,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                  "required_value": 8
+                },
+                {
+                  "from_position": [
+                    32303,
+                    31081,
+                    7
+                  ],
+                  "to_position": [
+                    32329,
+                    31045,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                  "required_value": 3
+                },
+                {
+                  "from_position": [
+                    32327,
+                    31045,
+                    7
+                  ],
+                  "to_position": [
+                    32301,
+                    31080,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                  "required_value": 3
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua",
+              "line": 39
+            }
+          },
+          {
+            "target": "canary:interaction/the_ice_islands_quest/movements_nibelor_dog_led#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "dispatch_sled_routes",
+              "routes": [
+                {
+                  "from_position": [
+                    32367,
+                    31058,
+                    7
+                  ],
+                  "to_position": [
+                    32407,
+                    31067,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                  "required_value": 8
+                },
+                {
+                  "from_position": [
+                    32409,
+                    31066,
+                    7
+                  ],
+                  "to_position": [
+                    32365,
+                    31059,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission06",
+                  "required_value": 8
+                },
+                {
+                  "from_position": [
+                    32303,
+                    31081,
+                    7
+                  ],
+                  "to_position": [
+                    32329,
+                    31045,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                  "required_value": 3
+                },
+                {
+                  "from_position": [
+                    32327,
+                    31045,
+                    7
+                  ],
+                  "to_position": [
+                    32301,
+                    31080,
+                    7
+                  ],
+                  "progress": "Storage.Quest.U8_0.TheIceIslands.Mission03",
+                  "required_value": 3
+                }
+              ],
+              "requires_remove_item": {
+                "item_id": 3582,
+                "count": 1
+              },
+              "rejection_position": "callback.fromPosition",
+              "success_effect": "CONST_ME_TELEPORT"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_ice_islands_quest/movements_nibelor_dog_led.lua",
+              "line": 36
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/barbarian_test/action_horn.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

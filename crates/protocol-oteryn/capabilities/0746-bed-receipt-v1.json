@@ -1,0 +1,17 @@
+{
+  "id": 746,
+  "name": "BED_RECEIPT_V1",
+  "constant": "server_modal::CAPABILITY_BED_RECEIPT_V1",
+  "requires": [
+    450
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

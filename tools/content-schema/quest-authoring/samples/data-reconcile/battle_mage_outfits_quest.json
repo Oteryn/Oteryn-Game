@@ -1,0 +1,130 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.battle_mage_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/0",
+            "semantics": {
+              "outfit_ids": [
+                1069,
+                1070
+              ],
+              "base": {
+                "keyword": "check",
+                "library_permission": 6,
+                "requires_all_checked_quests": true,
+                "library_permission_after": 7,
+                "achievement": "Battle Mage"
+              },
+              "add_on_dialogue": {
+                "start_keyword": "addon",
+                "library_permission": 7,
+                "yes_topics": [
+                  1,
+                  2
+                ],
+                "trade_keyword": "book",
+                "trade_topic": 3
+              },
+              "add_ons": [
+                {
+                  "addon": 1,
+                  "item_id": 28792,
+                  "inventory_test": "> 5",
+                  "consume": 5
+                },
+                {
+                  "addon": 2,
+                  "item_id": 28793,
+                  "inventory_test": "> 20",
+                  "consume": 20
+                }
+              ],
+              "operation": "Evaluate the first addon branch before the second. Each branch requires its corresponding addon storage below 1, writes it to 1 and clears the dialogue topic on success."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 188
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 190
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 191
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 198
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 201
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 202
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 209
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 217
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/dedoras.lua",
+                "line": 221
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/dedoras.lua",
+        "line": 178
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Dedoras gates the base and addons on Secret Library progress and item checks. Neither donor declares an outfit-specific numeric minimum. In the pinned wiki capture the level field is blank and 300+ is recommended."
+    }
+  ]
+}

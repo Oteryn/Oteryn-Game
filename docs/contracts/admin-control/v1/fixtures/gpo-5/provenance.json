@@ -1,0 +1,8 @@
+{
+  "game_base": "ac52c0586270e526d53253754d965a860103e9bf",
+  "operation": "character.rescue.teleport",
+  "operation_version": 1,
+  "result_schema_version": 1,
+  "fixture_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "game_fixture_commit": "df83c1593015be2e6dc22c47a8c2954e7fb5e109"
+}

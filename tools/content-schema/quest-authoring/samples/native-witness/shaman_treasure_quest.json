@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.shaman_treasure_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.shamantreasure",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/shamantreasure"
+      },
+      "recipe_digest": "sha256:8f4f94628e72835e0ce73106fd7d0b48ddf2a5a4c4a0468a42c6de7743d74c48",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.shamantreasure"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.shamantreasure"
+      },
+      "pg_case": "r4_c02_shaman_treasure_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

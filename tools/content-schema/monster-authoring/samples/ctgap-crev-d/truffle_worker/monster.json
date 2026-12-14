@@ -1,0 +1,99 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.truffle_worker",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.truffle_worker",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.truffle_worker",
+      "revision": "definition-r1"
+    },
+    "display_name": "truffle worker",
+    "name_forms": {
+      "article": "a",
+      "plural": "truffle workers"
+    },
+    "stats": {
+      "max_health": 26,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 26
+    },
+    "immunities": {
+      "conditions": [],
+      "damage_types": []
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "inspection": {
+      "description": "a truffle worker"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "flags": {
+      "attackable": true,
+      "illusionable": false,
+      "health_hidden": false
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.truffle_worker",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": true,
+      "push_items": false,
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "sense_invisible": false,
+      "hostile": false,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.truffle_worker",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

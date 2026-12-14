@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.chondur",
+      "keywords": [
+        "stampor",
+        "mount"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 7,
+      "storage": [],
+      "reply": [
+        "You did bring all the items I requested, child. Good. Shall I travel to the spirit realm and try finding a stampor companion for you?"
+      ]
+    }
+  ]
+}

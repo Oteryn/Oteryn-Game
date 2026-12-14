@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.pilgrimage_of_ashes",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The five NPCs expose blessing interactions. The held aggregate requires the cross-NPC order, Kawill prerequisite and cost/discount decisions. No verified source binds those as one sequence."
+    }
+  ]
+}

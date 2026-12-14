@@ -1,0 +1,22 @@
+{
+  "mechanic": "0724-spell-self-origin",
+  "kind": "handlers",
+  "id": "0724-spell-self-origin-core-cast-extension",
+  "status": "supported",
+  "commands": [],
+  "shared_commands": [
+    3
+  ],
+  "direction": "client_to_server",
+  "capability": 724,
+  "entry_owner": "native",
+  "entry": "features/local-spell-action-bar/assignments.rs::activate_action",
+  "test": "features/local-spell-action-bar/tests/parity_self_origin.rs::self_origin_hotkey_queues_only_supported_available_spells",
+  "not_applicable": {
+    "state": "The cast adds no replicated state.",
+    "protocol": "The Session codec sends target intent SELF_ORIGIN on command 3 only when selected.",
+    "view": "The action editor presents Center on my tile.",
+    "input": "The native action editor binds the option and the existing spell action bar handles activation.",
+    "settings": "The option is stored in the existing spell action slot."
+  }
+}

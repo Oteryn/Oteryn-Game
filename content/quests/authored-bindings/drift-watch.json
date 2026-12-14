@@ -1,0 +1,154 @@
+{
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.drift_watch",
+      "recipe_sha256": "46279d5d60d87a6550030ce0e8c24026681f65ce721a5a464995b6d5b0abefb4",
+      "sources": [
+        "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
+        "content/world/npc-placements/placements-00500-00999.json#/records/250/declaration",
+        "content/world/spawns/spawns-06000-07999.json"
+      ],
+      "stages": [
+        {
+          "completes": false,
+          "key": "start",
+          "trigger": {
+            "callback": {
+              "achievement": null,
+              "failure_reply": [
+                "I handed you one whistle for the survey. Say “survey report” when you have an observation."
+              ],
+              "give": {
+                "count": 1,
+                "item": "oteryn:item.tibia.i5786"
+              },
+              "key": "oteryn:quest-reward/drift-watch-start",
+              "keywords": [
+                "survey"
+              ],
+              "next_topic": 0,
+              "npc": "oteryn:npc.neris_vale",
+              "outfit": null,
+              "quest": "oteryn:quest.authored.drift_watch",
+              "reply": [
+                "Take this wooden whistle. Use it with one of the live rats just south of here. Watch which way it turns, then tell me “survey report”."
+              ],
+              "sources": [
+                "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
+                "content/world/npc-placements/placements-00500-00999.json#/records/250/declaration",
+                "content/world/spawns/spawns-06000-07999.json"
+              ],
+              "storage": [
+                {
+                  "maximum": 0,
+                  "minimum": 0,
+                  "set": 1,
+                  "track": "oteryn:quest-progress/drift-watch/phase"
+                }
+              ],
+              "take": [],
+              "topic": 0
+            },
+            "kind": "npc_dialogue"
+          }
+        },
+        {
+          "completes": false,
+          "key": "observe",
+          "trigger": {
+            "callback": {
+              "achievement": null,
+              "carried_item": "oteryn:item.tibia.i5786",
+              "creature_target": "oteryn:creature.rat",
+              "give": null,
+              "key": "oteryn:quest-reward/drift-watch-observe",
+              "keywords": [
+                "wooden whistle"
+              ],
+              "next_topic": 0,
+              "npc": "oteryn:npc.neris_vale",
+              "outfit": null,
+              "quest": "oteryn:quest.authored.drift_watch",
+              "reply": [
+                "The rat turns toward the bank. You have your observation, and the whistle’s reed cracks in the frost."
+              ],
+              "sources": [
+                "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
+                "content/world/npc-placements/placements-00500-00999.json#/records/250/declaration",
+                "content/world/spawns/spawns-06000-07999.json"
+              ],
+              "storage": [
+                {
+                  "maximum": 1,
+                  "minimum": 1,
+                  "set": 2,
+                  "track": "oteryn:quest-progress/drift-watch/phase"
+                }
+              ],
+              "take": [
+                {
+                  "count": 1,
+                  "item": "oteryn:item.tibia.i5786"
+                }
+              ],
+              "topic": 0
+            },
+            "kind": "carried_use"
+          }
+        },
+        {
+          "completes": true,
+          "key": "report",
+          "trigger": {
+            "callback": {
+              "achievement": null,
+              "failure_reply": [
+                "I can record an observation from you once. Use the whistle on a live rat if you still have it."
+              ],
+              "give": {
+                "count": 12,
+                "item": "oteryn:item.tibia.i3031"
+              },
+              "key": "oteryn:quest-reward/drift-watch-report",
+              "keywords": [
+                "survey report"
+              ],
+              "next_topic": 0,
+              "npc": "oteryn:npc.neris_vale",
+              "outfit": null,
+              "quest": "oteryn:quest.authored.drift_watch",
+              "reply": [
+                "Toward the bank, then. I will mark the trail there. Thank you for taking a turn on drift watch."
+              ],
+              "sources": [
+                "content/quests/original-definitions/drift-watch.json#/records/0/definition/recipe",
+                "content/world/npc-placements/placements-00500-00999.json#/records/250/declaration",
+                "content/world/spawns/spawns-06000-07999.json"
+              ],
+              "storage": [
+                {
+                  "maximum": 2,
+                  "minimum": 2,
+                  "set": 3,
+                  "track": "oteryn:quest-progress/drift-watch/phase"
+                }
+              ],
+              "take": [],
+              "topic": 0
+            },
+            "kind": "npc_dialogue"
+          }
+        }
+      ],
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/drift-watch/phase",
+          "maximum": 3,
+          "minimum": 0
+        }
+      ]
+    }
+  ],
+  "schema": 1
+}

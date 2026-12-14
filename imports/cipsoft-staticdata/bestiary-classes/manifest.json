@@ -1,0 +1,22 @@
+{
+  "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
+  "client_version": "Global client 2026-12-01",
+  "family": "BestiaryClass",
+  "files": [
+    {
+      "path": "bestiary-classes-00000-00020.json",
+      "records": 21,
+      "sha256": "134599f8b4f2cbd18038040cf275de0397410b825d285bbde35dbb3394b9346a"
+    }
+  ],
+  "identity_namespace": "cipsoft/staticdata/bestiary_class_id",
+  "inputs": {
+    "staticdata": {
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
+    }
+  },
+  "record_count": 21,
+  "schema": "OTERYN_CIPSOFT_STATICDATA_BESTIARYCLASS_SOURCE_MANIFEST/v1",
+  "source": "CIPSOFT_CLIENT_STATICDATA"
+}

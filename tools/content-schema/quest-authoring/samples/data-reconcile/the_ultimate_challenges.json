@@ -1,0 +1,2214 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_ultimate_challenges",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/svargrond_arena/creaturescripts_arena_kill",
+            "operands": [
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "most_damage_killer_does_not_resolve_to_player"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 4
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "lowercase_creature_name_absent_from_arena_roster",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+                  "rosters_by_arena_id": {
+                    "1": [
+                      "frostfur",
+                      "bloodpaw",
+                      "bovinus",
+                      "achad",
+                      "colerian the barbarian",
+                      "the hairy one",
+                      "axeitus headbanger",
+                      "rocky",
+                      "cursed gladiator",
+                      "orcus the cruel"
+                    ],
+                    "2": [
+                      "avalanche",
+                      "kreebosh the exile",
+                      "the dark dancer",
+                      "the hag",
+                      "slim",
+                      "grimgor guteater",
+                      "drasilla",
+                      "spirit of earth",
+                      "spirit of water",
+                      "spirit of fire"
+                    ],
+                    "3": [
+                      "webster",
+                      "darakan the executioner",
+                      "norgle glacierbeard",
+                      "the pit lord",
+                      "svoren the mad",
+                      "the masked marauder",
+                      "gnorre chyllson",
+                      "fallen mooh'tah master ghar",
+                      "deathbringer",
+                      "the obliverator"
+                    ]
+                  },
+                  "rosters_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 118
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 18
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:5:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_exists_at_pit_pillar",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+                  "positions_by_pit": [
+                    [
+                      32204,
+                      31098,
+                      7
+                    ],
+                    [
+                      32190,
+                      31098,
+                      7
+                    ],
+                    [
+                      32176,
+                      31098,
+                      7
+                    ],
+                    [
+                      32162,
+                      31098,
+                      7
+                    ],
+                    [
+                      32169,
+                      31084,
+                      7
+                    ],
+                    [
+                      32183,
+                      31084,
+                      7
+                    ],
+                    [
+                      32197,
+                      31084,
+                      7
+                    ],
+                    [
+                      32190,
+                      31070,
+                      7
+                    ],
+                    [
+                      32176,
+                      31070,
+                      7
+                    ],
+                    [
+                      32183,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "positions_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 35
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 24
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_has_item_at_pit_pillar",
+                  "item_id": 1841,
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+                  "positions_by_pit": [
+                    [
+                      32204,
+                      31098,
+                      7
+                    ],
+                    [
+                      32190,
+                      31098,
+                      7
+                    ],
+                    [
+                      32176,
+                      31098,
+                      7
+                    ],
+                    [
+                      32162,
+                      31098,
+                      7
+                    ],
+                    [
+                      32169,
+                      31084,
+                      7
+                    ],
+                    [
+                      32183,
+                      31084,
+                      7
+                    ],
+                    [
+                      32197,
+                      31084,
+                      7
+                    ],
+                    [
+                      32190,
+                      31070,
+                      7
+                    ],
+                    [
+                      32176,
+                      31070,
+                      7
+                    ],
+                    [
+                      32183,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "item_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 20
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:8:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "create_ground_item_by_pit",
+                  "item_id": 5022,
+                  "count": 1,
+                  "positions_by_pit": [
+                    [
+                      32204,
+                      31098,
+                      7
+                    ],
+                    [
+                      32190,
+                      31098,
+                      7
+                    ],
+                    [
+                      32176,
+                      31098,
+                      7
+                    ],
+                    [
+                      32162,
+                      31098,
+                      7
+                    ],
+                    [
+                      32169,
+                      31084,
+                      7
+                    ],
+                    [
+                      32183,
+                      31084,
+                      7
+                    ],
+                    [
+                      32197,
+                      31084,
+                      7
+                    ],
+                    [
+                      32190,
+                      31070,
+                      7
+                    ],
+                    [
+                      32176,
+                      31070,
+                      7
+                    ],
+                    [
+                      32183,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "config_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 21
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 29
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:9:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "teleport_item_creation_succeeded",
+                  "item_id": 5022
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 30
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "send_magic_effect_at_relative_positions",
+                  "positions_by_pit": [
+                    [
+                      32204,
+                      31098,
+                      7
+                    ],
+                    [
+                      32190,
+                      31098,
+                      7
+                    ],
+                    [
+                      32176,
+                      31098,
+                      7
+                    ],
+                    [
+                      32162,
+                      31098,
+                      7
+                    ],
+                    [
+                      32169,
+                      31084,
+                      7
+                    ],
+                    [
+                      32183,
+                      31084,
+                      7
+                    ],
+                    [
+                      32197,
+                      31084,
+                      7
+                    ],
+                    [
+                      32190,
+                      31070,
+                      7
+                    ],
+                    [
+                      32176,
+                      31070,
+                      7
+                    ],
+                    [
+                      32183,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "offsets": [
+                    [
+                      -1,
+                      0,
+                      0
+                    ],
+                    [
+                      1,
+                      0,
+                      0
+                    ],
+                    [
+                      1,
+                      -1,
+                      0
+                    ],
+                    [
+                      1,
+                      1,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      0
+                    ]
+                  ],
+                  "magic_effect": "CONST_ME_MAGIC_BLUE",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 329
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 34
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage_to_current_pit_plus_one",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+                  "receiver": "most_damage_player",
+                  "increment": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+                  "line": 37
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/svargrond_arena/movements_arena_pit",
+            "operands": [
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:3:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": [
+                    32251,
+                    31098,
+                    6
+                  ],
+                  "destination_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 10
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 18
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:6:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": [
+                    32222,
+                    31080,
+                    6
+                  ],
+                  "destination_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 11
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 27
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_equals",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+                  "value": 1
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 30
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:12:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_equals",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+                  "value": 2
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 34
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:16:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_equals",
+                  "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+                  "value": 3
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 38
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:23:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "pit_has_other_player",
+                  "positions_by_pit": [
+                    [
+                      32210,
+                      31098,
+                      7
+                    ],
+                    [
+                      32196,
+                      31098,
+                      7
+                    ],
+                    [
+                      32182,
+                      31098,
+                      7
+                    ],
+                    [
+                      32168,
+                      31098,
+                      7
+                    ],
+                    [
+                      32175,
+                      31084,
+                      7
+                    ],
+                    [
+                      32189,
+                      31084,
+                      7
+                    ],
+                    [
+                      32203,
+                      31084,
+                      7
+                    ],
+                    [
+                      32196,
+                      31070,
+                      7
+                    ],
+                    [
+                      32182,
+                      31070,
+                      7
+                    ],
+                    [
+                      32189,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "x_radius": 5,
+                  "y_radius": 5,
+                  "same_floor": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 248
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 53
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:26:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_pit",
+                  "actor": "player",
+                  "positions_by_pit": [
+                    [
+                      32210,
+                      31098,
+                      7
+                    ],
+                    [
+                      32196,
+                      31098,
+                      7
+                    ],
+                    [
+                      32182,
+                      31098,
+                      7
+                    ],
+                    [
+                      32168,
+                      31098,
+                      7
+                    ],
+                    [
+                      32175,
+                      31084,
+                      7
+                    ],
+                    [
+                      32189,
+                      31084,
+                      7
+                    ],
+                    [
+                      32203,
+                      31084,
+                      7
+                    ],
+                    [
+                      32196,
+                      31070,
+                      7
+                    ],
+                    [
+                      32182,
+                      31070,
+                      7
+                    ],
+                    [
+                      32189,
+                      31057,
+                      7
+                    ]
+                  ],
+                  "config_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 35
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 64
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "cancel_player_eviction",
+                  "lookup_key": "player.uid",
+                  "remove_clock_item_from_scheduled_pit": true,
+                  "clock_item_id": 21464,
+                  "clear_player_event_entry": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 276
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 20
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage_by_arena",
+                  "selector": "Storage.Quest.U8_0.BarbarianArena.Arena",
+                  "value": 2,
+                  "keys_by_index": [
+                    "Storage.Quest.U8_0.BarbarianArena.QuestLogGreenhorn",
+                    "Storage.Quest.U8_0.BarbarianArena.QuestLogScrapper",
+                    "Storage.Quest.U8_0.BarbarianArena.QuestLogWarlord"
+                  ],
+                  "config_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 118
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 46
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:3",
+                "value": {
+                  "kind": "effect",
+                  "operation": "cancel_player_eviction",
+                  "lookup_key": "player.uid",
+                  "remove_clock_item_from_scheduled_pit": true,
+                  "clock_item_id": 21464,
+                  "clear_player_event_entry": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 276
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 48
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:4",
+                "value": {
+                  "kind": "effect",
+                  "operation": "cancel_player_eviction",
+                  "lookup_key": "player.uid",
+                  "remove_clock_item_from_scheduled_pit": true,
+                  "clock_item_id": 21464,
+                  "clear_player_event_entry": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 276
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 59
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:5",
+                "value": {
+                  "kind": "effect",
+                  "operation": "reset_pit",
+                  "bounds_min_by_pit": [
+                    [
+                      32205,
+                      31094,
+                      7
+                    ],
+                    [
+                      32191,
+                      31094,
+                      7
+                    ],
+                    [
+                      32177,
+                      31094,
+                      7
+                    ],
+                    [
+                      32163,
+                      31094,
+                      7
+                    ],
+                    [
+                      32170,
+                      31080,
+                      7
+                    ],
+                    [
+                      32184,
+                      31080,
+                      7
+                    ],
+                    [
+                      32198,
+                      31080,
+                      7
+                    ],
+                    [
+                      32191,
+                      31066,
+                      7
+                    ],
+                    [
+                      32177,
+                      31066,
+                      7
+                    ],
+                    [
+                      32184,
+                      31052,
+                      7
+                    ]
+                  ],
+                  "bounds_max_by_pit": [
+                    [
+                      32214,
+                      31103,
+                      7
+                    ],
+                    [
+                      32200,
+                      31103,
+                      7
+                    ],
+                    [
+                      32186,
+                      31103,
+                      7
+                    ],
+                    [
+                      32172,
+                      31103,
+                      7
+                    ],
+                    [
+                      32179,
+                      31089,
+                      7
+                    ],
+                    [
+                      32193,
+                      31089,
+                      7
+                    ],
+                    [
+                      32207,
+                      31089,
+                      7
+                    ],
+                    [
+                      32200,
+                      31075,
+                      7
+                    ],
+                    [
+                      32186,
+                      31075,
+                      7
+                    ],
+                    [
+                      32193,
+                      31061,
+                      7
+                    ]
+                  ],
+                  "preserved_items": [
+                    21464,
+                    1841,
+                    2181,
+                    2182,
+                    2183
+                  ],
+                  "remove_movable_thing_index": 255,
+                  "remove_top_monster": true,
+                  "remove_teleport_item_id": 5022,
+                  "restore_pillar_item_id": 1841,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 207
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 60
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:6",
+                "value": {
+                  "kind": "effect",
+                  "operation": "schedule_pit_eviction",
+                  "delay_ms": 600000,
+                  "clock_item_id": 21464,
+                  "clock_positions_by_pit": [
+                    [
+                      32205,
+                      31094,
+                      7
+                    ],
+                    [
+                      32191,
+                      31094,
+                      7
+                    ],
+                    [
+                      32177,
+                      31094,
+                      7
+                    ],
+                    [
+                      32163,
+                      31094,
+                      7
+                    ],
+                    [
+                      32170,
+                      31080,
+                      7
+                    ],
+                    [
+                      32184,
+                      31080,
+                      7
+                    ],
+                    [
+                      32198,
+                      31080,
+                      7
+                    ],
+                    [
+                      32191,
+                      31066,
+                      7
+                    ],
+                    [
+                      32177,
+                      31066,
+                      7
+                    ],
+                    [
+                      32184,
+                      31052,
+                      7
+                    ]
+                  ],
+                  "evict_only_while_pit_progress_positive": true,
+                  "destination": [
+                    32251,
+                    31098,
+                    6
+                  ],
+                  "clear_progress_to": 0,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 285
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 61
+                }
+              },
+              {
+                "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:7",
+                "value": {
+                  "kind": "effect",
+                  "operation": "spawn_arena_boss",
+                  "rosters_by_arena_id": {
+                    "1": [
+                      "frostfur",
+                      "bloodpaw",
+                      "bovinus",
+                      "achad",
+                      "colerian the barbarian",
+                      "the hairy one",
+                      "axeitus headbanger",
+                      "rocky",
+                      "cursed gladiator",
+                      "orcus the cruel"
+                    ],
+                    "2": [
+                      "avalanche",
+                      "kreebosh the exile",
+                      "the dark dancer",
+                      "the hag",
+                      "slim",
+                      "grimgor guteater",
+                      "drasilla",
+                      "spirit of earth",
+                      "spirit of water",
+                      "spirit of fire"
+                    ],
+                    "3": [
+                      "webster",
+                      "darakan the executioner",
+                      "norgle glacierbeard",
+                      "the pit lord",
+                      "svoren the mad",
+                      "the masked marauder",
+                      "gnorre chyllson",
+                      "fallen mooh'tah master ghar",
+                      "deathbringer",
+                      "the obliverator"
+                    ]
+                  },
+                  "positions_by_pit": [
+                    [
+                      32210,
+                      31100,
+                      7
+                    ],
+                    [
+                      32196,
+                      31100,
+                      7
+                    ],
+                    [
+                      32182,
+                      31100,
+                      7
+                    ],
+                    [
+                      32168,
+                      31100,
+                      7
+                    ],
+                    [
+                      32175,
+                      31086,
+                      7
+                    ],
+                    [
+                      32189,
+                      31086,
+                      7
+                    ],
+                    [
+                      32203,
+                      31086,
+                      7
+                    ],
+                    [
+                      32196,
+                      31072,
+                      7
+                    ],
+                    [
+                      32182,
+                      31072,
+                      7
+                    ],
+                    [
+                      32189,
+                      31059,
+                      7
+                    ]
+                  ],
+                  "extended": false,
+                  "force": true,
+                  "config_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data-global/lib/quests/svargrond_arena.lua",
+                    "line": 118
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+                  "line": 62
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+        "line": 4
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "most_damage_killer_does_not_resolve_to_player"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 4
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "lowercase_creature_name_absent_from_arena_roster",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+              "rosters_by_arena_id": {
+                "1": [
+                  "frostfur",
+                  "bloodpaw",
+                  "bovinus",
+                  "achad",
+                  "colerian the barbarian",
+                  "the hairy one",
+                  "axeitus headbanger",
+                  "rocky",
+                  "cursed gladiator",
+                  "orcus the cruel"
+                ],
+                "2": [
+                  "avalanche",
+                  "kreebosh the exile",
+                  "the dark dancer",
+                  "the hag",
+                  "slim",
+                  "grimgor guteater",
+                  "drasilla",
+                  "spirit of earth",
+                  "spirit of water",
+                  "spirit of fire"
+                ],
+                "3": [
+                  "webster",
+                  "darakan the executioner",
+                  "norgle glacierbeard",
+                  "the pit lord",
+                  "svoren the mad",
+                  "the masked marauder",
+                  "gnorre chyllson",
+                  "fallen mooh'tah master ghar",
+                  "deathbringer",
+                  "the obliverator"
+                ]
+              },
+              "rosters_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 118
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 18
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:5:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_exists_at_pit_pillar",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+              "positions_by_pit": [
+                [
+                  32204,
+                  31098,
+                  7
+                ],
+                [
+                  32190,
+                  31098,
+                  7
+                ],
+                [
+                  32176,
+                  31098,
+                  7
+                ],
+                [
+                  32162,
+                  31098,
+                  7
+                ],
+                [
+                  32169,
+                  31084,
+                  7
+                ],
+                [
+                  32183,
+                  31084,
+                  7
+                ],
+                [
+                  32197,
+                  31084,
+                  7
+                ],
+                [
+                  32190,
+                  31070,
+                  7
+                ],
+                [
+                  32176,
+                  31070,
+                  7
+                ],
+                [
+                  32183,
+                  31057,
+                  7
+                ]
+              ],
+              "positions_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 35
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 24
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_has_item_at_pit_pillar",
+              "item_id": 1841,
+              "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+              "positions_by_pit": [
+                [
+                  32204,
+                  31098,
+                  7
+                ],
+                [
+                  32190,
+                  31098,
+                  7
+                ],
+                [
+                  32176,
+                  31098,
+                  7
+                ],
+                [
+                  32162,
+                  31098,
+                  7
+                ],
+                [
+                  32169,
+                  31084,
+                  7
+                ],
+                [
+                  32183,
+                  31084,
+                  7
+                ],
+                [
+                  32197,
+                  31084,
+                  7
+                ],
+                [
+                  32190,
+                  31070,
+                  7
+                ],
+                [
+                  32176,
+                  31070,
+                  7
+                ],
+                [
+                  32183,
+                  31057,
+                  7
+                ]
+              ],
+              "item_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 20
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:8:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "create_ground_item_by_pit",
+              "item_id": 5022,
+              "count": 1,
+              "positions_by_pit": [
+                [
+                  32204,
+                  31098,
+                  7
+                ],
+                [
+                  32190,
+                  31098,
+                  7
+                ],
+                [
+                  32176,
+                  31098,
+                  7
+                ],
+                [
+                  32162,
+                  31098,
+                  7
+                ],
+                [
+                  32169,
+                  31084,
+                  7
+                ],
+                [
+                  32183,
+                  31084,
+                  7
+                ],
+                [
+                  32197,
+                  31084,
+                  7
+                ],
+                [
+                  32190,
+                  31070,
+                  7
+                ],
+                [
+                  32176,
+                  31070,
+                  7
+                ],
+                [
+                  32183,
+                  31057,
+                  7
+                ]
+              ],
+              "config_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 21
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 29
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#rule:9:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "teleport_item_creation_succeeded",
+              "item_id": 5022
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 30
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "send_magic_effect_at_relative_positions",
+              "positions_by_pit": [
+                [
+                  32204,
+                  31098,
+                  7
+                ],
+                [
+                  32190,
+                  31098,
+                  7
+                ],
+                [
+                  32176,
+                  31098,
+                  7
+                ],
+                [
+                  32162,
+                  31098,
+                  7
+                ],
+                [
+                  32169,
+                  31084,
+                  7
+                ],
+                [
+                  32183,
+                  31084,
+                  7
+                ],
+                [
+                  32197,
+                  31084,
+                  7
+                ],
+                [
+                  32190,
+                  31070,
+                  7
+                ],
+                [
+                  32176,
+                  31070,
+                  7
+                ],
+                [
+                  32183,
+                  31057,
+                  7
+                ]
+              ],
+              "offsets": [
+                [
+                  -1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  -1,
+                  0
+                ],
+                [
+                  1,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ],
+              "magic_effect": "CONST_ME_MAGIC_BLUE",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 329
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 34
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/creaturescripts_arena_kill#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage_to_current_pit_plus_one",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.PitDoor",
+              "receiver": "most_damage_player",
+              "increment": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+              "line": 37
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:3:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": [
+                32251,
+                31098,
+                6
+              ],
+              "destination_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 10
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 18
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:6:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": [
+                32222,
+                31080,
+                6
+              ],
+              "destination_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 11
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 27
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_equals",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+              "value": 1
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 30
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:12:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_equals",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+              "value": 2
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 34
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:16:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_equals",
+              "progress": "Storage.Quest.U8_0.BarbarianArena.Arena",
+              "value": 3
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 38
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:23:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "pit_has_other_player",
+              "positions_by_pit": [
+                [
+                  32210,
+                  31098,
+                  7
+                ],
+                [
+                  32196,
+                  31098,
+                  7
+                ],
+                [
+                  32182,
+                  31098,
+                  7
+                ],
+                [
+                  32168,
+                  31098,
+                  7
+                ],
+                [
+                  32175,
+                  31084,
+                  7
+                ],
+                [
+                  32189,
+                  31084,
+                  7
+                ],
+                [
+                  32203,
+                  31084,
+                  7
+                ],
+                [
+                  32196,
+                  31070,
+                  7
+                ],
+                [
+                  32182,
+                  31070,
+                  7
+                ],
+                [
+                  32189,
+                  31057,
+                  7
+                ]
+              ],
+              "x_radius": 5,
+              "y_radius": 5,
+              "same_floor": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 248
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 53
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#rule:26:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_pit",
+              "actor": "player",
+              "positions_by_pit": [
+                [
+                  32210,
+                  31098,
+                  7
+                ],
+                [
+                  32196,
+                  31098,
+                  7
+                ],
+                [
+                  32182,
+                  31098,
+                  7
+                ],
+                [
+                  32168,
+                  31098,
+                  7
+                ],
+                [
+                  32175,
+                  31084,
+                  7
+                ],
+                [
+                  32189,
+                  31084,
+                  7
+                ],
+                [
+                  32203,
+                  31084,
+                  7
+                ],
+                [
+                  32196,
+                  31070,
+                  7
+                ],
+                [
+                  32182,
+                  31070,
+                  7
+                ],
+                [
+                  32189,
+                  31057,
+                  7
+                ]
+              ],
+              "config_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 35
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 64
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "cancel_player_eviction",
+              "lookup_key": "player.uid",
+              "remove_clock_item_from_scheduled_pit": true,
+              "clock_item_id": 21464,
+              "clear_player_event_entry": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 276
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 20
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage_by_arena",
+              "selector": "Storage.Quest.U8_0.BarbarianArena.Arena",
+              "value": 2,
+              "keys_by_index": [
+                "Storage.Quest.U8_0.BarbarianArena.QuestLogGreenhorn",
+                "Storage.Quest.U8_0.BarbarianArena.QuestLogScrapper",
+                "Storage.Quest.U8_0.BarbarianArena.QuestLogWarlord"
+              ],
+              "config_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 118
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 46
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:3",
+            "value": {
+              "kind": "effect",
+              "operation": "cancel_player_eviction",
+              "lookup_key": "player.uid",
+              "remove_clock_item_from_scheduled_pit": true,
+              "clock_item_id": 21464,
+              "clear_player_event_entry": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 276
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 48
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:4",
+            "value": {
+              "kind": "effect",
+              "operation": "cancel_player_eviction",
+              "lookup_key": "player.uid",
+              "remove_clock_item_from_scheduled_pit": true,
+              "clock_item_id": 21464,
+              "clear_player_event_entry": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 276
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 59
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:5",
+            "value": {
+              "kind": "effect",
+              "operation": "reset_pit",
+              "bounds_min_by_pit": [
+                [
+                  32205,
+                  31094,
+                  7
+                ],
+                [
+                  32191,
+                  31094,
+                  7
+                ],
+                [
+                  32177,
+                  31094,
+                  7
+                ],
+                [
+                  32163,
+                  31094,
+                  7
+                ],
+                [
+                  32170,
+                  31080,
+                  7
+                ],
+                [
+                  32184,
+                  31080,
+                  7
+                ],
+                [
+                  32198,
+                  31080,
+                  7
+                ],
+                [
+                  32191,
+                  31066,
+                  7
+                ],
+                [
+                  32177,
+                  31066,
+                  7
+                ],
+                [
+                  32184,
+                  31052,
+                  7
+                ]
+              ],
+              "bounds_max_by_pit": [
+                [
+                  32214,
+                  31103,
+                  7
+                ],
+                [
+                  32200,
+                  31103,
+                  7
+                ],
+                [
+                  32186,
+                  31103,
+                  7
+                ],
+                [
+                  32172,
+                  31103,
+                  7
+                ],
+                [
+                  32179,
+                  31089,
+                  7
+                ],
+                [
+                  32193,
+                  31089,
+                  7
+                ],
+                [
+                  32207,
+                  31089,
+                  7
+                ],
+                [
+                  32200,
+                  31075,
+                  7
+                ],
+                [
+                  32186,
+                  31075,
+                  7
+                ],
+                [
+                  32193,
+                  31061,
+                  7
+                ]
+              ],
+              "preserved_items": [
+                21464,
+                1841,
+                2181,
+                2182,
+                2183
+              ],
+              "remove_movable_thing_index": 255,
+              "remove_top_monster": true,
+              "remove_teleport_item_id": 5022,
+              "restore_pillar_item_id": 1841,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 207
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 60
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:6",
+            "value": {
+              "kind": "effect",
+              "operation": "schedule_pit_eviction",
+              "delay_ms": 600000,
+              "clock_item_id": 21464,
+              "clock_positions_by_pit": [
+                [
+                  32205,
+                  31094,
+                  7
+                ],
+                [
+                  32191,
+                  31094,
+                  7
+                ],
+                [
+                  32177,
+                  31094,
+                  7
+                ],
+                [
+                  32163,
+                  31094,
+                  7
+                ],
+                [
+                  32170,
+                  31080,
+                  7
+                ],
+                [
+                  32184,
+                  31080,
+                  7
+                ],
+                [
+                  32198,
+                  31080,
+                  7
+                ],
+                [
+                  32191,
+                  31066,
+                  7
+                ],
+                [
+                  32177,
+                  31066,
+                  7
+                ],
+                [
+                  32184,
+                  31052,
+                  7
+                ]
+              ],
+              "evict_only_while_pit_progress_positive": true,
+              "destination": [
+                32251,
+                31098,
+                6
+              ],
+              "clear_progress_to": 0,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 285
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 61
+            }
+          },
+          {
+            "target": "canary:interaction/svargrond_arena/movements_arena_pit#unresolved:7",
+            "value": {
+              "kind": "effect",
+              "operation": "spawn_arena_boss",
+              "rosters_by_arena_id": {
+                "1": [
+                  "frostfur",
+                  "bloodpaw",
+                  "bovinus",
+                  "achad",
+                  "colerian the barbarian",
+                  "the hairy one",
+                  "axeitus headbanger",
+                  "rocky",
+                  "cursed gladiator",
+                  "orcus the cruel"
+                ],
+                "2": [
+                  "avalanche",
+                  "kreebosh the exile",
+                  "the dark dancer",
+                  "the hag",
+                  "slim",
+                  "grimgor guteater",
+                  "drasilla",
+                  "spirit of earth",
+                  "spirit of water",
+                  "spirit of fire"
+                ],
+                "3": [
+                  "webster",
+                  "darakan the executioner",
+                  "norgle glacierbeard",
+                  "the pit lord",
+                  "svoren the mad",
+                  "the masked marauder",
+                  "gnorre chyllson",
+                  "fallen mooh'tah master ghar",
+                  "deathbringer",
+                  "the obliverator"
+                ]
+              },
+              "positions_by_pit": [
+                [
+                  32210,
+                  31100,
+                  7
+                ],
+                [
+                  32196,
+                  31100,
+                  7
+                ],
+                [
+                  32182,
+                  31100,
+                  7
+                ],
+                [
+                  32168,
+                  31100,
+                  7
+                ],
+                [
+                  32175,
+                  31086,
+                  7
+                ],
+                [
+                  32189,
+                  31086,
+                  7
+                ],
+                [
+                  32203,
+                  31086,
+                  7
+                ],
+                [
+                  32196,
+                  31072,
+                  7
+                ],
+                [
+                  32182,
+                  31072,
+                  7
+                ],
+                [
+                  32189,
+                  31059,
+                  7
+                ]
+              ],
+              "extended": false,
+              "force": true,
+              "config_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/svargrond_arena.lua",
+                "line": 118
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/svargrond_arena/movements_arena_pit.lua",
+              "line": 62
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua",
+        "line": 4
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "premium",
+      "reason": "Halvar’s admission handles the arena fee and arena state. No quest-wide premium predicate was verified in either donor."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Halvar’s admission checks the fee and arena state. The supported arena tiers do not supply a quest-wide numeric minimum."
+    }
+  ]
+}

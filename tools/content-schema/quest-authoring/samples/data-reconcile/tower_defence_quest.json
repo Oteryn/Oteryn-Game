@@ -1,0 +1,86 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.tower_defence_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/tower_defence_quest/creaturescripts_goblin_leader_kill",
+            "operands": [
+              {
+                "target": "canary:interaction/tower_defence_quest/creaturescripts_goblin_leader_kill#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "advance_damage_contributors",
+                  "from_value": 2,
+                  "to_value": 3,
+                  "progress": "Storage.Quest.U8_1.TowerDefenceQuest.Questline",
+                  "eligibility": "Each damage-map entry that resolves to Player(key)",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1075
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tower_defence_quest/creaturescripts_goblin_leader_kill.lua",
+                  "line": 4
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/tower_defence_quest/creaturescripts_goblin_leader_kill.lua",
+        "line": 4
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/tower_defence_quest/creaturescripts_goblin_leader_kill#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "advance_damage_contributors",
+              "from_value": 2,
+              "to_value": 3,
+              "progress": "Storage.Quest.U8_1.TowerDefenceQuest.Questline",
+              "eligibility": "Each damage-map entry that resolves to Player(key)",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tower_defence_quest/creaturescripts_goblin_leader_kill.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/tower_defence_quest/creaturescripts_goblin_leader_kill.lua",
+        "line": 4
+      }
+    }
+  ],
+  "unresolved": []
+}

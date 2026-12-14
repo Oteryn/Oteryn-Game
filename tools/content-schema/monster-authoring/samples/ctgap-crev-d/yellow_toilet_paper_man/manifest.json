@@ -1,0 +1,648 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Yellow Toilet Paper Man",
+      "page_id": 57982,
+      "revision_id": 934028,
+      "content_sha256": "4c02c8467b272ec1c9995028784c079f19f2a8cfa77bfc3274cb8d5fbc9ca038"
+    },
+    {
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/display_name",
+      "resolution": "Exact archived name, preferring actualname when present."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 12,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Creature boss classification. This does not imply reward-chest eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 31,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/ice. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 31,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/0",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 8,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/illusionable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 6,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/summonable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 7,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/convinceable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/can_walk",
+      "resolution": "Archived movement description."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/hostile",
+      "resolution": "Behavior explicitly describes chasing or attacking players."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/can_target",
+      "resolution": "Behavior explicitly describes chasing or attacking players."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 38,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/behaviour. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 13,
+      "source_field": "isarenaboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/isarenaboss. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 36,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/implemented. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 9,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/creatureclass. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 10,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/primarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 11,
+      "source_field": "secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/secondarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 43,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/status. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 41,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/archived_place. Historical place reference."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 15,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/0. Archived ability description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "data-global/monster/undeads/ghost.lua",
+      "source_line": 93,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/formulas/0",
+      "resolution": "D44 damage comparator for the named melee attack."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 15,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/effects/0",
+      "resolution": "The archive identifies the ability effect."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 15,
+      "source_field": "abilities / Melee",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/kind",
+      "resolution": "Melee or spell classification from the archived ability."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/range_tiles",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/needs_target",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2659,
+      "source_field": "Cast geometry",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/dependencies/abilities/0/needs_direction",
+      "resolution": "D44 template or converter geometry for the described ability."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 99,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/0/interval_ms",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 99,
+      "source_field": "Schedule template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks/0/chance_percent",
+      "resolution": "Existing authored attack/defense schedule template. Timing remains a fallback."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 16,
+      "source_field": "abilities / Distance attack",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/1. Archived ability description."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 174,
+      "source_field": "D44 omitted ability",
+      "kind": "field",
+      "status": "approved_omission",
+      "resolution": "Distance attack. No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Yellow Toilet Paper Man",
+      "source_line": 42,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot. The archived Loot Table template renders an empty table as “This creature drops no loot.”"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "max_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/max_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "experience",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/experience",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/speed",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/armor",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/defense",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/critical_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/initial_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "Description from name forms",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/inspection/description",
+      "resolution": "D44 combines the archived name article, when present, and the authoritative display name."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/damage_reflection",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/healing_from_damage",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/conditions",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/attackable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/health_hidden",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/is_familiar",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pass_through",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pushable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_items",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_creatures",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/energy",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/fire",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/poison",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/sense_invisible",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/target_distance_tiles",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/flee_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/event_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1135,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/selection",
+      "resolution": "No verified numeric look type. Converter fallback for an omitted outfit. The archived page graphic does not establish invisibility in Global."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/palette_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/attachment_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/audio",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    }
+  ]
+}

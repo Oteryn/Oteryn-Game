@@ -1,0 +1,51 @@
+[
+ {
+  "id": "L13-276",
+  "test": "play::feature_0063_market::input::coins::tests::coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect_observed_defect_l13_276",
+  "observed": "The later-delivered older conversion reply replaces the newer authoritative bucket totals; the test asserts the observed Balance after: 100 to keep the build gate green.",
+  "expected": "The sequence-2 transferable/restricted totals remain 75/25 across reconnect and are presented once.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-281",
+  "test": "play::tests::feature_0199_cyclopedia_character::actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia_observed_defect_l13_281",
+  "observed": "The later-delivered sequence-1 statistics reply replaces the sequence-2 movement speed; the test asserts the observed speed 180 to keep the build gate green.",
+  "expected": "The sequence-2 speed 250 remains authoritative in world motion and Cyclopedia.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-286",
+  "test": "play::tests::feature_0042_party::party_shield_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_286",
+  "observed": "The party projection applies the later-delivered older icon value (2); the test asserts that observed rollback to keep the build gate green.",
+  "expected": "The newer shield value 4 remains authoritative.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-287",
+  "test": "play::tests::feature_0042_party::party_skull_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_287",
+  "observed": "The party projection applies the later-delivered older skull value 2; the test asserts that observed rollback to keep the build gate green.",
+  "expected": "The newer skull value 4 remains authoritative.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-288",
+  "test": "play::tests::feature_0042_party::party_health_newer_heal_is_not_rolled_back_by_older_damage_observed_defect_l13_288",
+  "observed": "The party projection applies the later-delivered older damaged health value 30; the test asserts that observed rollback to keep the build gate green.",
+  "expected": "The newer healed health value 90 remains authoritative.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-290",
+  "test": "play::tests::feature_0199_cyclopedia_character::delayed_old_vocation_does_not_replace_new_live_vocation_observed_defect_l13_290",
+  "observed": "The later-delivered older reply replaces vocation 4 with vocation 2; the test asserts the observed vocation 2 to keep the build gate green.",
+  "expected": "The newer vocation 4 remains authoritative in HUD and Cyclopedia.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-292",
+  "test": "play::feature_0004_item_view_move::protocol::audit_tests::inventory_definition_aggregate_converges_with_reordered_item_delta_observed_defect_l13_292",
+  "observed": "The later-delivered older inventory snapshot restores tier-0 count 3 after the newer count 2; the test asserts observed counts 3/5 to keep the build gate green.",
+  "expected": "The per-tier aggregate remains 2/5 and agrees with hotkey counts.",
+  "result": "reducer"
+ }
+]

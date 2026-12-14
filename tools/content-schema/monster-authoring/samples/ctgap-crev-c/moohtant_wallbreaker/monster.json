@@ -1,0 +1,309 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "display_name": "moohtant wallbreaker",
+    "name_forms": {
+      "article": "a",
+      "plural": "moohtant wallbreakers"
+    },
+    "stats": {
+      "max_health": 250000,
+      "speed": 40,
+      "experience": 0,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 250000
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "resistances": [
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": 85,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "conditions": [
+        "invisible",
+        "paralyze"
+      ],
+      "damage_types": []
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a moohtant wallbreaker"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "flee_health": 0,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "can_walk": true,
+      "push_creatures": true,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      },
+      "pass_through": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.moohtant_wallbreaker.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.moohtant_wallbreaker.defense-3-healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.moohtant_wallbreaker",
+      "revision": "definition-r1"
+    },
+    "algorithm": "IndependentBernoulli",
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3098",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i5911",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i21200",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 2
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i21202",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3028",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i21199",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3035",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7642",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 13
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i238",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 13
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i239",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 13
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i21173",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i21898",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3030",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3039",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i9058",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      }
+    ]
+  }
+}

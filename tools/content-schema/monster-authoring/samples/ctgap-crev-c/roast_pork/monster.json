@@ -1,0 +1,261 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "display_name": "roast pork",
+    "name_forms": {
+      "article": "a",
+      "plural": "roast porks"
+    },
+    "stats": {
+      "max_health": 420,
+      "experience": 280,
+      "speed": 90,
+      "armor": 28,
+      "mitigation_percent": {
+        "numerator": 61,
+        "denominator": 50
+      },
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 420
+    },
+    "flags": {
+      "illusionable": true,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": true,
+      "convinceable": false,
+      "mana_cost": 300,
+      "is_familiar": false
+    },
+    "resistances": [
+      {
+        "damage_type": "physical",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "earth",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "death",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "fire"
+      ],
+      "conditions": [
+        "invisible"
+      ]
+    },
+    "bestiary": {
+      "class": "Mammal",
+      "taxonomy": "mammal",
+      "difficulty": "medium",
+      "occurrence": "rare",
+      "stars": 3,
+      "kill_thresholds": [
+        50,
+        500,
+        1000
+      ],
+      "charm_points": 25
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a roast pork"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "flee_health": 15,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "pushable": true,
+      "push_items": false,
+      "field_permissions": {
+        "energy": false,
+        "fire": true,
+        "poison": false
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.roast_pork.attack-1-melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.roast_pork.spell-2-fire_hit",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      },
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.roast_pork.spell-3-fire_beam",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/1256",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.roast_pork",
+      "revision": "definition-r1"
+    },
+    "algorithm": "IndependentBernoulli",
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3577",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 15.3425,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 10
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3582",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 10.1581,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 20
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i22187",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 4.9737,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 10
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i32114",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 1.8967,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i32068",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0.2232,
+        "skip_later_same_item_after_success": false,
+        "min_count": 1,
+        "max_count": 1
+      }
+    ]
+  }
+}

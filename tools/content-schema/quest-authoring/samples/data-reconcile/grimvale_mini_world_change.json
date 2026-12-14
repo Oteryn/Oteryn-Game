@@ -1,0 +1,73 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.grimvale_mini_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "player_only": true,
+        "cooldown_seconds": 60,
+        "blocked_while": "player storage >= current epoch seconds",
+        "marks": [
+          {
+            "item_id": 22076,
+            "cooldown_storage": 199990,
+            "heal_health": 200
+          },
+          {
+            "item_id": 22077,
+            "cooldown_storage": 199991,
+            "haste_ms": 22000,
+            "haste_formula": [
+              0.7,
+              -56,
+              0.7,
+              -56
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/grimvale/movements_strangely_glowing_mark.lua",
+        "line": 13
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "player_only": true,
+        "cooldown_seconds": 60,
+        "blocked_while": "player storage >= current epoch seconds",
+        "marks": [
+          {
+            "item_id": 22076,
+            "cooldown_storage": 199990,
+            "heal_health": 200
+          },
+          {
+            "item_id": 22077,
+            "cooldown_storage": 199991,
+            "haste_ms": 22000,
+            "haste_formula": [
+              0.7,
+              -56,
+              0.7,
+              -56
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/grimvale/movements_strangely_glowing_mark.lua",
+        "line": 13
+      }
+    }
+  ],
+  "unresolved": []
+}

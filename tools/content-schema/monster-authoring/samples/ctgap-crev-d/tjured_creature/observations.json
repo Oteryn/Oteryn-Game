@@ -1,0 +1,80 @@
+{
+  "boss": true,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 0,
+    "fire": 0,
+    "death": 0,
+    "energy": 0,
+    "holy": 0,
+    "ice": 0,
+    "life_drain": 0,
+    "drowning": 0
+  },
+  "paralyze_immune": true,
+  "infobox": {
+    "attacktype": "Distance",
+    "maxdmg": "0",
+    "usespells": "yes",
+    "isarenaboss": "no",
+    "implemented": "9.44",
+    "creatureclass": "Special",
+    "primarytype": "Event Creatures",
+    "secondarytype": "Outlaws",
+    "status": "unavailable"
+  },
+  "archived_place": "Spawns on the plains south of Thais, but can be lured.",
+  "voices": [
+    "Forwarded.",
+    "That's not a proposal! <facepalm>",
+    "How is this supposed to be an RPG???"
+  ],
+  "abilities": [
+    {
+      "name": "Throws polymorphing snowballs",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|Throws polymorphing [[snowball]]s|transforms players into either a [[Penguin]], [[Slime]], [[Acid Blob]], [[Dromedary]], [[Troll]], [[Troll Champion]], [[Frost Troll]], [[Swamp Troll]] or [[Island Troll]]|element=shapeshifting}}",
+      "element": "shapeshifting",
+      "authored": true
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "tjured",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

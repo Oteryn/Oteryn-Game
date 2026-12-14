@@ -1,0 +1,26 @@
+[Unit]
+Description=Oteryn Game admin agent (staging)
+Wants=network-online.target
+After=network-online.target systemd-tmpfiles-setup.service
+
+[Service]
+Type=exec
+User=oteryn-admin-agent
+Group=oteryn-admin-agent
+SupplementaryGroups=oteryn-admin-socket
+EnvironmentFile=/etc/oteryn/admin-agent/staging/database.env
+ExecStart=/usr/local/bin/oteryn-admin-agent /etc/oteryn/admin-agent/staging/agent.toml staging
+Restart=on-failure
+RestartSec=10s
+RestartPreventExitStatus=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,152 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.yalaharian_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/palimuth.lua",
+              "line": 244
+            },
+            "value": {
+              "kind": "npc_outfit_grant",
+              "look_types": [
+                324,
+                325
+              ],
+              "addon": 0,
+              "progress": "Storage.Quest.U8_4.InServiceOfYalahar.Questline",
+              "required_value": 52,
+              "next_value": 53,
+              "writes": {
+                "Storage.Quest.U8_4.InServiceOfYalahar.DoorToReward": 1,
+                "Storage.Quest.U8_4.InServiceOfYalahar.Mission10": 4
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/yalahari.lua",
+              "line": 246
+            },
+            "value": {
+              "kind": "npc_outfit_grant",
+              "look_types": [
+                324,
+                325
+              ],
+              "addon": 0,
+              "progress": "Storage.Quest.U8_4.InServiceOfYalahar.Questline",
+              "required_value": 52,
+              "next_value": 53,
+              "side_decision_value": 2,
+              "writes": {
+                "Storage.Quest.U8_4.InServiceOfYalahar.DoorToReward": 1,
+                "Storage.Quest.U8_4.InServiceOfYalahar.Mission10": 4
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/palimuth.lua",
+              "line": 322
+            },
+            "value": {
+              "kind": "npc_outfit_addon_grant",
+              "topic": 6,
+              "confirmation": "yes",
+              "look_types": [
+                324,
+                325
+              ],
+              "addon_if_side_decision_1": 1,
+              "addon_otherwise": 2,
+              "requires_item": {
+                "item_id": 9041,
+                "minimum_count": 1
+              },
+              "consumes_item": false,
+              "progress": "Storage.Quest.U8_4.InServiceOfYalahar.Questline",
+              "required_value": 54,
+              "next_value": 55,
+              "keyword": "job",
+              "dialogue_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/palimuth.lua",
+                "line": 67
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/palimuth.lua",
+              "line": 296
+            },
+            "value": {
+              "kind": "side_selection",
+              "topic": 5,
+              "confirmation": "yes",
+              "side_decision_value": 1,
+              "achievement_rules": [
+                {
+                  "good_side_positive": true,
+                  "bad_side_zero": true,
+                  "achievement": "Follower of Palimuth"
+                },
+                {
+                  "both_sides_positive": true,
+                  "achievement": "Turncoat"
+                }
+              ]
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/yalahari.lua",
+              "line": 265
+            },
+            "value": {
+              "kind": "side_selection",
+              "topic": 2,
+              "confirmation": "yes",
+              "side_decision_value": 2,
+              "achievement_rules": [
+                {
+                  "bad_side_positive": true,
+                  "good_side_zero": true,
+                  "achievement": "Follower of Azerus"
+                },
+                {
+                  "both_sides_positive": true,
+                  "achievement": "Turncoat"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/palimuth.lua",
+        "line": 244
+      }
+    }
+  ],
+  "unresolved": []
+}

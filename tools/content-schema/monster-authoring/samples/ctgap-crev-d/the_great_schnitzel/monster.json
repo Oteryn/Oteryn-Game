@@ -1,0 +1,131 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.the_great_schnitzel",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.the_great_schnitzel",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.the_great_schnitzel",
+      "revision": "definition-r1"
+    },
+    "display_name": "The Great Schnitzel",
+    "stats": {
+      "max_health": 110000,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 110000
+    },
+    "resistances": [
+      {
+        "damage_type": "healing",
+        "reduction_percent": {
+          "numerator": 100,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "physical",
+        "earth",
+        "fire",
+        "death",
+        "energy",
+        "holy",
+        "ice",
+        "life_drain",
+        "drowning"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "inspection": {
+      "description": "The Great Schnitzel"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.the_great_schnitzel",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "can_walk": false,
+      "pushable": false,
+      "pass_through": false,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": [],
+    "voices": {
+      "interval_ms": 5000,
+      "chance_percent": 10,
+      "entries": [
+        {
+          "text": "YOU DARE TO HUNT ME? INFIDELS!",
+          "mode": "say"
+        },
+        {
+          "text": "FEEL THE POWER OF THE ALLMIGHTY SCHNITZEL!",
+          "mode": "say"
+        },
+        {
+          "text": "COME HERE AND TASTE MY LEMON JUICE OF DOOM!",
+          "mode": "say"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.the_great_schnitzel",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/1261",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

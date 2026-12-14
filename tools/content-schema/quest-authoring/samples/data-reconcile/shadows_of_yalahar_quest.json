@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.shadows_of_yalahar_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Several source graphs refer to earlier Crystal blobs. The pinned Crystal files for the mission 02 telescope and mission 09 folio have changed at the referenced operands, and no equivalent Canary callback or wiki operand mapping was verified for the complete group."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Several source graphs refer to earlier Crystal blobs. The pinned Crystal files for the mission 02 telescope and mission 09 folio have changed at the referenced operands, and no equivalent Canary callback or wiki operand mapping was verified for the complete group."
+    }
+  ]
+}

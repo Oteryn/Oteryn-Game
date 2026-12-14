@@ -1,0 +1,98 @@
+[
+  {
+    "name": "preview",
+    "reply": {
+      "outcome": "completed",
+      "receipt": {
+        "ledger_id": "019a5620-0000-7000-8000-000000000002",
+        "request_id": "019a5620-0000-7000-8000-000000000003",
+        "operation_id": "019a5620-0000-7000-8000-000000000004",
+        "completed_at": "2026-11-05T12:00:10Z",
+        "preview": {
+          "effects": [
+            {
+              "aggregate": "world_admission",
+              "id": "019a5620-0000-7000-8000-000000000001",
+              "before_revision": null,
+              "after_revision": null
+            }
+          ],
+          "digest": "7QWo7JS4nBv-UD80P4BJHfSsWT6zBePXfRE-o9wAFNg"
+        },
+        "result": {
+          "operation": "world.state.set",
+          "result": {
+            "previous_state": "open",
+            "sessions_kicked": 0,
+            "state": "maintenance"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "committed",
+    "reply": {
+      "outcome": "completed",
+      "receipt": {
+        "ledger_id": "019a5620-0000-7000-8000-000000000005",
+        "request_id": "019a5620-0000-7000-8000-000000000006",
+        "operation_id": "019a5620-0000-7000-8000-000000000007",
+        "completed_at": "2026-11-05T12:00:10Z",
+        "preview": null,
+        "result": {
+          "operation": "world.state.set",
+          "result": {
+            "previous_state": "open",
+            "sessions_kicked": 0,
+            "state": "maintenance"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "stale_preview",
+    "retryable": false,
+    "reply": {
+      "outcome": "not_issued",
+      "code": "ADM_PREVIEW_STALE"
+    }
+  },
+  {
+    "name": "conflicting_reuse",
+    "retryable": false,
+    "reply": {
+      "outcome": "not_issued",
+      "code": "ADM_IDEMPOTENCY_CONFLICT"
+    }
+  },
+  {
+    "name": "expired",
+    "retryable": false,
+    "reply": {
+      "outcome": "not_issued",
+      "code": "ADM_EXPIRED"
+    }
+  },
+  {
+    "name": "busy",
+    "retryable": true,
+    "reply": {
+      "outcome": "not_issued",
+      "code": "ADM_BUSY"
+    }
+  },
+  {
+    "name": "read_failed",
+    "reply": {
+      "outcome": "read_failed"
+    }
+  },
+  {
+    "name": "issued_unknown",
+    "reply": {
+      "outcome": "issued_unknown"
+    }
+  }
+]

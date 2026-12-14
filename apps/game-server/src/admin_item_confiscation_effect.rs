@@ -1,0 +1,133 @@
+//! Transaction-local confiscation effect. The dispatcher owns the effect fence
+//! and the outer transaction containing the shared ledger and receipt.
+
+use super::*;
+use sqlx::PgTransaction;
+
+pub use oteryn_admin_contracts::ConfiscationEffect;
+
+/// Apply the previously registered delivery in the operator's transaction.
+pub async fn dispatch_confiscation(
+    tx: &mut PgTransaction<'_>,
+    request: &Request,
+    agent: &str,
+) -> Result<ConfiscationEffect, PreviewFailure> {
+    if request.contract != CONTRACT
+        || request.operation != CONFISCATE_OPERATION
+        || request.operation_version != CONFISCATE_VERSION
+        || request.kind != Kind::Command
+        || request.dry_run
+        || request.target.node_id.is_some()
+    {
+        return Err(PreviewFailure::NotIssued(E::AdmInvalidParams));
+    }
+
+    if request.actor.permission != CONFISCATE_PERMISSION || request.risk_class != RiskClass::R4 {
+        return Err(PreviewFailure::NotIssued(E::AdmForbidden));
+    }
+    let mut params = request.params.clone();
+    let preview_digest = params
+        .as_object_mut()
+        .and_then(|object| object.remove("preview_digest"))
+        .ok_or(PreviewFailure::NotIssued(E::AdmControlMissing))?;
+    let params = ConfiscationParams::decode(&params).map_err(PreviewFailure::NotIssued)?;
+    let (account, character, world) = (
+        required_uuid(request.target.account_ref.as_deref())?,
+        required_uuid(request.target.character_id.as_deref())?,
+        required_uuid(request.target.world_id.as_deref())?,
+    );
+    required_uuid(Some(&request.admin_operation_id))?;
+    let item = required_uuid(Some(&params.item_instance_id))?;
+    required_uuid(Some(&params.line_id))?;
+
+    // Keep the write and all its checks inside a savepoint in the enclosing
+    // ledger transaction. A refusal never leaves a pending domain write.
+    let mut effect = tx.begin().await?;
+    sqlx::query(
+        "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
+                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
+    )
+    .execute(&mut *effect)
+    .await?;
+    check_window(&mut effect, request).await?;
+    authorize_item_delivery(
+        &mut effect,
+        request,
+        agent,
+        CONFISCATE_OPERATION,
+        CONFISCATE_PERMISSION,
+    )
+    .await?;
+    let character_locked: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT FROM game_admin_lock_character_root($1))")
+            .bind(character)
+            .fetch_one(&mut *effect)
+            .await?;
+    if !character_locked {
+        return Err(PreviewFailure::NotIssued(E::AdmTargetNotFound));
+    }
+    let _: Vec<Uuid> = sqlx::query_scalar("SELECT game_admin_lock_confiscation_items($1,$2)")
+        .bind(character)
+        .bind(world)
+        .fetch_all(&mut *effect)
+        .await?;
+    check_window(&mut effect, request).await?;
+    let (owner, mut entries) =
+        load_backpack(&mut effect, (account, character, world), item).await?;
+    let preview = plan_confiscation(request, character, params, &owner, &entries)?;
+    let digest = oteryn_admin_contracts::EffectPreview::new(
+        request,
+        oteryn_admin_contracts::ItemCorrectionPreviewImpact::CharacterItemConfiscate {
+            projection: Box::new(preview.clone()),
+        },
+    )
+    .and_then(|preview| preview.digest())
+    .map_err(|_| PreviewFailure::ReadFailed)?;
+    if preview_digest.as_str() != Some(digest.as_str()) {
+        return Err(PreviewFailure::NotIssued(E::AdmPreviewStale));
+    }
+    let Some(index) = entries
+        .iter()
+        .position(|entry| entry.item == preview.item_instance_id)
+    else {
+        return Err(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch));
+    };
+    let entry = entries.remove(index);
+    let inventory_revision = inventory_revision(&request.target, &owner, &entries)?;
+
+    let sqlx::types::Json(returned): sqlx::types::Json<String> =
+        sqlx::query_scalar("SELECT game_admin_dispatch_item_effect($1,$2,$3::text::numeric,$4,$5)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(&owner.lease_generation)
+            .bind(required_uuid(Some(&entry.parent))?)
+            .bind(required_uuid(Some(&entry.placement_transaction))?)
+            .fetch_one(&mut *effect)
+            .await?;
+    let status = match returned.as_str() {
+        "ADM_FORBIDDEN" => Err(PreviewFailure::NotIssued(E::AdmForbidden)),
+        "ADM_AGENT_SUPERSEDED" => Err(PreviewFailure::NotIssued(E::AdmAgentSuperseded)),
+        "ADM_IDEMPOTENCY_CONFLICT" => Err(PreviewFailure::NotIssued(E::AdmIdempotencyConflict)),
+        "ADM_EXPIRED" => Err(PreviewFailure::NotIssued(E::AdmExpired)),
+        "ADM_TARGET_NOT_FOUND" => Err(PreviewFailure::NotIssued(E::AdmTargetNotFound)),
+        "ADM_PREVIEW_STALE" => Err(PreviewFailure::NotIssued(E::AdmPreviewStale)),
+        "ADM_LIMIT_EXCEEDED" => Err(PreviewFailure::NotIssued(E::AdmLimitExceeded)),
+        "CORRECTION_ALREADY_APPLIED" => {
+            Err(PreviewFailure::CustodyRefusal(C::CorrectionAlreadyApplied))
+        }
+        "ITEM_CUSTODY_MISMATCH" => Err(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch)),
+        "ITEM_HELD_IN_ESCROW" => Err(PreviewFailure::CustodyRefusal(C::ItemHeldInEscrow)),
+        "INVALID_ITEM_DEFINITION" => Err(PreviewFailure::CustodyRefusal(C::InvalidItemDefinition)),
+        "PROVENANCE_UNVERIFIED" => Err(PreviewFailure::CustodyRefusal(C::ProvenanceUnverified)),
+        revision if revision.parse::<u64>().is_ok() => Ok(returned),
+        _ => Err(PreviewFailure::ReadFailed),
+    }?;
+    check_window(&mut effect, request).await?;
+    effect.commit().await?;
+    Ok(ConfiscationEffect {
+        item_instance_id: preview.item_instance_id,
+        quantity: preview.quantity,
+        inventory_revision,
+        custody_revision: status,
+    })
+}

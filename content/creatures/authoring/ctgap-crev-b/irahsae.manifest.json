@@ -1,0 +1,875 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Irahsae",
+      "page_id": 48667,
+      "revision_id": 1181508,
+      "content_sha256": "1ade7a0e34a9e2903442abf540f1e4eec18cd4c04d05df2eafe68f5c8737b0de"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Talon",
+      "page_id": 2939,
+      "revision_id": 1113914,
+      "content_sha256": "efae83639289df77d8b25dd99e96ed3e113d506b9f94c6a9375a6f9ddff65da1"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Rise of Devovorga",
+      "page_id": 48435,
+      "revision_id": 1076762,
+      "content_sha256": "f84b2a6c238e696f8f5ed690caf4036fed07616e8505b58ee29a7a3a20848146"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Devovorga's Essence Mini World Change",
+      "page_id": 76216,
+      "revision_id": 845419,
+      "content_sha256": "4f0767fb999b622c67eaef1d49a978c8a7502d122504176c51c71b3fd59d033e"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archive infobox label: Irahsae."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 3,
+      "source_field": "actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The archive gives Irahsae as the in-game name."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 43,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "See the classification place and event in the lane evidence."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact client name in the bosses table. source_id 650.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "650 (client race ID)."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "look",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Client bosses source_id 650, look field 1 = 359. Palette and addon are from fields 2 and 3.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 13,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Boss flag yes. The authoring schema has no generic boss flag and this value implies no reward-boss eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 36,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "8.61"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 10,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Demons"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 11,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Event Creatures"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 12,
+      "source_field": "secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Demons"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 47,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "event"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 14,
+      "source_field": "isarenaboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "no"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 4,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 5,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 26,
+      "source_field": "earthdmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 27,
+      "source_field": "firedmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "A 0% incoming multiplier establishes damage immunity.",
+      "destination": "/monster/creature/immunities/damage_types/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 28,
+      "source_field": "deathdmgmod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Unconfirmed incoming multiplier 120%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 29,
+      "source_field": "energydmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 31,
+      "source_field": "icedmgmod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Unconfirmed incoming multiplier 80%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 9,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 19,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 20,
+      "source_field": "pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 7,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 8,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 21,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "energy field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 22,
+      "source_field": "walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "fire field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 21,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "poison field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 40,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Fights at close range, keeps its target, and flees at unspecified low HP."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 18,
+      "source_field": "lightradius",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit light value.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 17,
+      "source_field": "lightcolor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit light value.",
+      "destination": "/monster/presentation/light/color_binding"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 15,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee is explicitly listed.",
+      "destination": "/dependencies/abilities/0/kind"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 15,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee has a stated or intrinsic damage/healing type.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 15,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee has a stated magnitude range.",
+      "destination": "/monster/behavior/attacks/0/magnitude"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 15,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "{{Ability List| {{Melee|0-600}}|{{Ability|Musical Notes attack|0-100; causes [[Paralysis]]|element=|condition=slowed}}|{{Ability|Smoke Wave|0-100|element=?}}|{{Ability|[[Death Strike]]|0-300?|element=death}}|{{Ability|[[Energy Bomb]]|3x3 square of [[Energy Field|energy fields]]|element=energy field}}|{{Ability|Very Frequent [[Self-Healing]]|?|element=healing}} }} The source does not specify complete schedules or effect details."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 16,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "900 (overall source observation, kept independently of attack magnitudes)."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Talon",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3034, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 45,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Talon is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 35,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The creature has source vocalizations. Timing, chance and display mode are not specified."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 48,
+      "source_field": "bosstiaryclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Nemesis"
+    },
+    {
+      "source_index": 3,
+      "source_file": "Rise of Devovorga",
+      "source_line": 6,
+      "source_field": "event",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Rise of Devovorga, September 1–7. Also Devovorga's Essence Mini World Change, for which the wiki gives no calendar date."
+    },
+    {
+      "source_index": 4,
+      "source_file": "Devovorga's Essence Mini World Change",
+      "source_line": 4,
+      "source_field": "event",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Rise of Devovorga, September 1–7. Also Devovorga's Essence Mini World Change, for which the wiki gives no calendar date."
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Full-HP initialization as used in the donor converter and wiki-authored Dark Merudri. If Wiki HP is unknown, both values take the registrar default 100.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 916,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Name-derived inspection, using the archive article where stated and the selected in-game name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Only confirmed modifiers are authored. Elements with no confirmed override retain the neutral registration behavior.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/immunities/conditions"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 48,
+      "source_field": "bosstiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stated Nemesis category.",
+      "destination": "/monster/creature/bosstiary/category"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "prowess_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/prowess_kills"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "expertise_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/expertise_kills"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "mastery_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/mastery_kills"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "prowess_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/prowess_points"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "expertise_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/expertise_points"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 226,
+      "source_field": "mastery_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Nemesis stage threshold or points from the existing source conversion table.",
+      "destination": "/monster/creature/bosstiary/mastery_points"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 184,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/audio"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Irahsae",
+      "source_line": 35,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The wiki records creature vocalizations. Voice text and scheduling remain source evidence."
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Default cast interval 2000 ms. Global cadence unverified.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Default cast chance 100 percent, including all melee schedules. Global cadence unverified.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "0",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee geometry. Range one tile, with a target and no direction flag.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee damage is blocked by both armor and shield.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Existing base loot algorithm for flat item entries.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Registrar fallback 0% without an applicable chance. Retains the Wiki item identity as a disabled entry. Global probability unverified.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/min_count"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/max_count"
+    },
+    {
+      "source_index": 5,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    }
+  ]
+}

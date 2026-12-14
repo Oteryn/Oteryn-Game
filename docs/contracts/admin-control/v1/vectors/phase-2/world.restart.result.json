@@ -1,0 +1,10 @@
+{
+  "restarted_node_ids": [
+    "node-1"
+  ],
+  "save_receipt": {
+    "save_receipt_id": "save-42",
+    "saved_at": "2026-11-05T12:00:00Z"
+  },
+  "state": "open"
+}

@@ -1,0 +1,4 @@
+# Add to the staging GameNode configuration when enabling local routing.
+[admin]
+socket_path = "/run/oteryn-admin/node.sock"
+# Set agent_uid to the non-root UID of oteryn-admin-agent.

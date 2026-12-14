@@ -1,0 +1,236 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/thorn_lily",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/thorn_lily",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/thorn_lily",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "thorn lily",
+      "name_forms": {
+        "article": "a",
+        "plural": "thorn lilies"
+      },
+      "stats": {
+        "max_health": 15000,
+        "experience": 0,
+        "initial_health": 15000,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {
+          "damage_type": "healing",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        }
+      ],
+      "inspection": {
+        "description": "a thorn lily"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      },
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/thorn_lily",
+        "revision": "wiki-2026-12-02"
+      },
+      "movement": {
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "hostile": true,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/thorn_lily",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Thorn Lily", "page_id": 106944, "revision_id": 1066968, "content_sha256": "59fd0f22657d987114ef049be84cb4bfbd6a579d75fcd94fa20071267438558d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Podzilla Quest/Spoiler", "page_id": 106903, "revision_id": 1106090, "content_sha256": "ce9ed2dcceaa84d56bac82d0dda9860fb36c640c4ac9db30b30900ddc767a193"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 35, "source_field": "healMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Archived article prepended to the inspected name."},
+      {"source_index": 0, "source_file": "Thorn Lily", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "fire", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "sense_invisible", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "attacks", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Oteryn authoring fallback (Global unverified). D24 represents an absent outfit with no presentation binding. This is only the candidate rendering fallback."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1143, "source_field": "palette_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback (Global unverified). No palette or attachment is attached to the absent outfit."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1143, "source_field": "attachment_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback (Global unverified). No palette or attachment is attached to the absent outfit."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "106944"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "Thorn Lily", "source_index": 0, "source_file": "Thorn Lily", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "thorn lily", "source_index": 0, "source_file": "Thorn Lily", "source_line": 4, "source_field": "actualname"},
+    "race_id": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 38, "source_field": "race_id"},
+    "outfit": {"state": "UNKNOWN", "reason": "No exact client creature or boss row and no numeric outfit in the archived infobox."},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 41, "source_field": "speed", "source_text": "?"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 8, "source_field": "armor", "source_text": "?"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 9, "source_field": "mitigation", "source_text": "?"},
+    "implemented": {"state": "KNOWN", "value": "13.40.54ea79", "source_index": 0, "source_file": "Thorn Lily", "source_line": 37, "source_field": "implemented"},
+    "is_boss": {"state": "KNOWN", "value": false, "source_index": 0, "source_file": "Thorn Lily", "source_line": 15, "source_field": "isboss"},
+    "pushable": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 18, "source_field": "pushable"},
+    "push_items": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 19, "source_field": "pushobjects"},
+    "sense_invisible": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 25, "source_field": "senseinvis", "source_text": "?"},
+    "flee_health": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 1, "source_field": "runsat"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 26, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 27, "source_field": "earthDmgMod", "source_text": "100%?"},
+    "modifier.fire": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 28, "source_field": "fireDmgMod", "source_text": "100%?"},
+    "modifier.death": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 29, "source_field": "deathDmgMod", "source_text": "100%?"},
+    "modifier.energy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 30, "source_field": "energyDmgMod", "source_text": "100%?"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 31, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 32, "source_field": "iceDmgMod", "source_text": "100%?"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 33, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 34, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "Thorn Lily", "source_line": 35, "source_field": "healMod"},
+    "paralyze_immune": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 24, "source_field": "paraimmune", "source_text": "?"},
+    "abilities": {"state": "UNKNOWN", "reason": "The archived ability template has no entries.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 16, "source_field": "abilities", "source_text": "{{Ability List}}"},
+    "quest_attack_evidence": {"state": "KNOWN", "value": "Mana drain attack; amount, geometry and timing unstated.", "source_index": 1, "source_file": "Podzilla Quest/Spoiler", "source_line": 112, "source_field": "quest mechanics"},
+    "ability_omission.Mana Drain": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 1, "source_file": "Podzilla Quest/Spoiler", "source_line": 112, "source_field": "quest mechanics (Mana Drain)"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 16, "source_field": "abilities"},
+    "loot": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Thorn Lily", "source_line": 44, "source_field": "loot", "source_text": "?"}
+  }
+}

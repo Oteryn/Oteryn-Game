@@ -1,0 +1,1080 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.brotherhood_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_documents",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3"
+            ],
+            "semantics": {
+              "looktypes": {
+                "nightmare": {
+                  "female": 269,
+                  "male": 268
+                },
+                "brotherhood": {
+                  "female": 279,
+                  "male": 278
+                }
+              },
+              "documents": [
+                {
+                  "item_id": 768,
+                  "addon": 0,
+                  "rank": 1
+                },
+                {
+                  "item_id": 769,
+                  "addon": 1,
+                  "rank": 2
+                },
+                {
+                  "item_id": 770,
+                  "addon": 2,
+                  "rank": 3
+                }
+              ],
+              "operation": "Ignore unconfigured item IDs. Select Brotherhood only when its rank is greater than Nightmare rank. With a base document require the selected base look to be absent and either faction at rank 1 or more. With an addon document require the selected base look, no entitlement to the addon, and either faction at or above the document threshold. On success grant both configured looks or addons and consume one document."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 55
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "rank_storage": "Storage.Quest.U7_9.BrotherhoodOutfits.Outfits",
+              "required_item_id": 3028,
+              "exchange_by_uid": {
+                "3045": {
+                  "tile": [
+                    32784,
+                    32222,
+                    14
+                  ],
+                  "rank": 2,
+                  "reward_item_id": 7844,
+                  "once_flag": "LeverBrotherhood1"
+                },
+                "3046": {
+                  "tile": [
+                    32785,
+                    32230,
+                    14
+                  ],
+                  "rank": 3,
+                  "reward_item_id": 7846,
+                  "once_flag": "LeverBrotherhood2"
+                },
+                "3047": {
+                  "tile": [
+                    32781,
+                    32226,
+                    14
+                  ],
+                  "rank": 4,
+                  "reward_item_id": 7845,
+                  "once_flag": "LeverBrotherhood3"
+                }
+              },
+              "operation": "For switch 2772, match its UID, check the corresponding rank and then check the configured tile for a diamond. If that item exists and the once flag is below 1, consume one diamond, set the flag, create one reward on the same tile and flip the switch. The revert helper restores switch 2772 after 4 seconds if 2773 is present. An unused flag without a diamond selects the missing-item response."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 65
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+              "line": 22
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_lever_nightmare",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "rank_storage": "Storage.Quest.U7_9.BrotherhoodOutfits.Outfits",
+              "required_item_id": 3028,
+              "exchange_by_uid": {
+                "3041": {
+                  "tile": [
+                    32836,
+                    32221,
+                    14
+                  ],
+                  "rank": 2,
+                  "reward_item_id": 7844,
+                  "once_flag": "LeverNightmare1"
+                },
+                "3042": {
+                  "tile": [
+                    32837,
+                    32229,
+                    14
+                  ],
+                  "rank": 3,
+                  "reward_item_id": 7846,
+                  "once_flag": "LeverNightmare1"
+                },
+                "3043": {
+                  "tile": [
+                    32833,
+                    32225,
+                    14
+                  ],
+                  "rank": 4,
+                  "reward_item_id": 7845,
+                  "once_flag": "LeverNightmare3"
+                }
+              },
+              "operation": "For switch 2772, match its UID, check the corresponding rank and then check the configured tile for a diamond. If that item exists and the once flag is below 1, consume one diamond, set the flag, create one reward on the same tile and flip the switch. The revert helper restores switch 2772 after 4 seconds if 2773 is present. An unused flag without a diamond selects the missing-item response. The first two Nightmare switches share the same flag in the donor."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 65
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+              "line": 22
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+        "line": 21
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_documents",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/then/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3"
+            ],
+            "semantics": {
+              "looktypes": {
+                "nightmare": {
+                  "female": 269,
+                  "male": 268
+                },
+                "brotherhood": {
+                  "female": 279,
+                  "male": 278
+                }
+              },
+              "documents": [
+                {
+                  "item_id": 768,
+                  "addon": 0,
+                  "rank": 1
+                },
+                {
+                  "item_id": 769,
+                  "addon": 1,
+                  "rank": 2
+                },
+                {
+                  "item_id": 770,
+                  "addon": 2,
+                  "rank": 3
+                }
+              ],
+              "operation": "Ignore unconfigured item IDs. Select Brotherhood only when its rank is greater than Nightmare rank. With a base document require the selected base look to be absent and either faction at rank 1 or more. With an addon document require the selected base look, no entitlement to the addon, and either faction at or above the document threshold. On success grant both configured looks or addons and consume one document."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+                "line": 55
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_lever_brotherhood",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "rank_storage": "Storage.Quest.U7_9.BrotherhoodOutfits.Outfits",
+              "required_item_id": 3028,
+              "exchange_by_uid": {
+                "3045": {
+                  "tile": [
+                    32784,
+                    32222,
+                    14
+                  ],
+                  "rank": 2,
+                  "reward_item_id": 7844,
+                  "once_flag": "LeverBrotherhood1"
+                },
+                "3046": {
+                  "tile": [
+                    32785,
+                    32230,
+                    14
+                  ],
+                  "rank": 3,
+                  "reward_item_id": 7846,
+                  "once_flag": "LeverBrotherhood2"
+                },
+                "3047": {
+                  "tile": [
+                    32781,
+                    32226,
+                    14
+                  ],
+                  "rank": 4,
+                  "reward_item_id": 7845,
+                  "once_flag": "LeverBrotherhood3"
+                }
+              },
+              "operation": "For switch 2772, match its UID, check the corresponding rank and then check the configured tile for a diamond. If that item exists and the once flag is below 1, consume one diamond, set the flag, create one reward on the same tile and flip the switch. The revert helper restores switch 2772 after 4 seconds if 2773 is present. An unused flag without a diamond selects the missing-item response."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+                "line": 65
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua",
+              "line": 22
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dreamers_challenge_quest/actions_lever_nightmare",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/1/then/0/branch/0/then/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/2/then/0/branch/0/then/0/branch/1/when/unresolved"
+            ],
+            "semantics": {
+              "rank_storage": "Storage.Quest.U7_9.BrotherhoodOutfits.Outfits",
+              "required_item_id": 3028,
+              "exchange_by_uid": {
+                "3041": {
+                  "tile": [
+                    32836,
+                    32221,
+                    14
+                  ],
+                  "rank": 2,
+                  "reward_item_id": 7844,
+                  "once_flag": "LeverNightmare1"
+                },
+                "3042": {
+                  "tile": [
+                    32837,
+                    32229,
+                    14
+                  ],
+                  "rank": 3,
+                  "reward_item_id": 7846,
+                  "once_flag": "LeverNightmare1"
+                },
+                "3043": {
+                  "tile": [
+                    32833,
+                    32225,
+                    14
+                  ],
+                  "rank": 4,
+                  "reward_item_id": 7845,
+                  "once_flag": "LeverNightmare3"
+                }
+              },
+              "operation": "For switch 2772, match its UID, check the corresponding rank and then check the configured tile for a diamond. If that item exists and the once flag is below 1, consume one diamond, set the flag, create one reward on the same tile and flip the switch. The revert helper restores switch 2772 after 4 seconds if 2773 is present. An unused flag without a diamond selects the missing-item response. The first two Nightmare switches share the same flag in the donor."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+                "line": 65
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_lever_nightmare.lua",
+              "line": 22
+            }
+          },
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/1",
+            "semantics": {
+              "rank_storage": "Storage.Quest.U7_9.BrotherhoodOutfits.Outfits",
+              "join": {
+                "requires": "Both factions below rank 1",
+                "yes_topics": [
+                  1,
+                  2
+                ],
+                "set_rank": 1,
+                "reward_item_ids": [
+                  768
+                ],
+                "achievement": "Bone Brother",
+                "sets_knightwatch_tower_door": 1
+              },
+              "advancements": [
+                {
+                  "from_rank": 1,
+                  "topic": 3,
+                  "consume": 500,
+                  "to_rank": 2,
+                  "reward_item_ids": [
+                    769
+                  ]
+                },
+                {
+                  "from_rank": 2,
+                  "topic": 4,
+                  "consume": 1000,
+                  "to_rank": 3,
+                  "reward_item_ids": [
+                    770,
+                    6432
+                  ],
+                  "achievement": "Skull and Bones"
+                },
+                {
+                  "from_rank": 3,
+                  "topic": 5,
+                  "consume": 1500,
+                  "to_rank": 4,
+                  "achievement": "Dread Lord",
+                  "sets_brotherhood_door": 1
+                }
+              ],
+              "consumed_item_id": 6499,
+              "operation": "The advancement, demonic or essence keyword selects the topic by rank. On yes, require successful consumption before the upgrade and awards. The advancement topics reset whether the exchange succeeds or fails."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 75
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 78
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 82
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 89
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 98
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 116
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 123
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 125
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 126
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/the_bone_master.lua",
+                "line": 127
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/the_bone_master.lua",
+              "line": 61
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+        "line": 21
+      }
+    }
+  ],
+  "unresolved": []
+}

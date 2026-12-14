@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.spirithunters_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Both donors pass the result of Mission01 == 1 as the storage key in the magical-device guard. No verified source supplies the intended Mission01 predicate, and the subsequent TombUse branches depend on that guard."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Both donors pass the result of Mission01 == 1 as the storage key in the magical-device guard. No verified source supplies the intended Mission01 predicate, and the subsequent TombUse branches depend on that guard."
+    }
+  ]
+}

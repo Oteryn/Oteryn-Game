@@ -1,0 +1,225 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.killing_in_the_name_of_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/creaturescripts_boss_kill",
+            "semantics": {
+              "receivers": {
+                "selection": "Require a player as most-damage killer. Credit that player alone unless their party has active shared experience. With active shared experience, credit party members and the leader.",
+                "helper_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/functions.lua",
+                  "line": 1064
+                },
+                "participants_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/party.lua",
+                  "line": 129
+                }
+              },
+              "boss_lookup": "taskBoss by lowercase dead creature name",
+              "counter": "Storage.Quest.U8_5.KillingInTheNameOf.BossKillCount.SnapperCount + matched taskBoss index",
+              "update": "max(current, 0) + 1"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua",
+              "line": 42
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/creaturescripts_monster_kill",
+            "semantics": {
+              "receivers": {
+                "selection": "Require a player as most-damage killer. Credit that player alone unless their party has active shared experience. With active shared experience, credit party members and the leader.",
+                "helper_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/functions.lua",
+                  "line": 1064
+                },
+                "participants_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/party.lua",
+                  "line": 129
+                }
+              },
+              "task_lookup": "Each receiver’s started tasks and the lowercase dead creature name",
+              "update": "Apply matching Grizzly Adams task counters, race-specific alternative counters and the listed NPC killCheck calls for each receiver."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_monster_kill.lua",
+              "line": 21
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/movements_boss",
+            "semantics": {
+              "route_lookup": "First applicable bosses table entry with teleportPosition equal to the player position",
+              "route_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua",
+                "line": 1
+              },
+              "requires_storage": 1,
+              "requires_no_players_in_boss_room": true,
+              "failed_entry_destination_operand": "fromPosition",
+              "success_set_route_storage": 2,
+              "entry_destination_operand": "bosses[a].playerPosition",
+              "boss_spawn_position_operand": "bosses[a].bossPosition",
+              "boss_name_operand": "bosses[a].bossName",
+              "random_boss_if_teleported_to": [
+                31978,
+                32853,
+                1
+              ],
+              "random_index_range": [
+                1,
+                4
+              ],
+              "room_clear_delay_seconds_after_successful_spawn": 600
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua",
+              "line": 396
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua",
+        "line": 42
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/creaturescripts_boss_kill",
+            "semantics": {
+              "receivers": {
+                "selection": "Require a player as most-damage killer. Credit that player alone unless their party has active shared experience. With active shared experience, credit party members and the leader.",
+                "helper_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/functions.lua",
+                  "line": 1064
+                },
+                "participants_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/party.lua",
+                  "line": 129
+                }
+              },
+              "boss_lookup": "taskBoss by lowercase dead creature name",
+              "counter": "Storage.Quest.U8_5.KillingInTheNameOf.BossKillCount.SnapperCount + matched taskBoss index",
+              "update": "max(current, 0) + 1"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua",
+              "line": 42
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/creaturescripts_monster_kill",
+            "semantics": {
+              "receivers": {
+                "selection": "Require a player as most-damage killer. Credit that player alone unless their party has active shared experience. With active shared experience, credit party members and the leader.",
+                "helper_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/functions.lua",
+                  "line": 1064
+                },
+                "participants_source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data/libs/functions/party.lua",
+                  "line": 129
+                }
+              },
+              "task_lookup": "Each receiver’s started tasks and the lowercase dead creature name",
+              "update": "Apply matching Grizzly Adams task counters, race-specific alternative counters and the listed NPC killCheck calls for each receiver."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_monster_kill.lua",
+              "line": 21
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/killing_in_the_name_of/movements_boss",
+            "semantics": {
+              "route_lookup": "First applicable bosses table entry with teleportPosition equal to the player position",
+              "route_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua",
+                "line": 1
+              },
+              "requires_storage": 1,
+              "requires_no_players_in_boss_room": true,
+              "failed_entry_destination_operand": "fromPosition",
+              "success_set_route_storage": 2,
+              "entry_destination_operand": "bosses[a].playerPosition",
+              "boss_spawn_position_operand": "bosses[a].bossPosition",
+              "boss_name_operand": "bosses[a].bossName",
+              "random_boss_if_teleported_to": [
+                31978,
+                32853,
+                1
+              ],
+              "random_index_range": [
+                1,
+                4
+              ],
+              "room_clear_delay_seconds_after_successful_spawn": 600
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua",
+              "line": 396
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/killing_in_the_name_of/creaturescripts_boss_kill.lua",
+        "line": 42
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Grizzly Adams applies different task and promotion levels. Pinned TibiaWiki page 36695 revision 843864 likewise records lvl=various, so there is no single minimum for this combined quest."
+    }
+  ]
+}

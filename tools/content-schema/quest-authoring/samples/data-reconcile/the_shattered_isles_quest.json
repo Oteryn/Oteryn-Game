@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_shattered_isles_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Several retained fire-bug gap lines fall beyond the compatible pinned donor callback or land on different operations. No verified one-to-one mapping of those gaps to fire-bug operands is available."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Several retained fire-bug gap lines fall beyond the compatible pinned donor callback or land on different operations. No verified one-to-one mapping of those gaps to fire-bug operands is available."
+    }
+  ]
+}

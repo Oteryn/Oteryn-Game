@@ -1,0 +1,521 @@
+//! Native login composition: Platform credentials, runtime retry and TCP transport adapters.
+#[cfg(test)]
+#[path = "features/local-account-services/tests/entry.rs"]
+mod account_services_tests;
+#[cfg(test)]
+#[path = "play/admission_scene_test.rs"]
+mod admission_scene_test;
+mod admitted;
+mod authorize;
+mod challenge;
+#[cfg(test)]
+#[path = "native_entry/tests/channel_switch.rs"]
+mod channel_switch_tests;
+mod coin_shop_entry;
+mod config;
+pub(crate) use coin_shop_entry::open as open_coin_shop;
+#[cfg(test)]
+#[path = "native_entry/tests/live_bulletin.rs"]
+mod live_bulletin_tests;
+#[cfg(test)]
+#[path = "native_entry/tests/queue_progress.rs"]
+mod queue_progress_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
+#[cfg(test)]
+mod tests;
+mod topology;
+mod world_info;
+
+use crate::GameplayEntryError;
+pub use admitted::AdmittedSession;
+pub(crate) use config::BrowserEpoch;
+pub use config::{NativeLoginConfig, NativeLoginSettingError};
+use oteryn_client_runtime::connection::{AdmissionAttempt, AdmissionWait};
+use oteryn_foundation::CancellationToken;
+use oteryn_identity::{IdentityFlow, LoopbackRedirect, PkceMaterial, StateNonce};
+use oteryn_platform_client::PlatformClientConfig;
+use oteryn_platform_client::gameplay_entry::{PremiumAdmissionFeature, login_client};
+use oteryn_platform_client::native_login::{
+    AttemptRef, GatewayErrorCode, GatewayLogin, NativeLoginClient, NativeLoginError,
+    NativeLoginGrant, NativeTicket, PublicClass, parse_uuid_v7, secure_random,
+};
+use oteryn_session::premium_refusal::PremiumTriggerKind;
+use oteryn_session::{Admission, AdmissionPublicClass, CharacterId};
+use oteryn_session_tcp::connection::CONNECT_DEADLINE;
+use oteryn_session_tcp::load_root_certificate;
+use rustls::pki_types::CertificateDer;
+use std::time::Instant;
+
+/// FND-02 `ClientBootstrap.schema_revision` this client sends.
+const SCHEMA_REVISION: u32 = 1;
+
+const fn rejected(class: PublicClass) -> GameplayEntryError {
+    GameplayEntryError::Rejected(class)
+}
+
+/// Any failure of the browser sign-in itself: the player starts the login again.
+fn retry_login<E>(_error: E) -> GameplayEntryError {
+    rejected(PublicClass::RetryLogin)
+}
+
+fn login_rejected(error: NativeLoginError) -> GameplayEntryError {
+    match error {
+        NativeLoginError::UpdateRequired(update) => {
+            let updater_started = crate::updater::start_login_update(&update).is_ok();
+            GameplayEntryError::ClientUpdateRequired {
+                manual_download_url: update.manual_download_url,
+                updater_started,
+            }
+        }
+        NativeLoginError::Maintenance { retry_at } => GameplayEntryError::Maintenance { retry_at },
+        error => rejected(error.public_class()),
+    }
+}
+
+const fn admission_error(class: AdmissionPublicClass) -> GameplayEntryError {
+    let class = match class {
+        AdmissionPublicClass::RetryLogin => PublicClass::RetryLogin,
+        AdmissionPublicClass::AuthenticationRequired => PublicClass::AuthenticationRequired,
+        AdmissionPublicClass::TemporarilyUnavailable => PublicClass::TemporarilyUnavailable,
+        AdmissionPublicClass::SessionUnavailable => PublicClass::SessionUnavailable,
+        AdmissionPublicClass::ClientUpdateRequired => PublicClass::ClientUpdateRequired,
+        AdmissionPublicClass::CharacterAlreadyActive => PublicClass::CharacterAlreadyActive,
+        AdmissionPublicClass::PremiumRequired => {
+            return GameplayEntryError::PremiumRequired { feature: None };
+        }
+    };
+    rejected(class)
+}
+
+pub(crate) async fn enter(
+    config: &NativeLoginConfig,
+    cancellation: CancellationToken,
+) -> Result<AdmittedSession, GameplayEntryError> {
+    let mut config = config.clone();
+    config.open_browser = config.scoped_browser(cancellation.clone());
+    enter_observed(&config, cancellation, None, None).await
+}
+
+pub(crate) async fn enter_observed(
+    config: &NativeLoginConfig,
+    cancellation: CancellationToken,
+    progress: Option<tokio::sync::watch::Sender<Option<AdmissionWait>>>,
+    world_info: Option<tokio::sync::watch::Sender<Option<String>>>,
+) -> Result<AdmittedSession, GameplayEntryError> {
+    let platform = PlatformClientConfig::new(&config.platform_url)
+        .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
+    let gateway = PlatformClientConfig::new(&config.gateway_url)
+        .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
+    // OAuth code + PKCE, owner character selection, then the consuming ticket.
+    let client = login_client(
+        &platform,
+        &gateway,
+        &config.oauth_client_id,
+        config.retry_unit,
+    )?
+    .with_release(crate::build_info::login_release(&config.gateway_url));
+    let mut authorized = authorize::authorize(&client, config, cancellation.clone(), None).await?;
+    let character_id = parse_uuid_v7(&authorized.character_id)
+        .and_then(|bytes| CharacterId::decode(&bytes).ok())
+        .ok_or(GameplayEntryError::InvalidConfiguration)?;
+    let (attempt_ref, grant) =
+        match initial_gateway_login(&client, &authorized, config, cancellation.clone()).await? {
+            Some(login) => login,
+            None => {
+                authorized =
+                    authorize::authorize(&client, config, cancellation.clone(), Some(&authorized))
+                        .await?;
+                initial_gateway_login(&client, &authorized, config, cancellation.clone())
+                    .await?
+                    .ok_or_else(|| rejected(PublicClass::RetryLogin))?
+            }
+        };
+    let authorize::Authorized {
+        ticket,
+        character_id: selected_character,
+        pair,
+        character_name,
+        training_requested,
+        channels,
+        #[cfg(bevy_shell)]
+        roster,
+        ..
+    } = authorized;
+
+    let login = GatewayLogin {
+        attempt_ref: &attempt_ref,
+        character_id: &selected_character,
+        channel_id: Some(&pair.channel_id),
+        client_build: &config.client_build,
+    };
+
+    // Gameplay TLS applies only after the Gateway has issued a grant.
+    let root = load_root_certificate(&config.dev_root)
+        .map_err(|_error| GameplayEntryError::InvalidConfiguration)?;
+
+    if let Some(world_info) = world_info
+        && config.channel_switch.is_none()
+    {
+        let (world, endpoint, probe_root) =
+            (grant.world_id.clone(), grant.endpoint.clone(), root.clone());
+        let cancelled = cancellation.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = cancelled.cancelled() => {}
+                () = world_info.closed() => {}
+                result = world_info::probe(&world, &endpoint, &probe_root) => {
+                    world_info.send_replace(Some(result));
+                }
+            }
+        });
+    }
+
+    let mut attempt = NativeAttempt {
+        queue: None,
+        terminal_refusal: None,
+        progress,
+        client,
+        ticket,
+        login,
+        grant,
+        root,
+        character_id,
+        character_name,
+        training_requested,
+        channels,
+        #[cfg(bevy_shell)]
+        roster,
+        config,
+    };
+    let admitted =
+        oteryn_client_runtime::connection::enter(&mut attempt, config.retry_unit, cancellation)
+            .await?;
+    let (world, channel) = admitted
+        .session
+        .admission_route()
+        .ok_or(GameplayEntryError::TopologyUnavailable)?;
+    if parse_uuid_v7(&pair.world_id) != Some(world)
+        || parse_uuid_v7(&pair.channel_id) != Some(channel)
+    {
+        return Err(GameplayEntryError::TopologyUnavailable);
+    }
+    Ok(admitted)
+}
+
+async fn initial_gateway_login(
+    client: &NativeLoginClient,
+    authorized: &authorize::Authorized,
+    config: &NativeLoginConfig,
+    cancel: CancellationToken,
+) -> Result<Option<(AttemptRef, NativeLoginGrant)>, GameplayEntryError> {
+    let attempt_ref =
+        AttemptRef::generate().map_err(|_| rejected(PublicClass::TemporarilyUnavailable))?;
+    let login = GatewayLogin {
+        attempt_ref: &attempt_ref,
+        character_id: &authorized.character_id,
+        channel_id: Some(&authorized.pair.channel_id),
+        client_build: &config.client_build,
+    };
+    match client
+        .gateway_login(&authorized.ticket, &login, cancel)
+        .await
+    {
+        Ok(grant) => {
+            verify_grant(
+                &grant,
+                &authorized.pair.world_id,
+                &authorized.pair.channel_id,
+            )?;
+            Ok(Some((attempt_ref, grant)))
+        }
+        Err(error)
+            if authorized.from_device
+                && (matches!(
+                    error,
+                    NativeLoginError::Gateway(GatewayErrorCode::AuthenticationRequired)
+                ) || (matches!(error, NativeLoginError::TicketSpent)
+                    && Instant::now() >= authorized.ticket.usable_until())) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(login_rejected(error)),
+    }
+}
+
+fn verify_grant(
+    grant: &NativeLoginGrant,
+    world_id: &str,
+    channel_id: &str,
+) -> Result<(), GameplayEntryError> {
+    if grant.world_id != world_id || grant.channel_id != channel_id {
+        return Err(GameplayEntryError::TopologyUnavailable);
+    }
+    Ok(())
+}
+
+/// Writes why a connected admission ended without a server refusal. The player sees only the
+/// generic temporarily-unavailable class, so this line carries the session error: a server
+/// `ProtocolError` after acceptance names its code and connection trace (for example
+/// `E1051`, session join unavailable). No grant, ticket or character material is written.
+fn report_admission_failure(stage: &str, error: Option<&oteryn_session::SessionError>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let detail = error.map(ToString::to_string);
+    let trace = match error {
+        Some(oteryn_session::SessionError::ServerProtocolError {
+            connection_trace: Some(trace),
+            ..
+        }) => Some(
+            trace
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        ),
+        _ => None,
+    };
+    let mut line = Line::new(Level::Warn, "admission", "admission_failed")
+        .field("stage", FieldValue::Token(stage));
+    if let Some(oteryn_session::SessionError::ServerProtocolError { code, .. }) = error {
+        line = line.field("server_code", FieldValue::U64(u64::from(*code)));
+    }
+    if let Some(trace) = &trace {
+        line = line.trace(trace);
+    }
+    if let Some(detail) = &detail {
+        line = line.detail(detail);
+    }
+    oteryn_error_codes::emit("oteryn-client", &line);
+}
+
+struct NativeAttempt<'a> {
+    terminal_refusal: Option<GameplayEntryError>,
+    queue: Option<oteryn_session::AdmissionQueue>,
+    progress: Option<tokio::sync::watch::Sender<Option<AdmissionWait>>>,
+    client: NativeLoginClient,
+    ticket: NativeTicket,
+    login: GatewayLogin<'a>,
+    grant: NativeLoginGrant,
+    root: CertificateDer<'static>,
+    character_id: CharacterId,
+    character_name: String,
+    training_requested: bool,
+    channels: Vec<crate::character_selection::ChannelChoice>,
+    #[cfg(bevy_shell)]
+    roster: Vec<crate::character_selection::CharacterRow>,
+    config: &'a NativeLoginConfig,
+}
+
+impl AdmissionAttempt for NativeAttempt<'_> {
+    type Output = AdmittedSession;
+    type Error = GameplayEntryError;
+
+    fn terminal_refusal(&self) -> Option<Self::Error> {
+        self.terminal_refusal.clone()
+    }
+
+    fn queue(&self) -> Option<oteryn_session::AdmissionQueue> {
+        self.queue
+    }
+
+    fn waiting(&mut self, wait: AdmissionWait) {
+        if let Some(progress) = &self.progress {
+            progress.send_replace(Some(wait));
+        }
+    }
+
+    async fn admit(&mut self) -> Result<Self::Output, Option<u32>> {
+        let mut capabilities = crate::play::feature_0179_hotkey_equip::view::supported_capabilities(
+            *self.character_id.as_bytes(),
+            self.config.preference_path.as_deref(),
+        );
+        #[cfg(not(bevy_shell))]
+        capabilities.retain(|id| {
+            *id != oteryn_session::CAPABILITY_SUBAREA_V1
+                && *id != oteryn_session::world_context::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1
+        });
+        #[cfg(not(bevy_shell))]
+        capabilities.retain(|id| {
+            *id != oteryn_session::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
+        });
+        #[cfg(not(bevy_shell))]
+        capabilities.retain(|id| *id != oteryn_session::item_rotate::CAPABILITY_ITEM_ROTATE_V1);
+        #[cfg(not(bevy_shell))]
+        capabilities
+            .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
+        capabilities.extend([
+            753,
+            615,
+            616,
+            617,
+            oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+        ]);
+        capabilities.sort_unstable();
+        self.queue = None;
+        self.terminal_refusal = None;
+        let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
+        let counted = std::sync::Arc::clone(&traffic);
+        let optimized = self
+            .config
+            .preference_path
+            .clone()
+            .and_then(|path| crate::play::PreferenceStore::load(path).ok())
+            .is_some_and(|store| store.preferences().optimise_connection);
+        let Some(stream) = oteryn_session_tcp::connection::connect_routed(
+            &self.grant.endpoint.host,
+            self.grant.endpoint.port,
+            &self.grant.endpoint.tls_server_name,
+            &self.root,
+            optimized,
+        )
+        .await
+        else {
+            report_admission_failure("connect", None);
+            return Err(None);
+        };
+        let mut session = oteryn_session::Session::admit(
+            crate::traffic::Counting::new(stream, counted),
+            Admission {
+                appearance_items: None,
+                schema_revision: SCHEMA_REVISION,
+                character_id: self.character_id,
+                admission_material: self.grant.grant_bytes(),
+                client_build_id: &self.config.client_build,
+                supported_capabilities: &capabilities,
+                deadline: CONNECT_DEADLINE,
+            },
+        )
+        .await
+        .map_err(|error| {
+            let refusal = oteryn_session_tcp::connection::refusal_info(&error);
+            if refusal.is_none() {
+                report_admission_failure("admit", Some(&error));
+            }
+            refusal
+        })
+        .map_err(|refusal| {
+            refusal.map(|refusal| {
+                self.queue = refusal.queue;
+                self.terminal_refusal = match refusal.premium_trigger {
+                    Some(PremiumTriggerKind::PremiumOnlyChannel) => {
+                        Some(GameplayEntryError::PremiumRequired {
+                            feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel),
+                        })
+                    }
+                    None => refusal
+                        .channel_full
+                        .then_some(GameplayEntryError::ChannelFull),
+                };
+                refusal.code
+            })
+        })?;
+        #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+        if let Some(trace) = &self.config.automation_trace {
+            trace.mark(crate::automation::trace::Milestone::Admitted);
+        }
+        let endpoint = self.grant.endpoint.clone();
+        let root = self.root.clone();
+        let reconnect_traffic = std::sync::Arc::clone(&traffic);
+        session.configure_receipt_resume(
+            SCHEMA_REVISION,
+            self.config.client_build.clone(),
+            move || {
+                let endpoint = endpoint.clone();
+                let root = root.clone();
+                let reconnect_traffic = reconnect_traffic.clone();
+                async move {
+                    let addresses: Vec<_> =
+                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
+                            .await?
+                            .collect();
+                    let stream = oteryn_session_tcp::connection::connect_any(
+                        &addresses,
+                        &endpoint.tls_server_name,
+                        &root,
+                    )
+                    .await
+                    .ok_or(std::io::ErrorKind::NotConnected)?;
+                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                }
+            },
+        );
+        Ok(AdmittedSession {
+            character_id: self.login.character_id.to_owned(),
+            preference_character_id: self.character_id,
+            character_name: self.character_name.clone(),
+            training_requested: self.training_requested,
+            session,
+            traffic,
+            world_id: self.grant.world_id.clone(),
+            channel_id: self.grant.channel_id.clone(),
+            channels: self.channels.clone(),
+            #[cfg(bevy_shell)]
+            roster: self.roster.clone(),
+        })
+    }
+
+    async fn reconcile(&mut self, cancellation: CancellationToken) -> Result<(), Self::Error> {
+        // An identical committed attempt can return its stored grant across a gate change.
+        let grant = self
+            .client
+            .gateway_login(&self.ticket, &self.login, cancellation)
+            .await
+            .map_err(login_rejected)?;
+        verify_grant(&grant, &self.grant.world_id, &self.grant.channel_id)?;
+        self.grant = grant;
+        Ok(())
+    }
+
+    fn usable_until(&self) -> Instant {
+        self.grant.usable_until()
+    }
+
+    fn rejected(class: AdmissionPublicClass) -> Self::Error {
+        admission_error(class)
+    }
+}
+
+#[cfg(test)]
+#[path = "features/local-coin-shop/tests/entry.rs"]
+mod coin_shop_tests;
+
+#[cfg(test)]
+#[path = "features/local-premium/entry_tests.rs"]
+mod premium_tests;
+
+#[cfg(test)]
+#[path = "native_entry/training_tests.rs"]
+mod training_tests;
+
+#[cfg(test)]
+#[path = "native_entry/training_batch_tests.rs"]
+mod training_batch_tests;
+
+#[cfg(test)]
+mod admission_failure_tests {
+    #[test]
+    fn join_refusal_after_acceptance_is_logged_with_code_and_trace() {
+        let error = oteryn_session::SessionError::ServerProtocolError {
+            code: 1051,
+            connection_trace: Some([0xab; 16]),
+        };
+        let lines =
+            oteryn_error_codes::capture(|| super::report_admission_failure("admit", Some(&error)));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line = &lines[0];
+        assert!(
+            line.contains("module=admission event=admission_failed"),
+            "{line}"
+        );
+        assert!(line.contains("server_code=1051"), "{line}");
+        assert!(line.contains(&"ab".repeat(16)), "{line}");
+        assert!(line.contains("stage=admit"), "{line}");
+    }
+
+    #[test]
+    fn connect_failure_is_logged_without_detail() {
+        let lines =
+            oteryn_error_codes::capture(|| super::report_admission_failure("connect", None));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("stage=connect"), "{}", lines[0]);
+    }
+}

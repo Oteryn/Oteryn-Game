@@ -1,0 +1,14 @@
+{
+  "id": 724,
+  "name": "SPELL_SELF_ORIGIN_V1",
+  "owner_decision": "Explicit opt-in for spell hotkeys centered on the current caster tile.",
+  "owner": "Channel and Instance spell cast owners",
+  "requires": [],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Gated by BUNDLE_WORLD_OFFERED_CAPABILITIES. Bundle World only. Extends command 3 with target intent SELF_ORIGIN=4. The caster tile comes from runtime authority. Position and aim fields are excluded. Existing target intents are unchanged.",
+  "extends_core_commands": [
+    3
+  ]
+}

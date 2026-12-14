@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.heart_of_destruction_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The grouped boss-room and vortex callbacks use live room occupants, object handles and shared encounter state. In particular, movements_teleport_heart.lua mixes portal dispatch, boss cooldown state and the two progress flags 14330 and 14332. The donor fragments and wiki route do not establish one fully matched state and receiver mapping for the held operands."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The grouped boss-room and vortex callbacks use live room occupants, object handles and shared encounter state. In particular, movements_teleport_heart.lua mixes portal dispatch, boss cooldown state and the two progress flags 14330 and 14332. The donor fragments and wiki route do not establish one fully matched state and receiver mapping for the held operands."
+    }
+  ]
+}

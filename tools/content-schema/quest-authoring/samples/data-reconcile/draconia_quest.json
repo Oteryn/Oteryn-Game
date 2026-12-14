@@ -1,0 +1,533 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.draconia_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/draconia/action_lever_lever1",
+            "operands": [
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "operation": "With lever item 2772, remove the target and transform the lever to 2773. With lever item 2773, create one target item and transform the lever to 2772.",
+              "tile": [
+                32792,
+                31581,
+                7
+              ],
+              "target_item_id": 1282
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 9
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/action_lever_lever2",
+            "operands": [
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "operation": "With lever item 2772, remove the target and transform the lever to 2773. With lever item 2773, create one target item and transform the lever to 2772.",
+              "tile": [
+                32790,
+                31594,
+                7
+              ],
+              "target_item_id": 1772
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/action-lever.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/movement_escape",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "If no sacrifice item 3206 is on the specified tile, take the failure teleport and return. Otherwise take the success teleport, consume the sacrifice, and reset Dragonfetish to zero only when its prior value equals one.",
+              "sacrifice_position": [
+                32816,
+                31601,
+                9
+              ],
+              "sacrifice_item_id": 3206,
+              "failure_destination": [
+                32818,
+                31599,
+                9
+              ],
+              "success_destination": [
+                32701,
+                31639,
+                6
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/movement_exit_teleport",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Look up the expected lever item on each tile in order. The first failed lookup sets the check false and breaks. Teleport to the success destination only if all lookups succeed.",
+              "required_levers": [
+                {
+                  "position": [
+                    32802,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2772
+                },
+                {
+                  "position": [
+                    32803,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2773
+                },
+                {
+                  "position": [
+                    32804,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2772
+                },
+                {
+                  "position": [
+                    32805,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2773
+                }
+              ],
+              "failure_destination": [
+                32803,
+                31587,
+                1
+              ],
+              "success_destination": [
+                32701,
+                31639,
+                6
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 31
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+              "line": 17
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/draconia/action-lever.lua",
+        "line": 6
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/draconia/action_lever_lever1",
+            "operands": [
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "operation": "With lever item 2772, remove the target and transform the lever to 2773. With lever item 2773, create one target item and transform the lever to 2772.",
+              "tile": [
+                32792,
+                31581,
+                7
+              ],
+              "target_item_id": 1282
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 9
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/action_lever_lever2",
+            "operands": [
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "operation": "With lever item 2772, remove the target and transform the lever to 2773. With lever item 2773, create one target item and transform the lever to 2772.",
+              "tile": [
+                32790,
+                31594,
+                7
+              ],
+              "target_item_id": 1772
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/action-lever.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/action-lever.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/movement_escape",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "If no sacrifice item 3206 is on the specified tile, take the failure teleport and return. Otherwise take the success teleport, consume the sacrifice, and reset Dragonfetish to zero only when its prior value equals one.",
+              "sacrifice_position": [
+                32816,
+                31601,
+                9
+              ],
+              "sacrifice_item_id": 3206,
+              "failure_destination": [
+                32818,
+                31599,
+                9
+              ],
+              "success_destination": [
+                32701,
+                31639,
+                6
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/movement-escape.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/draconia/movement_exit_teleport",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Look up the expected lever item on each tile in order. The first failed lookup sets the check false and breaks. Teleport to the success destination only if all lookups succeed.",
+              "required_levers": [
+                {
+                  "position": [
+                    32802,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2772
+                },
+                {
+                  "position": [
+                    32803,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2773
+                },
+                {
+                  "position": [
+                    32804,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2772
+                },
+                {
+                  "position": [
+                    32805,
+                    31584,
+                    1
+                  ],
+                  "item_id": 2773
+                }
+              ],
+              "failure_destination": [
+                32803,
+                31587,
+                1
+              ],
+              "success_destination": [
+                32701,
+                31639,
+                6
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+                "line": 31
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/draconia/movement-exit_teleport.lua",
+              "line": 17
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/draconia/action-lever.lua",
+        "line": 6
+      }
+    },
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/draconia1",
+      "value": {
+        "item_id": 3284,
+        "quantity": 1,
+        "charges_remaining": 1,
+        "unique_id": 6023,
+        "additional_sources": [
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/items/items.xml",
+            "line": 8551
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/system/quest_reward_common.lua",
+            "line": 241
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/lua/functions/items/container_functions.cpp",
+            "line": 183
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/items/item.cpp",
+            "line": 337
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 753
+      }
+    }
+  ],
+  "unresolved": []
+}

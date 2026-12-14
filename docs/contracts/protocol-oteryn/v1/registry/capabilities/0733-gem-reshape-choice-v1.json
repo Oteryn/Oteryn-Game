@@ -1,0 +1,15 @@
+{
+  "id": 733,
+  "name": "GEM_RESHAPE_CHOICE_V1",
+  "owner_decision": "#3690",
+  "owner": "Game Wheel of Destiny owner",
+  "requires": [
+    483
+  ],
+  "command_types": [
+    6475
+  ],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Bundle Worlds through BUNDLE_WORLD_OFFERED_CAPABILITIES; requires a current Gem Atelier v2 session."
+}

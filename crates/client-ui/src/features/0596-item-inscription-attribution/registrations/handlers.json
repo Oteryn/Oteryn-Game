@@ -1,0 +1,20 @@
+{
+  "mechanic": "0596-item-inscription-attribution",
+  "kind": "handlers",
+  "id": "0596-item-inscription-attribution-query",
+  "status": "supported",
+  "commands": [
+    6356
+  ],
+  "direction": "client_to_server",
+  "capability": 596,
+  "entry_owner": "session",
+  "entry": "gated_command.rs::gated_command",
+  "not_applicable": {
+    "state": "The writing window's item read state belongs to 0511-item-inscription-read.",
+    "protocol": "The 0511-item-inscription-read reducer shares the session's inscription codec.",
+    "view": "The native writing window shows the writer and date alongside the item text.",
+    "input": "The writing window's existing item action requests the attributed read when selected.",
+    "settings": "The query has no client setting."
+  }
+}

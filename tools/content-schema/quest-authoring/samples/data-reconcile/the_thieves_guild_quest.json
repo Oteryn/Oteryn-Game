@@ -1,0 +1,329 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_thieves_guild_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine",
+            "operands": [
+              {
+                "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_aid_not_in",
+                  "action_ids": [
+                    12501,
+                    12502
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+                  "line": 10
+                }
+              },
+              {
+                "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "protection_zone_locked",
+                  "actor": "player"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+                  "line": 13
+                }
+              },
+              {
+                "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:4:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_trigger_aid",
+                  "actor": "player",
+                  "destinations": {
+                    "12501": [
+                      32336,
+                      31813,
+                      6
+                    ],
+                    "12502": [
+                      32337,
+                      31815,
+                      7
+                    ]
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+                  "line": 18
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_thieves_guild_quest/actions_note",
+            "operands": [
+              {
+                "target": "canary:interaction/the_thieves_guild_quest/actions_note#rule:3:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "create_ground_item",
+                  "item_id": 7872,
+                  "count": 1,
+                  "position": [
+                    32598,
+                    32381,
+                    10
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_note.lua",
+                  "line": 19
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/the_thieves_guild_quest/creaturescripts_nomad_kill",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/the_thieves_guild_quest/creaturescripts_nomad_kill#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "advance_most_damage_player_and_eligible_party",
+                  "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.Mission04",
+                  "from_value": 3,
+                  "to_value": 4,
+                  "argument": "mostDamageKiller",
+                  "eligibility": "Most-damage player only when solo or shared experience is inactive. Otherwise party members and leader.",
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1064
+                  },
+                  "party_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/party.lua",
+                    "line": 129
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_thieves_guild_quest/creaturescripts_nomad_kill.lua",
+                  "line": 3
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/thieves_guild/creaturescripts_nomad_kill",
+            "operands": [
+              {
+                "target": "canary:interaction/thieves_guild/creaturescripts_nomad_kill#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "advance_most_damage_player_and_eligible_party",
+                  "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.Mission04",
+                  "from_value": 3,
+                  "to_value": 4,
+                  "argument": "mostDamageKiller",
+                  "eligibility": "Most-damage player only when solo. Party members and leader otherwise unless the global requiredSharedExperience is truthy and shared experience is inactive. The test reads the global name instead of the parameter.",
+                  "helper_source": {
+                    "repository": "opentibiabr/canary",
+                    "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 1087
+                  },
+                  "party_source": {
+                    "repository": "opentibiabr/canary",
+                    "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                    "path": "data/libs/functions/party.lua",
+                    "line": 121
+                  }
+                },
+                "source": {
+                  "repository": "opentibiabr/canary",
+                  "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                  "path": "data-otservbr-global/scripts/quests/thieves_guild/creaturescripts_nomad_kill.lua",
+                  "line": 3
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+        "line": 10
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_aid_not_in",
+              "action_ids": [
+                12501,
+                12502
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "protection_zone_locked",
+              "actor": "player"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+              "line": 13
+            }
+          },
+          {
+            "target": "canary:interaction/the_thieves_guild_quest/actions_climbing_vine#rule:4:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_trigger_aid",
+              "actor": "player",
+              "destinations": {
+                "12501": [
+                  32336,
+                  31813,
+                  6
+                ],
+                "12502": [
+                  32337,
+                  31815,
+                  7
+                ]
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+              "line": 18
+            }
+          },
+          {
+            "target": "canary:interaction/the_thieves_guild_quest/actions_note#rule:3:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "create_ground_item",
+              "item_id": 7872,
+              "count": 1,
+              "position": [
+                32598,
+                32381,
+                10
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_note.lua",
+              "line": 19
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_thieves_guild_quest/creaturescripts_nomad_kill#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "advance_most_damage_player_and_eligible_party",
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.Mission04",
+              "from_value": 3,
+              "to_value": 4,
+              "argument": "mostDamageKiller",
+              "eligibility": "Most-damage player only when solo or shared experience is inactive. Otherwise party members and leader.",
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              "party_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_thieves_guild_quest/creaturescripts_nomad_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "target": "canary:interaction/thieves_guild/creaturescripts_nomad_kill#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "advance_most_damage_player_and_eligible_party",
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.Mission04",
+              "from_value": 3,
+              "to_value": 4,
+              "argument": "mostDamageKiller",
+              "eligibility": "Most-damage player only when solo. Party members and leader otherwise unless the global requiredSharedExperience is truthy and shared experience is inactive. The test reads the global name instead of the parameter.",
+              "helper_source": {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1087
+              },
+              "party_source": {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data/libs/functions/party.lua",
+                "line": 121
+              }
+            },
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/thieves_guild/creaturescripts_nomad_kill.lua",
+              "line": 3
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_thieves_guild_quest/actions_climbing_vine.lua",
+        "line": 10
+      }
+    }
+  ],
+  "unresolved": []
+}

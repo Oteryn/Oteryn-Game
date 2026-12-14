@@ -1,0 +1,7 @@
+{
+  "mechanic": "0667-highscores-loyalty",
+  "kind": "panels",
+  "id": "0667-highscores-loyalty-panel",
+  "status": "supported",
+  "entry": "protocol.rs::missing_own_rank_text"
+}

@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KillsByCreatureResult",
+  "type": "object",
+  "properties": {
+    "completeness": {
+      "$ref": "#/$defs/Completeness"
+    },
+    "context": {
+      "$ref": "#/$defs/EconomyContext"
+    },
+    "filters": {
+      "$ref": "#/$defs/KillsByCreatureParams"
+    },
+    "metric_revision": {
+      "type": "string"
+    },
+    "query_id": {
+      "$ref": "#/$defs/KillsByCreatureId"
+    },
+    "rows": {
+      "$ref": "#/$defs/KillRows"
+    },
+    "watermark": {
+      "$ref": "#/$defs/Watermark"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "query_id",
+    "filters",
+    "metric_revision",
+    "watermark",
+    "completeness",
+    "context",
+    "rows"
+  ],
+  "$defs": {
+    "Completeness": {
+      "type": "string",
+      "enum": [
+        "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+        "NO_KNOWN_GAP_BEST_EFFORT",
+        "PARTIAL",
+        "UNKNOWN"
+      ]
+    },
+    "CreatureKillRow": {
+      "type": "object",
+      "properties": {
+        "boss": {
+          "type": "boolean"
+        },
+        "bucket_start": {
+          "type": "string"
+        },
+        "creature_type_id": {
+          "$ref": "#/$defs/CreatureTypeId"
+        },
+        "kills": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bucket_start",
+        "creature_type_id",
+        "boss",
+        "kills"
+      ]
+    },
+    "CreatureTypeId": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9:._/-]+$"
+    },
+    "Decimal": {
+      "description": "Exact nonnegative amount or count, including values outside JSON's safe integer range.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "EconomyContext": {
+      "type": "object",
+      "properties": {
+        "active_characters": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content_revision": {
+          "type": "string"
+        },
+        "ruleset_revision": {
+          "type": "string"
+        },
+        "world_age_days": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "world_age_days",
+        "ruleset_revision",
+        "content_revision"
+      ]
+    },
+    "KillGrain": {
+      "type": "string",
+      "enum": [
+        "day"
+      ]
+    },
+    "KillRows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CreatureKillRow"
+      },
+      "maxItems": 2000
+    },
+    "KillsByCreatureFilters": {
+      "type": "object",
+      "properties": {
+        "creature_type_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatureTypeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "KillsByCreatureId": {
+      "type": "string",
+      "enum": [
+        "kills_by_creature"
+      ]
+    },
+    "KillsByCreatureParams": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/KillGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/KillsByCreatureFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ]
+    },
+    "Watermark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

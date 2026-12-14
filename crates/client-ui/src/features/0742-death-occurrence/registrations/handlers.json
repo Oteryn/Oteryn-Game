@@ -1,0 +1,23 @@
+{
+  "mechanic": "0742-death-occurrence",
+  "kind": "handlers",
+  "id": "0742-death-occurrence-push",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 742,
+  "entry_owner": "native",
+  "entry": "features/local-spell-action-bar/protocol.rs::vitals_events",
+  "push_messages": [
+    "ActorVitals"
+  ],
+  "reducer": "features/local-death-respawn/protocol.rs::Mailbox::apply_death_vitals",
+  "test": "features/local-death-respawn/tests/play.rs::death_blocks_input_and_respawn_does_not_replay_pending_actions",
+  "not_applicable": {
+    "state": "Uses the existing actor vitals state.",
+    "protocol": "Uses the negotiated session vitals decoder.",
+    "view": "Uses the existing native death screen.",
+    "input": "Death is reported by the server.",
+    "settings": "Selected during capability negotiation."
+  }
+}

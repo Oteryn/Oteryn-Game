@@ -1,0 +1,74 @@
+[
+ {
+  "id": "L13-257",
+  "test": "oteryn_client::play::feature_0057_cyclopedia_map::protocol::e2e_w12::donation_highest_server_revision_determines_totals_without_double_counting_observed_defect_l13_257",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Production reducer accepts a lower-revision duplicate receipt after the newer projection."
+ },
+ {
+  "id": "L13-258",
+  "test": "oteryn_client::play::feature_0057_cyclopedia_map::protocol::e2e_w12::late_discovery_area_frame_does_not_replace_newer_selection_observed_defect_l13_258",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Map reply has no area/request key and a late lower revision replaces the selected exploration state."
+ },
+ {
+  "id": "L13-259",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::character_refusal_stays_with_originating_request_and_cannot_erase_newer_tab_data",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A refusal received after the completed request does not erase retained history."
+ },
+ {
+  "id": "L13-260",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::recent_death_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_260",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The second page replaces the first page; no stable record identity/detail binding is retained."
+ },
+ {
+  "id": "L13-261",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::recent_pvp_kill_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_261",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The second PvP page replaces the first page; no stable record identity/detail binding is retained."
+ },
+ {
+  "id": "L13-262",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::store_summary_uses_newest_entitlement_revision_for_navigation",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A reply after completion is not applied and the newest summary remains retained."
+ },
+ {
+  "id": "L13-269",
+  "test": "oteryn_client::bevy_shell::text_messages::tests::audit_cases::status_warning_advance_combat_and_loot_text_keep_arrival_category_across_reconnect_observed_defect_l13_269",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Combat and loot-stat text have no distinct typed category and are delivered as StatusText."
+ },
+ {
+  "id": "L13-270",
+  "test": "play::tests::tests_audit_resources::authoritative_condition_rest_and_battle_instinct_snapshots_supersede_stale_pushes",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded authoritative snapshots converge each HUD status owner to the final value."
+ },
+ {
+  "id": "L13-271",
+  "test": "oteryn_client::play::feature_0010_analyser::protocol::e2e_n07c::delayed_loot_stat_converges_with_attributed_occurrences_exactly_once_observed_defect_l13_271",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Facts converge once with raw/final experience, but the legacy decoded occurrence path has no actor attribution."
+ },
+ {
+  "id": "L13-273",
+  "test": "oteryn_client::bevy_shell::tests::reconnect_resends_current_operator_bulletin_and_highlights_it_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Repeated admission of the current bulletin retains one visible current notice."
+ },
+ {
+  "id": "L13-274",
+  "test": "play::tests::tests_audit_resources::resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The balance query response has neither resource-kind nor revision metadata, so an older refresh overwrites the new value."
+ },
+ {
+  "id": "L13-275",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ }
+]

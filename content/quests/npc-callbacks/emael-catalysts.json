@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/emael/lesser-catalysts",
+      "quest": "oteryn:quest.emael_catalyst_exchange",
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 2,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i54266",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51589",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "repeatable": true,
+      "reply": [
+        "Here is your greater proficiency catalyst. Would you like to exchange another batch?"
+      ],
+      "failure_reply": [
+        "You need 20 lesser proficiency catalysts for this exchange."
+      ],
+      "clear_topic_on_refusal": true,
+      "sources": [
+        "https://www.tibia.com/news/?subtopic=newsarchive&id=9004",
+        "https://tibiawiki.com.br/wiki/Emael",
+        "https://www.tibialife.com.br/wu26-teaser-03-the-challenger/"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/emael/proficiency-catalysts",
+      "quest": "oteryn:quest.emael_catalyst_exchange",
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 3,
+      "storage": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i51588",
+          "count": 4
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51589",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "repeatable": true,
+      "reply": [
+        "Here is your greater proficiency catalyst. Would you like to exchange another batch?"
+      ],
+      "failure_reply": [
+        "You need 4 proficiency catalysts for this exchange."
+      ],
+      "clear_topic_on_refusal": true,
+      "sources": [
+        "https://www.tibia.com/news/?subtopic=newsarchive&id=9004",
+        "https://tibiawiki.com.br/wiki/Emael",
+        "https://www.tibialife.com.br/wu26-teaser-03-the-challenger/"
+      ]
+    }
+  ]
+}

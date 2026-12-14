@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.illuminator_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal defines the addon-use predicates for 51656 and 51657. There is no verified donor graph for the base outfit, world-book sequence or bosses that supply both items, and no complete corresponding Canary callback was identified."
+    }
+  ]
+}

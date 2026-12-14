@@ -1,0 +1,198 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.crystal_warlord_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/9",
+            "semantics": {
+              "outfit_ids": [
+                513,
+                512
+              ],
+              "premium": true,
+              "use_map": [
+                {
+                  "item_id": 16255,
+                  "addon": 0
+                },
+                {
+                  "item_id": 16256,
+                  "addon": 1
+                },
+                {
+                  "item_id": 16257,
+                  "addon": 2
+                }
+              ],
+              "gnomally_offers": [
+                {
+                  "item_id": 16255,
+                  "token_id": 16129,
+                  "token_count": 20
+                },
+                {
+                  "item_id": 16256,
+                  "token_id": 16128,
+                  "token_count": 70
+                }
+              ],
+              "second_addon_package": {
+                "item_id": 15698,
+                "prize_item_id": 16257,
+                "roll_from": 9637,
+                "roll_through": 9747
+              },
+              "operation": "Gnomally selects an exact offer keyword and confirms it at topic 1. Check token count and add the offer item successfully before removing tokens. The second addon voucher can come from the configured supply package roll. For use require premium and the base where needed, and reject already unlocked parts. Grant both corresponding looks, consume the used item and award Crystal Clear when both addons are held."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 63
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 65
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 79
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 88
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 97
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/scripts/actions/items/usable_outfit_items.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 82
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 93
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 124
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 145
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 148
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 154
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 158
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnomally.lua",
+                "line": 168
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/actions/valuables/random_items.lua",
+                "line": 68
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

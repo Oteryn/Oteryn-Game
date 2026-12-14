@@ -1,0 +1,122 @@
+{
+  "ADM_INVALID_PARAMS": {
+    "status": 400,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_INVALID_PARAMS\",\"retryable\":false}}"
+  },
+  "ADM_UNKNOWN_OPERATION": {
+    "status": 400,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_UNKNOWN_OPERATION\",\"retryable\":false}}"
+  },
+  "ADM_SIGNER_UNTRUSTED": {
+    "status": 403,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_SIGNER_UNTRUSTED\",\"retryable\":false}}"
+  },
+  "ADM_BAD_SIGNATURE": {
+    "status": 403,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_BAD_SIGNATURE\",\"retryable\":false}}"
+  },
+  "ADM_FORBIDDEN": {
+    "status": 403,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_FORBIDDEN\",\"retryable\":false}}"
+  },
+  "ADM_CONTROL_MISSING": {
+    "status": 404,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_CONTROL_MISSING\",\"retryable\":false}}"
+  },
+  "ADM_TARGET_NOT_FOUND": {
+    "status": 404,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_TARGET_NOT_FOUND\",\"retryable\":false}}"
+  },
+  "ADM_AGENT_SUPERSEDED": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
+  "ADM_LIMIT_EXCEEDED": {
+    "status": 413,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_LIMIT_EXCEEDED\",\"retryable\":false}}"
+  },
+  "ADM_IDEMPOTENCY_CONFLICT": {
+    "status": 422,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_IDEMPOTENCY_CONFLICT\",\"retryable\":false}}"
+  },
+  "ADM_PRECONDITION_FAILED": {
+    "status": 422,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_PRECONDITION_FAILED\",\"retryable\":false}}"
+  },
+  "ADM_TARGET_UNAVAILABLE": {
+    "status": 503,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_TARGET_UNAVAILABLE\",\"retryable\":true}}"
+  },
+  "ADM_INTERNAL": {
+    "status": 500,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_INTERNAL\",\"retryable\":false}}"
+  },
+  "unknown_dispatch": {
+    "status": 404,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_TARGET_NOT_FOUND\",\"retryable\":false}}"
+  },
+  "foreign_dispatch": {
+    "status": 404,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_TARGET_NOT_FOUND\",\"retryable\":false}}"
+  },
+  "legacy_unknown_request": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
+  "legacy_foreign_request": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
+  "disposition_ack": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"mEhgF4jxXnp_5UQT-zxLCxAah3gaTX_pG-cBsF_agS8\",\"dispatch_ref\":\"701\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000061\",\"status\":\"recorded\"}"
+  },
+  "disposition_ack_704": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"6b0Mv7nwXFuru1cjgtX_51vngnej11I8bdaTo7y846M\",\"dispatch_ref\":\"704\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000064\",\"status\":\"recorded\"}"
+  },
+  "disposition_ack_705": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"nCdqY8kF_gVqdcIT6Xyo4gSvNn8axb21yGKWpNgwmGE\",\"dispatch_ref\":\"705\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000065\",\"status\":\"recorded\"}"
+  },
+  "disposition_ack_706": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"hHp28lLkIXA3c_kSZYwDCpsQE99DD24WPhSvHsMi-ak\",\"dispatch_ref\":\"706\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000066\",\"status\":\"recorded\"}"
+  },
+  "bare_ack": {
+    "status": 200,
+    "body_utf8": "{\"status\":\"recorded\"}"
+  },
+  "exact_stream_duplicate": {
+    "status": 200,
+    "body_utf8": "{\"status\":\"stored\"}"
+  },
+  "legacy_outer_disabled": {
+    "status": 404,
+    "body_utf8": ""
+  },
+  "legacy_illegal_transition": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_PRECONDITION_FAILED\",\"retryable\":false}}"
+  },
+  "legacy_mapped_progress": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_PRECONDITION_FAILED\",\"retryable\":false}}"
+  },
+  "legacy_new_stream_chunk": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_PRECONDITION_FAILED\",\"retryable\":false}}"
+  },
+  "legacy_changed_stream_chunk": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_IDEMPOTENCY_CONFLICT\",\"retryable\":false}}"
+  },
+  "legacy_true_supersession": {
+    "status": 409,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_AGENT_SUPERSEDED\",\"retryable\":false}}"
+  },
+  "mapped_invalid_result": {
+    "status": 400,
+    "body_utf8": "{\"error\":{\"code\":\"ADM_INVALID_PARAMS\",\"retryable\":false}}"
+  }
+}

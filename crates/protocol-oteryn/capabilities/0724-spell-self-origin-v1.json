@@ -1,0 +1,15 @@
+{
+  "id": 724,
+  "name": "SPELL_SELF_ORIGIN_V1",
+  "constant": "actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1",
+  "requires": [],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -1,0 +1,9 @@
+[
+  {"operations":["read","reconcile","publish"],"status":400,"body":"","retry":"correct_request"},
+  {"operations":["read","reconcile","publish"],"status":401,"body":"","retry":"reauthorize"},
+  {"operations":["read","publish"],"status":404,"body":"","retry":"reconcile_exact_key"},
+  {"operations":["publish"],"status":409,"body":"","retry":"reconcile_digest_and_generation"},
+  {"operations":["read","reconcile","publish"],"status":413,"body":"","retry":"correct_request"},
+  {"operations":["read","reconcile","publish"],"status":429,"body":"","retry_after_seconds":17,"retry":"after_delay"},
+  {"operations":["read","reconcile","publish"],"status":503,"body":"","retry":"poll_again"}
+]

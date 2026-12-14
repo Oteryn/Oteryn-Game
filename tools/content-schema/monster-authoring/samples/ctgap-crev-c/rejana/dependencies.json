@@ -1,0 +1,97 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.rejana.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.rejana.attack-1-melee",
+          "revision": "definition-r1"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.rejana.spell-2-healing_confetti_explosion",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.rejana.spell-2-healing_confetti_explosion",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.rejana.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "operation": "damage",
+      "damage_type": "physical",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.rejana.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ]
+    },
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.rejana.spell-2-healing_confetti_explosion",
+        "revision": "definition-r1"
+      },
+      "operation": "heal",
+      "damage_type": "healing",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.rejana.spell-2-healing_confetti_explosion",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.rejana.attack-1-melee",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 0
+      }
+    },
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.rejana.spell-2-healing_confetti_explosion",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 200,
+        "maximum": 300
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

@@ -1,0 +1,864 @@
+{
+  "passages": [
+    {
+      "key": "spirit_grounds",
+      "closed_layer": "spirit_grounds/closed",
+      "source": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world.otbm sha256:c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85; https://tibia.fandom.com/index.php?curid=76264&oldid=887160 retained wiki line:17 sha256:59b829915a0b21c494521fb1a351335f44708cadf75709a3dd009ead86a33940",
+      "assumption": "Three entrance coordinates and shared destination are exact donor teleport attributes. Source wiki says creature selection is independent of portal. The Cartesian product3entrances\u00d74populations uses equal weights. Four nearby population pads and the adjacent return selector are conservative assumptions. Explicit return remains usable after closure; if a shared return has no current selected entrance, the first authored safe surface return is used. A connected 49-cell cleared native floor surrounds the exact shared arrival and inferred return; three separate adjacent dry surface pads avoid returning onto the active entry. Those pads/floor remain available for escape without enabling any inactive entry.",
+      "requires_premium": true,
+      "marker": 1949,
+      "ground": 352,
+      "arrival": [
+        32857,
+        32425,
+        10
+      ],
+      "exit": [
+        32857,
+        32426,
+        10
+      ],
+      "room_tiles": [
+        {
+          "position": [
+            32854,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32854,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32855,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32856,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32857,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32858,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32859,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32422,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32423,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32424,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32425,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32426,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32427,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "position": [
+            32860,
+            32428,
+            10
+          ],
+          "flags": 0,
+          "entries": [
+            [
+              352,
+              null,
+              null
+            ]
+          ]
+        }
+      ],
+      "gates": [
+        {
+          "layer": "spirit_grounds/darashia",
+          "entry": [
+            33142,
+            32545,
+            1
+          ],
+          "return_to": [
+            33143,
+            32545,
+            1
+          ],
+          "flags": null,
+          "entries": [
+            [
+              4406,
+              null,
+              null
+            ],
+            [
+              10788,
+              null,
+              null
+            ],
+            [
+              10794,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "layer": "spirit_grounds/vengoth",
+          "entry": [
+            32910,
+            31541,
+            7
+          ],
+          "return_to": [
+            32911,
+            31541,
+            7
+          ],
+          "flags": 9,
+          "entries": [
+            [
+              970,
+              null,
+              null
+            ]
+          ]
+        },
+        {
+          "layer": "spirit_grounds/ghostlands",
+          "entry": [
+            32179,
+            31778,
+            7
+          ],
+          "return_to": [
+            32180,
+            31778,
+            7
+          ],
+          "flags": 9,
+          "entries": [
+            [
+              4515,
+              null,
+              null
+            ]
+          ]
+        }
+      ],
+      "populations": [
+        "oteryn:creature.nightmare",
+        "oteryn:creature.nightmare_scion",
+        "oteryn:creature.spectre",
+        "oteryn:creature.phantasm"
+      ],
+      "homes": [
+        [
+          32855,
+          32425,
+          10
+        ],
+        [
+          32859,
+          32425,
+          10
+        ],
+        [
+          32857,
+          32423,
+          10
+        ],
+        [
+          32857,
+          32428,
+          10
+        ]
+      ],
+      "respawn_ms": 90000
+    }
+  ]
+}

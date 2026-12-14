@@ -1,0 +1,5 @@
+# C4 command conformance allowlist: known violations owned by another lane.
+# finding	invariant	command	class	profile|*	file:line	owning lane	minimised steps
+# The PostgreSQL conformance cases fail when an entry here no longer occurs on the CI seed,
+# so the list can only shrink. A new violation is fixed in its own fix() commit or, only
+# when the fix is large or owned by another lane, added here with its reproduction.

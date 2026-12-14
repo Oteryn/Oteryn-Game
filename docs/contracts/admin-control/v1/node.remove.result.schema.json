@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeRemoveResult",
+  "type": "object",
+  "properties": {
+    "revocation_id": {
+      "$ref": "#/$defs/HostId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "revocation_id"
+  ],
+  "$defs": {
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    }
+  }
+}

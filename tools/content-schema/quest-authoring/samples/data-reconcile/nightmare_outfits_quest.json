@@ -1,0 +1,151 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.nightmare_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "items": {
+          "768": {
+            "base_outfit": true,
+            "min_rank": 1
+          },
+          "769": {
+            "addon": 1,
+            "min_rank": 2
+          },
+          "770": {
+            "addon": 2,
+            "min_rank": 3
+          }
+        },
+        "nightmare": {
+          "female": 269,
+          "male": 268
+        },
+        "brotherhood": {
+          "female": 279,
+          "male": 278
+        },
+        "choose_brotherhood_if": "BrotherhoodOutfits.Outfits > NightmareOutfits.Outfits",
+        "condition": "Either faction rank reaches the item threshold. Base grant requires absent outfit. Addon grant requires owned base and absent addon.",
+        "grant_both_sex_variants": true,
+        "consume_on_grant": 1
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+        "line": 19
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "target": "canary:interaction/dreamers_challenge_quest/actions_documents",
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+              "line": 19
+            },
+            "semantics": {
+              "items": {
+                "768": {
+                  "base_outfit": true,
+                  "min_rank": 1
+                },
+                "769": {
+                  "addon": 1,
+                  "min_rank": 2
+                },
+                "770": {
+                  "addon": 2,
+                  "min_rank": 3
+                }
+              },
+              "nightmare": {
+                "female": 269,
+                "male": 268
+              },
+              "brotherhood": {
+                "female": 279,
+                "male": 278
+              },
+              "choose_brotherhood_if": "BrotherhoodOutfits.Outfits > NightmareOutfits.Outfits",
+              "condition": "Either faction rank reaches the item threshold. Base grant requires absent outfit. Addon grant requires owned base and absent addon.",
+              "grant_both_sex_variants": true,
+              "consume_on_grant": 1
+            }
+          },
+          {
+            "target": "npc/the_dream_master.lua",
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/the_dream_master.lua",
+              "line": 61
+            },
+            "semantics": {
+              "join": {
+                "keyword": "join",
+                "both_faction_ranks_below": 1,
+                "confirm_twice": true,
+                "set_rank": 1,
+                "set_KnightwatchTowerDoor": 1,
+                "grant": {
+                  "768": 1
+                },
+                "achievement": "Nightmare Knight"
+              },
+              "advance_keywords": [
+                "advancement",
+                "demonic",
+                "essence"
+              ],
+              "consume_item_id": 6499,
+              "advancement": [
+                {
+                  "rank": 1,
+                  "count": 500,
+                  "grant": {
+                    "769": 1
+                  },
+                  "set_rank": 2
+                },
+                {
+                  "rank": 2,
+                  "count": 1000,
+                  "grant": {
+                    "770": 1,
+                    "6390": 1
+                  },
+                  "set_rank": 3,
+                  "achievement": "Nightmare Walker"
+                },
+                {
+                  "rank": 3,
+                  "count": 1500,
+                  "set_rank": 4,
+                  "set_door": 1,
+                  "achievement": "Lord Protector"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua",
+        "line": 19
+      }
+    }
+  ],
+  "unresolved": []
+}

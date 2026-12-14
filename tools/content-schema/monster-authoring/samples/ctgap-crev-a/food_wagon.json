@@ -1,0 +1,326 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "display_name": "food wagon",
+      "name_forms": {
+        "article": "a",
+        "plural": "food wagons"
+      },
+      "inspection": {
+        "description": "a food wagon"
+      },
+      "stats": {
+        "max_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [],
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "hostile": false,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1259",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/1259"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Food Wagon", "page_id": 92352, "revision_id": 944323, "content_sha256": "042afb64f92b059c9bcf802d0459d03341859373fc879f3a694d228615ce59fb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Orcsoberfest/Spoiler", "page_id": 89536, "revision_id": 1208472, "content_sha256": "1cdabc3b7999bf3e7685d29a0b57c0910d8ee6bd90770199fa470799748b7e97"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Green Rolling Barrel", "page_id": 90024, "revision_id": 946298, "content_sha256": "8b268844fea1828cd350c6b4765eefcf5788706bef7e5ac54787914a4271645b"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Orcsoberfest", "page_id": 89535, "revision_id": 1041563, "content_sha256": "216ef514994c011d535f33626ee6689859d60d36dfc8cde588a6a3ccb594f4cb"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 20, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 39, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · max_health", "source_line": 920, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · experience", "source_line": 921, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · speed", "source_line": 921, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · armor", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defense", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "Authoring fallback · max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "crates/gameplay/content/src/content/project/v2.rs", "source_field": "spawn health defaults to max health", "source_line": 719, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · resistances", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_types", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · conditions", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attackable", "source_line": 925, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · health_hidden", "source_line": 926, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_items", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_creatures", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · energy", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · fire", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · poison", "source_line": 1050, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · sense_invisible", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · target_distance_tiles", "source_line": 1053, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · static_attack_chance_percent", "source_line": 1054, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · flee_health", "source_line": 1055, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Food Wagon", "source_line": 38, "source_field": "notes", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {"source_index": 2, "source_file": "Green Rolling Barrel", "source_line": 4, "source_field": "mount_id", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · numeric outfit asset binding", "source_line": 1137, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette_bindings", "source_line": 1144, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · level", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Food Wagon",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "food wagon",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 4, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "12.20.9066",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 37, "source_field": "implemented"}
+      ]
+    },
+    "creatureclass": {
+      "value": "Special Creatures",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 12, "source_field": "creatureclass"}
+      ]
+    },
+    "primarytype": {
+      "value": "Event Creatures",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 13, "source_field": "primarytype"}
+      ]
+    },
+    "status": {
+      "value": "event",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 46, "source_field": "status"}
+      ]
+    },
+    "spawntype": {
+      "value": "Event, Triggered",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 14, "source_field": "spawntype"}
+      ]
+    },
+    "isevent": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 16, "source_field": "isevent"}
+      ]
+    },
+    "usespells": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 15, "source_field": "usespells"}
+      ]
+    },
+    "maxdmg": {
+      "value": 0,
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 19, "source_field": "maxdmg"}
+      ]
+    },
+    "paralysis_immune": {
+      "value": false,
+      "sources": [
+        {"source_index": 1, "source_file": "Orcsoberfest/Spoiler", "source_line": 99, "source_field": "paralysis"}
+      ]
+    },
+    "outfit_reference": {
+      "value": {
+        "mount": "Green Rolling Barrel",
+        "mount_id": 1259
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 38, "source_field": "notes"},
+        {"source_index": 2, "source_file": "Green Rolling Barrel", "source_line": 4, "source_field": "mount_id"}
+      ]
+    },
+    "attacks_and_spells": {
+      "value": "none",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 17, "source_field": "abilities"}
+      ]
+    },
+    "encounter_observation_1": {
+      "value": "Moving escort actor. Follows players, is affected by terrain and paralysis, and changes into Used Food Wagon when a fork is used on it.",
+      "sources": [
+        {"source_index": 1, "source_file": "Orcsoberfest/Spoiler", "source_line": 92, "source_field": "encounter mechanics", "additional_lines": [94, 96, 98, 99, 100]}
+      ]
+    },
+    "event": {
+      "value": "Orcsoberfest. Second to third Friday of March and October, plus the following reward weekend.",
+      "sources": [
+        {"source_index": 3, "source_file": "Orcsoberfest", "source_line": 5, "source_field": "event name and timing"}
+      ]
+    },
+    "outfit": {
+      "value": {
+        "look_type": 1259
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 38, "source_field": "notes"},
+        {"source_index": 2, "source_file": "Green Rolling Barrel", "source_line": 4, "source_field": "mount_id"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": null,
+    "15.30": null
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": null
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "boss flag", "reason": "The wiki leaves isboss unset.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "race ID", "reason": "No variant-specific client ID and no ID stated in the infobox.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "HP", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 6, "source_field": "hp"}]},
+    {"field": "experience", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 7, "source_field": "exp"}]},
+    {"field": "speed", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 41, "source_field": "speed"}]},
+    {"field": "armor", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 8, "source_field": "armor"}]},
+    {"field": "mitigation", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {
+      "field": "element modifiers",
+      "reason": "Exact damage received is unknown for physical, earth, fire, death, energy, holy, ice, life_drain, drowning, mana_drain.",
+      "sources": [
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 26, "source_field": "physicalDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 27, "source_field": "earthDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 28, "source_field": "fireDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 29, "source_field": "deathDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 30, "source_field": "energyDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 31, "source_field": "holyDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 32, "source_field": "iceDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 34, "source_field": "hpDrainDmgMod"},
+        {"source_index": 0, "source_file": "Food Wagon", "source_line": 35, "source_field": "drownDmgMod"}
+      ]
+    },
+    {"field": "healing received modifier", "reason": "The wiki gives no exact healing modifier.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 33, "source_field": "healMod"}]},
+    {"field": "pushes objects", "reason": "The sources give no definite behaviour value."},
+    {"field": "sense invisible", "reason": "The sources give no definite behaviour value."},
+    {"field": "flee threshold", "reason": "The sources give no definite behaviour value."},
+    {"field": "field permissions", "reason": "Walking through or avoiding all three field types is not established."},
+    {"field": "look type/outfit", "reason": "The source establishes the matching mount ID, which is used for the presentation. An independent Creature look ID is unverified.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 38, "source_field": "notes"}]},
+    {"field": "loot", "reason": "The wiki leaves the loot field blank.", "sources": [{"source_index": 0, "source_file": "Food Wagon", "source_line": 44, "source_field": "loot"}]}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "oteryn:npc.chip": [
+    {
+      "direction": "BuyFromPlayer",
+      "item": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i5901",
+        "revision": "definition-r1"
+      },
+      "unit_price": 50
+    }
+  ],
+  "oteryn:npc.stan": [
+    {
+      "direction": "SellToPlayer",
+      "item": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i653",
+        "revision": "definition-r1"
+      },
+      "unit_price": 500
+    },
+    {
+      "direction": "SellToPlayer",
+      "item": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i655",
+        "revision": "definition-r1"
+      },
+      "unit_price": 1500
+    }
+  ]
+}

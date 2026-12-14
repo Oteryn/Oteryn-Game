@@ -1,0 +1,18 @@
+{
+  "id": 740,
+  "name": "HOUSE_ITEM_MOVE_REFUSAL_V1",
+  "constant": "refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1",
+  "requires": [
+    4,
+    66
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

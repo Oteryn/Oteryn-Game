@@ -1,0 +1,22 @@
+{
+  "mechanic": "0746-bed-receipt",
+  "kind": "handlers",
+  "id": "0746-bed-receipt-query",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 746,
+  "entry": "gated_command.rs::bed_sleep_receipt",
+  "entry_owner": "session",
+  "test": "tests.rs::bed_receipt_negotiates_and_uses_command_736",
+  "shared_commands": [
+    736
+  ],
+  "not_applicable": {
+    "state": "The caller holds the original command key.",
+    "protocol": "Session exchanges the receipt query through its existing command.",
+    "view": "Receipt lookup has no independent window.",
+    "input": "The receipt query takes the original command key.",
+    "settings": "Selected during capability negotiation."
+  }
+}

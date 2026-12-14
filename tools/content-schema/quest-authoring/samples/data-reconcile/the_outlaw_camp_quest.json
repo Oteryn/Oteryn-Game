@@ -1,0 +1,880 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_outlaw_camp_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_outlaw_camp/actions_oven",
+            "operands": [
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_oven#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_id_not_in",
+                  "item_ids": [
+                    2772,
+                    2773
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+                  "line": 9
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_oven#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "top_top_item_has_any_id",
+                  "item_ids": [
+                    2535,
+                    2536
+                  ],
+                  "routes_by_trigger_item_id": {
+                    "2772": {
+                      "from": [
+                        32623,
+                        32188,
+                        9
+                      ],
+                      "to": [
+                        32623,
+                        32189,
+                        9
+                      ]
+                    },
+                    "2773": {
+                      "from": [
+                        32623,
+                        32189,
+                        9
+                      ],
+                      "to": [
+                        32623,
+                        32188,
+                        9
+                      ]
+                    }
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+                  "line": 14
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_oven#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "move_top_top_item",
+                  "routes_by_trigger_item_id": {
+                    "2772": {
+                      "from": [
+                        32623,
+                        32188,
+                        9
+                      ],
+                      "to": [
+                        32623,
+                        32189,
+                        9
+                      ]
+                    },
+                    "2773": {
+                      "from": [
+                        32623,
+                        32189,
+                        9
+                      ],
+                      "to": [
+                        32623,
+                        32188,
+                        9
+                      ]
+                    }
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+                  "line": 15
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_outlaw_camp/actions_power_burn",
+            "operands": [
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_and_required_tile_items_present",
+                  "trigger_item_id": 2772,
+                  "items": [
+                    {
+                      "position": [
+                        32613,
+                        32220,
+                        10
+                      ],
+                      "item_id": 3050
+                    },
+                    {
+                      "position": [
+                        32614,
+                        32205,
+                        10
+                      ],
+                      "item_id": 1270
+                    },
+                    {
+                      "position": [
+                        32614,
+                        32206,
+                        10
+                      ],
+                      "item_id": 1791
+                    },
+                    {
+                      "position": [
+                        32614,
+                        32209,
+                        10
+                      ],
+                      "item_id": 2523
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+                  "line": 9
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "transform_tile_item",
+                  "position": [
+                    32613,
+                    32220,
+                    10
+                  ],
+                  "item_id": 3050,
+                  "new_item_id": 2118
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+                  "line": 10
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:2:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32614,
+                    32205,
+                    10
+                  ],
+                  "item_id": 1270
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+                  "line": 11
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:3:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "transform_tile_item",
+                  "position": [
+                    32614,
+                    32206,
+                    10
+                  ],
+                  "item_id": 1791,
+                  "new_item_id": 1270
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+                  "line": 12
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_outlaw_camp/actions_power_switch",
+            "operands": [
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_switch#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_and_required_tile_items_present",
+                  "trigger_item_id": 2772,
+                  "items": [
+                    {
+                      "position": [
+                        32594,
+                        32214,
+                        9
+                      ],
+                      "item_id": 3050
+                    },
+                    {
+                      "position": [
+                        32604,
+                        32216,
+                        9
+                      ],
+                      "item_id": 1271
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+                  "line": 8
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_switch#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32604,
+                    32216,
+                    9
+                  ],
+                  "item_id": 1271
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+                  "line": 10
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_power_switch#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "move_tile_item",
+                  "position": [
+                    32594,
+                    32214,
+                    9
+                  ],
+                  "item_id": 3050,
+                  "destination": [
+                    32613,
+                    32220,
+                    10
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+                  "line": 9
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest",
+            "operands": [
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "reward_container_created",
+                  "container_item_id": 2853
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+                  "line": 19
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "check_each_reward",
+                  "reward_item_ids": [
+                    3295,
+                    3039
+                  ],
+                  "quest_kv": "outlaw",
+                  "stop_if_ineligible": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/player.lua",
+                    "line": 891
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+                  "line": 11
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "add_container_items",
+                  "container_item_id": 2853,
+                  "items": [
+                    {
+                      "item_id": 3295,
+                      "count": 1
+                    },
+                    {
+                      "item_id": 3039,
+                      "count": 1
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+                  "line": 22
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_player_kv",
+                  "scope": [
+                    "quests",
+                    "outlaw"
+                  ],
+                  "key": "completed",
+                  "value": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+                  "line": 25
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_outlaw_camp/movements_entrance",
+            "operands": [
+              {
+                "target": "canary:interaction/the_outlaw_camp/movements_entrance#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": [
+                    32619,
+                    32249,
+                    8
+                  ],
+                  "push_movement": false
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/movements_entrance.lua",
+                  "line": 14
+                }
+              },
+              {
+                "target": "canary:interaction/the_outlaw_camp/movements_entrance#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "dispatch_teleport_routes",
+                  "ungated": [
+                    {
+                      "from": [
+                        32619,
+                        32248,
+                        6
+                      ],
+                      "to": [
+                        32619,
+                        32249,
+                        8
+                      ]
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_outlaw_camp/movements_entrance.lua",
+                  "line": 12
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+        "line": 9
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_oven#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_id_not_in",
+              "item_ids": [
+                2772,
+                2773
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+              "line": 9
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_oven#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "top_top_item_has_any_id",
+              "item_ids": [
+                2535,
+                2536
+              ],
+              "routes_by_trigger_item_id": {
+                "2772": {
+                  "from": [
+                    32623,
+                    32188,
+                    9
+                  ],
+                  "to": [
+                    32623,
+                    32189,
+                    9
+                  ]
+                },
+                "2773": {
+                  "from": [
+                    32623,
+                    32189,
+                    9
+                  ],
+                  "to": [
+                    32623,
+                    32188,
+                    9
+                  ]
+                }
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+              "line": 14
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_oven#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "move_top_top_item",
+              "routes_by_trigger_item_id": {
+                "2772": {
+                  "from": [
+                    32623,
+                    32188,
+                    9
+                  ],
+                  "to": [
+                    32623,
+                    32189,
+                    9
+                  ]
+                },
+                "2773": {
+                  "from": [
+                    32623,
+                    32189,
+                    9
+                  ],
+                  "to": [
+                    32623,
+                    32188,
+                    9
+                  ]
+                }
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+              "line": 15
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_and_required_tile_items_present",
+              "trigger_item_id": 2772,
+              "items": [
+                {
+                  "position": [
+                    32613,
+                    32220,
+                    10
+                  ],
+                  "item_id": 3050
+                },
+                {
+                  "position": [
+                    32614,
+                    32205,
+                    10
+                  ],
+                  "item_id": 1270
+                },
+                {
+                  "position": [
+                    32614,
+                    32206,
+                    10
+                  ],
+                  "item_id": 1791
+                },
+                {
+                  "position": [
+                    32614,
+                    32209,
+                    10
+                  ],
+                  "item_id": 2523
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+              "line": 9
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "transform_tile_item",
+              "position": [
+                32613,
+                32220,
+                10
+              ],
+              "item_id": 3050,
+              "new_item_id": 2118
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:2:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32614,
+                32205,
+                10
+              ],
+              "item_id": 1270
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+              "line": 11
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_burn#rule:3:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "transform_tile_item",
+              "position": [
+                32614,
+                32206,
+                10
+              ],
+              "item_id": 1791,
+              "new_item_id": 1270
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua",
+              "line": 12
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_switch#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_and_required_tile_items_present",
+              "trigger_item_id": 2772,
+              "items": [
+                {
+                  "position": [
+                    32594,
+                    32214,
+                    9
+                  ],
+                  "item_id": 3050
+                },
+                {
+                  "position": [
+                    32604,
+                    32216,
+                    9
+                  ],
+                  "item_id": 1271
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+              "line": 8
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_switch#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32604,
+                32216,
+                9
+              ],
+              "item_id": 1271
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_power_switch#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "move_tile_item",
+              "position": [
+                32594,
+                32214,
+                9
+              ],
+              "item_id": 3050,
+              "destination": [
+                32613,
+                32220,
+                10
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua",
+              "line": 9
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "reward_container_created",
+              "container_item_id": 2853
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+              "line": 19
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "check_each_reward",
+              "reward_item_ids": [
+                3295,
+                3039
+              ],
+              "quest_kv": "outlaw",
+              "stop_if_ineligible": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/player.lua",
+                "line": 891
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+              "line": 11
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "add_container_items",
+              "container_item_id": 2853,
+              "items": [
+                {
+                  "item_id": 3295,
+                  "count": 1
+                },
+                {
+                  "item_id": 3039,
+                  "count": 1
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+              "line": 22
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/actions_the_outlaw_camp_quest#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "set_player_kv",
+              "scope": [
+                "quests",
+                "outlaw"
+              ],
+              "key": "completed",
+              "value": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/actions_the_outlaw_camp_quest.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/movements_entrance#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": [
+                32619,
+                32249,
+                8
+              ],
+              "push_movement": false
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/movements_entrance.lua",
+              "line": 14
+            }
+          },
+          {
+            "target": "canary:interaction/the_outlaw_camp/movements_entrance#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "dispatch_teleport_routes",
+              "ungated": [
+                {
+                  "from": [
+                    32619,
+                    32248,
+                    6
+                  ],
+                  "to": [
+                    32619,
+                    32249,
+                    8
+                  ]
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_outlaw_camp/movements_entrance.lua",
+              "line": 12
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_outlaw_camp/actions_oven.lua",
+        "line": 9
+      }
+    }
+  ],
+  "unresolved": []
+}

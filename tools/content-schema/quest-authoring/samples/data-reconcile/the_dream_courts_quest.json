@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_dream_courts_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Nightmare access and portal conditions require Dream Scar boss-count and related progress-track bindings that the retained SOURCE graphs leave uncertain. The nearby donor storage operations do not declare those bindings."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Nightmare access and portal conditions require Dream Scar boss-count and related progress-track bindings that the retained SOURCE graphs leave uncertain. The nearby donor storage operations do not declare those bindings."
+    }
+  ]
+}

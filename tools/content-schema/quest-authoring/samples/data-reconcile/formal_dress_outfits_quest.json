@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.formal_dress_outfits_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal grants the base via LordRetroMonsterDeath and drops the decorative plume and brass button from Lord Retro. Both outfit item rows omit an achievement, while the shared completion branch reads that field. The pinned wiki names Sharp Dressed but supplies no matching donor grant operand."
+    }
+  ]
+}

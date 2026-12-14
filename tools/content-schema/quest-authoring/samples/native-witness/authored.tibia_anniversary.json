@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.tibia_anniversary",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.tibia_anniversary",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:85299b50c5b67ad08616f42628e98d2c01c16ac7ae14d7da3445ab9c9095a683",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-anniversary-reward"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-anniversary-reward"
+      },
+      "pg_case": "questpc8_anniversary_thirty_native_rag_drops_five_pinatas_and_once_only_backpack",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

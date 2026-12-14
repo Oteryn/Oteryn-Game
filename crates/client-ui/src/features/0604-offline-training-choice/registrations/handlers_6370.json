@@ -1,0 +1,12 @@
+{
+  "mechanic": "0604-offline-training-choice",
+  "kind": "handlers",
+  "id": "0604-offline-training-choice-command-6370",
+  "status": "supported",
+  "commands": [
+    6370
+  ],
+  "direction": "client_to_server",
+  "capability": 604,
+  "entry": "protocol.rs::choose"
+}

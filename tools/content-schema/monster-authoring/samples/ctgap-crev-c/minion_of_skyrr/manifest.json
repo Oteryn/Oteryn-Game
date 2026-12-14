@@ -1,0 +1,826 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Minion of Skyrr",
+      "page_id": 103789,
+      "revision_id": 1036272,
+      "content_sha256": "7ddf2d15b88ff00fb68206eec4d6cc6b810567718bb7527fd12097b0faf66c3f"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 15th Anniversary",
+      "page_id": 57648,
+      "revision_id": 995061,
+      "content_sha256": "bebaed71c0b3e404002a49a63533e44bbac53e31d12fdf83b24c88e2249adf48"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 15th Anniversary/Raids",
+      "page_id": 58194,
+      "revision_id": 880676,
+      "content_sha256": "d2e54ac77dc96bcb2c06dd62924b5d9182210477cd34a853b13d999eb711b7e4"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 15th Anniversary",
+      "source_line": 3,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th Anniversary. Jan 15–Feb 15, 2012. Skyrr raid introduced Feb 1 and fixed Feb 2."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 15th Anniversary",
+      "source_line": 74,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th Anniversary. Jan 15–Feb 15, 2012. Skyrr raid introduced Feb 1 and fixed Feb 2."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Tibia's 15th Anniversary/Raids",
+      "source_line": 171,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th Anniversary. Jan 15–Feb 15, 2012. Skyrr raid introduced Feb 1 and fixed Feb 2."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 43,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states In the [[Raider Camp]] mountains {{Mapper Coords|125.174|122.14|6|1|text=here}}.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Minion of Skyrr."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states minion of Skyrr."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 36,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 9.44."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 15,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 16,
+      "source_field": "Infobox Creature.isarenaboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 45,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states unavailable."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 10,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Special."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 11,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Event Creatures."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 12,
+      "source_field": "Infobox Creature.secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Outlaws."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states minion of Skyrr.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 1,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 4,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed max health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 5,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed experience."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 40,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 6,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 9,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 19,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 20,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed item-pushing flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 38,
+      "source_field": "Infobox Creature.behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Attacks players..",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 38,
+      "source_field": "Infobox Creature.behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Attacks players..",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 39,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 21,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 7,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 8,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 34,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 25,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 26,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 27,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 28,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 29,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 30,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 31,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 32,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 33,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The repository converter links vision of invisible targets to invisible condition immunity.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 23,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states paralysis immunity.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 13,
+      "source_field": "Infobox Creature.attacktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Melee."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 14,
+      "source_field": "Infobox Creature.usespells",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 18,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '{{Ability List}}'. The page gives no named abilities here. An empty wiki list does not establish the full attack set."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 44,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The Wiki table lists no standard loot."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minion of Skyrr",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "max_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated max_health.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "experience",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated experience.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_items.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated energy.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated fire.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1051,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated poison.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

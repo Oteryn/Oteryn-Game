@@ -1,0 +1,15 @@
+{
+  "id": 736,
+  "name": "WEAPON_PROFICIENCY_RECEIPT_V1",
+  "owner_decision": "Weapon proficiency submission outcome recovery (s6ns3r2)",
+  "owner": "Game weapon proficiency owner",
+  "requires": [
+    448
+  ],
+  "command_types": [
+    6476
+  ],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES; requires native proficiency owner."
+}

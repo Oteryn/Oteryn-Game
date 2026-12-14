@@ -1,0 +1,20 @@
+{
+  "mechanic": "0586-store-home",
+  "kind": "handlers",
+  "id": "0586-store-home-banners",
+  "status": "supported",
+  "commands": [
+    6336
+  ],
+  "direction": "client_to_server",
+  "capability": 586,
+  "entry": "gated_command.rs::gated_command",
+  "entry_owner": "session",
+  "not_applicable": {
+    "state": "Projection is retained by the main Store panel.",
+    "protocol": "Solicited Store command results are reduced by the main Store feature.",
+    "view": "Rendered by the native Store window.",
+    "input": "Requested by the native Store window.",
+    "settings": "This capability defines no player settings."
+  }
+}

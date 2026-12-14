@@ -1,0 +1,1454 @@
+{
+  "schema": 1,
+  "shops": [
+    {
+      "npc": "oteryn:npc.domizian",
+      "service": "oteryn:service.quest_shop.domizian",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=49184&oldid=401878",
+        "English TibiaWiki archive Grimvale Quest, 2025-04-04T19:18:34Z, An Ancient Feud reward",
+        "Crystal 201189f871d23597b82caf88fd611454a2ddefb8 and Canary 47dfd51f45280a59a1d3e50ba7edd573d7234446 contain no Domizian NPC script. Wiki NPC and item evidence supplies the shop.",
+        "content/quests/npc-callbacks/questpc7-programmes.json#oteryn:quest-reward/questpc7-grimvale-domizian",
+        "https://www.tibiawiki.com.br/index.php?curid=7056&oldid=381130",
+        "English TibiaWiki archive page 41920 (Lion's Mane), 2025-04-01T23:31:17Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L26180",
+        "https://www.tibiawiki.com.br/index.php?curid=7145&oldid=382970",
+        "English TibiaWiki archive page 41948 (Werewolf Fur), 2026-08-22T20:13:49Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L26957",
+        "https://www.tibiawiki.com.br/index.php?curid=36234&oldid=382953",
+        "English TibiaWiki archive page 75189 (Werebadger Claws), 2026-08-22T20:12:48Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43934",
+        "https://www.tibiawiki.com.br/index.php?curid=36233&oldid=382969",
+        "English TibiaWiki archive page 75082 (Werewolf Fangs), 2025-10-21T14:09:09Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43939",
+        "https://www.tibiawiki.com.br/index.php?curid=36228&oldid=382959",
+        "English TibiaWiki archive page 75080 (Wereboar Hooves), 2024-02-19T17:27:03Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43944",
+        "https://www.tibiawiki.com.br/index.php?curid=36227&oldid=382962",
+        "English TibiaWiki archive page 75078 (Wereboar Tusks), 2026-08-22T20:12:55Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43949",
+        "https://www.tibiawiki.com.br/index.php?curid=36230&oldid=382954",
+        "English TibiaWiki archive page 75085 (Werebadger Skull), 2026-08-22T20:12:49Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43954",
+        "https://www.tibiawiki.com.br/index.php?curid=36231&oldid=382957",
+        "English TibiaWiki archive page 75086 (Werebear Skull), 2026-08-22T20:12:53Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43959",
+        "https://www.tibiawiki.com.br/index.php?curid=36232&oldid=382956",
+        "English TibiaWiki archive page 75089 (Werebear Fur), 2026-08-22T20:12:52Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43964",
+        "https://www.tibiawiki.com.br/index.php?curid=36243&oldid=437159",
+        "English TibiaWiki archive page 75095 (Fur Armor), 2026-08-22T19:31:52Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44102",
+        "https://www.tibiawiki.com.br/index.php?curid=36240&oldid=417902",
+        "English TibiaWiki archive page 75097 (Badger Boots), 2026-08-22T19:33:41Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44114",
+        "https://www.tibiawiki.com.br/index.php?curid=36256&oldid=407710",
+        "English TibiaWiki archive page 75098 (Wereboar Loincloth), 2026-08-22T19:41:31Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44129",
+        "https://www.tibiawiki.com.br/index.php?curid=42694&oldid=380349",
+        "English TibiaWiki archive page 83200 (Fox Paw), 2026-08-22T19:58:10Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L52092",
+        "https://www.tibiawiki.com.br/index.php?curid=42700&oldid=382963",
+        "English TibiaWiki archive page 83201 (Werefox Tail), 2026-08-22T20:12:58Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L52096",
+        "https://www.tibiawiki.com.br/index.php?curid=49252&oldid=382965",
+        "English TibiaWiki archive page 91613 (Werehyaena Nose), 2026-08-22T20:13:45Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63673",
+        "https://www.tibiawiki.com.br/index.php?curid=49255&oldid=382966",
+        "English TibiaWiki archive page 91612 (Werehyaena Talisman), 2026-08-22T20:13:47Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63677",
+        "https://www.tibiawiki.com.br/index.php?curid=49305&oldid=380902",
+        "English TibiaWiki archive page 91611 (Ivory Carving), 2026-08-22T20:02:38Z, npcvalue",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63681"
+      ],
+      "offers": [
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9691",
+            "revision": "definition-r1"
+          },
+          "unit_price": 60,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10317",
+            "revision": "definition-r1"
+          },
+          "unit_price": 380,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22051",
+            "revision": "definition-r1"
+          },
+          "unit_price": 160,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22052",
+            "revision": "definition-r1"
+          },
+          "unit_price": 180,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22053",
+            "revision": "definition-r1"
+          },
+          "unit_price": 175,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22054",
+            "revision": "definition-r1"
+          },
+          "unit_price": 165,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22055",
+            "revision": "definition-r1"
+          },
+          "unit_price": 185,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22056",
+            "revision": "definition-r1"
+          },
+          "unit_price": 195,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22057",
+            "revision": "definition-r1"
+          },
+          "unit_price": 185,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22085",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22086",
+            "revision": "definition-r1"
+          },
+          "unit_price": 7500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i22087",
+            "revision": "definition-r1"
+          },
+          "unit_price": 1500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i27462",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i27463",
+            "revision": "definition-r1"
+          },
+          "unit_price": 200,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i33943",
+            "revision": "definition-r1"
+          },
+          "unit_price": 220,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i33944",
+            "revision": "definition-r1"
+          },
+          "unit_price": 350,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i33945",
+            "revision": "definition-r1"
+          },
+          "unit_price": 300,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.grimvale_quest",
+              "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+              "initial": -1,
+              "minimum": 10,
+              "maximum": 9223372036854775807
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.esrik",
+      "service": "oteryn:service.quest_shop.esrik",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/esrik.lua:sha256:34f8ee5895c33de0d991fdfbd695041dc1e3175486a8219d268d3eabba6cdc17"
+      ],
+      "offers": [
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10210",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 3,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10418",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10408",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11661",
+            "revision": "definition-r1"
+          },
+          "unit_price": 120,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10416",
+            "revision": "definition-r1"
+          },
+          "unit_price": 130,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10404",
+            "revision": "definition-r1"
+          },
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10414",
+            "revision": "definition-r1"
+          },
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10405",
+            "revision": "definition-r1"
+          },
+          "unit_price": 200,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10410",
+            "revision": "definition-r1"
+          },
+          "unit_price": 320,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11660",
+            "revision": "definition-r1"
+          },
+          "unit_price": 340,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11659",
+            "revision": "definition-r1"
+          },
+          "unit_price": 430,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10392",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10406",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10412",
+            "revision": "definition-r1"
+          },
+          "unit_price": 3000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10386",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10391",
+            "revision": "definition-r1"
+          },
+          "unit_price": 10000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10388",
+            "revision": "definition-r1"
+          },
+          "unit_price": 10000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10384",
+            "revision": "definition-r1"
+          },
+          "unit_price": 14000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10387",
+            "revision": "definition-r1"
+          },
+          "unit_price": 14000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10389",
+            "revision": "definition-r1"
+          },
+          "unit_price": 16500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11657",
+            "revision": "definition-r1"
+          },
+          "unit_price": 28000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10390",
+            "revision": "definition-r1"
+          },
+          "unit_price": 30000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10323",
+            "revision": "definition-r1"
+          },
+          "unit_price": 35000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i4033",
+            "revision": "definition-r1"
+          },
+          "unit_price": 40000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10385",
+            "revision": "definition-r1"
+          },
+          "unit_price": 45000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11651",
+            "revision": "definition-r1"
+          },
+          "unit_price": 50000,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 9,
+              "maximum": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.pompan",
+      "service": "oteryn:service.quest_shop.pompan",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/pompan.lua:sha256:044654a7cdc1f2dcd811f7c3dd827b58fdb9a5cc39841f046a4d252a385f4578"
+      ],
+      "offers": [
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3447",
+            "revision": "definition-r1"
+          },
+          "unit_price": 3,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3446",
+            "revision": "definition-r1"
+          },
+          "unit_price": 4,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3350",
+            "revision": "definition-r1"
+          },
+          "unit_price": 400,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3350",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3349",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3349",
+            "revision": "definition-r1"
+          },
+          "unit_price": 120,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i15793",
+            "revision": "definition-r1"
+          },
+          "unit_price": 20,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i35901",
+            "revision": "definition-r1"
+          },
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10347",
+            "revision": "definition-r1"
+          },
+          "unit_price": 80,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i16142",
+            "revision": "definition-r1"
+          },
+          "unit_price": 12,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i774",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i16143",
+            "revision": "definition-r1"
+          },
+          "unit_price": 12,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i763",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i761",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7365",
+            "revision": "definition-r1"
+          },
+          "unit_price": 7,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7363",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3450",
+            "revision": "definition-r1"
+          },
+          "unit_price": 7,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i16141",
+            "revision": "definition-r1"
+          },
+          "unit_price": 20,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7378",
+            "revision": "definition-r1"
+          },
+          "unit_price": 15,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i762",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7364",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3277",
+            "revision": "definition-r1"
+          },
+          "unit_price": 9,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3277",
+            "revision": "definition-r1"
+          },
+          "unit_price": 3,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i35902",
+            "revision": "definition-r1"
+          },
+          "unit_price": 70,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14251",
+            "revision": "definition-r1"
+          },
+          "unit_price": 6,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3287",
+            "revision": "definition-r1"
+          },
+          "unit_price": 42,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14252",
+            "revision": "definition-r1"
+          },
+          "unit_price": 6,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10409",
+            "revision": "definition-r1"
+          },
+          "unit_price": 700,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10415",
+            "revision": "definition-r1"
+          },
+          "unit_price": 550,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10417",
+            "revision": "definition-r1"
+          },
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10413",
+            "revision": "definition-r1"
+          },
+          "unit_price": 600,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10327",
+            "revision": "definition-r1"
+          },
+          "unit_price": 200,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 2,
+              "maximum": 12
+            }
+          ]
+        },
+        {
+          "direction": "SellToPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i10326",
+            "revision": "definition-r1"
+          },
+          "unit_price": 200,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+              "initial": 0,
+              "minimum": 5,
+              "maximum": 12
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1796 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Orger",
+      "page_id": 89581,
+      "revision_id": 1191777,
+      "content_sha256": "387ff790de1612b9ecaf161ddeed48784e31abd83f093bc29aa1e50a976a1b01"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Orcsoberfest",
+      "page_id": 89535,
+      "revision_id": 1041563,
+      "content_sha256": "216ef514994c011d535f33626ee6689859d60d36dfc8cde588a6a3ccb594f4cb"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bestiary Difficulties",
+      "page_id": 83929,
+      "revision_id": 1132172,
+      "content_sha256": "b4f399a70cf117857bcb3d3c82810f6862493bbbec326212b5b3b3513347ba19"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Charm Points",
+      "page_id": 85849,
+      "revision_id": 1074480,
+      "content_sha256": "718b090672c0917d6b5046fc624cd56f1e9e9f61dda79913c05eb9e8ed713325"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Orger",
+      "page_id": 89606,
+      "revision_id": 1208225,
+      "content_sha256": "b4d61caecac17ff3a9a07d6c4fa58e0b41950b8c30004a31b9d44fb0a4cbbf40"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Battle Hammer",
+      "page_id": 2682,
+      "revision_id": 1172298,
+      "content_sha256": "2baf633f853098f48870057f7aec1da2dc5f33b944f19bd23a01f7d9ceafc929"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bone Club",
+      "page_id": 2674,
+      "revision_id": 1207309,
+      "content_sha256": "830b823a406116996c376af812e6b45e35a6193b463294c42f94c1b88a4653e8"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Copper Shield",
+      "page_id": 1734,
+      "revision_id": 1190661,
+      "content_sha256": "a65c64e97529a6aadbd1e3c916278282f8abebb745c27077c4c43fd865a13d5a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Battle Axe",
+      "page_id": 2649,
+      "revision_id": 1147201,
+      "content_sha256": "abc89ada5e327e19cb18ae2afe7521279b97bd39658c5710a295c50b789898a2"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Double Axe",
+      "page_id": 1459,
+      "revision_id": 1202779,
+      "content_sha256": "7817256921b164b6351fb3b09396fdbe59b1ba5ddd1c9c670e006997eaf176ee"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Staff",
+      "page_id": 2671,
+      "revision_id": 1147224,
+      "content_sha256": "2797ff37f6976273c30aa2d190a652d5cf4bc0019c2ef217e34d67ecb6692663"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Combat Knife",
+      "page_id": 1185,
+      "revision_id": 1202773,
+      "content_sha256": "f0059b6a9f5ad636d3cd811e82b2a0086177c79e80207d5893c4511157d65824"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Crowbar",
+      "page_id": 2258,
+      "revision_id": 1147239,
+      "content_sha256": "76878a98f035af3f7bbf1175257c23eaf54106031230911a603b96220ce37ec4"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Studded Shield",
+      "page_id": 1746,
+      "revision_id": 1190724,
+      "content_sha256": "d65a836b1e0ec3b8f1ce942c3af3fd91a8c9d5ba049775fe9239592d56150d27"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bone Shield",
+      "page_id": 2477,
+      "revision_id": 1190691,
+      "content_sha256": "8c7bb07b68646df93368eff5a9e486541cae0d5530876bc360d6338553d93c4e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Spiky Club",
+      "page_id": 61855,
+      "revision_id": 1202801,
+      "content_sha256": "677b817dc7cac2441d40bff314aef328974ab5ba8012ac8fbbc47f5c511fb6d9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Orcsoberfest",
+      "source_line": 5,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Orcsoberfest. Second Friday through the third Friday of March and October, plus the following reward weekend."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 47,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Orcsoberfest Island]].."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Orger."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states orger."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 40,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 12.20.9066."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 19,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 62,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states event."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 13,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Humanoids."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 14,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Giants."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 18,
+      "source_field": "Infobox Creature.spawntype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Regular, Event."
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "creatures[source_id=1841].name",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact December 1 Global client display name.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "creatures[source_id=1841].source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Global race ID 1841."
+    },
+    {
+      "source_index": 3,
+      "source_file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json",
+      "source_line": 1,
+      "source_field": "creatures[source_id=1841]",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "15.30 client name, source_id and look sub-message agree with the December 1 capture."
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "creatures[source_id=1841].look",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Client outfit look type 1255, head/body/legs/feet palette [79, 6, 94, 2], addon mask 0. Raw look sub-message 08e7091208084f1006185e20021800.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 41,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 1841."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 3,
+      "source_field": "Infobox Creature.article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source gives this name article.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 5,
+      "source_field": "Infobox Creature.plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states orgers.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 6,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 700.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 7,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 550.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 45,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 120.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 8,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 35.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 9,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 1.22.",
+      "destination": "/monster/creature/stats/mitigation_percent"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 12,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 28,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 23,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 24,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 44,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 15.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 25,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Fire, Energy, Poison."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 26,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states --."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 25,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksaround.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 25,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksaround.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 25,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksaround.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 10,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 11,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 36,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 29,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 30,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "110 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 31,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 32,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "110 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 33,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "80 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/4"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 34,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "90 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/5"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 35,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/6"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 37,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 38,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 28,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The repository converter links vision of invisible targets to invisible condition immunity.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 27,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states paralysis immunity.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 64,
+      "source_field": "Infobox Creature.attacktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Melee."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 63,
+      "source_field": "Infobox Creature.usespells",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 21,
+      "source_field": "Infobox Creature.usedelements",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Poison > Fire > Physical."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 22,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 300."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 15,
+      "source_field": "Infobox Creature.bestiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Giant.",
+      "destination": "/monster/creature/bestiary/class"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 15,
+      "source_field": "Infobox Creature.bestiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Giant.",
+      "destination": "/monster/creature/bestiary/taxonomy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 16,
+      "source_field": "Infobox Creature.bestiarylevel",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Medium.",
+      "destination": "/monster/creature/bestiary/difficulty"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 17,
+      "source_field": "Infobox Creature.occurrence",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Rare.",
+      "destination": "/monster/creature/bestiary/occurrence"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 16,
+      "source_field": "Infobox Creature.bestiarylevel",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Medium.",
+      "destination": "/monster/creature/bestiary/stars"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Bestiary Difficulties",
+      "source_line": 53,
+      "source_field": "Bestiary matrix.medium.regular.kill_thresholds",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the checked-in Bestiary matrix and the creature’s archived difficulty and occurrence.",
+      "destination": "/monster/creature/bestiary/kill_thresholds"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Template:Charm Points",
+      "source_line": 14,
+      "source_field": "Bestiary matrix.medium.regular.charm_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the checked-in Bestiary matrix and the creature’s archived difficulty and occurrence.",
+      "destination": "/monster/creature/bestiary/charm_points"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 20,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '{{Ability List|}}'. The page gives no named abilities here. An empty wiki list does not establish the full attack set."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 48,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed standard drops. The Global loot roll algorithm and exact probabilities are unknown.",
+      "destination": "/monster/creature/loot"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses the independent Bernoulli schema for base loot.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 48,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The page supplies drop names and sometimes quantities or rarity classes. The roll algorithm, exact probabilities and duplicate-suppression behavior remain unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 49,
+      "source_field": "Loot Item.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-3|Platinum Coin|common}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/0"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3035.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3035].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 7,
+      "source_field": "Loot2.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 11154 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 50,
+      "source_field": "Loot Item.Battle Hammer",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Battle Hammer|uncommon}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/1"
+    },
+    {
+      "source_index": 8,
+      "source_file": "Battle Hammer",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3305.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3305].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 9,
+      "source_field": "Loot2.Battle Hammer",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 1872 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 9,
+      "source_field": "Loot2.Battle Hammer.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/1/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 9,
+      "source_field": "Loot2.Battle Hammer.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/1/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 51,
+      "source_field": "Loot Item.Bone Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Bone Club|uncommon}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 9,
+      "source_file": "Bone Club",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3337.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3337].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 8,
+      "source_field": "Loot2.Bone Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 2186 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 8,
+      "source_field": "Loot2.Bone Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/2/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 8,
+      "source_field": "Loot2.Bone Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/2/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 52,
+      "source_field": "Loot Item.Copper Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Copper Shield|uncommon}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/3"
+    },
+    {
+      "source_index": 10,
+      "source_file": "Copper Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3430.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-21000-21499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3430].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 10,
+      "source_field": "Loot2.Copper Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 868 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/3/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 10,
+      "source_field": "Loot2.Copper Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/3/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 10,
+      "source_field": "Loot2.Copper Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/3/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 53,
+      "source_field": "Loot Item.Battle Axe",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Battle Axe|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/4"
+    },
+    {
+      "source_index": 11,
+      "source_file": "Battle Axe",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3266.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-19500-19999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3266].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 17,
+      "source_field": "Loot2.Battle Axe",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 317 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/4/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 17,
+      "source_field": "Loot2.Battle Axe.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/4/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 17,
+      "source_field": "Loot2.Battle Axe.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/4/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 54,
+      "source_field": "Loot Item.Double Axe",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Double Axe|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/5"
+    },
+    {
+      "source_index": 12,
+      "source_file": "Double Axe",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3275.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-19500-19999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3275].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 13,
+      "source_field": "Loot2.Double Axe",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 396 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/5/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 13,
+      "source_field": "Loot2.Double Axe.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/5/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 13,
+      "source_field": "Loot2.Double Axe.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/5/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 55,
+      "source_field": "Loot Item.Staff",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Staff|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/6"
+    },
+    {
+      "source_index": 13,
+      "source_file": "Staff",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3289.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3289].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 14,
+      "source_field": "Loot2.Staff",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 388 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/6/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 14,
+      "source_field": "Loot2.Staff.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/6/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 14,
+      "source_field": "Loot2.Staff.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/6/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 56,
+      "source_field": "Loot Item.Combat Knife",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Combat Knife|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/7"
+    },
+    {
+      "source_index": 14,
+      "source_file": "Combat Knife",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3292.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3292].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 12,
+      "source_field": "Loot2.Combat Knife",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 407 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/7/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 12,
+      "source_field": "Loot2.Combat Knife.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/7/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 12,
+      "source_field": "Loot2.Combat Knife.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/7/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 57,
+      "source_field": "Loot Item.Crowbar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Crowbar|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/8"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Crowbar",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3304.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3304].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 16,
+      "source_field": "Loot2.Crowbar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 338 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/8/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 16,
+      "source_field": "Loot2.Crowbar.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/8/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 16,
+      "source_field": "Loot2.Crowbar.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/8/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 58,
+      "source_field": "Loot Item.Studded Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Studded Shield|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/9"
+    },
+    {
+      "source_index": 16,
+      "source_file": "Studded Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3426.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-21000-21499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3426].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 11,
+      "source_field": "Loot2.Studded Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 470 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/9/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 11,
+      "source_field": "Loot2.Studded Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/9/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 11,
+      "source_field": "Loot2.Studded Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/9/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 59,
+      "source_field": "Loot Item.Bone Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Bone Shield|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Bone Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3441.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-21000-21499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3441].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 15,
+      "source_field": "Loot2.Bone Shield",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 364 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/10/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 15,
+      "source_field": "Loot2.Bone Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/10/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 15,
+      "source_field": "Loot2.Bone Shield.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/10/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 60,
+      "source_field": "Loot Item.Spiky Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Spiky Club|semi-rare}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 18,
+      "source_file": "Spiky Club",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 17859.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-07000-07499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i17859].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 18,
+      "source_field": "Loot2.Spiky Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 12.20.9066 sample: 265 observed drops in 11154 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/11/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 18,
+      "source_field": "Loot2.Spiky Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/11/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Orger",
+      "source_line": 18,
+      "source_field": "Loot2.Spiky Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/11/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Orger",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

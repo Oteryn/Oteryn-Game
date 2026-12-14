@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.killing_in_the_name_of_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.killing_in_the_name_of_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:acedac95f5ec4f057147af82dc6c3d781b41b1cbe544582a9afc68f54fb2257f",
+      "native": {
+        "path": "content/quests/chosen-reward-callbacks.json",
+        "entry": "oteryn:quest-reward/chosen/hunting-campaign"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/chosen/hunting-campaign"
+      },
+      "pg_case": "killing_in_the_name_of_earns_the_campaign_reward_once",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

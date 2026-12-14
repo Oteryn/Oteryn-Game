@@ -1,0 +1,17 @@
+{
+  "id": 671,
+  "name": "VIP_UNAVAILABLE_DETAIL_V1",
+  "constant": "vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1",
+  "requires": [
+    43
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "mechanic": "0748-leader-monster-killed",
+  "kind": "handlers",
+  "id": "0748-leader-monster-killed-push",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 748,
+  "entry_owner": "native",
+  "entry": "bevy_shell/game_ui/feature_dialogs/banner_queue.rs::feed",
+  "push_messages": [
+    "ServerMessage::LeaderMonsterKilled"
+  ],
+  "reducer": "bevy_shell/game_ui/feature_dialogs/banner_queue.rs::feed",
+  "test": "bevy_shell/game_ui/feature_dialogs/banner_queue/leader_monster_tests.rs::leader_monster_killed_reaches_banner_fifo_and_capture_once",
+  "not_applicable": {
+    "state": "Uses the session-local banner queue.",
+    "protocol": "Uses the negotiated server-message delta.",
+    "view": "Uses the existing banner and screenshot surfaces.",
+    "input": "The server reports the committed kill.",
+    "settings": "Uses the existing achievement screenshot preference."
+  }
+}

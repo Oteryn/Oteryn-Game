@@ -1,0 +1,524 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.chopper",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.chopper",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.chopper",
+        "revision": "definition-r1"
+      },
+      "display_name": "Chopper",
+      "name_forms": {
+        "plural": "Chopper"
+      },
+      "stats": {
+        "max_health": 7200,
+        "experience": 5400,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 7200
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "flags": {
+        "illusionable": true,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": [
+          "earth"
+        ]
+      },
+      "resistances": [
+        {"damage_type": "earth", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "inspection": {
+        "description": "Chopper"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "bosstiary": {
+        "category": "bane",
+        "prowess_kills": 25,
+        "expertise_kills": 100,
+        "mastery_kills": 300,
+        "prowess_points": 5,
+        "expertise_points": 15,
+        "mastery_points": 30
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.chopper",
+        "revision": "definition-r1"
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.chopper",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "poison": true,
+          "fire": false,
+          "energy": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "hostile": true,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chopper.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chopper.ability-3", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chopper.ability-2", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.chopper",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/462",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.chopper",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "min_count": 1, "max_count": 187, "probability_percent": 100.0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "min_count": 1, "max_count": 4, "probability_percent": 95.5056, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i14080", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 100.0, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i14081", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 76.4045, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i14083", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 78.6517, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3027", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 30.3371, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i9057", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 56.1798, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i239", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 46.0674, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 34.8315, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i14753", "revision": "definition-r1"}, "min_count": 1, "max_count": 2, "probability_percent": 55.0562, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3010", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2232, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 13.4831, "skip_later_same_item_after_success": false}
+      ]
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.chopper.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chopper.ability-1", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chopper.ability-2", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chopper.ability-2", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chopper.ability-3", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 2, "needs_target": true, "needs_direction": false, "area": {"matrix": {"north": ["xxx", "xCx", "xxx"]}}, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chopper.ability-3", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.chopper.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chopper.ability-1", "revision": "definition-r1"}, "mitigated_by": ["armor", "shield"]},
+      {"identity": {"key": "oteryn:effect.creature.chopper.ability-2", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chopper.ability-2", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.chopper.ability-3", "revision": "definition-r1"}, "operation": "damage", "damage_type": "earth", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chopper.ability-3", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.chopper.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 200}},
+      {"identity": {"key": "oteryn:formula.creature.chopper.ability-2", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 5, "maximum": 20}},
+      {"identity": {"key": "oteryn:formula.creature.chopper.ability-3", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 100, "maximum": 300}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Chopper",
+    "actual_name": "Chopper",
+    "race_id": 852,
+    "client_identity": {
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+      "table": "bosses",
+      "source_id": 852,
+      "source_index": 185,
+      "record_sha256": "58ca4d3da65875017d6f27669e6941d776267b424caf218703712edbd11f15c7",
+      "staged_15_30_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json"
+    },
+    "appearance": {
+      "look_type": 462,
+      "client": {
+        "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "commit": "c48d322a189206c18c027335df843a7b16763c5d",
+        "table": "bosses",
+        "source_id": 852,
+        "source_index": 185,
+        "record_sha256": "58ca4d3da65875017d6f27669e6941d776267b424caf218703712edbd11f15c7",
+        "staged_15_30_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json"
+      }
+    },
+    "implemented": "9.50",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Hive Born",
+    "secondarytype": "Insects",
+    "bosstiaryclass": "Bane",
+    "paralysis_immune": true,
+    "boss": true,
+    "incoming_damage_percent": {
+      "earth": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "behavior": "Continues fighting at close range until killed.",
+    "abilities": [
+      {"kind": "melee", "amount": {"minimum": 0, "maximum": 200}},
+      {"kind": "healing", "amount": {"minimum": 5, "maximum": 20}},
+      {"kind": "ability", "name": "Poison Bomb on a target", "amount": {"minimum": 100, "maximum": 300}, "element": "earth"}
+    ],
+    "loot": [
+      {"name": "Gold Coin", "count": {"minimum": 0, "maximum": 187}, "item_id": 3031, "item": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "sample": {"drops": 89, "count": "11-208", "total_items": 11085, "estimated_probability_ppm": 1000000}},
+      {"name": "Platinum Coin", "count": {"minimum": 0, "maximum": 4}, "item_id": 3035, "item": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "sample": {"drops": 85, "count": "1-4", "total_items": 234, "estimated_probability_ppm": 955056}},
+      {"name": "Waspoid Claw", "count": {"minimum": 1, "maximum": 1}, "item_id": 14080, "item": {"family": "Item", "key": "oteryn:item.tibia.i14080", "revision": "definition-r1"}, "sample": {"drops": 89, "count": "1", "total_items": 89, "estimated_probability_ppm": 1000000}},
+      {"name": "Waspoid Wing", "count": {"minimum": 1, "maximum": 1}, "item_id": 14081, "item": {"family": "Item", "key": "oteryn:item.tibia.i14081", "revision": "definition-r1"}, "sample": {"drops": 68, "count": "1", "total_items": 68, "estimated_probability_ppm": 764045}},
+      {"name": "Compound Eye", "count": {"minimum": 1, "maximum": 1}, "item_id": 14083, "item": {"family": "Item", "key": "oteryn:item.tibia.i14083", "revision": "definition-r1"}, "sample": {"drops": 70, "count": "1", "total_items": 70, "estimated_probability_ppm": 786517}},
+      {"name": "Black Pearl", "count": {"minimum": 1, "maximum": 1}, "item_id": 3027, "item": {"family": "Item", "key": "oteryn:item.tibia.i3027", "revision": "definition-r1"}, "sample": {"drops": 27, "count": "1", "total_items": 27, "estimated_probability_ppm": 303371}},
+      {"name": "Small Topaz", "count": {"minimum": 0, "maximum": 2}, "item_id": 9057, "item": {"family": "Item", "key": "oteryn:item.tibia.i9057", "revision": "definition-r1"}, "sample": {"drops": 50, "count": "1-2", "total_items": 71, "estimated_probability_ppm": 561798}},
+      {"name": "Great Health Potion", "count": {"minimum": 0, "maximum": 2}, "item_id": 239, "item": {"family": "Item", "key": "oteryn:item.tibia.i239", "revision": "definition-r1"}, "sample": {"drops": 41, "count": "1-2", "total_items": 58, "estimated_probability_ppm": 460674}},
+      {"name": "Great Mana Potion", "count": {"minimum": 0, "maximum": 2}, "item_id": 238, "item": {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"}, "sample": {"drops": 31, "count": "1-2", "total_items": 51, "estimated_probability_ppm": 348315}},
+      {"name": "Dung Ball (Quest)", "count": {"minimum": 0, "maximum": 2}, "item_id": 14753, "item": {"family": "Item", "key": "oteryn:item.tibia.i14753", "revision": "definition-r1"}, "sample": {"drops": 49, "count": "1-2", "total_items": 70, "estimated_probability_ppm": 550562}},
+      {"name": "Emerald Bangle", "count": {"minimum": 1, "maximum": 1}, "item_id": 3010, "item": {"family": "Item", "key": "oteryn:item.tibia.i3010", "revision": "definition-r1"}, "sample": {"drops": 6, "count": "1", "total_items": 6, "estimated_probability_ppm": 67416}},
+      {"name": "Yellow Gem", "count": {"minimum": 1, "maximum": 1}, "item_id": 3037, "item": {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}, "sample": {"drops": 12, "count": "1", "total_items": 12, "estimated_probability_ppm": 134831}}
+    ],
+    "loot_sample": {
+      "game_version": "9.5",
+      "kills": 89
+    },
+    "loot_statistics_only": {
+      "Grasshopper Legs": {
+        "drops": 2,
+        "count": "1",
+        "total_items": 2
+      }
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Chopper", "page_id": 58871, "revision_id": 1123374, "content_sha256": "140976d57ffbf45437b94e6b4cbb8e939497dfbac7cabea9bc63bf8d8215a68f"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Chopper", "page_id": 58879, "revision_id": 1163273, "content_sha256": "ece9ea9101cd8bc7907b86778bacb539c12198f22e3bedbb607fc2ef28c9029f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Item", "page_id": 71371, "revision_id": 1036172, "content_sha256": "1a80b334f3699b8706d39c558a683c60376fe51571ab20ef0eebd825d8f2c7b0"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Waspoid Claw", "page_id": 56937, "revision_id": 1203190, "content_sha256": "f87f56c8c0d1ff3c5b9cf0d8b35bdda1e8e9fefe50c56bd522d6aa52151abb7e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Waspoid Wing", "page_id": 56938, "revision_id": 1054473, "content_sha256": "d39ff08545742dcd2b5e6f3334faec5296a4a9e56b22743bcfec357875aa3124"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Compound Eye", "page_id": 56933, "revision_id": 1202885, "content_sha256": "3b89232c29532c0266610bc90d18f59b0f933a79c51dae1cd5df06d0c3471fbe"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Black Pearl", "page_id": 3638, "revision_id": 1113960, "content_sha256": "b5f3c62add79e251a64b84faa108233f25b8ae4b1429d415843cb0db1d7edada"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Topaz", "page_id": 30583, "revision_id": 1114672, "content_sha256": "ef945d3f592ea4d09e34eca95f967eff92e22b7c214cedb75b0650a85de42034"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Health Potion", "page_id": 20058, "revision_id": 1183256, "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dung Ball (Quest)", "page_id": 58852, "revision_id": 1115126, "content_sha256": "c0e6ed7482582dafc37e718a451c5ca64205dd1c0aa479560e0347f6683c3c8e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Emerald Bangle", "page_id": 2194, "revision_id": 1042505, "content_sha256": "dad667b9fdd796ecd5cbbd6a951688a2707f701cc47aef58c5f22db3171fe0f2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Yellow Gem", "page_id": 3650, "revision_id": 1051517, "content_sha256": "3e020adc6b950f5b4c07bdbf3a9207ec17fcedf26961c85b9b359f3f3c5d8896"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"},
+      {"kind": "oteryn_balance_estimate", "ledger_sha256": "3ac6eef2ecf660f6a79e491bec879c70d4cafc553fdeb0a114a8d1d137f496d6", "qualification": "OWNER_ACCEPTED_NON_GLOBAL_ESTIMATE", "evidence_classification": "DERIVED", "global_parity": false, "owner_acceptance": "2026-12-02 CTGAP-CREA-A owner correction to reuse established authoring rules. Existing October 2 loot rarity median policy."}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Chopper", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=852].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Exact current-client name match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=852].source_id", "kind": "field", "status": "metadata_only", "destination": "/observations/race_id", "resolution": "Exact current-client name match."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=852]", "kind": "field", "status": "metadata_only", "destination": "/observations/client_identity", "resolution": "Exact current-client identity and matching 15.30 shard when the record is unchanged."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=852].look.field_1", "kind": "field", "status": "metadata_only", "destination": "/observations/appearance", "resolution": "Look type decoded from the client appearance submessage."},
+      {"source_index": 2, "source_file": "content/presentations/definitions/presentations-01500-01999.json", "source_line": 1, "source_field": "canary.appearance:outfit/462", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Reuses the base presentation binding for the client-backed numeric look type."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 6, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 34, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 11, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "destination": "/observations/creatureclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 12, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/primarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 13, "source_field": "secondarytype", "kind": "field", "status": "metadata_only", "destination": "/observations/secondarytype", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 56, "source_field": "bosstiaryclass", "kind": "field", "status": "metadata_only", "destination": "/observations/bosstiaryclass", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 17, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 18, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 20, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "destination": "/observations/paralysis_immune", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 14, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 24, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/earth", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 24, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 24, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 21, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 21, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 38, "source_field": "behaviour", "kind": "field", "status": "metadata_only", "destination": "/observations/behavior", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/0", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/1", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/2", "resolution": "Archived ability observation used to construct the typed ability and effect below."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_sample/game_version", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 43, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0", "resolution": "Archived field observation."},
+      {"source_index": 4, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3031", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/0/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 7, "source_field": "Gold Coin", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/0/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 7, "source_field": "Gold Coin", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/0/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 44, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1", "resolution": "Archived field observation."},
+      {"source_index": 5, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3035", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/1/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 9, "source_field": "Platinum Coin", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/1/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 9, "source_field": "Platinum Coin", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/1/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 45, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 7, "source_file": "Waspoid Claw", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14080", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/2/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 8, "source_field": "Waspoid Claw", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/2/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 8, "source_field": "Waspoid Claw", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/2/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 46, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 8, "source_file": "Waspoid Wing", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14081", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/3/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 11, "source_field": "Waspoid Wing", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/3/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 11, "source_field": "Waspoid Wing", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/3/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 47, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 9, "source_file": "Compound Eye", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14083", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/4/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 10, "source_field": "Compound Eye", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/4/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 10, "source_field": "Compound Eye", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/4/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 48, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/5", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/5/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 10, "source_file": "Black Pearl", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/5/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3027", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/5/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 16, "source_field": "Black Pearl", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/5/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 16, "source_field": "Black Pearl", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/5/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 49, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/6", "resolution": "Archived field observation."},
+      {"source_index": 11, "source_file": "Small Topaz", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/6/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "Item.identity for 9057", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/6/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 12, "source_field": "Small Topaz", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/6/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 12, "source_field": "Small Topaz", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/6/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 50, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/7", "resolution": "Archived field observation."},
+      {"source_index": 12, "source_file": "Great Health Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/7/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "Item.identity for 239", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/7/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 14, "source_field": "Great Health Potion", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/7/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 14, "source_field": "Great Health Potion", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/7/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 51, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/8", "resolution": "Archived field observation."},
+      {"source_index": 13, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/8/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "Item.identity for 238", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/8/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 15, "source_field": "Great Mana Potion", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/8/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 15, "source_field": "Great Mana Potion", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/8/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 52, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/9", "resolution": "Archived field observation."},
+      {"source_index": 14, "source_file": "Dung Ball (Quest)", "source_line": 8, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/9/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14753", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/9/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 13, "source_field": "Dung Ball (Quest)", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/9/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 13, "source_field": "Dung Ball (Quest)", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/9/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 53, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/10", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/10/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 15, "source_file": "Emerald Bangle", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/10/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3010", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/10/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 18, "source_field": "Emerald Bangle", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/10/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 18, "source_field": "Emerald Bangle", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/10/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 54, "source_field": "loot", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/11", "resolution": "Archived field observation."},
+      {"source_index": 6, "source_file": "Template:Loot Item", "source_line": 7, "source_field": "implicit single item", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/11/count", "resolution": "A loot item without a quantity is listed as one when dropped."},
+      {"source_index": 16, "source_file": "Yellow Gem", "source_line": 6, "source_field": "itemid", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/11/item_id", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3037", "kind": "dependency", "status": "metadata_only", "destination": "/observations/loot/11/item", "resolution": "Canonical Item identity at the lane base."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 17, "source_field": "Yellow Gem", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/11/sample", "resolution": "Archived field observation."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 17, "source_field": "Yellow Gem", "kind": "field", "status": "metadata_only", "destination": "/observations/loot/11/sample/estimated_probability_ppm", "resolution": "Observed drops divided by the cited kill count, rounded half-even to 1 ppm."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 19, "source_field": "Grasshopper Legs", "kind": "field", "status": "metadata_only", "destination": "/observations/loot_statistics_only/Grasshopper Legs", "resolution": "Archived field observation."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "m.get('speed', 110)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback. Missing speed uses 110."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('armor', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback. Missing armor uses zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('defense', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback. Missing defense uses zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "flags.get('critChance', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback. Missing critical chance uses zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "The published maximum is the initial health in the absence of a separate start-health value."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "monster.health = {hp}", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 derives both health values from the same accepted HP field."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Uses the archived actual name and article when present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "monster.description =", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 builds inspection from the article and actual name."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 20, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "Source visibility flag implies invisibility immunity under the D44 mapping."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 293, "source_field": "'invis_immune': lua(boolean", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "D44 converts senseinvis to the invisible immunity."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/0", "resolution": "Archived paralysis immunity."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "flags.get('attackable', True)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "flags.get('healthHidden', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "flags.get('familiar', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'can_walk': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'pass_through': False", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "flags.get('canPushCreatures', False)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "'can_target': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "flags.get('targetDistance', 1)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "flags.get('staticAttackChance', 95)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "'event_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light.get('level', 0)", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "'audio': {'event_bindings': []}", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flags.get('hostile', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback. Hostile is the unnamed monster default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flags.get('runHealth', 0)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback. No exact numerical flee threshold; defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette if appearance_key else []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'attachment_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'visual_effect_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 56, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Uses the archived Bosstiary category."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY =", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Bosstiary Bane category determines the stage thresholds and points."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "'armor', 'shield'", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Converter mitigation for melee or non-melee physical damage."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2662, "source_field": "kind, range_tiles = 'melee', 1", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Established melee or self-target spell geometry."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2274, "source_field": "target=bool(spell.get('target', False))", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Established melee or self-target spell geometry."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Typed source-derived ability dependency with an exact Wiki magnitude where applicable."},
+      {"source_index": 17, "source_file": "Module:SceneBuilder/data", "source_line": 274, "source_field": "1sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene layout supplies shape and anchoring. The depicted target distance is used as an authoring range, without claiming a maximum on Global."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 169, "source_field": "the 3x3 ball is modelled", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "D44 supplies the target-centered 3x3 area for the named on-target ball or bomb."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_scenes.py", "source_line": 122, "source_field": "def wiki_geometry(grid):", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Scene actor and hit tiles are projected to the Monster area matrix."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Schedules the translated Wiki ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "spell.get('interval', 2000)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn authoring fallback. No stated interval. Uses the converter default of 2000 ms."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "spell.get('chance', 100)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn authoring fallback. No stated chance. Uses the converter default of 100%."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3031", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 7, "source_field": "Gold Coin", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3035", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 9, "source_field": "Platinum Coin", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14080", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 8, "source_field": "Waspoid Claw", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14081", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 11, "source_field": "Waspoid Wing", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14083", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 10, "source_field": "Compound Eye", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3027", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 16, "source_field": "Black Pearl", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "Item.identity for 9057", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 12, "source_field": "Small Topaz", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "Item.identity for 239", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 14, "source_field": "Great Health Potion", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "Item.identity for 238", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 15, "source_field": "Great Mana Potion", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "Item.identity for 14753", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 376, "source_field": "quantity = (max(1, int(count[1]))", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Positive count conditional on success. A failed roll already accounts for zero."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 13, "source_field": "Dung Ball (Quest)", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3010", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 18, "source_file": "receipts/loot/loot-rarity-calibration.json", "source_line": 22, "source_field": "lootmuitoraro", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Established median 2232 ppm from 1330 entries. Uses the reported rarity or the very-rare fallback for an unstated rarity."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 535, "source_field": "bucket = field if field in BUCKETS", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Established rarity-calibration fallback for unqualified rates."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "Item.identity for 3037", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/item", "resolution": "Exact existing Item ID."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 0, "source_file": "Chopper", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Reported item count conditional on a drop."},
+      {"source_index": 3, "source_file": "Loot Statistics:Chopper", "source_line": 17, "source_field": "Yellow Gem", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "In-era community sample with at least ten drops. Uses the per-kill estimate rounded to an integer ppm."},
+      {"source_index": 2, "source_file": "tools/content-migration/complete_remaining_loot_fields.py", "source_line": 411, "source_field": "if times<10 or times>sample", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Established Loot2 minimum sample count."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "'skip_later_same_item_after_success'", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Independent loot with no source unique flag. No later same-item entries are suppressed."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "'algorithm': 'IndependentBernoulli'", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Established loot algorithm for scheduled source entries."}
+    ]
+  },
+  "catalog": {
+    "assets": [
+      "canary.appearance:outfit/462"
+    ],
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i14080", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i14081", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i14083", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3027", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i9057", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i239", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i14753", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3010", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3037", "revision": "definition-r1"}
+    ]
+  }
+}

@@ -1,0 +1,731 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_hunt_for_the_sea_serpent",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope",
+            "operands": [
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_lte",
+                  "variable": "randAppear",
+                  "value": 4
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 52
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:10:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_in_closed_interval",
+                  "variable": "randAppear",
+                  "minimum": 5,
+                  "maximum": 8
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 55
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:13:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_equals",
+                  "variable": "randBait",
+                  "value": 2
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 62
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:15:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_equals",
+                  "variable": "randAppear",
+                  "value": 9
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 65
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:18:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_equals",
+                  "variable": "randBait",
+                  "value": 2
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 68
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:20:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "local_equals",
+                  "variable": "randAppear",
+                  "value": 10
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 71
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "declare_locals",
+                  "names": [
+                    "randBait",
+                    "randAppear",
+                    "randPhase",
+                    "randDirection",
+                    "phase",
+                    "direction"
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 39
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_integer",
+                  "variable": "randBait",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 40
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_integer",
+                  "variable": "randAppear",
+                  "minimum": 1,
+                  "maximum": 10
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 42
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:3",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_integer",
+                  "variable": "randAppear",
+                  "minimum": 1,
+                  "maximum": 9
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 44
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:4",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_integer",
+                  "variable": "randPhase",
+                  "minimum": 1,
+                  "maximum": 4
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 56
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:5",
+                "value": {
+                  "kind": "effect",
+                  "operation": "draw_uniform_integer",
+                  "variable": "randDirection",
+                  "minimum": 1,
+                  "maximum": 3
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+                  "line": 57
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports",
+            "operands": [
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#rule:1:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_current_player_position",
+                  "routes": [
+                    {
+                      "from": [
+                        31938,
+                        31041,
+                        6
+                      ],
+                      "to": [
+                        31938,
+                        31041,
+                        8
+                      ]
+                    },
+                    {
+                      "from": [
+                        31939,
+                        31050,
+                        6
+                      ],
+                      "to": [
+                        31912,
+                        31187,
+                        9
+                      ]
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+                  "line": 21
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#rule:12:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_by_current_player_position",
+                  "routes": [
+                    {
+                      "from": [
+                        31943,
+                        31046,
+                        7
+                      ],
+                      "to": [
+                        31943,
+                        31045,
+                        2
+                      ]
+                    },
+                    {
+                      "from": [
+                        31943,
+                        31046,
+                        2
+                      ],
+                      "to": [
+                        31943,
+                        31044,
+                        7
+                      ]
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+                  "line": 39
+                }
+              },
+              {
+                "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "dispatch_teleport_routes",
+                  "ungated": [
+                    {
+                      "from": [
+                        31943,
+                        31046,
+                        7
+                      ],
+                      "to": [
+                        31943,
+                        31045,
+                        2
+                      ]
+                    },
+                    {
+                      "from": [
+                        31943,
+                        31046,
+                        2
+                      ],
+                      "to": [
+                        31943,
+                        31044,
+                        7
+                      ]
+                    }
+                  ],
+                  "gated": [
+                    {
+                      "from": [
+                        31938,
+                        31041,
+                        6
+                      ],
+                      "to": [
+                        31938,
+                        31041,
+                        8
+                      ]
+                    },
+                    {
+                      "from": [
+                        31939,
+                        31050,
+                        6
+                      ],
+                      "to": [
+                        31912,
+                        31187,
+                        9
+                      ]
+                    }
+                  ],
+                  "required_progress": "Storage.Quest.U8_2.TheHuntForTheSeaSerpent.QuestLine",
+                  "required_value": 2,
+                  "required_head_item_ids": [
+                    5460,
+                    11585,
+                    13995
+                  ],
+                  "reject_position": "callback.fromPosition"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+                  "line": 15
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+        "line": 52
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_lte",
+              "variable": "randAppear",
+              "value": 4
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 52
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:10:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_in_closed_interval",
+              "variable": "randAppear",
+              "minimum": 5,
+              "maximum": 8
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 55
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:13:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_equals",
+              "variable": "randBait",
+              "value": 2
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 62
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:15:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_equals",
+              "variable": "randAppear",
+              "value": 9
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 65
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:18:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_equals",
+              "variable": "randBait",
+              "value": 2
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 68
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#rule:20:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "local_equals",
+              "variable": "randAppear",
+              "value": 10
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 71
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "declare_locals",
+              "names": [
+                "randBait",
+                "randAppear",
+                "randPhase",
+                "randDirection",
+                "phase",
+                "direction"
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 39
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_integer",
+              "variable": "randBait",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 40
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_integer",
+              "variable": "randAppear",
+              "minimum": 1,
+              "maximum": 10
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 42
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:3",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_integer",
+              "variable": "randAppear",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 44
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:4",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_integer",
+              "variable": "randPhase",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 56
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/actions_bait_telescope#unresolved:5",
+            "value": {
+              "kind": "effect",
+              "operation": "draw_uniform_integer",
+              "variable": "randDirection",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+              "line": 57
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#rule:1:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_current_player_position",
+              "routes": [
+                {
+                  "from": [
+                    31938,
+                    31041,
+                    6
+                  ],
+                  "to": [
+                    31938,
+                    31041,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    31939,
+                    31050,
+                    6
+                  ],
+                  "to": [
+                    31912,
+                    31187,
+                    9
+                  ]
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+              "line": 21
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#rule:12:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_by_current_player_position",
+              "routes": [
+                {
+                  "from": [
+                    31943,
+                    31046,
+                    7
+                  ],
+                  "to": [
+                    31943,
+                    31045,
+                    2
+                  ]
+                },
+                {
+                  "from": [
+                    31943,
+                    31046,
+                    2
+                  ],
+                  "to": [
+                    31943,
+                    31044,
+                    7
+                  ]
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+              "line": 39
+            }
+          },
+          {
+            "target": "canary:interaction/the_hunt_for_the_sea_serpent/movements_teleports#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "dispatch_teleport_routes",
+              "ungated": [
+                {
+                  "from": [
+                    31943,
+                    31046,
+                    7
+                  ],
+                  "to": [
+                    31943,
+                    31045,
+                    2
+                  ]
+                },
+                {
+                  "from": [
+                    31943,
+                    31046,
+                    2
+                  ],
+                  "to": [
+                    31943,
+                    31044,
+                    7
+                  ]
+                }
+              ],
+              "gated": [
+                {
+                  "from": [
+                    31938,
+                    31041,
+                    6
+                  ],
+                  "to": [
+                    31938,
+                    31041,
+                    8
+                  ]
+                },
+                {
+                  "from": [
+                    31939,
+                    31050,
+                    6
+                  ],
+                  "to": [
+                    31912,
+                    31187,
+                    9
+                  ]
+                }
+              ],
+              "required_progress": "Storage.Quest.U8_2.TheHuntForTheSeaSerpent.QuestLine",
+              "required_value": 2,
+              "required_head_item_ids": [
+                5460,
+                11585,
+                13995
+              ],
+              "reject_position": "callback.fromPosition"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/movements_teleports.lua",
+              "line": 15
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua",
+        "line": 52
+      }
+    }
+  ],
+  "unresolved": []
+}

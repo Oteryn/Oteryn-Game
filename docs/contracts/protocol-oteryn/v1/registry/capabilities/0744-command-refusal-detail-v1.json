@@ -1,0 +1,13 @@
+{
+  "id": 744,
+  "name": "COMMAND_REFUSAL_DETAIL_V1",
+  "owner_decision": "Refusal audit carrier, coordinator claim 744",
+  "owner": "Command result encoders and decoders, using refusal_detail_v1.proto.",
+  "requires": [
+    66
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES. Offered with REFUSAL_DETAIL_V1 and selected only when it is also selected."
+}

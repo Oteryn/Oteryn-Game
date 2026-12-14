@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0092-zones-nologout",
+    "kind": "handlers",
+    "id": "0092-zones-nologout-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "server_to_client",
+    "capability": 92,
+    "entry_owner": "native",
+    "entry": "features/0092-zones-nologout/view.rs::PlayView::server_message_status",
+    "test": "features/0092-zones-nologout/tests/play.rs::cgap_0092_zones_nologout",
+    "push_messages": [
+      "ServerMessage"
+    ],
+    "reducer": "features/0092-zones-nologout/protocol.rs::message",
+    "not_applicable": {
+      "state": "Session retains the sequenced server-message inbox.",
+      "protocol": "Domain 57 pushes messages through the session event queue.",
+      "view": "The native status banner shows the messages and logout displays the refusal.",
+      "input": "The server owns logout restrictions and the existing logout control is reused.",
+      "settings": "This capability adds no client settings."
+    }
+  }
+]

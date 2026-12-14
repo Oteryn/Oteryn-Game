@@ -1,0 +1,605 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.chayenne",
+        "revision": "definition-r1"
+      },
+      "display_name": "Chayenne",
+      "name_forms": {
+        "plural": "Chayenne"
+      },
+      "stats": {
+        "experience": 40000,
+        "max_health": 100000,
+        "initial_health": 100000,
+        "speed": 150,
+        "armor": 15,
+        "defense": 20,
+        "critical_chance_percent": 0
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.chayenne",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.chayenne",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "earth", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "life_drain", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "mana_drain", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "drowning", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "inspection": {
+        "description": "Chayenne"
+      },
+      "system_eligibility": {
+        "reward_boss": true,
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.chayenne",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "push_creatures": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "flee_health": 0,
+        "static_attack_chance_percent": 90,
+        "target_distance_tiles": 1,
+        "change_target": {
+          "interval_ms": 2000,
+          "chance_percent": 10
+        },
+        "strategy_weights": {
+          "nearest": 70,
+          "health": 10,
+          "damage": 10,
+          "random": 10
+        },
+        "can_target": true
+      },
+      "event_bindings": [],
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.crystal-melee", "revision": "definition-r1"}, "interval_ms": 3000, "chance_percent": 100},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.mana-drain", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 15},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.life-drain", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 15}
+      ],
+      "defenses": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.healing-burst", "revision": "definition-r1"}, "interval_ms": 1000, "chance_percent": 1},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.healing", "revision": "definition-r1"}, "interval_ms": 3500, "chance_percent": 30},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.devovorga-outfit", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 10},
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.chayenne.original-outfit", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 10}
+      ]
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.chayenne",
+        "revision": "definition-r1"
+      },
+      "light": {
+        "level": 0
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/155",
+        "palette_bindings": [
+          {"slot": "head", "palette_binding": "canary.appearance:palette/78"},
+          {"slot": "legs", "palette_binding": "canary.appearance:palette/105"},
+          {"slot": "feet", "palette_binding": "canary.appearance:palette/99"}
+        ],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.chayenne.crystal-melee", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.crystal-melee", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.mana-drain", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 1, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.mana-drain", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.life-drain", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 7, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.life-drain", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.healing-burst", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.healing-burst", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.healing", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.healing", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.devovorga-outfit", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.devovorga-outfit", "revision": "definition-r1"}]},
+      {"identity": {"key": "oteryn:ability.creature.chayenne.original-outfit", "revision": "definition-r1"}, "kind": "spell", "range_tiles": 0, "needs_target": false, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.chayenne.original-outfit", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.chayenne.crystal-melee", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chayenne.crystal-melee", "revision": "definition-r1"}, "mitigated_by": ["armor", "shield"]},
+      {"identity": {"key": "oteryn:effect.creature.chayenne.mana-drain", "revision": "definition-r1"}, "operation": "damage", "damage_type": "mana_drain", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chayenne.mana-drain", "revision": "definition-r1"}},
+      {"identity": {"key": "oteryn:effect.creature.chayenne.life-drain", "revision": "definition-r1"}, "operation": "damage", "damage_type": "life_drain", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chayenne.life-drain", "revision": "definition-r1"}, "presentation": {"impact_asset_binding": "canary.appearance:effect/magic-red"}},
+      {"identity": {"key": "oteryn:effect.creature.chayenne.healing-burst", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chayenne.healing-burst", "revision": "definition-r1"}, "presentation": {"impact_asset_binding": "canary.appearance:effect/magic-blue"}},
+      {"identity": {"key": "oteryn:effect.creature.chayenne.healing", "revision": "definition-r1"}, "operation": "heal", "damage_type": "healing", "formula": {"family": "Formula", "key": "oteryn:formula.creature.chayenne.healing", "revision": "definition-r1"}, "presentation": {"impact_asset_binding": "canary.appearance:effect/magic-blue"}},
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.chayenne.devovorga-outfit",
+          "revision": "definition-r1"
+        },
+        "operation": "appearance_transform",
+        "appearance_transform": {
+          "creature": {
+            "family": "Creature",
+            "key": "oteryn:creature.devovorga",
+            "revision": "definition-r1"
+          }
+        },
+        "duration_ms": 10000,
+        "presentation": {
+          "impact_asset_binding": "canary.appearance:effect/energyhit"
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.chayenne.original-outfit",
+          "revision": "definition-r1"
+        },
+        "operation": "appearance_transform",
+        "appearance_transform": {
+          "creature": {
+            "family": "Creature",
+            "key": "oteryn:creature.chayenne",
+            "revision": "definition-r1"
+          }
+        },
+        "duration_ms": 10000,
+        "presentation": {
+          "impact_asset_binding": "canary.appearance:effect/energyhit"
+        }
+      }
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.chayenne.crystal-melee", "revision": "definition-r1"}, "kind": "melee_attack_skill", "melee": {"skill": 300, "attack": 150}},
+      {"identity": {"key": "oteryn:formula.creature.chayenne.mana-drain", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 1500}},
+      {"identity": {"key": "oteryn:formula.creature.chayenne.life-drain", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 1250}},
+      {"identity": {"key": "oteryn:formula.creature.chayenne.healing-burst", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 10000}},
+      {"identity": {"key": "oteryn:formula.creature.chayenne.healing", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 1000, "maximum": 1000}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {"family": "Creature", "key": "oteryn:creature.devovorga", "revision": "definition-r1"}
+    ],
+    "assets": [
+      "canary.appearance:effect/energyhit",
+      "canary.appearance:effect/magic-blue",
+      "canary.appearance:effect/magic-red",
+      "canary.appearance:outfit/155",
+      "canary.appearance:palette/105",
+      "canary.appearance:palette/78",
+      "canary.appearance:palette/99"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Chayenne (Creature)", "page_id": 57948, "revision_id": 1181504, "content_sha256": "368ffe9723205eb7d74ad332c93b89793b4cca282ed676913f099fec26862ae2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tibia's 15th Anniversary", "page_id": 57648, "revision_id": 995061, "content_sha256": "bebaed71c0b3e404002a49a63533e44bbac53e31d12fdf83b24c88e2249adf48"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"},
+      {"repository": "https://github.com/zimbadev/crystalserver", "revision": "201189f871d23597b82caf88fd611454a2ddefb8"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 6, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 35, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 35, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 36, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 36, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 39, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 39, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 32, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 28, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 29, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 33, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 51, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 52, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "description", "source_line": 4, "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "maxHealth", "source_line": 17, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "health", "source_line": 16, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "speed", "source_line": 20, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.armor", "source_line": 80, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.defense", "source_line": 79, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.attackable", "source_line": 37, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.healthHidden", "source_line": 48, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.canPushCreatures", "source_line": 44, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.staticAttackChance", "source_line": 45, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.targetDistance", "source_line": 46, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "changeTarget", "source_line": 23, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/change_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "strategiesTarget", "source_line": 28, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/strategy_weights", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "light.level", "source_line": 56, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.canWalkOnEnergy", "source_line": 50, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.canWalkOnFire", "source_line": 51, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.canWalkOnPoison", "source_line": 52, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "immunities.invisible", "source_line": 104, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions/1", "resolution": "Same-creature Crystal condition immunity."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.rewardBoss", "source_line": 41, "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · prey", "source_line": 930, "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · exclusive_prey", "source_line": 930, "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · forge", "source_line": 930, "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.physical", "source_line": 89, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.physical", "source_line": 89, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.life_drain", "source_line": 93, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.life_drain", "source_line": 93, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.mana_drain", "source_line": 94, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.mana_drain", "source_line": 94, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.drowning", "source_line": 95, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/7/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.drowning", "source_line": 95, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/7/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.ice", "source_line": 96, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/8/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.ice", "source_line": 96, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/8/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.death", "source_line": 98, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/9/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements.death", "source_line": 98, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/9/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_types", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_walk", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "outfit", "source_line": 6, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · numeric outfit asset binding", "source_line": 1137, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "outfit", "source_line": 6, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette binding", "source_line": 1138, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks.melee", "source_line": 73, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · melee attack and skill formula", "source_line": 2653, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 74, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "attacks", "source_line": 75, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/4", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/4", "resolution": "Source damage or healing magnitude in the repository Formula shape."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses", "source_line": 83, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · donor combat damage / healing mapping", "source_line": 2667, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 84, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 84, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/5", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/5", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 84, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 84, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 84, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/2/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 85, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/6", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/6", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 85, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/6", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/dependencies/effects/6", "resolution": "Source action represented as the repository Ability/Effect pair."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 85, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/ability", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 85, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/interval_ms", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "defenses.outfitMonster", "source_line": 85, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · outfit effect", "source_line": 2739, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/3/chance_percent", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Chayenne (Creature)",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "Chayenne",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 3, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "9.44",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 45, "source_field": "implemented"}
+      ]
+    },
+    "creatureclass": {
+      "value": "Special",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 11, "source_field": "creatureclass"}
+      ]
+    },
+    "primarytype": {
+      "value": "Event Creatures",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 12, "source_field": "primarytype"}
+      ]
+    },
+    "secondarytype": {
+      "value": "Outlaws",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 13, "source_field": "secondarytype"}
+      ]
+    },
+    "status": {
+      "value": "unavailable",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 57, "source_field": "status"}
+      ]
+    },
+    "isboss": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 14, "source_field": "isboss"}
+      ]
+    },
+    "isarenaboss": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 15, "source_field": "isarenaboss"}
+      ]
+    },
+    "hp_estimate": {
+      "value": "100,000+",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 5, "source_field": "hp"}
+      ]
+    },
+    "paralysis_immune": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 32, "source_field": "paraimmune"}
+      ]
+    },
+    "attacks_and_spells": {
+      "value": [
+        {"template": "Melee", "parameters": ["0-2705?"]},
+        {"template": "Ability", "parameters": ["Blue Musical Bomb", "0-500?", "element=mana drain"]},
+        {"template": "Ability", "parameters": ["Life Drain", "0-640+", "element=life drain"]},
+        {"template": "Ability", "parameters": ["Energy Missile", "0-503+", "element=energy"]},
+        {"template": "Healing", "parameters": ["fast [[Self Healing]]", "range=4000-7000+"]},
+        {"template": "Ability", "parameters": ["[[Ultimate Explosion|Heart UE]]", "element=?"]},
+        {"template": "Ability", "parameters": ["[[Paralysis]]", "element=", "condition=slowed"]},
+        {"template": "Outfit", "parameters": ["no", "Devovorga"]},
+        {"template": "Summon", "parameters": ["Baby Pet of Chayenne", "2+?", "Noble Pet of Chayenne", "Undead Pet of Chayenne", "Ghastly Pet of Chayenne"]}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 16, "source_field": "abilities"}
+      ]
+    },
+    "encounter_observation_1": {
+      "value": "Chayenne’s Draconia appearance is recorded on January 23.",
+      "sources": [
+        {"source_index": 1, "source_file": "Tibia's 15th Anniversary", "source_line": 36, "source_field": "encounter mechanics", "additional_lines": [37, 38]}
+      ]
+    },
+    "event": {
+      "value": "Tibia’s 15th Anniversary. Jan 15–Feb 15, 2012.",
+      "sources": [
+        {"source_index": 1, "source_file": "Tibia's 15th Anniversary", "source_line": 3, "source_field": "event name and timing"}
+      ]
+    },
+    "loot_table": {
+      "value": {
+        "entries": []
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 56, "source_field": "loot"},
+        {"source_index": 2, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table meaning"}
+      ]
+    },
+    "donor_balance_conflict": {
+      "value": "Fandom reports an open-ended 100,000+ HP and 40,000 XP. Crystal sets both health values to 100,000 and agrees on XP. Fandom lists four summoned pet types, but Crystal has no summon table.",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 5, "source_field": "hp"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 6, "source_field": "exp"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 25, "source_field": "abilities / summon"},
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "maxHealth", "source_line": 17},
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "registration", "source_line": 108}
+      ]
+    },
+    "donor_loot_conflict": {
+      "value": [
+        {"item_id": 6571, "name": "Surprise Bag (Red)", "chance_percent": 100, "catalogued": true},
+        {"item_id": 281, "name": "Giant Shimmering Pearl (Green)", "chance_percent": 100, "catalogued": true},
+        {"item_id": 14681, "name": "Anniversary Cake", "chance_percent": 100, "catalogued": true},
+        {"item_id": 14682, "name": "Chayenne’s Magical Key", "chance_percent": 100, "catalogued": true}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 56, "source_field": "loot"},
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "loot", "source_line": 65}
+      ]
+    },
+    "corpse": {
+      "value": {
+        "item_id": 6081,
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i6081",
+          "revision": "definition-r1"
+        },
+        "catalog_file": "content/items/definitions/items-29500-29999.json"
+      },
+      "sources": [
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "corpse", "source_line": 19}
+      ]
+    },
+    "donor_neutral_elements": {
+      "value": [
+        "physical",
+        "death",
+        "ice",
+        "life_drain",
+        "drowning",
+        "mana_drain"
+      ],
+      "sources": [
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "elements", "source_line": 88}
+      ]
+    },
+    "outfit": {
+      "value": {
+        "look_type": 155,
+        "head": 78,
+        "body": 0,
+        "legs": 105,
+        "feet": 99,
+        "addons": 0,
+        "mount": 0
+      },
+      "sources": [
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "outfit", "source_line": 6}
+      ]
+    },
+    "reward_boss": {
+      "value": true,
+      "sources": [
+        {"source_index": 3, "source_file": "data-global/monster/raids/chayenne.lua", "source_field": "flags.rewardBoss", "source_line": 41}
+      ]
+    },
+    "wiki_voice_line_count": {
+      "value": 0,
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 44, "source_field": "sounds"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": null,
+    "15.30": null
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": "data-global/monster/raids/chayenne.lua"
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "race ID", "reason": "No variant-specific client ID and no ID stated in the infobox.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "HP", "reason": "Wiki value is approximate or a bound.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 5, "source_field": "hp"}]},
+    {"field": "speed", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 53, "source_field": "speed"}]},
+    {"field": "armor", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 7, "source_field": "armor"}]},
+    {"field": "mitigation", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {
+      "field": "element modifiers",
+      "reason": "Exact damage received is unknown for physical, death, ice, life_drain, drowning, mana_drain.",
+      "sources": [
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 34, "source_field": "physicalDmgMod"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 37, "source_field": "deathDmgMod"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 40, "source_field": "iceDmgMod"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 41, "source_field": "hpDrainDmgMod"},
+        {"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 42, "source_field": "drownDmgMod"}
+      ]
+    },
+    {"field": "healing received modifier", "reason": "The wiki gives no exact healing modifier.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 43, "source_field": "healMod"}]},
+    {"field": "field permissions", "reason": "Walking through or avoiding all three field types is not established."},
+    {"field": "attack and spell schedules", "reason": "Source abilities are retained. Timing, chance and complete targeting or effect bindings are unknown.", "sources": [{"source_index": 0, "source_file": "Chayenne (Creature)", "source_line": 16, "source_field": "abilities"}]}
+  ],
+  "existing_definition": {
+    "key": "oteryn:creature.chayenne",
+    "revision": "definition-r1",
+    "file": "content/creatures/definitions/creatures-00000-00499.json",
+    "commit": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9",
+    "disposition": "reconcile_existing_identity"
+  }
+}

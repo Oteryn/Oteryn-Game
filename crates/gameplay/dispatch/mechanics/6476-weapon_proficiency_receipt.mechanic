@@ -1,0 +1,8 @@
+name=weapon_proficiency_receipt
+commands=6476
+transport=weapon_proficiency_receipt
+composed=weapon_proficiency_receipt
+authority=weapon_proficiency_receipt
+offer=736,weapon_proficiency_receipt::offered,weapon_proficiency_state_available
+[route]
+routing::weapon_proficiency_receipt::route(authority, &session.admitted, command).await

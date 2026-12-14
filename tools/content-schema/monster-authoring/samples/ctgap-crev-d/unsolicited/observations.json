@@ -1,0 +1,117 @@
+{
+  "boss": false,
+  "damage_taken_percent": {
+    "earth": 20,
+    "fire": 0,
+    "holy": 100
+  },
+  "paralyze_immune": true,
+  "infobox": {
+    "behaviour": "They run in low health.",
+    "implemented": "12.85.11485",
+    "creatureclass": "Reptiles",
+    "primarytype": "Dragons",
+    "spawntype": "Event, Raid",
+    "status": "unavailable"
+  },
+  "archived_place": "Spawned in Svargrond, Liberty Bay and Port Hope during 25th Anniversary raids.",
+  "loot": [
+    {
+      "name": "Special Fx Box",
+      "item_id": 37468,
+      "item_key": "oteryn:item.tibia.i37468",
+      "materializable": false,
+      "sample": {
+        "version_label": "8.6",
+        "kills": 712,
+        "drops": 13,
+        "minimum_count": 1,
+        "maximum_count": 1,
+        "estimated_probability_ppm": 18258
+      }
+    },
+    {
+      "name": "Platinum Coin",
+      "item_id": 3035,
+      "item_key": "oteryn:item.tibia.i3035",
+      "materializable": true,
+      "sample": {
+        "version_label": "8.6",
+        "kills": 712,
+        "drops": 712,
+        "minimum_count": 1,
+        "maximum_count": 5,
+        "estimated_probability_ppm": 1000000
+      }
+    },
+    {
+      "name": "Birthday Layer Cake",
+      "item_id": 37533,
+      "item_key": "oteryn:item.tibia.i37533",
+      "materializable": true,
+      "sample": {
+        "version_label": "8.6",
+        "kills": 712,
+        "drops": 21,
+        "minimum_count": 1,
+        "maximum_count": 1,
+        "estimated_probability_ppm": 29494
+      }
+    },
+    {
+      "name": "Candy Floss (Large)",
+      "item_id": 37531,
+      "item_key": "oteryn:item.tibia.i37531",
+      "materializable": true
+    },
+    {
+      "name": "Ice Cream Cone (Sprinkles)",
+      "item_id": 37532,
+      "item_key": "oteryn:item.tibia.i37532",
+      "materializable": true,
+      "sample": {
+        "version_label": "8.6",
+        "kills": 712,
+        "drops": 32,
+        "minimum_count": 1,
+        "maximum_count": 1,
+        "estimated_probability_ppm": 44944
+      }
+    }
+  ],
+  "fallbacks": [
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/attacks",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "outfit": {
+    "look_type": 39,
+    "fallback_comparator": "Dragon Lord"
+  },
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "unsolicited",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "mechanic": "0741-task-board-daily-bounty-claimed",
+  "kind": "handlers",
+  "id": "0741-task-board-daily-bounty-claimed-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 741,
+  "entry_owner": "native",
+  "entry": "features/0072-task-board/protocol.rs::Outbox::task_board_full_result",
+  "test": "bevy_shell/game_ui/task_board/tests/daily_bounty.rs::daily_claim_reconnect_unclaimed_shows_button",
+  "shared_commands": [
+    89,
+    6172,
+    6174,
+    6319
+  ],
+  "not_applicable": {
+    "state": "The Task Board panel retains the latest full reply and the session capability selection.",
+    "protocol": "The full Task Board reply carries the capability 741 claim flag.",
+    "view": "The Bevy Task Board renders claim availability from the server flag and token balance.",
+    "input": "The existing claim command remains on capability 578.",
+    "settings": "The claim flag follows session negotiation."
+  }
+}

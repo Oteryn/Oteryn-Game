@@ -1,0 +1,788 @@
+{
+  "sources": [
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "The Great Schnitzel",
+      "page_id": 90762,
+      "revision_id": 1055370,
+      "content_sha256": "4f1d55008e4f36946bc88eaa89895539112a428cbc427a25fb39e0a256ffe78c"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / name",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/display_name",
+      "resolution": "Exact Global client name."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/race_id. Exact Global client race ID."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 18,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Creature boss classification. This does not imply reward-chest eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Membership in the Global client boss table corroborates the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 6,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/max_health",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 7,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/experience",
+      "resolution": "Exact archived integer."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 28,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/physical. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 28,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/0",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 29,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/earth. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 29,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/1",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 30,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/fire. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 30,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/2",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 31,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/death. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 31,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/3",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 32,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/energy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 32,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/4",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 33,
+      "source_field": "holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/holy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 33,
+      "source_field": "holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/5",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 34,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/ice. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 34,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/6",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 36,
+      "source_field": "hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/life_drain. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 36,
+      "source_field": "hpDrainDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/7",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 37,
+      "source_field": "drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/drowning. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 37,
+      "source_field": "drownDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/8",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 35,
+      "source_field": "healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/healing. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 35,
+      "source_field": "healMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances/0",
+      "resolution": "Schema reduction percent = 100 minus the stated incoming percent."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 11,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/illusionable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 9,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/summonable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 10,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/convinceable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 44,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/can_walk",
+      "resolution": "Archived movement description."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 44,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pushable",
+      "resolution": "The archived behavior says it cannot be pushed."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 44,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/behaviour. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 21,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/maxdmg. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 41,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/implemented. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 12,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/creatureclass. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 13,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/primarytype. Archived infobox entry."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 48,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/archived_place. Historical place reference."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 40,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/voices. Reported vocalizations. Voice cadence, chance and speech mode are unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / look",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/outfit. Exact appearance ID. Client look decoding reads field 1 for the look type, field 2 for palette and field 3 for addons."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/asset_binding",
+      "resolution": "Look type expressed in the existing authoring asset-binding format."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/palette_bindings",
+      "resolution": "Nonzero palette IDs from the exact client look."
+    },
+    {
+      "source_index": 0,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses source_id 1852 / look",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/attachment_bindings",
+      "resolution": "Addon bits from the exact client look."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 19,
+      "source_field": "abilities / Lemon Juice of Doom",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/abilities/0. Archived ability description."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 174,
+      "source_field": "D44 omitted ability",
+      "kind": "field",
+      "status": "approved_omission",
+      "resolution": "Lemon Juice of Doom. The archived attack retaliation is an encounter rule, which has no periodic spell schedule."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 49,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/loot. The archived Loot Table template renders an empty table as “This creature drops no loot.”"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/speed",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/armor",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/defense",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/critical_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 6,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/initial_health",
+      "resolution": "D44 uses Wiki HP for both max and initial health."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "Description from name forms",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/inspection/description",
+      "resolution": "D44 combines the archived name article, when present, and the authoritative display name."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/damage_reflection",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/healing_from_damage",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/conditions",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/attackable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/health_hidden",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/is_familiar",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pass_through",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_items",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_creatures",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/energy",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/fire",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/poison",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/hostile",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/can_target",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/sense_invisible",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/target_distance_tiles",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/flee_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/event_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "The Great Schnitzel",
+      "source_line": 40,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/entries",
+      "resolution": "Exact archived voice text. Converter defaults to say without an explicit yell flag."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 92,
+      "source_field": "Voice cadence template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/interval_ms",
+      "resolution": "Unstated cadence uses the D44 authoring template."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 93,
+      "source_field": "Voice cadence template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/chance_percent",
+      "resolution": "Unstated cadence uses the D44 authoring template."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1087,
+      "source_field": "Unstated yell flag",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/entries",
+      "resolution": "Default mode is say according to the converter."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/audio",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    }
+  ]
+}

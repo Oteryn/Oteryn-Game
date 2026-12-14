@@ -1,0 +1,23 @@
+{
+  "mechanic": "0743-npc-packed-quotes",
+  "kind": "handlers",
+  "id": "0743-npc-packed-quotes-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 743,
+  "entry": "features/0081-npc-shop/protocol.rs::Outbox::npc_shop_initialize",
+  "reducer": "features/0081-npc-shop/protocol.rs::Mailbox::npc_shop_events",
+  "push_messages": [
+    "NpcTradeWindowV1"
+  ],
+  "test": "features/0081-npc-shop/tests/play.rs::packed_quotes_reach_the_live_shop",
+  "not_applicable": {
+    "state": "The existing NPC shop retains the quote.",
+    "protocol": "The session decodes packed maximums and result dispositions.",
+    "view": "The existing shop shows the limit and shopping bag fee.",
+    "input": "The existing buy command sends the selected packed quantity.",
+    "settings": "The existing Buy in Backpacks option selects packed quantities."
+  },
+  "entry_owner": "native"
+}

@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0735-stash-stack-maximum",
+    "kind": "handlers",
+    "id": "0735-stash-stack-maximum-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 735,
+    "entry_owner": "native",
+    "entry": "bevy_shell/game_ui/stash.rs::activate",
+    "test": "bevy_shell/game_ui/stash/tests.rs::stash_picker_uses_server_stack_maximum",
+    "shared_commands": [
+      79
+    ],
+    "not_applicable": {
+      "state": "The existing Stash panel stores the advertised row maximum.",
+      "protocol": "The existing Stash route negotiates the optional row field.",
+      "view": "The existing quantity picker uses the advertised maximum.",
+      "input": "The existing Stash withdraw action submits the chosen quantity.",
+      "settings": "The maximum is supplied by the server."
+    }
+  }
+]

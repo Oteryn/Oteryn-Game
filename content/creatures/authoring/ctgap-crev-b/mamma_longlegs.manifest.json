@@ -1,0 +1,1620 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Mamma Longlegs",
+      "page_id": 59936,
+      "revision_id": 1181428,
+      "content_sha256": "0c903b1d303030e6cfa9229d0c0b48e73eb2ea334ec2b635aec3b0439479fd73"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Gold Coin",
+      "page_id": 2119,
+      "revision_id": 1175624,
+      "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Great Health Potion",
+      "page_id": 20058,
+      "revision_id": 1183256,
+      "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Spider Silk",
+      "page_id": 37387,
+      "revision_id": 1114833,
+      "content_sha256": "d49525eb63b20f68d421f3ac9a9efce788e2a54dfe361fa2a1dae10107a44efb"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Steel Helmet",
+      "page_id": 2305,
+      "revision_id": 1206320,
+      "content_sha256": "ba77f5251738990c92b446affcf4f008c8e4c41d8afc05c637ad40ac47b68832"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Knight Legs",
+      "page_id": 1531,
+      "revision_id": 1202756,
+      "content_sha256": "64b7adfe08cfb7ea166bb3a9c2feab05b6e395aa0ec7427a3edaee5942e179eb"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Knight Armor",
+      "page_id": 1530,
+      "revision_id": 1147306,
+      "content_sha256": "a57e0946851a1fca2496f80a73510deae2bbc5e608cd5d00fc78f8a4dab6172e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Amulet",
+      "page_id": 2457,
+      "revision_id": 1194274,
+      "content_sha256": "e859fed730868683275b475f97596902f958cce36535ea2d90a8888595659a00"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Stealth Ring",
+      "page_id": 2197,
+      "revision_id": 1194097,
+      "content_sha256": "5de3e921000af97aaae5ae89d2381bd94277cf873cf6355daf605339dde9753b"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Energy Ring",
+      "page_id": 2189,
+      "revision_id": 1194066,
+      "content_sha256": "220700e4970b0c51a9df7cbb392715ebf6d067c5e3a71c3c93e327089f9a95f3"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Time Ring",
+      "page_id": 1797,
+      "revision_id": 1194096,
+      "content_sha256": "863564dad720a61625919cf1f0760e64146b16b58e93a72e90e6cdfcbf521d5b"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Spool of Yarn",
+      "page_id": 9232,
+      "revision_id": 1114296,
+      "content_sha256": "cb8b66cf3bb66427783e66910fa078872f30d9897fda8ed20d84a84592b71ad0"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bloody Edge",
+      "page_id": 17853,
+      "revision_id": 1147483,
+      "content_sha256": "ebe036da58cf89d83879fda4ba4b25b94c92105feb9757485f5c0aa4560488b4"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Dreaded Cleaver",
+      "page_id": 16632,
+      "revision_id": 1147486,
+      "content_sha256": "f424c8a249de39bd83c2697e61f8d359858d1cdf4ee3daff5b879a3c9ad85d10"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Mamma Longlegs",
+      "page_id": 60365,
+      "revision_id": 1188777,
+      "content_sha256": "4b92a7390cda263a876c5c9b647f076276ea04813818b84b44f1d554b608eed9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Spider Nest Mini World Change",
+      "page_id": 76261,
+      "revision_id": 891484,
+      "content_sha256": "bf08cd74ddd364a02630dce330f61bd0ed3667b2c73d64f5efc517c73726848d"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archive infobox label: Mamma Longlegs."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 45,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "See the classification place and event in the lane evidence."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact client name in the bosses table. source_id 901.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "901 (client race ID)."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "look",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Client bosses source_id 901, look field 1 = 208. Palette and addon are from fields 2 and 3.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 11,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Boss flag yes. The authoring schema has no generic boss flag and this value implies no reward-boss eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 38,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "9.60"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 9,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Invertebrates"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 10,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Arachnids"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 62,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "event"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 3,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 4,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 5,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 27,
+      "source_field": "physicaldmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 28,
+      "source_field": "earthdmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "A 0% incoming multiplier establishes damage immunity.",
+      "destination": "/monster/creature/immunities/damage_types/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 29,
+      "source_field": "firedmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 90%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 30,
+      "source_field": "deathdmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 31,
+      "source_field": "energydmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 85%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 32,
+      "source_field": "holydmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/4"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 33,
+      "source_field": "icedmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 80%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/5"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 8,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 21,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 22,
+      "source_field": "pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 6,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 7,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 23,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "fire field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 24,
+      "source_field": "walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "poison field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 41,
+      "source_field": "behaviour",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The page compares its behaviour with a Hydra and describes weaker self-healing."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing is explicitly listed.",
+      "destination": "/dependencies/abilities/0/kind"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing has a stated or intrinsic damage/healing type.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing has a stated magnitude range.",
+      "destination": "/monster/behavior/defenses/0/magnitude"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "{{Ability List |{{Melee|0-400+|poison=16}} |{{Ability|Poison Spit|0-225+|element=earth}} |{{Ability|poison spit|paralyzes you|element=|condition=slowed}} |{{Ability|Earth Wave|poisons for 18 hp/turn|element=earth|condition=poisoned}} |{{Ability|[[Poison Bomb]]|element=earth}} |{{Healing|range=150-200}} }} The source does not specify complete schedules or effect details."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 20,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "650? (overall source observation, kept independently of attack magnitudes)."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Gold Coin",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3031, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 47,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Gold Coin is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 47,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Gold Coin has a stated amount 1-100.",
+      "destination": "/monster/loot/entries/12"
+    },
+    {
+      "source_index": 3,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3035, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 48,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Platinum Coin is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 48,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Platinum Coin has a stated amount 1-10.",
+      "destination": "/monster/loot/entries/13"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Great Health Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 239, present in content/items/definitions/items-12500-12999.json.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 49,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Great Health Potion is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 49,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Great Health Potion has a stated amount 0-4.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Spider Silk",
+      "source_line": 4,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 5879, present in content/items/definitions/items-29500-29999.json.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 50,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Spider Silk is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 50,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Spider Silk has a stated amount 0-2.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-29500-29999.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Spider Silk (5879) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 7,
+      "source_file": "Steel Helmet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3351, present in content/items/definitions/items-20000-20499.json.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 51,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Steel Helmet is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 8,
+      "source_file": "Knight Legs",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3371, present in content/items/definitions/items-20500-20999.json.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 52,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Knight Legs is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-20500-20999.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Knight Legs (3371) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 9,
+      "source_file": "Knight Armor",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3370, present in content/items/definitions/items-20500-20999.json.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 53,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Knight Armor is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 10,
+      "source_file": "Platinum Amulet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3055, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 54,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Platinum Amulet is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 11,
+      "source_file": "Stealth Ring",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3049, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 55,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stealth Ring is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 12,
+      "source_file": "Energy Ring",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3051, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 56,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Energy Ring is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 13,
+      "source_file": "Time Ring",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3053, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 57,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Time Ring is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 14,
+      "source_file": "Spool of Yarn",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 5886, present in content/items/definitions/items-29500-29999.json.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 58,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Spool of Yarn is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-29500-29999.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Spool of Yarn (5886) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 15,
+      "source_file": "Bloody Edge",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 7416, present in content/items/definitions/items-31000-31499.json.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 59,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Bloody Edge is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 59,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Bloody Edge: rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-31000-31499.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Bloody Edge (7416) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 16,
+      "source_file": "Dreaded Cleaver",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 7419, present in content/items/definitions/items-31000-31499.json.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 60,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Dreaded Cleaver is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 60,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Dreaded Cleaver: rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-31000-31499.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Dreaded Cleaver (7419) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 1,
+      "source_field": "loot statistics",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Sampled drop counts and ranges provide historical observations. They do not establish configured probabilities or bounds where the infobox gives none."
+    },
+    {
+      "source_index": 18,
+      "source_file": "Spider Nest Mini World Change",
+      "source_line": 3,
+      "source_field": "event",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Spider Nest Mini World Change. The wiki gives no calendar date."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Full-HP initialization as used in the donor converter and wiki-authored Dark Merudri. If Wiki HP is unknown, both values take the registrar default 100.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 916,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Name-derived inspection, using the archive article where stated and the selected in-game name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Only confirmed modifiers are authored. Elements with no confirmed override retain the neutral registration behavior.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/immunities/conditions"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 184,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/light"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/audio"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Default cast interval 2000 ms. Global cadence unverified.",
+      "destination": "/monster/behavior/defenses/0/interval_ms"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Default cast chance 100 percent, including all melee schedules. Global cadence unverified.",
+      "destination": "/monster/behavior/defenses/0/chance_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2694,
+      "source_field": "0",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository inline combat default range and cast-geometry flags. Global geometry unverified.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Existing base loot algorithm for flat item entries.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 7,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 253 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/12/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 7,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1-100. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/12"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/12/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 8,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 253 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/13/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 8,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1-10. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/13"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/13/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 10,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 138 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/10/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 10,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1-4. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 9,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 189 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/11/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 9,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1-2. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 14,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 31 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/6/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 14,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/6"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Registrar fallback 0% without an applicable chance. Retains the Wiki item identity as a disabled entry. Global probability unverified.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/min_count"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/max_count"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 17,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 15 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/4/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 17,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/4"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 15,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 21 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/5/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 15,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/5"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 81 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/8/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 12,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/8"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 13,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 76 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/7/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 13,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/7"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 11,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 93 drops in 253 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/9/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 11,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/9"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 18,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 3 drops in 253 kills, rounded half-even to 1 ppm. Fewer than 10 drops, low confidence. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/3/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 18,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/3"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 19,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 1 drops in 253 kills, rounded half-even to 1 ppm. Fewer than 10 drops, low confidence. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Loot Statistics:Mamma Longlegs",
+      "source_line": 19,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Mamma Longlegs",
+      "source_line": 60,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "English TibiaWiki revision 1181428 lists Dreaded Cleaver as rare. The existing Oteryn rarity calibration supplies 8402 ppm as a balance estimate.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/1/min_count"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/1/max_count"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    }
+  ]
+}

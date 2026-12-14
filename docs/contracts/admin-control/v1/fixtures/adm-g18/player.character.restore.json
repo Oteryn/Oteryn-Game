@@ -1,0 +1,162 @@
+{
+  "dry_run_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22207-b460-7000-8000-00000000000d",
+    "admin_operation_id": "01a22207-b460-7000-8001-00000000000d",
+    "operation": "player.character.restore",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": "w-antica",
+      "node_id": null,
+      "character_id": "019ac4c0-a400-7000-8000-000000000300",
+      "account_ref": null
+    },
+    "params": {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "43"
+    },
+    "dry_run": true,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.player.value.write",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:01:00Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "GRkZGRkZGRkZGRkZGRkZGQ",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "EYSgtRvBqGokUvHDxg8tI5jCrk-oLKHMaW7lWenoRpACWudIcfrBBLL9jpWgKWbDxR98_pY0V99dzJd1jI24Dg"
+  },
+  "dry_run_response": {
+    "request_id": "01a22207-b460-7000-8000-00000000000d",
+    "admin_operation_id": "01a22207-b460-7000-8001-00000000000d",
+    "status": "succeeded",
+    "error": null,
+    "result": null,
+    "dry_run_preview": {
+      "effects": [
+        {
+          "aggregate": "character",
+          "id": "019ac4c0-a400-7000-8000-000000000300",
+          "before_revision": "43",
+          "after_revision": "44"
+        }
+      ],
+      "digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONU"
+    },
+    "game_ledger_id": "01a22207-b848-7000-8002-00000000000d",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:01:01Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "plN2OEjNf4itOycSSEcW6OnHT4JQiqkq39RCwwlDfARmXzFKNyGyST17r60DzQa_0anEfBxpKwOQAALSTGZBCg"
+  },
+  "execute_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22208-a2a8-7000-8000-00000000000e",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-00000000000e",
+    "operation": "player.character.restore",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": "w-antica",
+      "node_id": null,
+      "character_id": "019ac4c0-a400-7000-8000-000000000300",
+      "account_ref": null
+    },
+    "params": {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "43",
+      "preview_digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONU"
+    },
+    "dry_run": false,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.player.value.write",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [
+      {
+        "admin_id": "staff-approver",
+        "approved_at": "2026-11-28T12:02:00Z",
+        "approval_id": "drill-second-approval"
+      }
+    ],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:02:01Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "GhoaGhoaGhoaGhoaGhoaGg",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "HNfoxDePPSnj9jrkbvNAs3zHpDneLyr666BP-CApV0p6mKecDh8vTRwTCvZ1h-1wrZ1LArpUj1HNWMKveKZQDw"
+  },
+  "committed_response": {
+    "request_id": "01a22208-a2a8-7000-8000-00000000000e",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-00000000000e",
+    "status": "succeeded",
+    "error": null,
+    "result": {
+      "character_revision": "44",
+      "reminted_items": 3,
+      "provenance_digest": "8b1550ecd05b63dedb54f607a6afa6799039876cf611ead33d96a5f27b8ec112"
+    },
+    "dry_run_preview": null,
+    "game_ledger_id": "01a22209-8920-7000-8002-00000000000e",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:03:00Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "ekVr3ilTqErjq1yYIUippoT5EkGflh8RBe7E_qXKVpx2eA8kS-DpW49gJ8GLhseH9SRUVYUyahRGX01znlKNBA"
+  },
+  "invalid_params": [
+    {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "043",
+      "preview_digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONU"
+    },
+    {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "18446744073709551616",
+      "preview_digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONU"
+    },
+    {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "43",
+      "preview_digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONU",
+      "item_instance_ids": []
+    },
+    {
+      "snapshot_manifest_digest": "96297308ade9d7769ac46d60d7fa8c5dc22cfca4816e3ff7b13da1d0f6213d65",
+      "expected_character_revision": "43",
+      "preview_digest": "xxoFVW3kUf58R4WWB9Up2wwcBKhzhw-tQmHesXnnONB"
+    }
+  ]
+}

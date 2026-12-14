@@ -1,0 +1,129 @@
+//! Detached consumption of the actual MonsterMap commit's original33949 cohort.
+//! The world queue survives every SQL cancellation and owns the same reserved
+//! Creature slot; no Player session or fresh movement census participates.
+use super::*;
+use crate::movement::monster_map::{SourceCreatureStepParent, SourceCreatureStepQueue};
+
+enum Selection {
+    Through(u64),
+    Parent(SourceCreatureStepParent),
+}
+impl Selection {
+    fn accepts(
+        &self,
+        queue: &SourceCreatureStepQueue,
+        runtime: &ChannelRuntimeV1,
+    ) -> Result<bool, ()> {
+        match self {
+            Self::Through(through) => queue
+                .next_due_us(runtime)
+                .map_err(|_| ())
+                .map(|due| due.is_some_and(|due| due <= *through)),
+            Self::Parent(parent) => queue.continues_same_pass(runtime, parent).map_err(|_| ()),
+        }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn drain_source_creature_ground_steps(
+        &self,
+        permit: &SpellLanePermit,
+        through_us: u64,
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
+        self.drain_selected_source_creature_ground_steps(permit, Selection::Through(through_us))
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn drain_source_creature_ground_steps_for_pass<
+        P: std::any::Any + Send + Sync,
+    >(
+        &self,
+        permit: &SpellLanePermit,
+        parent: &Arc<P>,
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
+        let parent: SourceCreatureStepParent = parent.clone();
+        self.drain_selected_source_creature_ground_steps(permit, Selection::Parent(parent))
+            .await
+    }
+
+    async fn drain_selected_source_creature_ground_steps(
+        &self,
+        permit: &SpellLanePermit,
+        selection: Selection,
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
+        let queue = Arc::clone(&self.states.spell_states.lock().await.spite_steps.creatures);
+        let bound = queue.pending_items().map_err(|_| ())?;
+        for _ in 0..bound {
+            let selected = {
+                let runtime = self.runtime.lock().await;
+                selection.accepts(&queue, &runtime)?
+            };
+            if !selected {
+                return Ok(());
+            }
+            let pending = queue.front().map_err(|_| ())?.ok_or(())?;
+            if let Some(step) = pending.escort() {
+                let catalogue = self.quest_catalogue.as_deref().ok_or(())?;
+                let mut fences = Vec::with_capacity(step.recipients().len());
+                for recipient in step.recipients() {
+                    if let Some(fence) = self.current_quest_fence(recipient.session).await? {
+                        fences.push(fence);
+                    }
+                }
+                let mut slots = Vec::with_capacity(fences.len());
+                for fence in &fences {
+                    slots.push(
+                        self.revision_sequencer
+                            .try_acquire(fence.character_id)
+                            .ok_or(())?,
+                    );
+                }
+                let credited = self
+                    .root
+                    .commit_escort_step(
+                        permit,
+                        self.character,
+                        self.holder,
+                        step,
+                        &fences,
+                        catalogue,
+                    )
+                    .await;
+                for mut slot in slots {
+                    slot.observe_endgame_progression();
+                }
+                let credited = credited.map_err(|_| ())?;
+                {
+                    let mut runtime = self.runtime.lock().await;
+                    queue
+                        .publish_known_escort_outcome(&mut runtime, &pending)
+                        .map_err(|_| ())?;
+                }
+                for session in credited {
+                    self.states
+                        .server_messages
+                        .send_current(session, ServerMessage::Advance(step.rule().notice.clone()));
+                    self.refresh_quest_session(session, false).await;
+                }
+                continue;
+            }
+            let input = pending.input().ok_or(())?;
+            let outcome = self
+                .root
+                .commit_source_ground_step(permit, self.character, self.holder, input)
+                .await?;
+            let mut runtime = self.runtime.lock().await;
+            queue
+                .publish_known_item_outcome(&mut runtime, &pending, outcome.removed)
+                .map_err(|_| ())?;
+            if outcome.removed {
+                self.states.loop_ground.invalidate();
+            }
+        }
+        let runtime = self.runtime.lock().await;
+        if selection.accepts(&queue, &runtime)? {
+            return Err(crate::gameplay_transport::source_death::KillDrainError::local(()));
+        }
+        Ok(())
+    }
+}

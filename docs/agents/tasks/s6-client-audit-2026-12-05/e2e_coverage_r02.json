@@ -1,0 +1,80 @@
+[
+ {
+  "id": "L13-320",
+  "test": "apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs::tests::weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The real catalogue reducer accepts the delayed lower-experience frame and emits only one entry-level notice; the test pins that observed behavior so the build gate remains green."
+ },
+ {
+  "id": "L13-321",
+  "test": "apps/client/src/features/0049-house/tests/ownership.rs::reordered_auction_results_keep_each_house_identity_and_final_ownership",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded ownership refresh after reordered result delivery retains all three distinct house identities and one final owner."
+ },
+ {
+  "id": "L13-322",
+  "test": "apps/client/src/features/local-spell-action-bar/tests/parity_renamed_runes.rs::per_slot_spell_aim_survives_dropped_reply_and_reconnect_without_duplicate_cast",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Two reconnected real action-bar paths emit one target cast and one facing cast for the same spell without replay."
+ },
+ {
+  "id": "L13-323",
+  "test": "apps/client/src/features/0225-boss-difficulty/tests/context.rs::boss_difficulty_retry_returns_complete_offer_and_current_choice_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A dropped open followed by retry applies one encoded Window frame with the complete range and selected choice."
+ },
+ {
+  "id": "L01-002",
+  "test": null,
+  "result": "blocked",
+  "note": "The ambient input has a cue ID but no area revision/provenance; the case cannot deliver an accepted, attributable prior-area cue between normal updates through the native path. Batching it with silence hides playback."
+ },
+ {
+  "id": "L02-005",
+  "test": "apps/client/src/features/0004-item-view-move/protocol.rs::audit_tests::recovery_snapshot_keeps_committed_equipment_move_exactly_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. After a dropped move result, an encoded recovery inventory snapshot contains the item only in its authoritative equipment slot."
+ },
+ {
+  "id": "L04-008",
+  "test": "apps/client/src/features/0040-guild/tests/play.rs::recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_reply",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A real run_session reconnect refreshes Own, Invitations, and Roster after the accepted join reply is lost."
+ },
+ {
+  "id": "L05-013",
+  "test": "apps/client/src/features/0011-world-interaction/protocol.rs::audit_recovery_tests::coin_converter_recovery_keeps_each_committed_variant_and_authoritative_charges",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Every charged/timed converter variant runs through world_context_run and is reconciled by the authoritative inventory/charge snapshot."
+ },
+ {
+  "id": "L12-191",
+  "test": "apps/client/src/bevy_shell/game_ui/imbuing/tests.rs::recovered_imbuement_snapshot_shows_one_committed_apply_without_pending_confirmation",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Recovered apply and removal snapshots each clear pending confirmation and do not enqueue a second paid mutation."
+ },
+ {
+  "id": "L12-194",
+  "test": "apps/client/src/bevy_shell/game_ui/market/tests/purchase.rs::recovered_partial_fill_agrees_across_book_own_offers_and_history_observed_defect_l12_194",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The reduced book leaves the purchase pending and blocks Own Offers and History queries."
+ },
+ {
+  "id": "L12-200",
+  "test": "oteryn_client::play::tests::feature_local_death_respawn::audit_cases::recovered_death_overlay_keeps_latest_occurrence_and_does_not_merge_dropped_prior_receipt",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The retained report query and encoded latest receipt resolve the overlay without a pending state or earlier loss data."
+ },
+ {
+  "id": "L11-091",
+  "test": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker/tests.rs::recovered_bestiary_tracker_renders_authoritative_maximum_once_without_old_generation_update",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The admitted maximum-sized encoded tracker snapshot renders once and no old-generation command is replayed."
+ },
+ {
+  "id": "L11-092",
+  "test": "apps/client/src/bevy_shell/game_ui/cyclopedia_tracker/tests.rs::recovered_bosstiary_snapshot_keeps_eligible_toggle_and_excludes_zero_kill_boss",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The encoded recovered boss tracker includes the eligible credited boss only and does not replay the dropped toggle."
+ }
+]

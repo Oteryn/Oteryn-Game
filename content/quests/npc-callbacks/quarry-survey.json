@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quarry-survey/stage",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "oteryn:content/quests/authored-recipes/quarry-survey.json"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/quarry-survey/accept",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "npc": "oteryn:npc.neris_vale",
+      "keywords": [
+        "quarry survey"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quarry-survey/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I need a look at the floor below the Warrens. Check the quarry floor and come back when you have an observation. Say {quarry report} when you return."
+      ],
+      "failure_reply": [
+        "I already entered your name in the quarry ledger."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/quarry-survey.json"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/quarry-survey/report",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "npc": "oteryn:npc.neris_vale",
+      "keywords": [
+        "quarry report"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quarry-survey/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I have marked the fresh spoil in the ledger. Thanks for making the trip."
+      ],
+      "failure_reply": [
+        "I need an observation from the quarry floor before I can file a report."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/quarry-survey.json"
+      ],
+      "completes": true
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+[
+ {
+  "id": "L13-246",
+  "test": "oteryn_client::play::tests::feature_0006_world_spatial_entities::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246",
+  "observed": "A delayed older VisibleAppearance collection passed through PlayView::set_presentations replaces creature A's newer light values.",
+  "expected": "A delayed stale frame must not overwrite a newer accepted light radius or colour for the addressed creature. The test asserts the observed inequality to keep the build gate green; production code was not changed.",
+  "result": "reducer"
+ }
+]

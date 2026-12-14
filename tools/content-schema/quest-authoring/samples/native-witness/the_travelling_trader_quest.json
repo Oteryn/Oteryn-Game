@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_travelling_trader_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.the_travelling_trader_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:31f2c0aae0b5e7c5f7424d2b65c3eac62a6f6c0550cfe43d33f435ab365971da",
+      "native": {
+        "path": "content/quests/chosen-reward-callbacks.json",
+        "entry": "oteryn:quest-reward/chosen/trader/recognised"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/chosen/trader/recognised"
+      },
+      "pg_case": "questpc8_remaining_trader_complete_native_journey",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

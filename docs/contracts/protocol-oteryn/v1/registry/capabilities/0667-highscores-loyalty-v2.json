@@ -1,0 +1,13 @@
+{
+  "id": 667,
+  "name": "HIGHSCORES_LOYALTY_V2",
+  "owner_decision": "sw2-077 coordinator GO, 2026-11-28",
+  "owner": "Game World Loyalty account rankings from the Platform loyalty projection",
+  "requires": [
+    9
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only. Selects V2 for category 13 on 14 and 6245, taking precedence over 498. See highscores-loyalty-v2.md."
+}

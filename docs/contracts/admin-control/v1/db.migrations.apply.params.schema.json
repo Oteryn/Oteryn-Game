@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ApplyMigrationsParams",
+  "type": "object",
+  "properties": {
+    "database_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "maintenance_window_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "preview_digest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RestorePreviewDigest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "database_id",
+    "maintenance_window_id"
+  ],
+  "$defs": {
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "RestorePreviewDigest": {
+      "description": "Unpadded base64url SHA-256, including the canonical trailing sextet.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    }
+  }
+}

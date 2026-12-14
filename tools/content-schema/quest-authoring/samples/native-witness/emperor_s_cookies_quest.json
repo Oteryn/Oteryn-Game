@@ -1,0 +1,73 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.emperor_s_cookies_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id3800",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id3800"
+      },
+      "recipe_digest": "sha256:73185d24c33d6e97894cca0632304ad33b6255ca32d2a6b2c3de841ab9ac1423",
+      "native": {
+        "path": "content/quests/native-reward-placement-aliases.json",
+        "entry": "oteryn:reward-claim.quest.key.id3800"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id3800"
+      },
+      "pg_case": "r4_c01_emperor_s_cookies_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id3802",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id3802"
+      },
+      "recipe_digest": "sha256:73185d24c33d6e97894cca0632304ad33b6255ca32d2a6b2c3de841ab9ac1423",
+      "native": {
+        "path": "content/quests/native-reward-placement-aliases.json",
+        "entry": "oteryn:reward-claim.quest.key.id3802"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id3802"
+      },
+      "pg_case": "r4_c01_emperor_s_cookies_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u6_1.emperors_cookies.rewards.cookies",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u6_1/emperors_cookies/rewards/cookies"
+      },
+      "recipe_digest": "sha256:73185d24c33d6e97894cca0632304ad33b6255ca32d2a6b2c3de841ab9ac1423",
+      "native": {
+        "path": "content/quests/native-reward-placement-aliases.json",
+        "entry": "oteryn:reward-claim.quest.u6_1.emperors_cookies.rewards.cookies"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u6_1.emperors_cookies.rewards.cookies"
+      },
+      "pg_case": "r4_c01_emperor_s_cookies_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

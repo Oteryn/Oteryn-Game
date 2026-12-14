@@ -1,0 +1,7 @@
+{
+  "mechanic": "0611-cyclopedia-owned-gallery",
+  "kind": "panels",
+  "id": "0611-cyclopedia-owned-gallery-panel",
+  "status": "supported",
+  "entry": "protocol.rs::ownership_label"
+}

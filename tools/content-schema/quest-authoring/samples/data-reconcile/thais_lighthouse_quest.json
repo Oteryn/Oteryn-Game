@@ -1,0 +1,640 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.thais_lighthouse_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/thais_lighthouse/action_lever",
+            "operands": [
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:2:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "transform_tile_item",
+                  "position": [
+                    32225,
+                    32276,
+                    8
+                  ],
+                  "item_id": 351,
+                  "new_item_id": 7767
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 8
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:4:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "transform_tile_item",
+                  "position": [
+                    32225,
+                    32276,
+                    8
+                  ],
+                  "item_id": 7767,
+                  "new_item_id": 351
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 11
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_tiles_have_items",
+                  "items": [
+                    {
+                      "position": [
+                        32232,
+                        32276,
+                        9
+                      ],
+                      "item_id": 1949
+                    },
+                    {
+                      "position": [
+                        32225,
+                        32276,
+                        10
+                      ],
+                      "item_id": 1949
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 19
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:9:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 20
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:10:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 21
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:13:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_creations_succeeded",
+                  "items": [
+                    {
+                      "position": [
+                        32232,
+                        32276,
+                        9
+                      ],
+                      "item_id": 1949
+                    },
+                    {
+                      "position": [
+                        32225,
+                        32276,
+                        10
+                      ],
+                      "item_id": 1949
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 25
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:16:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "all_tiles_have_items",
+                  "items": [
+                    {
+                      "position": [
+                        32232,
+                        32276,
+                        9
+                      ],
+                      "item_id": 1949
+                    },
+                    {
+                      "position": [
+                        32225,
+                        32276,
+                        10
+                      ],
+                      "item_id": 1949
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 32
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:17:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 33
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#rule:18:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "remove_tile_item",
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 34
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_teleport_destination",
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949,
+                  "destination": [
+                    32225,
+                    32274,
+                    10
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "canary:interaction/thais_lighthouse/action_lever#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_teleport_destination",
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949,
+                  "destination": [
+                    32230,
+                    32276,
+                    9
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+                  "line": 27
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/thais_lighthouse/movement_stair_stair",
+            "operands": [
+              {
+                "target": "canary:interaction/thais_lighthouse/movement_stair_stair#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_has_item",
+                  "position": [
+                    32225,
+                    32282,
+                    9
+                  ],
+                  "item_id": 429
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/movement-stair.lua",
+                  "line": 10
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/thais_lighthouse/movement_stair_stair_2",
+            "operands": [
+              {
+                "target": "canary:interaction/thais_lighthouse/movement_stair_stair_2#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "tile_has_item",
+                  "position": [
+                    32225,
+                    32282,
+                    9
+                  ],
+                  "item_id": 7767
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/thais_lighthouse/movement-stair.lua",
+                  "line": 26
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+        "line": 8
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:2:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "transform_tile_item",
+              "position": [
+                32225,
+                32276,
+                8
+              ],
+              "item_id": 351,
+              "new_item_id": 7767
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 8
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:4:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "transform_tile_item",
+              "position": [
+                32225,
+                32276,
+                8
+              ],
+              "item_id": 7767,
+              "new_item_id": 351
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 11
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_tiles_have_items",
+              "items": [
+                {
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949
+                },
+                {
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 19
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:9:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32232,
+                32276,
+                9
+              ],
+              "item_id": 1949
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 20
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:10:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32225,
+                32276,
+                10
+              ],
+              "item_id": 1949
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 21
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:13:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_creations_succeeded",
+              "items": [
+                {
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949
+                },
+                {
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:16:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "all_tiles_have_items",
+              "items": [
+                {
+                  "position": [
+                    32232,
+                    32276,
+                    9
+                  ],
+                  "item_id": 1949
+                },
+                {
+                  "position": [
+                    32225,
+                    32276,
+                    10
+                  ],
+                  "item_id": 1949
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 32
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:17:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32232,
+                32276,
+                9
+              ],
+              "item_id": 1949
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 33
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#rule:18:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "remove_tile_item",
+              "position": [
+                32225,
+                32276,
+                10
+              ],
+              "item_id": 1949
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 34
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "set_teleport_destination",
+              "position": [
+                32232,
+                32276,
+                9
+              ],
+              "item_id": 1949,
+              "destination": [
+                32225,
+                32274,
+                10
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/action_lever#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_teleport_destination",
+              "position": [
+                32225,
+                32276,
+                10
+              ],
+              "item_id": 1949,
+              "destination": [
+                32230,
+                32276,
+                9
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+              "line": 27
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/movement_stair_stair#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_has_item",
+              "position": [
+                32225,
+                32282,
+                9
+              ],
+              "item_id": 429
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/movement-stair.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "canary:interaction/thais_lighthouse/movement_stair_stair_2#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "tile_has_item",
+              "position": [
+                32225,
+                32282,
+                9
+              ],
+              "item_id": 7767
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/thais_lighthouse/movement-stair.lua",
+              "line": 26
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/thais_lighthouse/action-lever.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

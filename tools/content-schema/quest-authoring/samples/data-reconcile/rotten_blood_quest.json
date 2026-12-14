@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.rotten_blood_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The source group mixes encounter-local state, fight callbacks and item placement derived from the current step location. In particular, Crystal’s movements_fields_create_spore callback creates the spore at fromPosition, and the putrefactory/Rots callbacks use live quest and room state. No verified donor or wiki mapping joins the full set of held operands to their quest-owned state and anchors."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The source group mixes encounter-local state, fight callbacks and item placement derived from the current step location. In particular, Crystal’s movements_fields_create_spore callback creates the spore at fromPosition, and the putrefactory/Rots callbacks use live quest and room state. No verified donor or wiki mapping joins the full set of held operands to their quest-owned state and anchors."
+    }
+  ]
+}

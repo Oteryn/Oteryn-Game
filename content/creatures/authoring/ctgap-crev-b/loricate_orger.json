@@ -1,0 +1,337 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "display_name": "loricate orger",
+    "name_forms": {
+      "article": "a",
+      "plural": "loricate orgers"
+    },
+    "stats": {
+      "max_health": 750,
+      "experience": 570,
+      "speed": 115,
+      "armor": 37,
+      "mitigation_percent": {
+        "numerator": 27,
+        "denominator": 20
+      },
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 750
+    },
+    "resistances": [
+      {
+        "damage_type": "physical",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "earth",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "death",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": 10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "conditions": [
+        "paralyze",
+        "invisible"
+      ],
+      "damage_types": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a loricate orger"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "bestiary": {
+      "class": "Giant",
+      "taxonomy": "giant",
+      "difficulty": "medium",
+      "occurrence": "rare",
+      "stars": 3,
+      "kill_thresholds": [
+        50,
+        500,
+        1000
+      ],
+      "charm_points": 25
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "sense_invisible": true,
+      "flee_health": 15,
+      "hostile": true,
+      "can_target": true,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "energy": false,
+        "fire": false,
+        "poison": false
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/1255",
+      "palette_bindings": [
+        {
+          "slot": "head",
+          "palette_binding": "canary.appearance:palette/79"
+        },
+        {
+          "slot": "body",
+          "palette_binding": "canary.appearance:palette/6"
+        },
+        {
+          "slot": "legs",
+          "palette_binding": "canary.appearance:palette/94"
+        },
+        {
+          "slot": "feet",
+          "palette_binding": "canary.appearance:palette/2"
+        }
+      ],
+      "attachment_bindings": [
+        {
+          "slot": "addon",
+          "asset_binding": "canary.appearance:outfit/1255/addon-1"
+        }
+      ],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.loricate_orger",
+      "revision": "definition-r1"
+    },
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3367",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 2.8089,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3304",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 2.9041,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3378",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 2.9041,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3441",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 3.3087,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3426",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 4.1419,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3359",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 4.2133,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i6299",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 4.3323,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3375",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 6.7365,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3430",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 7.5934,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3357",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 8.9979,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3354",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 10.2357,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3035",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 3,
+        "probability_percent": 100,
+        "skip_later_same_item_after_success": false
+      }
+    ],
+    "algorithm": "IndependentBernoulli"
+  }
+}

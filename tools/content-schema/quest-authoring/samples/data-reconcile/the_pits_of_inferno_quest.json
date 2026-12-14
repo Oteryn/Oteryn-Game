@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_pits_of_inferno_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "source_kind_log_flag_conflict",
+      "target": null,
+      "reason": "Crystal and Canary script the throne progression but have no corresponding storyline entry in their quest-log tables. The inherited quest-log flag conflicts with the reward-only classification, and the Wiki API did not supply a verified classification."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The Pumin teleport reads the uncertain throne_pumin track. Donor throne scripts show storage conditions and tile destinations, while the declared progress binding and full teleport operand mapping remain unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Pumin teleport reads the uncertain throne_pumin track. Donor throne scripts show storage conditions and tile destinations, while the declared progress binding and full teleport operand mapping remain unverified."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": 748,
+  "name": "LEADER_MONSTER_KILLED_V1",
+  "constant": "zones_nologout::CAPABILITY_LEADER_MONSTER_KILLED_V1",
+  "requires": [
+    92
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": true,
+    "item_view": true,
+    "bundle_world": true
+  }
+}

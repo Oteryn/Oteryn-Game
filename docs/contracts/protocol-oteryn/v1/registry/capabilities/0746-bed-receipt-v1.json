@@ -1,0 +1,16 @@
+{
+  "id": 746,
+  "name": "BED_RECEIPT_V1",
+  "owner_decision": "Coordinator claim 746",
+  "owner": "Server modal bed sleep",
+  "requires": [
+    450
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES with the parent capability. Extends its existing command with a read-only receipt query.",
+  "extends_capability_commands": [
+    736
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": 734,
+  "name": "ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1",
+  "owner_decision": "s6ns1",
+  "owner": "Channel spell catalog and native action bar",
+  "requires": [
+    287
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "When selected with capability 287, domain 100 snapshots and replacement deltas may include optional boolean field 13, target_or_direction, on each catalog entry. Field 13 is omitted when capability 734 is unselected."
+}

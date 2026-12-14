@@ -1,0 +1,27 @@
+[
+  {
+    "mechanic": "0732-task-board-markers",
+    "kind": "handlers",
+    "id": "0732-task-board-markers-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 732,
+    "entry_owner": "native",
+    "entry": "features/0072-task-board/protocol.rs::Outbox::task_board_full_result",
+    "test": "bevy_shell/game_ui/task_board/tests.rs::task_board_markers_are_rendered_on_their_own_rows",
+    "shared_commands": [
+      89,
+      6172,
+      6174,
+      6319
+    ],
+    "not_applicable": {
+      "state": "The Task Board panel retains the latest reply markers.",
+      "protocol": "The full Task Board reply carries capability 732 markers.",
+      "view": "The Bevy Task Board rows display the markers.",
+      "input": "The existing Task Board actions refresh these rows.",
+      "settings": "Markers follow session negotiation."
+    }
+  }
+]

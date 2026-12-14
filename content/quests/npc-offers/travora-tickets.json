@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.captain_breezelda",
+      "keywords": [
+        "ticket"
+      ],
+      "topic": 0,
+      "next_topic": 3810,
+      "storage": [],
+      "reply": [
+        "Would you like to buy a 24-hour Travora ticket for 1000 gold?"
+      ],
+      "shared_travora_ticket_dialogue": true
+    },
+    {
+      "npc": "oteryn:npc.captain_breezelda",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3810,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [],
+      "shared_travora_ticket_dialogue": true
+    }
+  ]
+}

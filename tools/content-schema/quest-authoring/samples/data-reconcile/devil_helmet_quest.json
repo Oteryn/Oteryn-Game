@@ -1,0 +1,199 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.devil_helmet_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/devil_helmet/movements_sewer_sewer",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "edge": "ON_ENTER",
+              "tile": [
+                32482,
+                32170,
+                14
+              ],
+              "item_id": 435,
+              "uid": 25030,
+              "operation": "When the tile exists and item 435 is missing, create one item 435 on that tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 15
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/devil_helmet/movements_sewer_sewer_2",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "edge": "ON_LEAVE",
+              "tile": [
+                32482,
+                32170,
+                14
+              ],
+              "item_id": 435,
+              "uid": 25030,
+              "operation": "When the tile exists and item 435 is present, remove one item 435 from that tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+              "line": 34
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+        "line": 12
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/devil_helmet/movements_sewer_sewer",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "edge": "ON_ENTER",
+              "tile": [
+                32482,
+                32170,
+                14
+              ],
+              "item_id": 435,
+              "uid": 25030,
+              "operation": "When the tile exists and item 435 is missing, create one item 435 on that tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 15
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/devil_helmet/movements_sewer_sewer_2",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "edge": "ON_LEAVE",
+              "tile": [
+                32482,
+                32170,
+                14
+              ],
+              "item_id": 435,
+              "uid": 25030,
+              "operation": "When the tile exists and item 435 is present, remove one item 435 from that tile."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+              "line": 34
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/devil_helmet/movements_sewer.lua",
+        "line": 12
+      }
+    }
+  ],
+  "unresolved": []
+}

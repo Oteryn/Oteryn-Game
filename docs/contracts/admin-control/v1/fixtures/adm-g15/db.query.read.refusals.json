@@ -1,0 +1,72 @@
+[
+  {
+    "sql": "INSERT INTO admin_read.sql_characters DEFAULT VALUES",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "UPDATE admin_read.sql_characters SET level = 1",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM public.game_character_roots",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, account_id, level FROM admin_read.sql_characters",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "WITH r AS (SELECT 1) SELECT character_id, name, level FROM admin_read.sql_characters",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters; SELECT 1",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT pg_sleep(10) FROM admin_read.sql_characters",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT current_user FROM admin_read.sql_characters",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters FOR UPDATE",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters /*comment*/",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters UNION ALL SELECT NULL, NULL, NULL",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters ORDER BY character_id DESC",
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters LIMIT 0",
+    "code": "ADM_LIMIT_EXCEEDED",
+    "retryable": false
+  },
+  {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters LIMIT 5001",
+    "code": "ADM_LIMIT_EXCEEDED",
+    "retryable": false
+  }
+]

@@ -1,0 +1,133 @@
+{
+  "race_id": 649,
+  "boss": true,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 80,
+    "fire": 110,
+    "death": 0,
+    "energy": 110
+  },
+  "infobox": {
+    "behaviour": "Retargets, retreats at low health.",
+    "maxdmg": "800",
+    "implemented": "8.61",
+    "creatureclass": "The Undead",
+    "primarytype": "Ghosts",
+    "secondarytype": "Dreamhaunters",
+    "status": "event"
+  },
+  "archived_place": "Folda, behind the portal, during the Rise of Devovorga World Quest. Can be fought on Vengoth during the Devovorga's Essence Mini World Change.",
+  "outfit": {
+    "look_type": 360,
+    "colors": {
+      "head": 0,
+      "body": 0,
+      "legs": 0,
+      "feet": 0
+    },
+    "addons": 0
+  },
+  "abilities": [
+    {
+      "name": "Melee",
+      "kind": "melee",
+      "wiki_ability": "{{Melee|0-550}}",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 550
+      },
+      "authored": true
+    },
+    {
+      "name": "Avalanche",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Avalanche]]|0-300?|element=?}}",
+      "authored": false,
+      "reason": "No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "name": "Drunkenness",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Drunkenness]]|element=|condition=drunk}}",
+      "condition": "drunk",
+      "authored": true
+    },
+    {
+      "name": "Invisibility",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Invisibility]]|element=invisible}}",
+      "element": "invisible",
+      "authored": true
+    },
+    {
+      "name": "Sudden Death Rune",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Sudden Death Rune]]|0-400?|element=death}}",
+      "element": "death",
+      "authored": false,
+      "reason": "No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "name": "Drowning",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Drowning]]|45 turns of 20 damage; 900 damage total|element=drowning}}",
+      "element": "drowning",
+      "authored": true
+    },
+    {
+      "name": "Healing",
+      "kind": "spell",
+      "wiki_ability": "{{Healing|range=350-450}}",
+      "magnitude": {
+        "minimum": 350,
+        "maximum": 450
+      },
+      "center": "caster",
+      "authored": true
+    }
+  ],
+  "loot": [
+    {
+      "name": "Talon",
+      "item_id": 3034,
+      "item_key": "oteryn:item.tibia.i3034",
+      "materializable": true,
+      "distribution": "reward_chest",
+      "sample": {
+        "version_label": "12.50.10135",
+        "kills": 21,
+        "drops": 21,
+        "minimum_count": 1,
+        "maximum_count": 1
+      }
+    }
+  ],
+  "fallbacks": [
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/conditions",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/event_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/audio"
+  ],
+  "client_identity": "exact_match",
+  "tibiadata": {
+    "race_slug": "teneshpar",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

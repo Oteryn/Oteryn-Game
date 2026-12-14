@@ -1,0 +1,50 @@
+{
+  "definitions": [
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.penguin",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.slime",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.acid_blob",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.dromedary",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.troll",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.troll_champion",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.frost_troll",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.swamp_troll",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Creature",
+      "key": "oteryn:creature.island_troll",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": []
+}

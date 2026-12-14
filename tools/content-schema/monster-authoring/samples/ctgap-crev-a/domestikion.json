@@ -1,0 +1,279 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "display_name": "domestikion",
+      "name_forms": {
+        "article": "a",
+        "plural": "domestikions"
+      },
+      "inspection": {
+        "description": "a domestikion"
+      },
+      "stats": {
+        "max_health": 750,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 750
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": []
+      },
+      "resistances": [],
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "field_permissions": {
+          "fire": true,
+          "energy": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Domestikion", "page_id": 94630, "revision_id": 926506, "content_sha256": "79bed9a02e2748507bcbb84f7219951feda6ff266be791e4b54245c35194a8ae"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Tibiadrome", "page_id": 94629, "revision_id": 1142538, "content_sha256": "d9d25cd05b079d62864ae16ef747c0e88538a1c0f67008c4b44210f2923ddcef"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 7, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 8, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 25, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · speed", "source_line": 921, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · armor", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defense", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Domestikion", "source_line": 7, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "crates/gameplay/content/src/content/project/v2.rs", "source_field": "spawn health defaults to max health", "source_line": 719, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · resistances", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_types", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attackable", "source_line": 925, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · health_hidden", "source_line": 926, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_walk", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pushable", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_items", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_creatures", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · hostile", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · target_distance_tiles", "source_line": 1053, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · static_attack_chance_percent", "source_line": 1054, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · flee_health", "source_line": 1055, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · selection", "source_line": 1135, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette_bindings", "source_line": 1144, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · level", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attacks", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defenses", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Domestikion",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "domestikion",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 4, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "12.70.10953",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 6, "source_field": "implemented"}
+      ]
+    },
+    "isboss": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 16, "source_field": "isboss"}
+      ]
+    },
+    "maxdmg": {
+      "value": "{{Max Damage|physical=?|holy=?|energy=?|lifedrain=?|manadrain=?}}",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 18, "source_field": "maxdmg"}
+      ]
+    },
+    "paralysis_immune": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 25, "source_field": "paraimmune"}
+      ]
+    },
+    "encounter_observation_1": {
+      "value": "Support melee creature. Buffs all monsters’ damage in the arena, stacking with other Domestikions.",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 37, "source_field": "encounter mechanics"}
+      ]
+    },
+    "event": {
+      "value": "Tibiadrome. Two-week rotations start at server save every other Wednesday.",
+      "sources": [
+        {"source_index": 1, "source_file": "Tibiadrome", "source_line": 81, "source_field": "event name and timing", "additional_lines": [194]}
+      ]
+    },
+    "loot_table": {
+      "value": {
+        "entries": []
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 45, "source_field": "loot"},
+        {"source_index": 2, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table meaning"}
+      ]
+    },
+    "wiki_voice_line_count": {
+      "value": 0,
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 36, "source_field": "sounds"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": null,
+    "15.30": null
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": null
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "race ID", "reason": "No variant-specific client ID and no ID stated in the infobox.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "speed", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 42, "source_field": "speed"}]},
+    {"field": "armor", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 9, "source_field": "armor"}]},
+    {"field": "mitigation", "reason": "The wiki gives no exact value.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {
+      "field": "element modifiers",
+      "reason": "Exact damage received is unknown for physical, earth, fire, death, energy, holy, ice, life_drain, drowning, mana_drain.",
+      "sources": [
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 27, "source_field": "physicalDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 33, "source_field": "earthDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 30, "source_field": "fireDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 29, "source_field": "deathDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 31, "source_field": "energyDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 28, "source_field": "holyDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 32, "source_field": "iceDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 35, "source_field": "hpDrainDmgMod"},
+        {"source_index": 0, "source_file": "Domestikion", "source_line": 34, "source_field": "drownDmgMod"}
+      ]
+    },
+    {"field": "healing received modifier", "reason": "The wiki gives no exact healing modifier.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 1, "source_field": "Infobox Creature"}]},
+    {"field": "pushable", "reason": "The sources give no definite behaviour value."},
+    {"field": "pushes objects", "reason": "The sources give no definite behaviour value."},
+    {"field": "flee threshold", "reason": "The sources give no definite behaviour value."},
+    {"field": "look type/outfit", "reason": "The archives provide no verified numeric outfit for this creature."},
+    {"field": "attacks and spells", "reason": "The ability list does not enumerate attacks or spells. Any separately stated behaviour is retained.", "sources": [{"source_index": 0, "source_file": "Domestikion", "source_line": 17, "source_field": "abilities"}]}
+  ]
+}

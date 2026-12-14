@@ -1,0 +1,7 @@
+{
+  "query_id": "kills_by_creature",
+  "params": {"creature_type_id": "oteryn:creature.rat", "channel_id": "019a5620-0000-7000-8000-000000000051"},
+  "from": "2026-11-04T00:00:00Z",
+  "to": "2026-11-05T00:00:00Z",
+  "grain": "day"
+}

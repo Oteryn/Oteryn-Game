@@ -1,0 +1,10 @@
+{
+  "id": 6391,
+  "name": "FORGE_WORLD_OPEN",
+  "owner_decision": "b46-g05",
+  "capability": 675,
+  "payload_schema": "docs/contracts/protocol-oteryn/v1/forge-world-open-v1.md#request",
+  "result_schema": "docs/contracts/protocol-oteryn/v1/forge-world-open-v1.md#reply",
+  "max_payload_bytes": 8,
+  "max_result_payload_bytes": 1
+}

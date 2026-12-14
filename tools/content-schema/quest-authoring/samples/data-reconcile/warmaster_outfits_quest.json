@@ -1,0 +1,114 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.warmaster_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_new_frontier/action_outfit.lua",
+              "line": 5
+            },
+            "value": {
+              "kind": "use_outfit_grant",
+              "position": [
+                33053,
+                31020,
+                7
+              ],
+              "look_types": [
+                335,
+                336
+              ],
+              "addon": 0,
+              "progress": "Storage.Quest.U8_54.TheNewFrontier.Questline",
+              "required_value": 26,
+              "next_value": 27,
+              "rewrites": {
+                "Storage.Quest.U8_54.TheNewFrontier.Mission09.RewardDoor": 1
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/cael.lua",
+              "line": 341
+            },
+            "value": {
+              "kind": "npc_offer",
+              "keyword": "crest",
+              "existing_look_type": {
+                "male": 335,
+                "female": 336
+              },
+              "first_matching_item_topic": {
+                "10199": 60,
+                "10198": 61
+              }
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/cael.lua",
+              "line": 354
+            },
+            "value": {
+              "kind": "npc_exchange",
+              "topic": 60,
+              "confirmation": "yes",
+              "consume": {
+                "item_id": 10199,
+                "count": 1
+              },
+              "look_types": [
+                335,
+                336
+              ],
+              "addon": 1,
+              "requires_addon_absent": true
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/cael.lua",
+              "line": 365
+            },
+            "value": {
+              "kind": "npc_exchange",
+              "topic": 61,
+              "confirmation": "yes",
+              "consume": {
+                "item_id": 10198,
+                "count": 1
+              },
+              "look_types": [
+                335,
+                336
+              ],
+              "addon": 2,
+              "requires_addon_absent": true
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_new_frontier/action_outfit.lua",
+        "line": 5
+      }
+    }
+  ],
+  "unresolved": []
+}

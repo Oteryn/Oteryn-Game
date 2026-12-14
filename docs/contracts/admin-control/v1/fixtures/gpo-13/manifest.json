@@ -1,0 +1,26 @@
+{
+  "operation_id": "store.delivery.status.get",
+  "result_schema_version": 1,
+  "base_game_commit": "ac52c0586270e526d53253754d965a860103e9bf",
+  "fixture_game_commit": "33db539364776a6a53d090c2fd9e5bb739b55d7b",
+  "source_platform_commit": "324919d1f98c1c196cbc005a18e6566ffabc6268",
+  "wire_encoding": "Use the file bytes without the final newline. Transport refusal entries describe HTTP results and do not form a wire body.",
+  "fixture_set_sha256": "15165af2c04d937879d9a9f04e23478c0c6e2c46046b40198afaf37c10790d40",
+  "fixture_set_hash_encoding": "SHA-256 of sorted filename, space, entry SHA-256 and LF per entry.",
+  "sha256": {
+    "intent.claim.invalid-parent.json": "27fbaff819cbec61c4b631af90db24d271e646f21e7fd51a66d0b886293121cd",
+    "intent.claim.json": "5910adde60704fcf76fd7253e3e3586f6a9d380e7b893cc0f3258a77e63359e6",
+    "intent.deliver-premium-time.json": "3abee31f1c2a04f4e7b3b6c0cf761d13ed0b39965ed2e737d00f1c97b9cd039a",
+    "read-request.json": "7622ac3584b7150848ef937e408072b675092b8a60ae804df4b0bf66dcaac887",
+    "receipt-answer.json": "0ae134c1a960061f1289071d512a11794e6fc17286768e990df6aaf28c56368d",
+    "receipt.deliver-premium-time.committed.json": "b076a2e1b1689401daafd337c275b26b9a56af8b9d45b713125ee241395215fc",
+    "receipt.deliver-premium-time.rejected-conflict.json": "891faa1cfcc61e6d7b89f5adc0ec9d9407a4e3ed20b6a6e77286fd7e56b3b901",
+    "reconcile-request.json": "3e9c0382239c8024379024117a095a4efcbabf2a18f18dc63881046cb632bed7",
+    "state.committed.json": "2579c345aad8e1c2a8b2592113c0cb6188e7f3db803d49cfc9e406baefe013f0",
+    "state.empty.json": "b5a5a5eec799863551313dda333d24a7f74e02856a268ba57c9ad3a4c4b96841",
+    "state.pending.json": "ce3f1d19d04e795c0c910f362f385aa62cb8433ff647b49ae8a493d9fbebd730",
+    "state.rejected.json": "e2dbb3d5ab60a03820cb5463bf1ea717847326f684e355a04961d3cc7b10c378",
+    "state.reopened.json": "99d82d91cd2b65c74489a2c93824227f8cef724776f7e2ef9491a432770399a8",
+    "transport.refusals.json": "f5acc0943a7dc1f9c6a984f5ebf39b16519d47ff60201d82c035660c9011fcae"
+  }
+}

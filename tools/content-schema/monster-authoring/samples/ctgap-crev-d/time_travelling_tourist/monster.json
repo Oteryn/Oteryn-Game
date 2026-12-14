@@ -1,0 +1,121 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.time_travelling_tourist",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.time_travelling_tourist",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.time_travelling_tourist",
+      "revision": "definition-r1"
+    },
+    "display_name": "time travelling tourist",
+    "immunities": {
+      "damage_types": [
+        "physical",
+        "earth",
+        "fire",
+        "death",
+        "energy",
+        "holy",
+        "ice"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "stats": {
+      "max_health": 100,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 100
+    },
+    "inspection": {
+      "description": "time travelling tourist"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.time_travelling_tourist",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": true,
+      "can_walk": true,
+      "pass_through": false,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": false,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": [],
+    "voices": {
+      "interval_ms": 5000,
+      "chance_percent": 10,
+      "entries": [
+        {
+          "text": "Marvelously primitive!",
+          "mode": "say"
+        },
+        {
+          "text": "I thought it would be more huge!",
+          "mode": "say"
+        },
+        {
+          "text": "Who would have guessed that!",
+          "mode": "say"
+        }
+      ]
+    }
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.time_travelling_tourist",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

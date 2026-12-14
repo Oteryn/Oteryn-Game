@@ -1,0 +1,19 @@
+{
+  "id": 675,
+  "name": "FORGE_WORLD_OPEN_V1",
+  "constant": "forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1",
+  "requires": [
+    152
+  ],
+  "acceptance_requires": true,
+  "commands": [
+    6391
+  ],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -1,0 +1,342 @@
+{
+  "ADM_UNKNOWN_OPERATION": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_UNKNOWN_OPERATION",
+      "message": "AdmUnknownOperation",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000064",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "Dce851aUP5DxB_HJhfdwByhgRrlUuibRh4bo1a5hAx6gYipN-Zpqp1ERAIjNuPMPnRpJaQSmNt2xatzYAs2TAA"
+  },
+  "ADM_SIGNER_UNTRUSTED": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_SIGNER_UNTRUSTED",
+      "message": "AdmSignerUntrusted",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000065",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "_C6XZwEprthZO44PiagTFrzCbcF5ETP0b_UFF9n_8-HNC_9sCIiHBMb-Y0B1kBGaXMD6HnJoPp-y6qj1bjDkBQ"
+  },
+  "ADM_BAD_SIGNATURE": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_BAD_SIGNATURE",
+      "message": "AdmBadSignature",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000066",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "KqXUjm973W0q8BHnv0LMPAPxBMhHDRY45lfHlE__v0u2iPxvixgCq517Pewt_tKkwSbpDaHihx2Cad-uJ4yACg"
+  },
+  "ADM_EXPIRED": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "expired",
+    "error": {
+      "code": "ADM_EXPIRED",
+      "message": "AdmExpired",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000067",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "e1uCowQy89tl-HPGpyB0W-8Dx5MztIx4iYWiwapmNG6MbBCSq4w36Sq9AOQsHFiP2a0a9XxTlwNZfy2q35VxDg"
+  },
+  "ADM_REPLAY": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_REPLAY",
+      "message": "AdmReplay",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000068",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "vTrwU1Qy1-vI_NQfeY3riDKZAhTzdwsPZay3qooPhk0Yks9JLqKQ09l1vBj2thzdo9Y3jNz1KD5WnIQLhrJSBA"
+  },
+  "ADM_INVALID_PARAMS": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_INVALID_PARAMS",
+      "message": "AdmInvalidParams",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000069",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "Q2AcQ3JHZhdRXrQr_IgixWA_3FioB-bgbNt-Ln7zEIsgbn1TUPwzt0Zy6ERFyJGIneJ8HcQ1Nn5hydnfw83iDQ"
+  },
+  "ADM_FORBIDDEN": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_FORBIDDEN",
+      "message": "AdmForbidden",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006a",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "DY02CPppXnvemy6aaB7qMW6qQd751QoDkojYKqG0TGNM0DxLpvQvvY6abZRFYme3PPluZMiT7UcVKq3D2EaVBg"
+  },
+  "ADM_RISK_CLASS_MISMATCH": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_RISK_CLASS_MISMATCH",
+      "message": "AdmRiskClassMismatch",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006b",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "jr4mVSqM04JJwWa28-AhWiEAZo5tBmeWTE0M-CBydYli8X4Zooyw3Gh9IgtfofPLOZ-TJYnkivpggbclZ3iaBg"
+  },
+  "ADM_CONTROL_MISSING": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_CONTROL_MISSING",
+      "message": "AdmControlMissing",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006c",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "uCA7i_uihSJ-9BW_Ucaf0nAry1geoidYZ2Wxf3jeuiTboyGdRcM4PR29aOiZbLUZZqaquIw0RPbuZq2cSch1CQ"
+  },
+  "ADM_PREVIEW_STALE": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_PREVIEW_STALE",
+      "message": "AdmPreviewStale",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006d",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "3f3Eokp7OS5q1muy5SNkdo_rYhFNdRE9idW02tYn4qNu8FRhbDq7BgZbnkSKZONAPuT5kawSWzIO8gA6siGQDw"
+  },
+  "ADM_IDEMPOTENCY_CONFLICT": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_IDEMPOTENCY_CONFLICT",
+      "message": "AdmIdempotencyConflict",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006e",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "IgvuZZiVYG_ei4jx072auaadsfaa2l5KY2ehU8CmSQidenBQaeh6f_ivZeYq9hRUQk3YJRf3KrMZNHXXx3_vCg"
+  },
+  "ADM_TARGET_NOT_FOUND": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_TARGET_NOT_FOUND",
+      "message": "AdmTargetNotFound",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-00000000006f",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "UzHz5gHQHMhtOmYBgyZJF5OMwjJbeIunA31Oncze1VlYv7KDsf_6yde7w4saQis_AmLkRi2N4W_J-AJAiYboBA"
+  },
+  "ADM_PRECONDITION_FAILED": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_PRECONDITION_FAILED",
+      "message": "AdmPreconditionFailed",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000070",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "OpDj55recBWbImvPsLnuIvyYlH3WwjuqvbOWOzP_LV2aVujkJIWUjN00vEKxoTNm__QEc1YToioipCdHpRMtCA"
+  },
+  "ADM_TARGET_UNAVAILABLE": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_TARGET_UNAVAILABLE",
+      "message": "AdmTargetUnavailable",
+      "retryable": true
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000071",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "GAAUP8Fp-OgFMT7_fqSmFwjhvBQMTplYBC3K4CXHFVrm0hB4kzkuDbT0viC1ZugtiWP--MqXH8H0n60Hwf82CQ"
+  },
+  "ADM_BUSY": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_BUSY",
+      "message": "AdmBusy",
+      "retryable": true
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000072",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "uvBeuiZgOa9VWwGrRN_Uuq5Q1g-f-9iyygWLFOSuOVpK11JrwFcW9MlXVrLI18judQNboAgIklGTtoNVSvm2DA"
+  },
+  "ADM_LIMIT_EXCEEDED": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_LIMIT_EXCEEDED",
+      "message": "AdmLimitExceeded",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000073",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "YKMl4-UTzWpQA-sgV2bMQgTQYEhCOLRfToXgvMGq3bzyQxzuVISxjxca1uYAuPjTdlO4yV1jXllCvUiPEDK4AQ"
+  },
+  "ADM_INTERNAL": {
+    "request_id": "019a5620-0000-7000-8000-000000000007",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+    "status": "rejected",
+    "error": {
+      "code": "ADM_INTERNAL",
+      "message": "AdmInternal",
+      "retryable": true
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000074",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:00:02Z",
+    "agent_id": "gpo-5-agent-fixture",
+    "agent_build": "gpo-5-v1",
+    "signature": "CUUuyeDqD6642x9XAbt-dIfU_UXk_jg7jahrerpV5bIFd30hJ3Ns-6Xno0Yn_w_P_P_AgwR3kLdoEXdb8vwnCw"
+  }
+}

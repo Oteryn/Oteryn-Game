@@ -1,0 +1,20 @@
+[
+  {
+    "mechanic": "0694-inbox-container",
+    "kind": "handlers",
+    "id": "0694-inbox-container-open",
+    "status": "unsupported",
+    "commands": [
+      6467
+    ],
+    "direction": "client_to_server",
+    "reason": "Opening the depot locker Inbox is delivered by the client lane.",
+    "not_applicable": {
+      "state": "The server publishes the Inbox through existing container view state.",
+      "protocol": "The native client has no sender for command 6467.",
+      "view": "The existing container window renders the domain 14 rows.",
+      "input": "The depot locker Inbox action belongs to the client lane.",
+      "settings": "The Inbox has no client setting."
+    }
+  }
+]

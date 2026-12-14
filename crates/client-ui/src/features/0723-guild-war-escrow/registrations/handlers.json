@@ -1,0 +1,22 @@
+{
+  "mechanic": "0723-guild-war-escrow",
+  "kind": "handlers",
+  "id": "0723-guild-war-escrow-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 723,
+  "entry_owner": "native",
+  "entry": "features/0103-guild-war/protocol.rs::command",
+  "test": "features/0103-guild-war/tests/play.rs::pc02_guild_war_scenario",
+  "shared_commands": [
+    119
+  ],
+  "not_applicable": {
+    "state": "The existing Guild wars panel holds the negotiated selection.",
+    "protocol": "The existing Guild war intent command carries the negotiated extensions.",
+    "view": "The Guild wars panel displays the result.",
+    "input": "The Guild wars panel submits the request.",
+    "settings": "Extended requests follow session negotiation."
+  }
+}

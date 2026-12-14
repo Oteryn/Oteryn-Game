@@ -1,0 +1,24 @@
+[
+  {
+    "mechanic": "0740-house-item-move-refusal",
+    "kind": "handlers",
+    "id": "0740-house-item-move-refusal-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 740,
+    "entry_owner": "native",
+    "entry": "features/0004-item-view-move/protocol.rs::Outbox::item_move_result",
+    "test": "play/wire_frame_tests.rs::cgap_0004_item_view_move",
+    "shared_commands": [
+      9
+    ],
+    "not_applicable": {
+      "state": "The existing item move feedback retains the refusal.",
+      "protocol": "Session decodes detail 9 on the existing Item Move result.",
+      "view": "The native inventory displays the refusal through item move feedback.",
+      "input": "Uses the existing item move controls.",
+      "settings": "This capability adds no client settings."
+    }
+  }
+]

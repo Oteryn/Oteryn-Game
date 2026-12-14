@@ -1,0 +1,11 @@
+{
+  "basis": "ORIGINAL_OTERYN",
+  "coordinate_frame": "global-target-2026-09-27",
+  "creature": "oteryn:creature.rat",
+  "direction": "west",
+  "respawn_ms": 90000,
+  "cells": [
+    [32532, 31026, 10],
+    [32533, 31032, 10]
+  ]
+}

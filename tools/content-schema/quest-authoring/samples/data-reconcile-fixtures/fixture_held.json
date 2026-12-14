@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fixture_held",
+  "resolutions": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "value": 0,
+      "source": {
+        "repository": "Oteryn/Oteryn-Game",
+        "revision": "1111111111111111111111111111111111111111",
+        "path": "docs/reference/fixture.json",
+        "line": 1
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The fixture has two unresolved item operands."
+    },
+    {
+      "hold": "quest_native_lowering_missing",
+      "target": null,
+      "reason": "The fixture's runtime binding is pending."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": 749,
+  "name": "GUILD_BANK_ENTRY_SOURCE_V1",
+  "owner_decision": "NS wire record extensions",
+  "owner": "Game Guild bank durable owner",
+  "requires": [
+    55
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "extends_capability_commands": [
+    69
+  ],
+  "offered": true,
+  "offer_gate": "Command 69 encodes war ledger entry UUIDs in field 7 only when selected."
+}

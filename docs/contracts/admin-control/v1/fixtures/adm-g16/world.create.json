@@ -1,0 +1,231 @@
+{
+  "platform_public_key": "lCZBqVsZwpyLoQ5Eg6YyErxg-Q-6FkmzOEcEUJ3Y27c",
+  "game_public_key": "Jx9iZnjE5MDdu7MpXdeBCC_lKvsQh-vD-o5f-iDB5ac",
+  "preview": {
+    "request": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000040",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000140",
+      "operation": "world.create",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "01946e8e-0ad0-7a00-8000-000000000010",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "registry_snapshot_digest": "yFkTeJhwkrG-xYIUuv3M9yLW_zJ2A9ThN3v4hwiExeA",
+        "bundle_digest": "yl6ksWI1BCy0yjH7D1IKeRgkKm9OienLMtanF6ymoqY",
+        "ruleset_revision": "ruleset-1",
+        "preview_digest": null
+      },
+      "dry_run": true,
+      "actor": {
+        "admin_id": "operator-1",
+        "roles": [
+          "game_admin"
+        ],
+        "permission": "game.world.admin",
+        "mfa_at": "2026-12-07T07:45:00Z",
+        "step_up_at": "2026-12-07T07:46:00Z",
+        "ip_hash": "W0aW4X2Sof2t_RSZ2ugvv0yj1lfEWbyTcgZWCmYABOE",
+        "session_ref": "staff-session-1"
+      },
+      "reason": {
+        "code": "WORLD_LIFECYCLE",
+        "text": "Review closed world lifecycle change",
+        "ticket_ref": "ADM-G16"
+      },
+      "approvals": [],
+      "risk_class": "R4",
+      "issued_at": "2026-12-07T07:47:00Z",
+      "expires_at": "2026-12-07T08:00:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAKA",
+      "signer_key_id": "platform-fixture-1",
+      "signature": "fA7bNx_23Um_-h68rvHqinffg6BfM2YUpSlBftJLHnm0K5ZPWLe-hgSdK1RHBCyol2c8D8jBntL-_XOuJkRjCw"
+    },
+    "response": {
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000040",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000140",
+      "status": "succeeded",
+      "error": null,
+      "result": null,
+      "dry_run_preview": {
+        "effects": [
+          {
+            "aggregate": "world",
+            "id": "01946e8e-0ad0-7a00-8000-000000000010",
+            "before_revision": null,
+            "after_revision": "k5ACCYcnfA7jZVfiXSPC2nXsORM33MveGt31lM7B7wI"
+          },
+          {
+            "aggregate": "channel",
+            "id": "01946e8e-0ad0-7a00-8000-000000000020",
+            "before_revision": null,
+            "after_revision": "AaLvrOfUHl20PA6qEtQGRWk1MeLR7x_7yznX9w39WMk"
+          },
+          {
+            "aggregate": "channel",
+            "id": "01946e8e-0ad0-7a00-8000-000000000021",
+            "before_revision": null,
+            "after_revision": "RjzZ9UF42YvaVkNBvCX_zoDAxcbtdVrG5sYY1ahnbRI"
+          }
+        ],
+        "digest": "Xe4BA20OSaDngYYTVp4yB0Ato4je4TSvFv_2oV8kVng"
+      },
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-12-07T07:47:10Z",
+      "agent_id": "game-fixture-1",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "uFRyLEO3doQ7cnc5MOQ3Ve5Tjl_OoZhghf8VYu9SQVFu8O8RmWc-O2jG3G_7tWpTatcC9JG-zYhcKL-GZfBCDw"
+    }
+  },
+  "execute": {
+    "request": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000041",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000141",
+      "operation": "world.create",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "01946e8e-0ad0-7a00-8000-000000000010",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "registry_snapshot_digest": "yFkTeJhwkrG-xYIUuv3M9yLW_zJ2A9ThN3v4hwiExeA",
+        "bundle_digest": "yl6ksWI1BCy0yjH7D1IKeRgkKm9OienLMtanF6ymoqY",
+        "ruleset_revision": "ruleset-1",
+        "preview_digest": "Xe4BA20OSaDngYYTVp4yB0Ato4je4TSvFv_2oV8kVng"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "operator-1",
+        "roles": [
+          "game_admin"
+        ],
+        "permission": "game.world.admin",
+        "mfa_at": "2026-12-07T07:45:00Z",
+        "step_up_at": "2026-12-07T07:46:00Z",
+        "ip_hash": "W0aW4X2Sof2t_RSZ2ugvv0yj1lfEWbyTcgZWCmYABOE",
+        "session_ref": "staff-session-1"
+      },
+      "reason": {
+        "code": "WORLD_LIFECYCLE",
+        "text": "Review closed world lifecycle change",
+        "ticket_ref": "ADM-G16"
+      },
+      "approvals": [
+        {
+          "admin_id": "operator-2",
+          "approved_at": "2026-12-07T07:48:00Z",
+          "approval_id": "approval-1"
+        }
+      ],
+      "risk_class": "R4",
+      "issued_at": "2026-12-07T07:49:00Z",
+      "expires_at": "2026-12-07T08:00:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAKQ",
+      "signer_key_id": "platform-fixture-1",
+      "signature": "it08hDERbItj13S9xWUZ4EP8oqxEmWigfsxMcLlBvgGUH2Bv3F33k80roC7wNgPrOnM1VaXmg8b_IGWB8pD-CA"
+    },
+    "response": {
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000041",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000141",
+      "status": "succeeded",
+      "error": null,
+      "result": {
+        "world_id": "01946e8e-0ad0-7a00-8000-000000000010",
+        "state": "closed"
+      },
+      "dry_run_preview": null,
+      "game_ledger_id": "01946e8e-0ad0-7a00-8000-000000000241",
+      "audit_event_ids": [],
+      "effective_revision": "k5ACCYcnfA7jZVfiXSPC2nXsORM33MveGt31lM7B7wI",
+      "progress": null,
+      "completed_at": "2026-12-07T07:49:10Z",
+      "agent_id": "game-fixture-1",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "iNyAuVIC567BRUchxvTnKA6h7X0ylm4KStkeeG8AKReCNNlwBZ_-x_vlrF2-1V53MH5UIIYpyQ8ANMfSVg-xBw"
+    }
+  },
+  "stale_preview": {
+    "request": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000341",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000441",
+      "operation": "world.create",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "01946e8e-0ad0-7a00-8000-000000000010",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "registry_snapshot_digest": "yFkTeJhwkrG-xYIUuv3M9yLW_zJ2A9ThN3v4hwiExeA",
+        "bundle_digest": "yl6ksWI1BCy0yjH7D1IKeRgkKm9OienLMtanF6ymoqY",
+        "ruleset_revision": "ruleset-1",
+        "preview_digest": "Xe4BA20OSaDngYYTVp4yB0Ato4je4TSvFv_2oV8kVng"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "operator-1",
+        "roles": [
+          "game_admin"
+        ],
+        "permission": "game.world.admin",
+        "mfa_at": "2026-12-07T07:45:00Z",
+        "step_up_at": "2026-12-07T07:46:00Z",
+        "ip_hash": "W0aW4X2Sof2t_RSZ2ugvv0yj1lfEWbyTcgZWCmYABOE",
+        "session_ref": "staff-session-1"
+      },
+      "reason": {
+        "code": "WORLD_LIFECYCLE",
+        "text": "Review closed world lifecycle change",
+        "ticket_ref": "ADM-G16"
+      },
+      "approvals": [
+        {
+          "admin_id": "operator-2",
+          "approved_at": "2026-12-07T07:48:00Z",
+          "approval_id": "approval-1"
+        }
+      ],
+      "risk_class": "R4",
+      "issued_at": "2026-12-07T07:49:00Z",
+      "expires_at": "2026-12-07T08:00:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAABVQ",
+      "signer_key_id": "platform-fixture-1",
+      "signature": "j0atKt0Jp69VhJTPUKPBvE2HkSx3NWti2ZNanzwm21hYrybOiwNREhSbu9NWB7ChUUn7hRYs3kia_xD1pcpODQ"
+    },
+    "response": {
+      "request_id": "01946e8e-0ad0-7a00-8000-000000000341",
+      "admin_operation_id": "01946e8e-0ad0-7a00-8000-000000000441",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_PREVIEW_STALE",
+        "message": "Approved world preview is stale",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": "01946e8e-0ad0-7a00-8000-000000000541",
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-12-07T07:49:10Z",
+      "agent_id": "game-fixture-1",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "NoDZX9oT1A9CF2Prl28FTlRX1gcB1Mi9jYENQAC-ZNEctf0FMoaFfEYc5FDJiH2jiYmfsWqXidT3vvwRupa7AA"
+    }
+  }
+}

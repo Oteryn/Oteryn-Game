@@ -1,0 +1,8 @@
+{
+  "decision_revision": 1,
+  "operation_id": "019a5620-0000-7000-8001-000000000035",
+  "profile": "ban_character",
+  "runtime_effect": "online_applied",
+  "sanction_state": "active",
+  "sanction_stream_id": "019a0000-0000-7000-8000-000000000201"
+}

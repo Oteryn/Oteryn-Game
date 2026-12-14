@@ -1,0 +1,37 @@
+{
+  "contract": "oteryn.admin-control.v1",
+  "request_id": "019a5620-0000-7000-8000-00000000012a",
+  "admin_operation_id": "019a5620-0000-7000-8000-00000000012a",
+  "operation": "db.query.read",
+  "operation_version": 1,
+  "kind": "query",
+  "target": {
+    "world_id": "019a5620-0000-7000-8000-000000000030",
+    "node_id": null,
+    "character_id": null,
+    "account_ref": null
+  },
+  "params": {
+    "sql": "SELECT character_id, name, level FROM admin_read.sql_characters"
+  },
+  "dry_run": false,
+  "actor": {
+    "admin_id": "a-17",
+    "roles": [
+      "game_viewer"
+    ],
+    "permission": "game.db.query",
+    "mfa_at": "2026-11-05T11:59:00Z",
+    "step_up_at": null,
+    "ip_hash": "test-hash",
+    "session_ref": "test-session"
+  },
+  "reason": null,
+  "approvals": [],
+  "risk_class": "R1",
+  "issued_at": "2026-11-05T12:00:00Z",
+  "expires_at": "2026-11-05T12:01:00Z",
+  "nonce": "KioqKioqKioqKioqKioqKg",
+  "signer_key_id": "platform-admin-signer-1",
+  "signature": "imMcCTebQw2oUTDf0d9m6fLTFvPCIPnqCd8AMw7fBoH4Jq7u_Ujx-HQS3IwZglW_EwAb8CSwF1oPEIbo_GhOAA"
+}

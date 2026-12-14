@@ -1,0 +1,14 @@
+{
+  "id": 722,
+  "name": "MULTI_OFFLINE_TRAINING_V1",
+  "owner_decision": "N13 mechanics gap audit, 2026-12-02",
+  "owner": "Game offline training owner",
+  "requires": [
+    11,
+    604
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Dynamically offered with offline training on Bundle Worlds. Extends the existing USE_INTENT result with MULTI_OFFLINE_TRAINING."
+}

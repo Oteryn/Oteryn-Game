@@ -1,0 +1,923 @@
+{
+  "wiki_title": "Shadowstalker",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "display_name": "Shadowstalker",
+      "inspection": {
+        "description": "Shadowstalker"
+      },
+      "stats": {
+        "max_health": 6100,
+        "experience": 4000,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 6100
+      },
+      "flags": {
+        "illusionable": true,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "bosstiary": {
+        "category": "bane",
+        "prowess_kills": 25,
+        "expertise_kills": 100,
+        "mastery_kills": 300,
+        "prowess_points": 5,
+        "expertise_points": 15,
+        "mastery_points": 30
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "poison": true,
+          "energy": false,
+          "fire": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.shadowstalker.ability-1",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.shadowstalker.ability-2",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/456",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3031",
+            "revision": "definition-r1"
+          },
+          "min_count": 44,
+          "max_count": 214,
+          "probability_percent": 100.0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3035",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 5,
+          "probability_percent": 88.2353,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14753",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 44.7059,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14083",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 76.4706,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14079",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 100.0,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i238",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 47.0588,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i239",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 52.9412,
+          "min_count": 1,
+          "max_count": 2,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3032",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 40.0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9057",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 45.8824,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3037",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 14.1176,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3279",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i8084",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14087",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.shadowstalker.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.shadowstalker.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.shadowstalker.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.shadowstalker.ability-2",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.shadowstalker.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.shadowstalker.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.shadowstalker.ability-2",
+          "revision": "definition-r1"
+        },
+        "operation": "condition",
+        "condition": {
+          "type": "invisible",
+          "lifetime": "fixed_duration"
+        },
+        "duration_ms": 10000
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.shadowstalker.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3031",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3035",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14753",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14083",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14079",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i238",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i239",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3032",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i9057",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3037",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3279",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i8084",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14087",
+        "revision": "definition-r1"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/456"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Shadowstalker", "page_id": 58875, "revision_id": 1116402, "content_sha256": "82c2ffab8b5827e636ddc7aa26de37e7a7b3cf37a76dd8c6ef7a49f3ade89a29"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bosstiary/Categories", "page_id": 98544, "revision_id": 943607, "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Shadowstalker", "page_id": 58881, "revision_id": 1167957, "content_sha256": "3c8325bf7a957563b45b95afe2f0211af0da7de871fef1687ab0cabfadbbba38"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dung Ball (Quest)", "page_id": 58852, "revision_id": 1115126, "content_sha256": "c0e6ed7482582dafc37e718a451c5ca64205dd1c0aa479560e0347f6683c3c8e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Compound Eye", "page_id": 56933, "revision_id": 1202885, "content_sha256": "3b89232c29532c0266610bc90d18f59b0f933a79c51dae1cd5df06d0c3471fbe"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crawler Head Plating", "page_id": 56927, "revision_id": 1098646, "content_sha256": "2d06c24aec9224d410ceec60c3eda414a59cbdd4efe752ba55ddbebff14cc241"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Health Potion", "page_id": 20058, "revision_id": 1183256, "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Emerald", "page_id": 1502, "revision_id": 1113766, "content_sha256": "a70e266268ef8da1fb2eec9a01760dce710ddcd8651fdc2e1c11c0e99908f947"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Topaz", "page_id": 30583, "revision_id": 1114672, "content_sha256": "ef945d3f592ea4d09e34eca95f967eff92e22b7c214cedb75b0650a85de42034"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Yellow Gem", "page_id": 3650, "revision_id": 1051517, "content_sha256": "3e020adc6b950f5b4c07bdbf3a9207ec17fcedf26961c85b9b359f3f3c5d8896"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "War Hammer", "page_id": 2664, "revision_id": 1147214, "content_sha256": "cbd1554687a6a4c96bfc2c6942241670d5315b139cd402fa1191384d0c4d22f7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Springsprout Rod", "page_id": 25333, "revision_id": 1147582, "content_sha256": "e32e856e7af39b909ad1d34a12e790b83a99ee67b28149574a05adbc28c3e346"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Grasshopper Legs", "page_id": 56575, "revision_id": 1147737, "content_sha256": "b10ee0c4240e086e017dd2d639dc6a033b8af1b9e725c5f3e2cddbd794a0d56e"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[source_id=853]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 33, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 32, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 9, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 11, "source_field": "secondarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /secondarytype."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 14, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 12, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 39, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 4, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 19, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 15, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 16, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 20, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 18, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 18, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00300-00449.json", "source_line": 1, "source_field": "records[source_id=456]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=853].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 53, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 31, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2705, "source_field": "duration_ms", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1/duration_ms", "resolution": "Authoring fallback. Converter fallback condition duration."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated condition type. Fixed-duration authoring uses the converter duration rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 13, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 41, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 8, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Coin."},
+      {"source_index": 5, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3031 for Gold Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3031 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 41, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 8, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 42, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Platinum Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Platinum Coin."},
+      {"source_index": 6, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3035 for Platinum Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3035 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 42, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 9, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 43, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Dung Ball (Quest)."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Dung Ball (Quest)."},
+      {"source_index": 7, "source_file": "Dung Ball (Quest)", "source_line": 8, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14753 for Dung Ball (Quest)."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14753 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 14, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 44, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Compound Eye."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Compound Eye."},
+      {"source_index": 8, "source_file": "Compound Eye", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14083 for Compound Eye."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14083 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 10, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 45, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Crawler Head Plating."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 7, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Crawler Head Plating."},
+      {"source_index": 9, "source_file": "Crawler Head Plating", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14079 for Crawler Head Plating."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14079 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 7, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 46, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Great Mana Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Great Mana Potion."},
+      {"source_index": 10, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 238 for Great Mana Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 238 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 12, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 47, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Great Health Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Great Health Potion."},
+      {"source_index": 11, "source_file": "Great Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 239 for Great Health Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 239 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 11, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 48, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Emerald."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 15, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Emerald."},
+      {"source_index": 12, "source_file": "Small Emerald", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3032 for Small Emerald."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3032 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 15, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 49, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Topaz."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Topaz."},
+      {"source_index": 13, "source_file": "Small Topaz", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 9057 for Small Topaz."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 9057 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 13, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Yellow Gem."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 16, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Yellow Gem."},
+      {"source_index": 14, "source_file": "Yellow Gem", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3037 for Yellow Gem."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3037 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 16, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 16, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 51, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for War Hammer."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 17, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for War Hammer."},
+      {"source_index": 15, "source_file": "War Hammer", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3279 for War Hammer."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3279 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 18, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Springsprout Rod."},
+      {"source_index": 16, "source_file": "Springsprout Rod", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 8084 for Springsprout Rod."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 8084 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 4, "source_file": "Loot Statistics:Shadowstalker", "source_line": 19, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Grasshopper Legs."},
+      {"source_index": 17, "source_file": "Grasshopper Legs", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14087 for Grasshopper Legs."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14087 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 0, "source_file": "Shadowstalker", "source_line": 17, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": null,
+    "wiki_infobox_name": "Shadowstalker",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 186,
+      "source_id": 853,
+      "name": "Shadowstalker",
+      "record_sha256": "8ee8aa0154be66684a1384e3ff8676de19ceceb297cb0426ffa976bc2e8453b7",
+      "look_hex": "08c803120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_id": 853,
+      "name": "Shadowstalker",
+      "record_sha256": "8ee8aa0154be66684a1384e3ff8676de19ceceb297cb0426ffa976bc2e8453b7"
+    },
+    "wiki_race_id": 853,
+    "race_id": 853,
+    "implemented": "9.50",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Hive Born",
+    "secondarytype": "Myriapods",
+    "maxdmg": "300+?",
+    "boss": true,
+    "paralysis_immune": true,
+    "walksthrough": "Poison",
+    "walksaround": "Fire, Energy",
+    "client_outfit": {
+      "look_type": 456,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 13,
+        "observed_magnitude_or_effect": "0-300+",
+        "element": "physical"
+      },
+      {
+        "kind": "ability",
+        "name": "Invisibility",
+        "line": 13,
+        "element": "invisible"
+      }
+    ],
+    "loot_sample": {
+      "kills": 85,
+      "version_label": "9.5",
+      "table_template": "Loot2",
+      "source_index": 4
+    },
+    "loot_observations": [
+      {
+        "name": "Gold Coin",
+        "infobox_line": 41,
+        "wiki_quantity": "0-192",
+        "sample_drops": 85,
+        "sample_quantity": "44-214",
+        "sample_line": 8,
+        "item_ids": [
+          3031
+        ]
+      },
+      {
+        "name": "Platinum Coin",
+        "infobox_line": 42,
+        "wiki_quantity": "0-5",
+        "sample_drops": 75,
+        "sample_quantity": "1-5",
+        "sample_line": 9,
+        "item_ids": [
+          3035
+        ]
+      },
+      {
+        "name": "Dung Ball (Quest)",
+        "infobox_line": 43,
+        "wiki_quantity": "0-2",
+        "sample_drops": 38,
+        "sample_quantity": "1-2",
+        "sample_line": 14,
+        "item_ids": [
+          14753
+        ]
+      },
+      {
+        "name": "Compound Eye",
+        "infobox_line": 44,
+        "sample_drops": 65,
+        "sample_quantity": "1",
+        "sample_line": 10,
+        "item_ids": [
+          14083
+        ]
+      },
+      {
+        "name": "Crawler Head Plating",
+        "infobox_line": 45,
+        "sample_drops": 85,
+        "sample_quantity": "1",
+        "sample_line": 7,
+        "item_ids": [
+          14079
+        ]
+      },
+      {
+        "name": "Great Mana Potion",
+        "infobox_line": 46,
+        "wiki_quantity": "0-2",
+        "sample_drops": 40,
+        "sample_quantity": "1-2",
+        "sample_line": 12,
+        "item_ids": [
+          238
+        ]
+      },
+      {
+        "name": "Great Health Potion",
+        "infobox_line": 47,
+        "sample_drops": 45,
+        "sample_quantity": "1-2",
+        "sample_line": 11,
+        "item_ids": [
+          239
+        ]
+      },
+      {
+        "name": "Small Emerald",
+        "infobox_line": 48,
+        "wiki_quantity": "0-2",
+        "sample_drops": 34,
+        "sample_quantity": "1-2",
+        "sample_line": 15,
+        "item_ids": [
+          3032
+        ]
+      },
+      {
+        "name": "Small Topaz",
+        "infobox_line": 49,
+        "wiki_quantity": "0-2",
+        "sample_drops": 39,
+        "sample_quantity": "1-2",
+        "sample_line": 13,
+        "item_ids": [
+          9057
+        ]
+      },
+      {
+        "name": "Yellow Gem",
+        "infobox_line": 50,
+        "sample_drops": 12,
+        "sample_quantity": "1",
+        "sample_line": 16,
+        "item_ids": [
+          3037
+        ]
+      },
+      {
+        "name": "War Hammer",
+        "infobox_line": 51,
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 17,
+        "item_ids": [
+          3279
+        ]
+      },
+      {
+        "name": "Springsprout Rod",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 18,
+        "item_ids": [
+          8084
+        ]
+      },
+      {
+        "name": "Grasshopper Legs",
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 19,
+        "item_ids": [
+          14087
+        ]
+      }
+    ]
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_direction",
+    "/dependencies/effects/1/duration_ms",
+    "/monster/behavior/defenses/0/interval_ms",
+    "/monster/behavior/defenses/0/chance_percent",
+    "/monster/loot/entries/0/skip_later_same_item_after_success",
+    "/monster/loot/entries/1/skip_later_same_item_after_success",
+    "/monster/loot/entries/2/skip_later_same_item_after_success",
+    "/monster/loot/entries/3/skip_later_same_item_after_success",
+    "/monster/loot/entries/4/skip_later_same_item_after_success",
+    "/monster/loot/entries/5/skip_later_same_item_after_success",
+    "/monster/loot/entries/6/skip_later_same_item_after_success",
+    "/monster/loot/entries/7/skip_later_same_item_after_success",
+    "/monster/loot/entries/8/skip_later_same_item_after_success",
+    "/monster/loot/entries/9/skip_later_same_item_after_success",
+    "/monster/loot/entries/10/min_count",
+    "/monster/loot/entries/10/max_count",
+    "/monster/loot/entries/10/probability_percent",
+    "/monster/loot/entries/10/skip_later_same_item_after_success",
+    "/monster/loot/entries/11/min_count",
+    "/monster/loot/entries/11/max_count",
+    "/monster/loot/entries/11/probability_percent",
+    "/monster/loot/entries/11/skip_later_same_item_after_success",
+    "/monster/loot/entries/12/min_count",
+    "/monster/loot/entries/12/max_count",
+    "/monster/loot/entries/12/probability_percent",
+    "/monster/loot/entries/12/skip_later_same_item_after_success",
+    "/monster/loot/algorithm",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/creature/immunities/damage_types",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for physical, earth, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "field passage for energy, fire",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "loot algorithm, configured chances, and incomplete quantities"
+  ]
+}

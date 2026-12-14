@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.present_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/present_box",
+      "value": [
+        {
+          "item_id": 2882,
+          "count": 1,
+          "fluid_subtype": 1
+        },
+        {
+          "item_id": 2881,
+          "count": 1,
+          "fluid_subtype": 1
+        }
+      ],
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1454
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -1,0 +1,113 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.lagatos",
+      "revision": "definition-r1"
+    },
+    "display_name": "Lagatos",
+    "stats": {
+      "experience": 35189,
+      "max_health": 100,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 100
+    },
+    "immunities": {
+      "damage_types": [
+        "physical",
+        "death"
+      ],
+      "conditions": []
+    },
+    "resistances": [
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": -10,
+          "denominator": 1
+        }
+      }
+    ],
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.lagatos",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.lagatos",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "Lagatos"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.lagatos",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "fire": true,
+        "energy": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.lagatos",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

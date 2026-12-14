@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/ferumbras-rift-runner",
+      "quest": "oteryn:quest.rift_runner_mount",
+      "npc": "oteryn:npc.cledwyn",
+      "carried_item": "oteryn:item.tibia.i22865",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rift-runner/received",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_completed_quests": [
+        "oteryn:quest.ferumbras_ascension_quest"
+      ],
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i22865",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.rift_runner",
+      "achievement": "oteryn:achievement/running_the_rift",
+      "reply": [
+        "You decipher something! You get a rift runner to accompany you on your journey."
+      ],
+      "failure_reply": [
+        "The ascension of great evil must be stopped before the secret of this scroll may be revealed."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=76999",
+        "https://tibia.fandom.com/?curid=77406",
+      "https://tibia.fandom.com/?curid=86064",
+        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/ferumbras_ascension/actions_mysterious_scroll.lua#L1-L15"
+      ]
+    }
+  ]
+}

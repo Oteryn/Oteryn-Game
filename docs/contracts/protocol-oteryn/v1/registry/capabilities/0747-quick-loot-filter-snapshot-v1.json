@@ -1,0 +1,13 @@
+{
+  "id": 747,
+  "name": "QUICK_LOOT_FILTER_SNAPSHOT_V1",
+  "owner_decision": "QUICKLOOT-1",
+  "owner": "Character quick-loot settings owner",
+  "requires": [
+    98
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Offered with Quick Loot when a native Item definition index is available. Capability 747 gates snapshot type 1 of domain 63."
+}

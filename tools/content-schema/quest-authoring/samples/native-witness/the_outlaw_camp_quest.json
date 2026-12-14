@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_outlaw_camp_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.the_outlaw_camp_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:bc4942a72b761fb84c9074bfe2597363e7b8e0de60f3e3676d03961b2b2bb699",
+      "native": {
+        "path": "content/quests/authored-bindings/outlaw_camp_journey.json",
+        "entry": "s3-treasure"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-outlaw-camp-s3-treasure"
+      },
+      "pg_case": "outlaw_camp_full_journey",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

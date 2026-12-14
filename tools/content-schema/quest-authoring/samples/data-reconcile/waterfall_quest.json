@@ -1,0 +1,248 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.waterfall_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/waterfall/movements_waterfall",
+            "operands": [
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "position": [
+                    32966,
+                    32626,
+                    5
+                  ],
+                  "operand": "callback.position"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 16
+                }
+              },
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "position": [
+                    32968,
+                    32630,
+                    7
+                  ],
+                  "operand": "callback.position"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 20
+                }
+              },
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "position": [
+                    32968,
+                    32629,
+                    7
+                  ],
+                  "operand": "callback.position"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 23
+                }
+              },
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#rule:8:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "position": [
+                    32967,
+                    32630,
+                    8
+                  ],
+                  "operand": "callback.position"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 27
+                }
+              },
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_player_direction",
+                  "direction": "south"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 25
+                }
+              },
+              {
+                "target": "canary:interaction/waterfall/movements_waterfall#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_player_direction",
+                  "direction": "east"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+                  "line": 29
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+        "line": 16
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "position": [
+                32966,
+                32626,
+                5
+              ],
+              "operand": "callback.position"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 16
+            }
+          },
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "position": [
+                32968,
+                32630,
+                7
+              ],
+              "operand": "callback.position"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 20
+            }
+          },
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "position": [
+                32968,
+                32629,
+                7
+              ],
+              "operand": "callback.position"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 23
+            }
+          },
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#rule:8:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "position": [
+                32967,
+                32630,
+                8
+              ],
+              "operand": "callback.position"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 27
+            }
+          },
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "set_player_direction",
+              "direction": "south"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "canary:interaction/waterfall/movements_waterfall#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "set_player_direction",
+              "direction": "east"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+              "line": 29
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/waterfall/movements_waterfall.lua",
+        "line": 16
+      }
+    }
+  ],
+  "unresolved": []
+}

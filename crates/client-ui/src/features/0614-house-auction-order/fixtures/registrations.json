@@ -1,0 +1,22 @@
+[
+  {
+    "mechanic": "0614-house-auction-order",
+    "kind": "handlers",
+    "id": "0614-house-auction-order-query",
+    "status": "supported",
+    "commands": [
+      6390
+    ],
+    "direction": "client_to_server",
+    "capability": 614,
+    "entry": "gated_command.rs::gated_command",
+    "entry_owner": "session",
+    "not_applicable": {
+      "state": "The House panel tracks catalogue order and the server continuation cursor.",
+      "protocol": "The House adapter encodes the query and the Session gates its exchange.",
+      "view": "The House browser presents the auction order control and server-ordered rows.",
+      "input": "The House browser requests the first or next page in the selected order.",
+      "settings": "There is no persistent client setting for this query."
+    }
+  }
+]

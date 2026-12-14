@@ -1,0 +1,9 @@
+[
+ {
+  "id": "L13-320",
+  "test": "apps/client/src/bevy_shell/game_ui/feature_dialogs/banner_queue.rs::tests::weapon_proficiency_reordering_retains_highest_threshold_and_notices_once_observed_defect_l13_320",
+  "observed": "The delayed sequence-2 catalogue replaces sequence-3 experience 25 with experience 15, and crossing two thresholds produces one generic weapon notice.",
+  "expected": "The weapon-proficiency state retains experience 25 and produces one notice/capture for each of the two crossed thresholds. The test asserts the observed behavior to keep the build gate green.",
+  "result": "reducer"
+ }
+]

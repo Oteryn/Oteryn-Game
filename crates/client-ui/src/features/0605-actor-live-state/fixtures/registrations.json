@@ -1,0 +1,37 @@
+[
+  {
+    "mechanic": "0605-actor-live-state",
+    "kind": "handlers",
+    "id": "0605-actor-live-state-follow",
+    "status": "supported",
+    "entry": "protocol.rs::follow_request",
+    "capability": 605,
+    "commands": [
+      6371
+    ],
+    "direction": "client_to_server",
+    "not_applicable": {
+      "input": "The native HUD refreshes live observations. Existing Follow and Stop actions still use target movement.",
+      "settings": "Live state uses the existing battle and vitals preferences."
+    }
+  },
+  {
+    "mechanic": "0605-actor-live-state",
+    "kind": "panels",
+    "id": "0605-actor-live-state-panel",
+    "status": "supported",
+    "entry": "view.rs::follow_caption"
+  },
+  {
+    "mechanic": "0605-actor-live-state",
+    "kind": "handlers",
+    "id": "0605-actor-live-state-shield",
+    "status": "supported",
+    "entry": "protocol.rs::shield_request",
+    "capability": 605,
+    "commands": [
+      6372
+    ],
+    "direction": "client_to_server"
+  }
+]

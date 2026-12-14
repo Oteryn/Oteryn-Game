@@ -1,0 +1,51 @@
+[
+ {
+  "id": "L13-257",
+  "test": "oteryn_client::play::feature_0057_cyclopedia_map::protocol::e2e_w12::donation_highest_server_revision_determines_totals_without_double_counting_observed_defect_l13_257",
+  "observed": "A revision 11 duplicate replay overwrites revision 12 and lowers the displayed pool from 900 to 800.",
+  "expected": "The highest server revision determines totals and a duplicate receipt is not counted or projected twice.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-258",
+  "test": "oteryn_client::play::feature_0057_cyclopedia_map::protocol::e2e_w12::late_discovery_area_frame_does_not_replace_newer_selection_observed_defect_l13_258",
+  "observed": "A late revision 21 map result replaces the revision 22 selection because replies carry no area/request key.",
+  "expected": "The late area A frame cannot replace selected area B or its exploration state.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-260",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::recent_death_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_260",
+  "observed": "Applying page two replaces page one, leaving only timestamps 8 and 7 and no stable detail identity.",
+  "expected": "Both pages merge by stable death ID, deduplicate overlap, and detail remains bound to the selected death.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-261",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::history::recent_pvp_kill_pages_deduplicate_stable_records_and_detail_binds_to_selection_observed_defect_l13_261",
+  "observed": "Applying page two replaces page one, leaving only timestamps 8 and 7 and no stable detail identity.",
+  "expected": "Both pages merge by stable kill ID, deduplicate overlap, and detail remains bound to the selected kill.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-269",
+  "test": "oteryn_client::bevy_shell::text_messages::tests::audit_cases::status_warning_advance_combat_and_loot_text_keep_arrival_category_across_reconnect_observed_defect_l13_269",
+  "observed": "Combat and loot-stat strings must be represented as StatusText because ServerMessage has no typed variants for them.",
+  "expected": "Status, warning, advance, combat and loot-stat messages retain distinct categories and are delivered once across reconnect.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-271",
+  "test": "oteryn_client::play::feature_0010_analyser::protocol::e2e_n07c::delayed_loot_stat_converges_with_attributed_occurrences_exactly_once_observed_defect_l13_271",
+  "observed": "The legacy analyser decoder retains occurrence values and raw/final XP but carries no actor attribution.",
+  "expected": "Catalogue/party analyser frames retain distinct actor attribution and every occurrence exactly once.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-274",
+  "test": "apps/client/src/play/tests_audit_resources.rs::resource_balance_updates_keep_kind_and_reject_older_panel_refresh_values_observed_defect_l13_274",
+  "observed": "An older encoded balance response overwrites bank gold 900 with 100; the response contains no resource kind or revision.",
+  "expected": "Every resource balance is kind- and revision-keyed and all open panels reject older values.",
+  "result": "reducer"
+ }
+]

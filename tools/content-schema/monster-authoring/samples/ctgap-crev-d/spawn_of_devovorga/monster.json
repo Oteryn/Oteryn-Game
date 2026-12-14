@@ -1,0 +1,119 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.spawn_of_devovorga",
+      "revision": "definition-r1"
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.spawn_of_devovorga",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.spawn_of_devovorga",
+      "revision": "definition-r1"
+    },
+    "display_name": "spawn of Devovorga",
+    "name_forms": {
+      "article": "a"
+    },
+    "stats": {
+      "max_health": 8900,
+      "experience": 0,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 8900
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "inspection": {
+      "description": "a spawn of Devovorga"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": [],
+    "immunities": {
+      "damage_types": [],
+      "conditions": []
+    }
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.spawn_of_devovorga",
+      "revision": "definition-r1"
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.spawn_of_devovorga.melee",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.spawn_of_devovorga.healing",
+          "revision": "definition-r1"
+        },
+        "interval_ms": 2000,
+        "chance_percent": 10
+      }
+    ],
+    "movement": {
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "energy": true,
+        "fire": true,
+        "poison": true
+      }
+    },
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.spawn_of_devovorga",
+      "revision": "definition-r1"
+    },
+    "light": {
+      "level": 3,
+      "color_binding": "canary.appearance:light-color/77"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

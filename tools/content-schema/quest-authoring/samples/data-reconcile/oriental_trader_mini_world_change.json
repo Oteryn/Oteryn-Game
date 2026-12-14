@@ -1,0 +1,85 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.oriental_trader_mini_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "trigger": "startup",
+        "requires_spawn_enabled": true,
+        "spawn_roll": {
+          "min": 1,
+          "max": 100,
+          "op": "<=",
+          "value": 33
+        },
+        "town_selection": "Uniform among the three configured towns",
+        "map_directory": "world/world_changes/oriental_trader",
+        "npc": "yasir",
+        "towns": {
+          "ankrahmun": [
+            33102,
+            32884,
+            6
+          ],
+          "carlin": [
+            32400,
+            31815,
+            6
+          ],
+          "libertybay": [
+            32314,
+            32895,
+            6
+          ]
+        },
+        "ankrahmun_remove_items": [
+          [
+            33096,
+            32882,
+            6,
+            4977
+          ],
+          [
+            33096,
+            32883,
+            6,
+            4977
+          ],
+          [
+            33096,
+            32883,
+            6,
+            4920
+          ],
+          [
+            33096,
+            32884,
+            6,
+            4920
+          ],
+          [
+            33096,
+            32885,
+            6,
+            4920
+          ]
+        ],
+        "npc_spawn_delay_seconds": 60,
+        "set_npc_master_position": true,
+        "world_storage": "GlobalStorage.Yasir",
+        "storage_active": 1,
+        "storage_inactive": -1,
+        "announcement_delay_seconds": 60
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/world_changes/oriental_trader.lua",
+        "line": 40
+      }
+    }
+  ],
+  "unresolved": []
+}

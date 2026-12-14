@@ -1,0 +1,109 @@
+[
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-coin-gift",
+    "status": "supported",
+    "commands": [
+      6127
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "state/gift.rs::gift_control",
+    "not_applicable": {
+      "settings": "Coin gifts are confirmed by Platform."
+    }
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-store-browse",
+    "status": "supported",
+    "commands": [
+      6118
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "protocol.rs::browse_request",
+    "not_applicable": {
+      "settings": "The catalogue, ranking and artwork are server-owned.",
+      "input": "Native Store category/search/sort controls request bounded server pages."
+    }
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-store-catalogue",
+    "status": "supported",
+    "commands": [
+      183
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "Server-owned state."
+    }
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-store-history",
+    "status": "supported",
+    "commands": [
+      184
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "Server-owned state."
+    }
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-store-inbox-claim",
+    "status": "supported",
+    "commands": [
+      186
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "Server-owned state."
+    }
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "keybindings",
+    "id": "0154-store-open",
+    "status": "supported",
+    "context": "gameplay",
+    "chord": "CTRL+SHIFT+S",
+    "entry": "input.rs::open_key"
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "panels",
+    "id": "0154-store-panel",
+    "status": "supported",
+    "entry": "view.rs::panel_text"
+  },
+  {
+    "mechanic": "0154-store",
+    "kind": "handlers",
+    "id": "0154-store-purchase",
+    "status": "supported",
+    "commands": [
+      185
+    ],
+    "direction": "client_to_server",
+    "capability": 154,
+    "entry": "protocol.rs::request",
+    "not_applicable": {
+      "settings": "Server-owned state."
+    }
+  }
+]

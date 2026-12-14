@@ -1,0 +1,673 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Time Travelling Tourist",
+      "page_id": 96086,
+      "revision_id": 988745,
+      "content_sha256": "75a640a98b400b978f31f5024bb31a1b261933985a149853b3af47fdf6fc95cd"
+    },
+    {
+      "repository": "Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 25th Anniversary",
+      "page_id": 95740,
+      "revision_id": 1172002,
+      "content_sha256": "dcd3a526de9b627ada830e42286c0960b7b01b91b7d55f4532376399095eaa84"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 4,
+      "source_field": "actualname",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/display_name",
+      "resolution": "Exact archived name, preferring actualname when present."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 39,
+      "source_field": "race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/race_id. Decimal race ID explicitly recorded by the archive."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 14,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/boss. Creature boss classification. This does not imply reward-chest eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 25,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/physical. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 25,
+      "source_field": "physicalDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/0",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 26,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/earth. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 26,
+      "source_field": "earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/1",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 27,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/fire. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 27,
+      "source_field": "fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/2",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 28,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/death. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 28,
+      "source_field": "deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/3",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 29,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/energy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 29,
+      "source_field": "energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/4",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 30,
+      "source_field": "holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/holy. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 30,
+      "source_field": "holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/5",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 31,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/damage_taken_percent/ice. Exact incoming percent stated in the infobox."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 31,
+      "source_field": "iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/damage_types/6",
+      "resolution": "The infobox lists a 0% incoming damage modifier as a damage immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 11,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/illusionable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 9,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/summonable",
+      "resolution": "The archived Infobox Creature template renders -- as not possible."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 19,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pushable",
+      "resolution": "Explicit infobox flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 38,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/implemented. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 47,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/infobox/status. Archived infobox entry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 45,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/archived_place. Historical place reference."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 37,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "observations.json#/voices. Reported vocalizations. Voice cadence, chance and speech mode are unknown."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "max_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/max_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "experience",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/experience",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/speed",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/armor",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/defense",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/critical_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/stats/initial_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "Description from name forms",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/inspection/description",
+      "resolution": "D44 combines the archived name article, when present, and the authoritative display name."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/resistances",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/damage_reflection",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/healing_from_damage",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/immunities/conditions",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/attackable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/flags/health_hidden",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 927,
+      "source_field": "convinceable",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/convinceable",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/creature/summoning/is_familiar",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/can_walk",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/pass_through",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_items",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/push_creatures",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/energy",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/fire",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/movement/field_permissions/poison",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Tibia's 25th Anniversary",
+      "source_line": 184,
+      "source_field": "Time Travelling Tourist interaction",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/hostile",
+      "resolution": "Anniversary walkthrough describes the extraction interaction without a combat role."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/can_target",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/sense_invisible",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/target_distance_tiles",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/targeting/flee_health",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/attacks",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/defenses",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/event_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Time Travelling Tourist",
+      "source_line": 37,
+      "source_field": "sounds",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/entries",
+      "resolution": "Exact archived voice text. Converter defaults to say without an explicit yell flag."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 92,
+      "source_field": "Voice cadence template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/interval_ms",
+      "resolution": "Unstated cadence uses the D44 authoring template."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 93,
+      "source_field": "Voice cadence template",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/chance_percent",
+      "resolution": "Unstated cadence uses the D44 authoring template."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1087,
+      "source_field": "Unstated yell flag",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/behavior/voices/entries",
+      "resolution": "Default mode is say according to the converter."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1135,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/selection",
+      "resolution": "No verified numeric look type. Converter fallback for an omitted outfit. The archived page graphic does not establish invisibility in Global."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/palette_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/attachment_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/light",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    },
+    {
+      "source_index": 1,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "destination": "/monster/presentation/audio",
+      "resolution": "Required Oteryn converter default. The archived creature does not specify this value."
+    }
+  ]
+}

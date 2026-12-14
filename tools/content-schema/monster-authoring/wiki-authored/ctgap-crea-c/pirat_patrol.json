@@ -1,0 +1,310 @@
+{
+  "wiki_title": "Pirat Patrol",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "display_name": "pirat patrol",
+      "name_forms": {
+        "article": "a"
+      },
+      "inspection": {
+        "description": "a pirat patrol"
+      },
+      "stats": {
+        "max_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "damage_types": [
+          "physical",
+          "earth",
+          "fire",
+          "death",
+          "energy",
+          "holy",
+          "ice"
+        ],
+        "conditions": [
+          "invisible"
+        ]
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": false,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Pirat Patrol", "page_id": 93194, "revision_id": 1116593, "content_sha256": "440c9a6595eb79000c53ecd2ec088cb9f8eb567e257953de088a635f33627005"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "A Pirate's Tail Quest/Spoiler", "page_id": 92767, "revision_id": 1197580, "content_sha256": "c8e5ac2e63278b86f0b60cee70ac45faf1819b3f9826f7febf7256c6ed3b82bf"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 35, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 17, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 40, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 24, "source_field": "physicalDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 24, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 25, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 25, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/1", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 26, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 26, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/2", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 27, "source_field": "deathDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 27, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/3", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 28, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 28, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/4", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 29, "source_field": "holyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 29, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/5", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 30, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 30, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/6", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 18, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 23, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 37, "source_field": "behaviour", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Stationary guard or moving patrol per the infobox."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "The only stated action is proximity ejection with zero damage."},
+      {"source_index": 2, "source_file": "A Pirate's Tail Quest/Spoiler", "source_line": 122, "source_field": "Stealth mission", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /quest_interaction."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 41, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Wiki lists an empty loot table."},
+      {"source_index": 0, "source_file": "Pirat Patrol", "source_line": 41, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "Explicit empty source table. Algorithm has no effect for an empty table."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "experience", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "fire", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "attacks", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Authoring fallback. Use the absent-outfit default until the observed sprite can be bound. This does not assert Global invisibility."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "attachment_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": "pirat patrol",
+    "wiki_infobox_name": "Pirat Patrol",
+    "client_2026_12_01": null,
+    "client_15_30": null,
+    "implemented": "12.60.10463",
+    "creatureclass": "Humanoids",
+    "primarytype": "Pirats",
+    "maxdmg": "0",
+    "damage_taken_percent": {
+      "physical": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "earth": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "fire": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "death": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "energy": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "holy": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "ice": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "quest_interaction": "Adjacent players are ejected during the stealth mission. The encounter should own the rule and patrol route.",
+    "abilities": [
+      {
+        "kind": "ability",
+        "name": "Kicks you out of the room if you get close to it",
+        "line": 15
+      }
+    ],
+    "loot_disposition": "Wiki lists an empty loot table."
+  },
+  "authoring_fallbacks": [
+    "/monster/creature/stats/max_health",
+    "/monster/creature/stats/experience",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_items",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/movement/field_permissions/energy",
+    "/monster/behavior/movement/field_permissions/fire",
+    "/monster/behavior/movement/field_permissions/poison",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/attacks",
+    "/monster/behavior/defenses",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/selection",
+    "/monster/presentation/appearance/palette_bindings",
+    "/monster/presentation/appearance/attachment_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "race ID",
+    "boss flag",
+    "HP",
+    "experience",
+    "speed",
+    "armor",
+    "mitigation",
+    "paralysis immunity",
+    "modifiers for life drain, drowning, mana drain, healing",
+    "push items",
+    "field passage for energy, fire, poison",
+    "look type/outfit",
+    "ability timing, chance and unquantified mechanics"
+  ]
+}

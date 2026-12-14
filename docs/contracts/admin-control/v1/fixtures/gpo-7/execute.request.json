@@ -1,0 +1,44 @@
+{
+  "contract": "oteryn.admin-control.v1",
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "operation": "character.rename.staff",
+  "operation_version": 1,
+  "kind": "command",
+  "target": {
+    "world_id": "019a5620-0000-7000-8000-000000000003",
+    "node_id": null,
+    "character_id": "019a5620-0000-7000-8000-000000000004",
+    "account_ref": "019a5620-0000-7000-8000-000000000005"
+  },
+  "params": {
+    "expected_character_revision": "1",
+    "requested_name": "Redwood Vale",
+    "evidence_ref": "evidence-42",
+    "preview_digest": "UumzYFBxIqMJhYW_lSasZamEN0duFp1_zTOVQcHmrVs"
+  },
+  "dry_run": false,
+  "actor": {
+    "admin_id": "a-17",
+    "roles": [
+      "senior_gm"
+    ],
+    "permission": "game.player.rename.staff",
+    "mfa_at": "2026-11-05T11:59:00Z",
+    "step_up_at": "2026-11-05T11:59:00Z",
+    "ip_hash": "fixture-hash",
+    "session_ref": "fixture-session"
+  },
+  "reason": {
+    "code": "NAME_CORRECTION",
+    "text": "Correct name recorded in case",
+    "ticket_ref": "case-42"
+  },
+  "approvals": [],
+  "risk_class": "R3",
+  "issued_at": "2026-11-05T12:00:00Z",
+  "expires_at": "2026-11-05T12:04:00Z",
+  "nonce": "CAgICAgICAgICAgICAgICA",
+  "signer_key_id": "platform-admin-signer-1",
+  "signature": "IXEUofaovQIM4Vo1Qx-N49qIEwmxCWu0cJjTTXo9337V-cySjXQwO7Wpx15QtAn8UALDzaBP2LYX5mSD6U1JAw"
+}

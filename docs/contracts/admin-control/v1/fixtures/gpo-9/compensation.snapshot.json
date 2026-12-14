@@ -1,0 +1,14 @@
+{
+  "character_revision": "4",
+  "content_digest": "980f4e526c0c19b887a14f6c57dbd810302efd3fa484a088a5d2d8be90da0ce5",
+  "current_definition": true,
+  "definition_key": "oteryn:item.tibia.i3031",
+  "definition_revision": "tibia-i3031-r1",
+  "in_session": false,
+  "inventory_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+  "lease_generation": "7",
+  "loss_revision": "1",
+  "occupied": false,
+  "remaining": 75,
+  "source_item_id": "33020304-0506-7008-800a-0b0c0d0e0f33"
+}

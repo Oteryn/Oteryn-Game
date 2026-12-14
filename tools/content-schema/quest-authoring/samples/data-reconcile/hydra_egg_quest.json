@@ -1,0 +1,55 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hydra_egg_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "unique_id": 9255,
+        "action_id": 2001,
+        "nest": {
+          "item_id": 5676,
+          "position": [
+            32954,
+            32695,
+            8
+          ]
+        },
+        "action_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data-global/startup/tables/item.lua",
+          "line": 318
+        },
+        "placement_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data-global/startup/tables/item.lua",
+          "line": 4543
+        },
+        "storage": "Storage.Quest.U7_6.HydraEggQuest",
+        "required_storage": -1,
+        "completion_storage": 1,
+        "reward": {
+          "item_id": 4839,
+          "count": 1
+        },
+        "completion_after_inventory_admission": true,
+        "use_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data-global/scripts/actions/other/others/quest_system2.lua",
+          "line": 361
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/actions/other/others/quest_system2.lua",
+        "line": 106
+      }
+    }
+  ],
+  "unresolved": []
+}

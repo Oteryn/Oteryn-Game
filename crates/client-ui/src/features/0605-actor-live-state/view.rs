@@ -1,0 +1,32 @@
+use super::state::{ActorLiveState, QueryError};
+use oteryn_client_runtime::combat::EntityRef;
+
+pub fn follow_caption(follow: Option<EntityRef>, row: EntityRef) -> Option<&'static str> {
+    (follow == Some(row)).then_some(tr!("Following"))
+}
+
+pub fn shield_capacity(capacity: Option<u32>) -> Option<String> {
+    capacity.map(|amount| amount.to_string())
+}
+
+pub fn follow_feedback(state: &ActorLiveState) -> Option<&'static str> {
+    Some(match state.follow? {
+        Ok(Some(_)) => return None,
+        Ok(None) => tr!("No follow target."),
+        Err(QueryError::Refused) => tr!("Follow state query was refused."),
+        Err(QueryError::Expired) => tr!("Follow state query result expired."),
+        Err(QueryError::InvalidReply) => tr!("Invalid follow state reply."),
+        Err(QueryError::Unavailable) => tr!("Follow state query is unavailable."),
+    })
+}
+
+pub fn shield_feedback(state: &ActorLiveState) -> Option<&'static str> {
+    Some(match state.shield? {
+        Ok(0) => tr!("No mana shield remaining."),
+        Ok(_) => return None,
+        Err(QueryError::Refused) => tr!("Mana shield query was refused."),
+        Err(QueryError::Expired) => tr!("Mana shield query result expired."),
+        Err(QueryError::InvalidReply) => tr!("Invalid mana shield reply."),
+        Err(QueryError::Unavailable) => tr!("Mana shield query is unavailable."),
+    })
+}

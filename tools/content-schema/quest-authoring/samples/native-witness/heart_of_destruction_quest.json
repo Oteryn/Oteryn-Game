@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.heart_of_destruction_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.heart_of_destruction_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:857090a9291bca014423bd83558b4a036d3c9783c445be3122c3acd247843c7b",
+      "native": {
+        "path": "content/quests/npc-callbacks/questpc7-programmes.json",
+        "entry": "oteryn:quest-reward/questpc7-heart-yana"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/questpc7-heart-yana"
+      },
+      "pg_case": "questpc7_heart_whole_native_breaches_and_rewards",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

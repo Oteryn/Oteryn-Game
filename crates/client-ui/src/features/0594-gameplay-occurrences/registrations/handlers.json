@@ -1,0 +1,20 @@
+{
+  "mechanic": "0594-gameplay-occurrences",
+  "kind": "handlers",
+  "id": "0594-gameplay-occurrences-query",
+  "status": "supported",
+  "commands": [
+    6355
+  ],
+  "direction": "client_to_server",
+  "capability": 594,
+  "entry": "session_exchange.rs::wheel_gift_activation",
+  "entry_owner": "session",
+  "not_applicable": {
+    "state": "The Wheel panel retains Gift of Life activation and the existing USE flow presents reward receipts.",
+    "protocol": "Session gates the read-only Gift activation command and decodes reward occurrences in USE replies.",
+    "view": "The native Wheel and game window present these observations.",
+    "input": "The Wheel status control refreshes the latest activation when negotiated.",
+    "settings": "Occurrence observations have no client setting."
+  }
+}

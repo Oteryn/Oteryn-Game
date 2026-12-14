@@ -1,0 +1,20 @@
+[
+  {
+    "mechanic": "0738-cyclopedia-character-achievement-filter",
+    "kind": "handlers",
+    "id": "0738-cyclopedia-character-achievement-filter-query",
+    "status": "supported",
+    "commands": [
+      6478
+    ],
+    "direction": "client_to_server",
+    "not_applicable": {
+      "state": "The Cyclopedia Character panel holds the selected filter and confirmed page.",
+      "view": "The Bevy Achievements tab presents the filtered page.",
+      "input": "The Cyclopedia Character request queue captures the selected filter and page.",
+      "settings": "Completion is selected per request."
+    },
+    "capability": 738,
+    "entry": "protocol.rs::request"
+  }
+]

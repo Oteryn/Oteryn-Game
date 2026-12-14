@@ -1,0 +1,67 @@
+[
+  {
+    "code": "ADM_UNKNOWN_OPERATION",
+    "retryable": false
+  },
+  {
+    "code": "ADM_INVALID_PARAMS",
+    "retryable": false
+  },
+  {
+    "code": "ADM_FORBIDDEN",
+    "retryable": false
+  },
+  {
+    "code": "ADM_RISK_CLASS_MISMATCH",
+    "retryable": false
+  },
+  {
+    "code": "ADM_CONTROL_MISSING",
+    "retryable": false
+  },
+  {
+    "code": "ADM_EXPIRED",
+    "retryable": false
+  },
+  {
+    "code": "ADM_TARGET_NOT_FOUND",
+    "retryable": false
+  },
+  {
+    "code": "ADM_PRECONDITION_FAILED",
+    "retryable": false
+  },
+  {
+    "code": "ADM_PREVIEW_STALE",
+    "retryable": false
+  },
+  {
+    "code": "QUANTITY_LIMIT",
+    "retryable": false
+  },
+  {
+    "code": "PROVENANCE_UNVERIFIED",
+    "retryable": false
+  },
+  {
+    "code": "INVALID_ITEM_DEFINITION",
+    "retryable": false
+  },
+  {
+    "code": "LOSS_ALLOWANCE_EXCEEDED",
+    "retryable": false
+  },
+  {
+    "code": "INVENTORY_CAPACITY",
+    "retryable": false
+  },
+  {
+    "code": "CORRECTION_ALREADY_APPLIED",
+    "retryable": false
+  },
+  {
+    "code": "ADM_IDEMPOTENCY_CONFLICT",
+    "message": "The operation ID is already bound to a different intent.",
+    "retryable": false
+  }
+]

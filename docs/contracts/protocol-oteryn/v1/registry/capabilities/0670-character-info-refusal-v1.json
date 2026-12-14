@@ -1,0 +1,13 @@
+{
+  "id": 670,
+  "name": "CHARACTER_INFO_REFUSAL_V1",
+  "owner_decision": "S7 batch 29 P12c.full coordinator contract correction",
+  "owner": "Game Character Info visibility and command result",
+  "requires": [
+    97
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Extends capability 97 and command 113. An authorization refusal carries payload byte 1 when selected. The S7 P12c qualification client is the consumer."
+}
