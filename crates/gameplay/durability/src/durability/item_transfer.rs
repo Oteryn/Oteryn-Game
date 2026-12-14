@@ -1498,14 +1498,19 @@ async fn source_eligibility(
     // D133: the exclusivity window, read against the database clock.
     if let Some(corpse) = source.corpse.as_ref() {
         let row = sqlx::query(
-            "SELECT corpse_top_damage_character_id::text AS top_damage, materialized_at, \n                    loot_table_family='PlayerDeath' AS player_corpse, \
-                    floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now \
+            "SELECT corpse_top_damage_character_id::text AS top_damage, materialized_at, \
+                    loot_table_family='PlayerDeath' AS player_corpse, \
+                    floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now, \
+                    CASE WHEN corpse_top_damage_character_id IS NULL THEN \
+                        game_bakragore_corpse_loot_proven(item_instance_id, encode($3,'hex')::uuid) \
+                        ELSE false END AS source_witness \
                FROM game_item_mint_receipts \
               WHERE item_instance_id = encode($1,'hex')::uuid \
                 AND loot_purpose_key = $2 AND draw_ordinal = 0",
         )
         .bind(corpse.corpse_item_instance_id.as_slice())
         .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
+        .bind(request.source_item_instance_id.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
@@ -1514,11 +1519,18 @@ async fn source_eligibility(
         let materialized_at = row
             .try_get::<Option<i64>, _>("materialized_at")?
             .ok_or(DurabilityError::InvalidStoredState)?;
-        if !row.try_get::<bool, _>("player_corpse")?
+        let player_corpse = row.try_get::<bool, _>("player_corpse")?;
+        let top_damage = row.try_get::<Option<String>, _>("top_damage")?;
+        let top_damage = match top_damage {
+            _ if player_corpse => None,
+            Some(top_damage) => Some(top_damage),
+            None if row.try_get::<bool, _>("source_witness")? => return Ok(Ok(())),
+            None => return Err(DurabilityError::InvalidStoredState),
+        };
+        if let Some(top_damage) = top_damage
             && !corpse_window_allows(
                 *fence.character_id.as_bytes(),
-                uuid_text(&row.try_get::<Option<String>, _>("top_damage")?
-                    .ok_or(DurabilityError::InvalidStoredState)?)?,
+                uuid_text(&top_damage)?,
                 materialized_at,
                 row.try_get("db_now")?,
             )

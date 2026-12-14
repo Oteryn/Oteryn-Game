@@ -1,7 +1,7 @@
 //! Complete adapter-to-router streams for the native UI source-audit findings.
-use crate::InputPlatformAdapter;
 use crate::adapter::PlatformButtonState::{Pressed, Released};
 use crate::adapter::{PlatformButtonState, PlatformEvent};
+use crate::{InputPlatformAdapter, InputPlatformError};
 use oteryn_input_actions::{
     ActionEvent, ActionId, ActionPhase, Binding, BindingMap, ContextDefinition, ContextId,
     ContextKind, InputAtom, InputChord, InputError, InputRouter, KeyCode, Modifier, Modifiers,
@@ -36,7 +36,7 @@ fn key(
     code: u16,
     state: PlatformButtonState,
     repeat: bool,
-) -> Result<Vec<ActionEvent>, Box<dyn Error>> {
+) -> Result<Vec<ActionEvent>, InputPlatformError> {
     let normalized = adapter.process_platform_event(PlatformEvent::Key {
         code: Some(code),
         state,
@@ -85,6 +85,65 @@ fn last_shift_side_release_cancels_but_first_side_does_not() -> Result<(), Box<d
     assert_eq!(cancelled.len(), 1);
     assert_eq!(cancelled[0].phase(), ActionPhase::Cancelled);
     assert!(key(&mut adapter, &mut router, 4, Pressed, true)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn unmapped_key_preserves_shift_binding() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), InputPlatformError> {
+            let mut adapter = InputPlatformAdapter::new();
+            let mut router = router(Modifiers::one(Modifier::Shift))?;
+            assert!(key(&mut adapter, &mut router, 225, Pressed, false)?.is_empty());
+
+            // Winit sends an absent code for keys outside its physical mapping.
+            for state in [Pressed, Released] {
+                let unmapped = adapter.process_platform_event(PlatformEvent::Key {
+                    code: None,
+                    state,
+                    repeat: false,
+                    text: None,
+                    synthetic: false,
+                })?;
+                let actions: Vec<_> = unmapped
+                    .iter()
+                    .flat_map(|event| router.process(event))
+                    .collect();
+                let started = key(
+                    &mut adapter,
+                    &mut router,
+                    KeyCode::KEY_A.get(),
+                    Pressed,
+                    false,
+                )?;
+                assert_eq!(
+                    started
+                        .iter()
+                        .map(|event| (
+                            event.action().as_str(),
+                            event.context().as_str(),
+                            event.phase()
+                        ))
+                        .collect::<Vec<_>>(),
+                    vec![("audit.action", "audit.gameplay", ActionPhase::Started)]
+                );
+                assert_eq!(unmapped, vec![]);
+                assert_eq!(actions, vec![]);
+                let ended = key(
+                    &mut adapter,
+                    &mut router,
+                    KeyCode::KEY_A.get(),
+                    Released,
+                    false,
+                )?;
+                assert_eq!(ended.len(), 1);
+                assert_eq!(ended[0].phase(), ActionPhase::Ended);
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "unmapped key scenario panicked")??;
     Ok(())
 }
 

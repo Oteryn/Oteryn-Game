@@ -40,6 +40,7 @@ pub struct ChannelSessionStates {
     /// P22d: settled kills of tracked creatures awaiting a domain 98 refresh. A leaf lock.
     pub(super) cyclopedia_tracker_refresh: super::cyclopedia_tracker::TrackerRefresh,
     pub(super) daily_rewards: super::daily_reward::DailyRewardSessions,
+    pub(super) guild_stone_moves: super::adventurers_stone::GuildStoneMoves,
     pub(super) dawnport_departures: super::dawnport_departure::Departures,
     /// S16c: sessions whose Dawnport trial build commit awaits live installation; their last
     /// position capture is held like a retained NPC vocation choice. A leaf lock.
@@ -116,7 +117,7 @@ pub struct ChannelSessionStates {
     pub(super) server_messages: std::sync::Arc<super::raid_notices::ServerMessageHub>,
     pub(super) server_modals: std::sync::Arc<super::server_modal::ModalHub>,
     /// PARITY-EVENT-CALLBACKS-1: the currently due server-save countdown minute.
-    pub(super) server_save: super::server_save_countdown::ServerSaveCountdownHub,
+    pub(super) server_save: std::sync::Arc<super::server_save_countdown::ServerSaveCountdownHub>,
     /// VITALS-SOUL-1: the soul hook of each settled kill, applied on the killer's cadence.
     pub(super) soul_kills: super::soul_kill_live::SoulKills,
     pub(super) source_volatile_items: super::source_volatile_items::SourceVolatileItems,
@@ -229,6 +230,7 @@ impl ChannelSessionStates {
             party_icon_updates: std::sync::Arc::clone(&self.party_icon_updates),
             server_messages: std::sync::Arc::clone(&self.server_messages),
             server_modals: std::sync::Arc::clone(&self.server_modals),
+            server_save: std::sync::Arc::clone(&self.server_save),
             ..Default::default()
         }
     }
@@ -237,6 +239,7 @@ impl ChannelSessionStates {
     pub(super) fn forget_session(&self, session: GameSessionId) {
         self.staff_world.forget(session);
         self.dawnport_departures.forget(session);
+        self.guild_stone_moves.forget(session);
         self.analyser.forget(session);
         self.fence_holders.forget(session);
         self.step_publications.forget_session(session);

@@ -168,6 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .filter(|(_, entry)| in_view(entry.position))
         .filter(|(_, entry)| !states.player_hidden_from(&runtime, actor, entry.actor, now))
         .map(|(kind, entry)| {
+            let creature = runtime.companion_snapshot(entry.actor).ok();
             let player_state = if kind == VisibleKind::Player {
                 census.as_ref().and_then(|members| {
                     let (_, _, session) =
@@ -212,7 +213,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     },
                 ),
-                display_name: None,
+                display_name: creature.as_ref().and_then(|snapshot| {
+                    oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(
+                        if runtime.echo_variant(entry.actor)
+                            == Some(crate::domain::echo_warden::EchoVariant::Warden)
+                        {
+                            "Echo Warden"
+                        } else {
+                            &snapshot.state.policy.display_name
+                        },
+                    )
+                    .ok()
+                }),
                 health_percent,
                 direction: match runtime
                     .read_actor_position(entry.actor)

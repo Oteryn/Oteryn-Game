@@ -8,11 +8,10 @@
 # waits for the operator's assignment, bootstraps Characters from real
 # Platform intents through its control socket, and reproduces every #823
 # SEAM stage against its own bound port.
-set +x
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -480,7 +479,15 @@ compose() {
   docker compose --project-name "$WP5_PROJECT" --file "$GAME_SOURCE/$COMPOSE_FILE" \
     --file "$GAME_SOURCE/$COMPOSE_S3B" --file "$GAME_SOURCE/$COMPOSE_OVERLAY" "$@"
 }
-psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"; }
+psql_admin() {
+  local -a command=(docker exec -i)
+  if [[ -n "${readback_seconds:-}" ]]; then
+    # Bound both Docker on the host and the query if its client disappears.
+    command=(timeout -s KILL "${readback_seconds}s" docker exec -i
+      -e "PGCONNECT_TIMEOUT=$readback_seconds" -e "PGOPTIONS=-c statement_timeout=${readback_seconds}s")
+  fi
+  "${command[@]}" "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"
+}
 evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
 install_owned() {
   local owner=$1
@@ -671,8 +678,16 @@ make_leaf db db.node-boot.test db-ca serverAuth DNS:db.node-boot.test
 cp "$WP5_PKI/client.crt" "$WP5_PKI/intent-client.crt"
 cp "$WP5_PKI/client.key" "$WP5_PKI/intent-client.key"
 # An end-entity certificate: TLS rejects a CA certificate used as a server leaf.
+# NODE_BOOT_PUBLIC_HOST (default 127.0.0.1): the host the Platform route advertises to clients;
+# a non-loopback value is added to the gameplay certificate SAN next to localhost.
+public_san=""
+case "${NODE_BOOT_PUBLIC_HOST:-127.0.0.1}" in
+  127.0.0.1|localhost) ;;
+  *[!0-9.]*) public_san=",DNS:$NODE_BOOT_PUBLIC_HOST" ;;
+  *) public_san=",IP:$NODE_BOOT_PUBLIC_HOST" ;;
+esac
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost$public_san" \
   -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=serverAuth" \
   -keyout "$WP5_PKI/gameplay.key" -out "$WP5_PKI/gameplay.crt" >/dev/null 2>&1
@@ -857,24 +872,12 @@ psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
-GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
 SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
-# World rows share one disposable key ring across the baseline and PvP launches.
-# The basic fixture asserts an empty public chat room list.
-if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-  {
-    printf '1 0 '
-    openssl rand -base64 32
-  } > "$WORK/chat-relay-keys"
-  secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
-  rm "$WORK/chat-relay-keys"
-  NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
-fi
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
@@ -915,20 +918,9 @@ install_owned root -m 0600 "$WORK/ops.toml" "$BASE/ops/ops.toml"
 # One descriptor installation time: changed facts under an unchanged
 # revision are refused at boot, as D3 requires.
 DESCRIPTOR_INSTALLED_AT="$(date +%s)"
-node_boot_server_motd() {
-  # Keep the initial modal empty for P14 (50) and C10 (75). The normal
-  # matrix puts G14 (246) in a separate batch. See the row registry in world.rs.
-  [[ "$NODE_BOOT_WORLD" == 1 && "${OTERYN_E2E_ROW_BATCH:-}" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 0
-  local first=$((10#${BASH_REMATCH[1]})) length=$((10#${BASH_REMATCH[2]}))
-  if (( first > 75 && first <= 246 && 246 - first < length )); then
-    printf '%s' 'Welcome to the node-boot qualification world.'
-  fi
-}
-
 write_node_config() { # launch-file
   cat > "$WORK/node.toml" <<TOML
 qualification_fixture = true
-server_motd = "$(node_boot_server_motd)"
 [listener]
 address = "127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}"
 entry_deadline_ms = 20000
@@ -1046,6 +1038,39 @@ start_node() { launch_node NODE_PID "$BASE/node/node.toml" "$node_log"; }
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
   fail "missing node event: $1"
+}
+
+assert_ready_activation() {
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued remaining
+  local reason="content activation readback failed"
+  while (( SECONDS < deadline )); do
+    if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
+      fail "content activation refused in the ready node log"
+      return 1
+    elif [[ $? != 1 ]]; then
+      fail "could not read the ready node log"
+      return 1
+    fi
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if issued="$(readback_seconds="$remaining" psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM game_content_activations
+  WHERE world_id = :'world'::uuid AND channel_id = :'channel'::uuid
+);
+SQL
+    )"; then
+      if [[ "$issued" == t ]] && (( SECONDS < deadline )); then
+        return 0
+      fi
+      reason="no content activation for the ready World and Channel"
+    else
+      reason="content activation readback failed"
+    fi
+    (( SECONDS < deadline )) || break
+    sleep 0.2
+  done
+  fail "$reason"
 }
 
 # Every stage runs to a recorded outcome, so one run reports every failing
@@ -1287,7 +1312,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
+stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
@@ -1310,6 +1335,13 @@ stage() { # name prerequisite... -- function
       return 0
     fi
   done
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir="" capture_output="${E2E_ALL_CAPTURE_DIR:-}"
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
+    local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+  fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
   evidence "stage=$name state=start world_bundle=$NODE_BOOT_WORLD spells=$NODE_BOOT_SPELLS"
@@ -1319,42 +1351,29 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
-  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started=""
-  groups=${groups//[[:space:]]/}
-  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
-    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
-    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
-    if [[ -z "$row_capture_dir" ]]; then
-      row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
-    fi
-    capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
-  fi
   set +e
-  (
-    set -Eeuo pipefail
-    source "$VARS"
-    if [[ -n "$row_capture_dir" ]]; then
-      export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
-    fi
-    "$@"
-  ) 2>&1 | tee "$WORK/stage-$name.log" |
-    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
-      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
-  local -a stage_pipeline=("${PIPESTATUS[@]}")
-  local rc=${stage_pipeline[0]}
-  (( rc != 0 )) || rc=${stage_pipeline[1]}
-  (( rc != 0 )) || rc=${stage_pipeline[2]}
+  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
+  # The separate e2e_all runner also consumes these captures after node boot.
+  if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
+    ! cp -R -- "$capture_dir/." "$capture_output/"; then
+    rc=1
+  fi
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
-    if [[ -n "$row_capture_dir" ]]; then
-      E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
-        --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log" ||
+    if [[ -n "$capture_dir" ]]; then
+      local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
+      local stage_log="$WORK/stage-$name.log"
+      if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
+      elif ! python3 "$replay" "$stage_log"; then
+        STATUS[$name]="FAIL(replay)"
+      fi
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
@@ -1364,9 +1383,21 @@ stage() { # name prerequisite... -- function
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
-    if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
+    if [[ -n $new_rows ]]; then
       STATUS[$name]="FAIL(rows)"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
+    fi
+    if [[ "$name" == seam_stages ]]; then
+      local row expected w19a
+      w19a="$(w19a_rows)"
+      for row in $w19a; do
+        case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
+        if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
+          # Keep an earlier row batch or replay failure as the stage's cause.
+          [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(rows)"
+          echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
+        fi
+      done
     fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
@@ -1551,8 +1582,10 @@ node_complete_assignment() {
   local -a report_args=()
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
-  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
@@ -1690,53 +1723,6 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
-await_relay_ready() { # database, World ID, node log
-  local database=$1 world=$2 log=$3
-  local first_lease="" ready deadline=$((SECONDS + 75))
-  while (( SECONDS < deadline )); do
-    if grep -q 'chat_relay_disabled reason=' "$log"; then
-      grep -m1 'chat_relay_disabled reason=' "$log" >&2
-      fail "chat relay disabled for $database"
-      return 1
-    fi
-    if [[ -z "$first_lease" ]]; then
-      first_lease="$(psql_admin "$database" -c "SELECT leased_until_micros
-        FROM game_chat_relay_leases WHERE world_id = '$world'")" || return 1
-    else
-      # The first lease covers the 30-second replay freshness window of a
-      # fresh World. Require a completed listener tick past that bound and
-      # a current lease. The initial lease alone precedes relay readiness.
-      ready="$(psql_admin "$database" -c "SELECT pg_notification_queue_usage() <= 0.5
-        AND EXISTS (
-          SELECT FROM pg_stat_activity
-          WHERE datname = current_database() AND usename = 'nb_runtime'
-            AND state = 'idle'
-            AND query LIKE 'SELECT floor(extract(epoch FROM clock_timestamp())%pg_notification_queue_usage()%'
-            AND extract(epoch FROM query_start) * 1000000 > $first_lease
-            AND query_start > clock_timestamp() - interval '3 seconds'
-        ) AND EXISTS (
-          SELECT FROM game_chat_relay_leases
-          WHERE world_id = '$world'
-            AND leased_until_micros >= extract(epoch FROM clock_timestamp()) * 1000000
-        )")" || return 1
-      if [[ "$ready" == t ]]; then
-        evidence "chat_relay=ready database=$database world=$world"
-        return 0
-      fi
-    fi
-    sleep 1
-  done
-  fail "chat relay readiness deadline for $database"
-  return 1
-}
-
-seam_with_relay() {
-  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
-  fi
-  seam_stages
-}
-
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1796,13 +1782,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local staged_manifest="" gameplay_setting
-  for gameplay_setting in "${NODE_GAMEPLAY_ENV[@]}"; do
-    if [[ "$gameplay_setting" == OTERYN_NATIVE_GAMEPLAY_MANIFEST=* ]]; then
-      staged_manifest="${gameplay_setting#*=}"
-      break
-    fi
-  done
+  local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
+  staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
   local test_command=(cargo +1.100.1 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "$qualification" -- "${test_filter[@]}")
@@ -1860,21 +1841,6 @@ restart_without_supersession() { # fails at S2 custody, never ready
   evidence "restart_without_supersession=refused_at_custody exit=13"
 }
 
-replace_and_report_assignment() {
-  local output status=0
-  output="$(ops assignment replace "$@" 2>&1)" || status=$?
-  printf '%s\n' "$output"
-  if (( status == 0 )); then
-    return 0
-  fi
-  if (( status != 7 )) ||
-    ! grep -q '^assignment=committed ' <<< "$output" ||
-    ! grep -q '^report=ReportScopeAssignmentV1 .* result=unavailable ' <<< "$output"; then
-    return "$status"
-  fi
-  ops assignment report --world "$WORLD_ID" --channel "$CHANNEL_ID" "${report_args[@]}"
-}
-
 superseding_replacement() { # claims custody, ready by CAS after replace
   ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
   write_node_config launch-c.json
@@ -1886,10 +1852,12 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   remember node_c "$node"
   local -a report_args=()
   assignment_report_args
-  replace_and_report_assignment --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
-  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   node_signal -TERM "$NODE_PID"
   for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
@@ -1983,9 +1951,10 @@ SQL
   [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World policy is not Open PvP"
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
-  pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  pvp_await_log "event=readiness .*ready=true" 60
-  await_relay_ready "$PVP_DATABASE" "$PVP_WORLD_ID" "$WORK/pvp-node.log" || return 1
+  pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  pvp_await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -2073,7 +2042,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
     exit 2
   fi
-  stage "$seam_stage_name" -- seam_with_relay
+  stage "$seam_stage_name" -- seam_stages
 else
 stage operator_setup -- operator_setup
 stage configuration_negatives operator_setup -- configuration_negatives
@@ -2086,7 +2055,7 @@ stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
 stage control_socket_peer node_assigned_ready -- control_socket_peer
 if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
-  stage "$seam_stage_name" legacy_d150_register_starter -- seam_with_relay
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -2094,7 +2063,7 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_with_relay
+  stage "$seam_stage_name" character_bootstrap -- seam_stages
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then

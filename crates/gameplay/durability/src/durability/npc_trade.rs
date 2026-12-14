@@ -722,15 +722,17 @@ fn buy_weight_fits(
     let mut paid_weight = 0_u64;
     let mut change_weight = 0_u64;
     for line in &plan.lines {
-        let Some(coin) = line.coin else {
-            continue;
+        let definition = match (line.kind, line.coin) {
+            (_, Some(coin)) => request.coins.of(coin),
+            (NpcTradeLineKind::ItemBurn, None) if yeo::matches(request) => yeo::shrimp_definition(),
+            _ => continue,
         };
         let weight = u64::from(
             weights
-                .weight_of(request.coins.of(coin))
+                .weight_of(definition)
                 .map_err(|_| NpcTradeError::InvalidInput)?,
         );
-        if line.kind == NpcTradeLineKind::CoinBurn {
+        if matches!(line.kind, NpcTradeLineKind::CoinBurn | NpcTradeLineKind::ItemBurn) {
             paid_weight = paid_weight
                 .checked_add(weight * u64::from(line.quantity_before - line.quantity_after))
                 .ok_or(NpcTradeError::CapacityExceeded)?;
@@ -1286,7 +1288,8 @@ impl DurabilityRoot {
                         && let Err(error) = source.package_preflight(&mut tx, &fence, &request, *weights, &plan, (entries.len(), capacity)).await {
                         return Ok(Err(error));
                     }
-                    if hireling.is_none() && request.cause.side == NpcTradeSide::Buy
+                    if !matches!(hireling, Some(hireling::Extra::Package(_)))
+                        && request.cause.side == NpcTradeSide::Buy
                         && let Some(weights) = *weights {
                         let Some(unit_weight) = request.item.weight else {
                             return Ok(Err(NpcTradeError::InvalidInput));

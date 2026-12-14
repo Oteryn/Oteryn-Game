@@ -50,6 +50,124 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class ReadyActivationTests(unittest.TestCase):
+    local_query = """
+import os
+import sqlite3
+import sys
+
+bindings = dict(arg.split('=', 1) for arg in sys.argv[1:] if '=' in arg)
+query = sys.stdin.read()
+db = sqlite3.connect(':memory:')
+db.executescript(os.environ['FIXTURE_SETUP'])
+for key, value in bindings.items():
+    query = query.replace(f":'{key}'::uuid", f":{key}")
+print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
+"""
+
+    def check_ready(self, extra_log='', setup=None, first_read=''):
+        start = '  local ready_deadline=$((SECONDS + 60))'
+        end = '  if [[ -n "$w19a" ]]; then'
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'node.log'
+            log.write_text(extra_log + 'event=readiness ready=true ownership_generation=1\n')
+            return bash(
+                function('fail') + '\n' + function('assert_ready_activation') + '\n' + '''
+                set -Eeuo pipefail
+                await_log() { grep -Eq "$1" "$node_log"; }
+                psql_admin() {
+                    [[ $1 == oteryn_node_boot ]] || return 1
+                    shift
+                    if [[ -n "$FIRST_READ" && ! -e "$node_log.attempt" ]]; then
+                        touch "$node_log.attempt"
+                        cat >/dev/null
+                        case "$FIRST_READ" in
+                            missing) echo f; return 0 ;;
+                            error) return 2 ;;
+                        esac
+                    fi
+                    if [[ -z "$FIXTURE_SETUP" ]]; then
+                        cat >/dev/null
+                        printf 't\n'
+                    elif [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
+                        # The workflow self-tests run before PostgreSQL starts.
+                        # Exercise the same predicate and psql bindings on SQLite.
+                        python3 -c "$LOCAL_QUERY" "$@"
+                    else
+                        { printf '%s\n' "$FIXTURE_SETUP"; cat; } |
+                            psql -XAtq -v ON_ERROR_STOP=1 "$OTERYN_TEST_POSTGRES_ADMIN_URL" "$@"
+                    fi
+                }
+                ready_stage() {
+                ''' + section(start, end).replace('SECONDS + 60', 'SECONDS + 2') + '}\nready_stage',
+                {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                 'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
+                 'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
+            )
+
+    def test_ready_retries_a_transient_activation_query_or_late_row(self):
+        for response in ('missing', 'error'):
+            with self.subTest(response=response):
+                recovered = self.check_ready(first_read=response)
+                self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+
+    def test_stalled_readback_only_gets_remaining_readiness_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'node.log'
+            log.write_text('event=readiness ready=true\n')
+            docker = root / 'docker'
+            docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
+            docker.chmod(0o755)
+            script = '\n'.join(function(name) for name in (
+                'fail', 'psql_admin', 'assert_ready_activation',
+            ))
+            stage = section('  local ready_deadline=$((SECONDS + 60))', '  if [[ -n "$w19a" ]]; then')
+            started = time.monotonic()
+            result = bash(script + """
+                set -Eeuo pipefail
+                PG_CONTAINER=game-pg
+                WORLD_ID=world
+                CHANNEL_ID=channel
+                await_log() { SECONDS=$((ready_deadline - 1)); }
+                ready_stage() {
+                """ + stage + '}\nready_stage', {
+                    'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
+                })
+            elapsed = time.monotonic() - started
+            self.assertTrue((root / 'node.log.attempt').exists(), result.stderr)
+            self.assertLess(elapsed, 3, 'readback outlived the remaining second')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn('content activation readback failed', result.stdout)
+
+    def test_ready_refuses_terminal_content_activation_log(self):
+        denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('content activation refused', denied.stdout)
+
+    def test_ready_accepts_optional_template_diagnostic_with_issuance(self):
+        accepted = self.check_ready(
+            'event=activity_template state=unavailable reason=SourceHookUnavailable\n',
+        )
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_ready_requires_activation_for_exact_world_and_channel(self):
+        setup = '''
+            CREATE TEMP TABLE game_content_activations (world_id uuid, channel_id uuid);
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0003'),
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0003', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        '''
+        denied = self.check_ready(setup=setup)
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('no content activation for the ready World and Channel', denied.stdout)
+        accepted = self.check_ready(setup=setup + '''
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        ''')
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+
 class ClassARowWiringTests(unittest.TestCase):
     phases = Path(os.environ.get(
         'NODE_BOOT_ROW_SOURCE',
@@ -109,32 +227,6 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
         self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
-class ServerNoticeTests(unittest.TestCase):
-    def test_notice_is_scoped_to_batches_with_g14_and_without_empty_modal_consumers(self):
-        registry = (HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs').read_text()
-        indices = {
-            row: int(re.search(r'e2e_row_selected\((\d+)\) \{\s+(?://[^\n]*\n\s*)*verdict::indexed\("' + row + r'\.full"', registry)[1])
-            for row in ('P14', 'C10', 'G14')
-        }
-        g14 = indices['G14']
-        for world, batch, expected in (
-            ('1', f'{g14}:1', True),
-            ('1', f'{g14 - 1}:2', True),
-            ('1', f'{g14 - 1}:1', False),
-            ('1', f'{g14}:0', False),
-            ('1', f"{indices['C10']}:{g14 - indices['C10'] + 1}", False),
-            ('1', f"{indices['P14']}:{g14 - indices['P14'] + 1}", False),
-            ('1', 'all', False),
-            ('1', 'invalid', False),
-            ('1', '', False),
-            ('0', f'{g14}:1', False),
-        ):
-            with self.subTest(world=world, batch=batch):
-                result = bash('set -eu\n' + function('node_boot_server_motd') + '\nnode_boot_server_motd',
-                              {'NODE_BOOT_WORLD': world, 'OTERYN_E2E_ROW_BATCH': batch})
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(result.stdout, 'Welcome to the node-boot qualification world.' if expected else '')
-
 
 class KnobTests(unittest.TestCase):
     def test_world_node_launch_passes_pinned_npc_catalogue(self):
@@ -538,68 +630,6 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
-    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
-        script = """
-set -Eeuo pipefail
-WORLD_ID=w
-CHANNEL_ID=c
-report_args=(--report-config config)
-ops() {
-  printf 'called %s\n' "$*"
-  case "$2" in
-    replace)
-      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
-      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
-      return "$replace_status"
-      ;;
-    report) return "$report_status" ;;
-  esac
-}
-""" + function('replace_and_report_assignment') + """
-replace_and_report_assignment --request replace-c.json "${report_args[@]}"
-"""
-        for status, committed, outcome, report_status, expected_status, reports in [
-            ('7', '1', 'unavailable', '0', 0, 1),
-            ('7', '1', 'unavailable', '7', 7, 1),
-            ('7', '0', 'unavailable', '0', 7, 0),
-            ('7', '1', 'refused', '0', 7, 0),
-            ('6', '1', 'unavailable', '0', 6, 0),
-            ('0', '1', 'accepted', '0', 0, 0),
-        ]:
-            with self.subTest(status=status, committed=committed, outcome=outcome):
-                result = bash(script, env={
-                    'replace_status': status, 'committed': committed, 'outcome': outcome,
-                    'report_status': report_status,
-                })
-                self.assertEqual(result.returncode, expected_status, result.stderr)
-                self.assertEqual(result.stdout.count('called assignment replace '), 1)
-                self.assertEqual(
-                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
-                    reports,
-                )
-
-    def test_seam_requires_relay_readiness(self):
-        script = """
-set -Eeuo pipefail
-WORLD_ID=test-world
-node_log=node.log
-await_relay_ready() {
-  printf 'relay %s %s %s\n' "$@"
-  return "$relay_status"
-}
-seam_stages() { echo seam; }
-""" + function('seam_with_relay') + "\nseam_with_relay\n"
-        relay = 'relay oteryn_node_boot test-world node.log\n'
-        for world, status, exit_code, output in [
-            ('1', '0', 0, relay + 'seam\n'),
-            ('1', '1', 1, relay),
-            ('0', '1', 0, 'seam\n'),
-        ]:
-            with self.subTest(world=world, status=status):
-                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
-                self.assertEqual(result.returncode, exit_code, result.stderr)
-                self.assertEqual(result.stdout, output)
-
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -888,7 +918,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in (
+                'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -913,12 +944,99 @@ class CloudRunSummaryTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn(f'STAGE_STATUS={status}', result.stdout)
 
+    def test_direct_node_boot_result_requires_the_selected_clients_replay(self):
+        cases = [
+            ('missing capture', '184:1', 'S18.client', False, 'pass', False, 0),
+            ('missing replay verdict', '184:1', 'S18.client', True, 'none', False, 1),
+            ('replay failure', '184:1', 'S18.client', True, 'fail', False, 1),
+            ('different replay', '184:1', 'S18.client', True, 'wrong', False, 1),
+            ('replay success', '184:1', 'S18.client', True, 'pass', True, 1),
+            ('server only', '1:1', 'C03.full', False, 'fail', True, 0),
+            ('empty batch', '0:0', '', False, 'pass', False, 0),
+            ('no server verdict', '184:1', '', True, 'pass', False, 0),
+        ]
+        # Run the production stage and final result handling with server and Cargo fixtures.
+        script = textwrap.dedent('''\
+            set -Eeuo pipefail
+            declare -a ORDER
+            declare -A STATUS
+            VARS="$WORK/vars"
+            NODE_BOOT_WORLD=1
+            NODE_BOOT_SPELLS=0
+            NODE_BOOT_D150_LEGACY=0
+            NODE_BOOT_UNPRIVILEGED=1
+            BASE="$WORK/deploy"
+            result=NODE_BOOT_FAIL
+            NODE_PID=""
+            PG_CONTAINER=fixture
+            evidence() { :; }
+            stop_pg_sampler() { :; }
+            start_runtime_diagnostics() { :; }
+            stop_runtime_diagnostics() { :; }
+            pg_observability_dump() { :; }
+            compose() { :; }
+            docker() { :; }
+            server() {
+              if [[ "$CAPTURE" == yes && -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+                for file in s18-say.bin s18-whisper.bin s18-expected.txt; do
+                  printf fresh > "$E2E_ALL_CAPTURE_DIR/$file"
+                done
+              fi
+              if [[ -n "$ROW" ]]; then
+                printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS\\n' "$ROW"
+              fi
+            }
+            ''')
+        script += '\n'.join(function(name) for name in (
+            'stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage', 'cleanup'))
+        script += '\ntrap cleanup EXIT\nstage seam_stages -- server\n'
+        script += RUN_TEXT[RUN_TEXT.index('echo "NODE_BOOT_STAGES"'):]
+
+        for label, batch, row, capture, replay, passed, calls in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp, 'work')
+                work.mkdir()
+                (work / 'vars').touch()
+                external = Path(tmp, 'external')
+                external.mkdir()
+                for name in ('s18-say.bin', 's18-whisper.bin', 's18-expected.txt'):
+                    (external / name).write_text('stale')
+                cargo = Path(tmp, 'cargo')
+                cargo.write_text(textwrap.dedent('''\
+                    #!/bin/bash
+                    set -euo pipefail
+                    printf 'replay\\n' >> "${0}.calls"
+                    [[ "$(cat "$E2E_ALL_CAPTURE_DIR/s18-say.bin")" == fresh ]]
+                    case "$REPLAY" in
+                      fail) exit 1 ;;
+                      none) exit 0 ;;
+                      wrong) test=some_other_row ;;
+                      pass) test=e2e_s18_say_and_whisper_echo_replay ;;
+                    esac
+                    printf 'test tests::%s ... ok\\n' "$test"
+                    echo 'test result: ok. 1 passed; 0 failed; 0 ignored'
+                    '''))
+                cargo.chmod(0o700)
+                result = bash(script, env={
+                    'WORK': str(work), 'GAME_SOURCE': str(HERE.parents[2]),
+                    'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': batch,
+                    'ROW': row, 'CAPTURE': 'yes' if capture else 'no', 'REPLAY': replay,
+                    'CARGO': str(cargo), 'E2E_ALL_CAPTURE_DIR': str(external),
+                })
+                self.assertEqual(result.returncode, int(not passed), result.stdout + result.stderr)
+                self.assertIn(f'NODE_BOOT_RESULT=NODE_BOOT_{"PASS" if passed else "FAIL"}',
+                              result.stdout)
+                call_log = Path(tmp, 'cargo.calls')
+                self.assertEqual(call_log.read_text().count('replay') if call_log.exists() else 0,
+                                 calls)
+                if capture:
+                    self.assertEqual((external / 's18-say.bin').read_text(), 'fresh')
+
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
-            ('stale', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
-            ('same-time', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
-            ('linked', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('symlink', 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
+            ('hardlink', 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
             (True, 0, 0, 'PASS', 'FAIL cause=replay-not-run', True),
             (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
             (True, 0, 2, 'PASS', 'FAIL cause=replay-failed', True),
@@ -933,25 +1051,22 @@ class CloudRunSummaryTests(unittest.TestCase):
                     work = Path(tmp)
                     captures = work / 'captures'
                     captures.mkdir()
-                    marker = work / 'capture-start'
-                    marker.touch()
-                    started_ns = time.time_ns() - 1_000_000_000
-                    os.utime(marker, ns=(started_ns, started_ns))
                     (captures / 'n07d-stale-for-s18.bin').write_bytes(b'unrelated')
                     (captures / 's18-say.bin').write_bytes(b'fresh')
                     if capture:
                         for name in ('s18-whisper.bin', 's18-expected.txt'):
                             (captures / name).write_bytes(b'fresh')
-                    if capture == 'stale':
-                        os.utime(captures / 's18-say.bin', ns=(1, 1))
-                    if capture == 'same-time':
-                        os.utime(captures / 's18-say.bin', ns=(started_ns, started_ns))
-                    if capture == 'linked':
-                        target = work / 'old.bin'
-                        (captures / 's18-say.bin').rename(target)
-                        (captures / 's18-say.bin').symlink_to(target)
+                    if capture in ('symlink', 'hardlink'):
+                        stale = work / 'old-say.bin'
+                        stale.write_bytes(b'previous run')
+                        staged = captures / 's18-say.bin'
+                        staged.unlink()
+                        if capture == 'symlink':
+                            staged.symlink_to(stale)
+                        else:
+                            staged.hardlink_to(stale)
                     log = work / 'node.log'
-                    kind = 'e2e_all'
+                    kind = 'e2e_capture' if server == 'CAPTURED' else 'e2e_all'
                     log.write_text(
                         f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}\n'
                         if server else ''
@@ -966,23 +1081,15 @@ class CloudRunSummaryTests(unittest.TestCase):
                     )
                     cargo.chmod(0o700)
                     result = subprocess.run(
-                        [sys.executable, str(HERE / 'client_replay.py'), '--started', str(marker), str(log)],
+                        [sys.executable, str(HERE / 'client_replay.py'), str(log)],
                         env={**os.environ, 'E2E_ALL_CAPTURE_DIR': str(captures),
                              'CARGO': str(cargo), 'OTERYN_E2E_ROW_BATCH': '184:1'},
                         capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
-                    if server is None:
-                        self.assertIn('missing-verdict scenario=S18.client', result.stdout)
-                        self.assertFalse((work / 'cargo.calls').exists())
-                        continue
-                    status, _, cause = verdict.partition(' ')
-                    detail = f' {cause} root=S18.client/replay' if cause else ''
-                    self.assertEqual(
-                        result.stdout.strip(),
-                        f'SEAM_EVIDENCE e2e_all scenario=S18.client status={status} '
-                        f'seconds=0.000 evidence=replay:e2e_s18_say_and_whisper_echo_replay{detail}',
-                    )
+                    self.assertEqual(result.stdout.strip(),
+                                     'SEAM_EVIDENCE e2e_all scenario=S18.client '
+                                     f'replay=e2e_s18_say_and_whisper_echo_replay status={verdict}')
                     calls = work / 'cargo.calls'
                     self.assertEqual(calls.exists(), called)
                     if called:
@@ -992,45 +1099,39 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
-    def test_excluded_client_server_pass_has_no_replay_verdict(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / 'node.log'
-            log.write_text(
-                'SEAM_EVIDENCE e2e_all scenario=E02.full status=PASS\n'
-                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n'
-                'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
-            )
-            result = subprocess.run(
-                [sys.executable, str(HERE / 'client_replay.py'), str(log)],
-                env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows'},
-                capture_output=True, text=True,
-            )
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertIn('unexpected-verdict scenario=S18.client', result.stdout)
-            self.assertNotIn('evidence=replay:', result.stdout)
-            log.write_text(log.read_text().replace(
-                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n', ''
-            ))
-            full_only = subprocess.run(result.args, env={
-                **os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows',
-            }, capture_output=True, text=True, check=True)
-            self.assertEqual(full_only.stdout, '')
-            log.write_text(log.read_text() + 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n')
-            summary = subprocess.run(
-                ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
-                capture_output=True, text=True, check=True,
-            )
-            self.assertIn('result=NODE_BOOT_FAIL', summary.stdout)
-            self.assertIn('S18.client|FAIL|replay-not-run', summary.stdout)
+    def test_registered_client_replays_resolve_to_their_named_test(self):
+        # capture_replays.txt names each client row's replay; C04 is not named after its file.
+        spec = importlib.util.spec_from_file_location('client_replay_under_test', HERE / 'client_replay.py')
+        replay = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(replay)
+        targets = replay.replay_targets()
+        registered = [
+            line.split()
+            for line in (HERE.parent / 'e2e_all/capture_replays.txt').read_text().splitlines()
+            if line.strip() and not line.startswith('#')
+        ]
+        rows = {}
+        for row, test in registered:
+            if row.endswith('.client'):
+                rows.setdefault(row, []).append(test)
+        self.assertEqual(rows['C04.client'], ['replays_c04_server_cooldowns_and_refusals'])
+        self.assertEqual(len(rows['N02.client']), 2)
+        for row, tests in rows.items():
+            with self.subTest(row=row):
+                resolved = targets.get(row, [])
+                self.assertEqual([test for test, _ in resolved], tests)
+                for test, found in resolved:
+                    self.assertEqual(len(found), 1, test)
+                    self.assertTrue(found[0][0].startswith('oteryn-'))
 
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'
             log.write_text(
                 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS seconds=1.000\n'
-                'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
+                'SEAM_EVIDENCE e2e_all scenario=S18.client replay=e2e_s18 status=FAIL cause=replay-not-run\n'
                 'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
-                'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
+                'SEAM_EVIDENCE e2e_all scenario=N07d.client replay=e2e_n07d status=PASS\n'
                 'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
             )
             result = subprocess.run(
@@ -1055,7 +1156,6 @@ class CloudRunSummaryTests(unittest.TestCase):
             P16|PASS|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
-            P17.client|FAIL|replay-not-run
             ROWS-END
             SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
             Error: P17 timed out

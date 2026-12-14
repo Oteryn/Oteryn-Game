@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
-import argparse
 import os
 from pathlib import Path
 import re
@@ -11,8 +10,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
+# A selector body may open with line comments (for example a Premium requirement).
 ROW = re.compile(
-    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\("([A-Za-z0-9]+\.(?:full|client))"'
+    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\s*)*(?:verdict::indexed\("([A-Za-z0-9]+\.(?:full|client))"'
     r'|(\w+::\w+)\(clients\))'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -66,7 +66,7 @@ def read_verdicts(log):
             kind, scenario, status = match.groups()
             if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
                 continue
-            if status == "CAPTURED" and not scenario.endswith(".client"):
+            if kind == "e2e_all" and status == "CAPTURED":
                 continue
             verdicts.setdefault(scenario, []).append((kind, status))
     return verdicts
@@ -96,43 +96,48 @@ def capture_names(row, source):
 
 
 def replay_targets():
-    registration = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
-    registered = dict(
-        line.split() for line in registration.read_text().splitlines()
-        if line and not line.startswith("#") and line.split()[0].endswith(".client")
-    )
-    targets = {}
+    """Map each client row to the replays that capture_replays.txt names for it.
+
+    A row maps to one entry per named test, each with every definition found; a
+    name defined more than once resolves to no single replay.
+    """
+    registry = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
+    named = {}
+    for line in registry.read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            row, test = line.split()
+            if row.endswith(".client"):
+                named.setdefault(row, []).append(test)
+    wanted = {test for tests in named.values() for test in tests}
+    definitions = {}
     for package in PACKAGES:
-        for path in (ROOT / package / "src").rglob("*.rs"):
+        for path in sorted((ROOT / package / "src").rglob("*.rs")):
             source = path.read_text()
-            if "E2E_ALL_CAPTURE_DIR" not in source:
-                continue
-            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
-            matches = [(row, name) for row, name in registered.items() if name in tests]
-            module = path.stem.removesuffix("_tests")
-            if module.startswith("e2e_") and len(tests) == 1:
-                inferred = module.removeprefix("e2e_")
-                if not any(row.lower() == f"{inferred}.client" for row in registered):
-                    matches.append((f"{inferred}.client", next(iter(tests))))
-            for scenario, test in matches:
-                row = scenario.removesuffix(".client").lower()
-                targets.setdefault(row, []).append(
-                    (f"oteryn-{Path(package).name}", test, capture_names(row, source))
-                )
-    return targets
+            for test in set(re.findall(r"\bfn (\w+)\(", source)) & wanted:
+                definitions.setdefault(test, []).append((f"oteryn-{Path(package).name}", source))
+    return {
+        row: [
+            (test, [
+                (package, capture_names(row.removesuffix(".client").lower(), source))
+                for package, source in definitions.get(test, [])
+            ])
+            for test in tests
+        ]
+        for row, tests in named.items()
+    }
 
 
-def replay_cause(row, package, test, names, captures, started_ns, server, log):
+def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
+    if captures is None or captures.is_symlink():
+        return "capture-missing"
     files = set()
-    if started_ns is None:
-        return "replay-not-run"
     for path in captures.glob(f"{row.lower()}[-_.]*"):
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
-            return "capture-stale"
-        if info.st_size:
+        metadata = path.lstat()
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            return "capture-missing"
+        if metadata.st_size:
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
@@ -162,14 +167,12 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {
-        ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
-    }:
+    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     return None
 
 
-def main(log, batch, validate=False, started=None):
+def main(log, batch, validate=False):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
@@ -177,36 +180,28 @@ def main(log, batch, validate=False, started=None):
     if not selected:
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
-    failed = validate_rows(selected, registered, server_rows)
-    if validate or failed:
-        return failed
+    if validate:
+        return validate_rows(selected, registered, server_rows)
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:
         return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
-    started_ns = started.stat().st_mtime_ns if started and capture_dir else None
-    captures = Path(capture_dir or ".")
+    captures = Path(capture_dir) if capture_dir else None
     targets = replay_targets()
     failed = False
     for scenario in rows:
         row = scenario.removesuffix(".client")
-        module = f"e2e_{row.lower()}"
-        matches = targets.get(row.lower(), [])
-        package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
-        verdict = "FAIL" if cause else "PASS"
-        detail = f" cause={cause} root={scenario}/replay" if cause else ""
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
-              f"seconds=0.000 evidence=replay:{test}{detail}")
-        failed |= cause is not None
+        for test, found in targets.get(scenario) or [(f"e2e_{row.lower()}", [])]:
+            package, names = found[0] if len(found) == 1 else (None, set())
+            cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
+            verdict = f"FAIL cause={cause}" if cause else "PASS"
+            print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+            failed |= cause is not None
     return int(failed)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--validate", action="store_true")
-    parser.add_argument("--started", type=Path)
-    parser.add_argument("log", type=Path)
-    args = parser.parse_args()
-    sys.exit(main(args.log, os.environ.get("OTERYN_E2E_ROW_BATCH"), args.validate, args.started))
+    args = sys.argv[1:]
+    validate = args[0] == "--validate"
+    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))

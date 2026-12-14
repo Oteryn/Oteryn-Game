@@ -63,3 +63,23 @@ fn a_clock_step_back_and_a_skipped_reset_are_told_apart() {
     // The same epoch a day later: Control did not reset, so the countdown runs again.
     assert!(due(RESET + 1_440 * MINUTE, 5).follows(Some((RESET, 1))));
 }
+
+#[test]
+fn activity_reads_the_channels_live_server_save_countdown() {
+    let channel = crate::gameplay_transport::channel_states::ChannelSessionStates::default();
+    let entered = channel.for_activity();
+    let other_channel = crate::gameplay_transport::channel_states::ChannelSessionStates::default();
+    let mut pass = ServerSaveCountdownPass::default();
+    let due = pass.observe(planned(7, RESET, RESET - 5 * MINUTE));
+    assert_eq!(due.map(|value| value.notice.minutes_remaining), Some(5));
+    channel.server_save.publish(due);
+    assert_eq!(entered.server_save.current(), due);
+    assert_eq!(other_channel.server_save.current(), None);
+
+    let next = pass.observe(planned(7, RESET, RESET - 4 * MINUTE));
+    assert_eq!(next.map(|value| value.notice.minutes_remaining), Some(4));
+    channel.server_save.publish(next);
+    assert_eq!(entered.server_save.current(), next);
+    channel.server_save.publish(None);
+    assert_eq!(entered.server_save.current(), None);
+}

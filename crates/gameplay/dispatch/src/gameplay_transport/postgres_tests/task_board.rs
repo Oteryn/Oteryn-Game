@@ -549,7 +549,13 @@ fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResu
 
 #[test]
 fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
+        Ok(_) => {}
+        Err(std::env::VarError::NotPresent) => return Ok(()),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err("OTERYN_TEST_POSTGRES_ADMIN_URL is not valid Unicode".into());
+        }
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-daily-bounty", || {
         scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false, None)
     })

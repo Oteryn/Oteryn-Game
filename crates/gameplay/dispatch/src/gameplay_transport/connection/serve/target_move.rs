@@ -280,6 +280,19 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     .map_err(|_| ServeEnd::Disconnected)?;
     drop(input);
     if let Some(outcome) = result {
+        if outcome.disposition == StepDisposition::Moved {
+            authority
+                .committed_paced_movement(session.admitted, outcome.moved_to)
+                .await;
+            if authority
+                .pending_activity_switch(session.admitted)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?
+                .is_some()
+            {
+                return Ok(());
+            }
+        }
         effects::step(stream, authority, session, outcome).await?;
     }
     if stopped {
