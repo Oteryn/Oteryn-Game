@@ -1060,6 +1060,11 @@ where
     } else {
         false
     };
+    #[cfg(test)]
+    if let Ok(barrier) = AFTER_COMMAND_INPUT_GUARDS.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     if guard_deferred {
         drop(input_permit.take());
     }

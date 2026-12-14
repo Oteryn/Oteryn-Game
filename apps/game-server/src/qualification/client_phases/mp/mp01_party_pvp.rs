@@ -262,11 +262,16 @@ async fn party_journey(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestRes
         bots::approach(bots, 0, peer, world, false).await?;
         bots::invite_accept(bots, 0, peer).await?;
     }
-    let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
-    super::observations::while_servicing_liveness(party_views(members), async || {
-        bots::pump(std::slice::from_mut(outside)).await.map(|_| ())
-    })
-    .await??;
+    {
+        let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
+        super::observations::while_servicing_liveness(party_views(members), async || {
+            bots::pump(std::slice::from_mut(outside)).await.map(|_| ())
+        })
+        .await??;
+    }
+    // The fourth bot stays a live witness: drain every peer before its own checks.
+    bots::pump(bots).await?;
+    let outside = bots.last_mut().ok_or("MP01 non-member missing")?;
     if !party(outside, None).await?.members.is_empty() || !durable_party(outside).await?.is_empty()
     {
         return Err("MP01 D unexpectedly belongs to the party".into());
@@ -280,7 +285,10 @@ async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
     let expected = expected.into_iter().map(str::to_owned).collect::<Vec<_>>();
     let leader = bots[0].name.to_owned();
     let mut party_id = None;
-    for bot in bots {
+    for index in 0..bots.len() {
+        // Drain every peer before the next query can see an expired silence window.
+        bots::pump(bots).await?;
+        let bot = &mut bots[index];
         let view = party(bot, None).await?;
         let mut members = view
             .members

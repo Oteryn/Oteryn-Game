@@ -34,6 +34,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<InventoryCapacity> {
+        let (capacity, carried) = self.observe_own_carried(admitted).await?;
+        InventoryCapacity::from_carried(capacity, carried)
+    }
+
+    /// The derived capacity and the carried weight before the wire saturates `free` at zero.
+    pub(super) async fn observe_own_carried(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, u64)> {
         if !admitted
             .continuity
             .selected_capabilities
@@ -86,6 +95,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        InventoryCapacity::from_carried(capacity, carried)
+        Some((capacity, carried))
     }
 }

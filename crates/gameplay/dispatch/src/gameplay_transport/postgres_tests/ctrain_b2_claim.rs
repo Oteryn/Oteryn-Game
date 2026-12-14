@@ -180,7 +180,7 @@ async fn test_inbox_paging(
     .await?;
     assert_eq!(leaked, 0, "a refused Store claim rolls back its retrieval and registration");
 
-    // Depot retrieval uses the same capacity check but records a zero-item observation.
+    // Depot search does not see unclaimed Store deliveries: they leave the Inbox only by CLAIM.
     let native = owner.active_generation.and_then(|active| active.native_gameplay())
         .ok_or("native Item content")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
@@ -195,15 +195,15 @@ async fn test_inbox_paging(
             command, &weights, 25903, false,
         ).await?.map_err(debug)?
     };
-    assert_eq!(found, crate::durability::item_loop_move::DepotSearchRetrieval::Retrieved(0));
+    assert_eq!(found, crate::durability::item_loop_move::DepotSearchRetrieval::NotFound);
     let attempted: (bool, i64) =
         sqlx::query_as("SELECT found, retrieved FROM game_depot_search_retrieve_receipts")
             .fetch_one(&harness.pool)
             .await?;
     assert_eq!(
         attempted,
-        (true, 0),
-        "the keg must exceed carrying capacity"
+        (false, 0),
+        "unclaimed kegs are not depot search candidates"
     );
 
     let command = wire::COMMAND_TYPE_STORE_INBOX_CLAIM;
