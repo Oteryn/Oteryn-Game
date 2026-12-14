@@ -588,12 +588,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"08c3c13a5037239a0a9d19a9b41f8b4ac6846d4569fe74897edbd10bc36a50d2",
         )],
     ),
+    // Captured from the production loader after the q115 Rookie Guard missions.
     (
         "oteryn:quest.the_rookie_guard_quest",
-        hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
-        &[hash(
-            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
-        )],
+        hash(b"0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b"),
+        &[
+            hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
+            hash(b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033"),
+        ],
     ),
     (
         "oteryn:quest.troll_sabotage_quest",
@@ -938,6 +940,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         &[TIBIA_TALES_TRAIN_SUCCESSOR],
     ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+        &[TIBIA_TALES_WITH_LIONS_ROCK],
+    ),
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
         "oteryn:quest.too_hot_to_handle_quest",
@@ -1228,6 +1235,9 @@ const TIBIA_TALES_TRAIN_SUCCESSOR: DefinitionHash =
     hash(b"08ddd97de427afb52741eacdef7781de95f438f5a86a88915d484b447e885db7");
 const TIBIA_TALES_WITHOUT_ARITO_REFERRAL: DefinitionHash =
     hash(b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f");
+// Captured from the production loader after adding Spider Cult and Jack on Lion's Rock.
+const TIBIA_TALES_WITH_PHYSICAL_JOURNEYS: DefinitionHash =
+    hash(b"7ec129cef0ae11103d4a1f10606771fba84890f6b9b68ced98457323083b3738");
 
 const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
     hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d");
@@ -1439,6 +1449,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         TIBIA_TALES_WITH_LIONS_ROCK,
     ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+    ),
     // The merged loader retains the old quest identities across these extensions.
     (
         "oteryn:quest.forgotten_knowledge_quest",
@@ -1477,6 +1492,7 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
         || (quest == "oteryn:quest.tibia_tales"
             && (active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || active == Some(TIBIA_TALES_WITH_LIONS_ROCK)
+                || active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
         || is_content_train_successor(quest, current, active)
@@ -1535,11 +1551,18 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
         HERO_OF_RATHLETON_PRE_NPC,
         hash(b"aec1fbb66d6cbb19a6d3d9fa5c3a51999d1f159c8d1cee8d427ad3075adea0a5"),
     ),
+    // The q115 Spider Cult and Jack NPC snapshot replaces both Lion's Rock snapshots.
     (
         "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_LIONS_ROCK,
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
+        hash(b"660b1702650e2de8dbd4ac6eb56004f9f9bf0c58e267d49b3b635093cba178c9"),
+    ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
         hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
+        hash(b"660b1702650e2de8dbd4ac6eb56004f9f9bf0c58e267d49b3b635093cba178c9"),
     ),
 ];
 
@@ -2016,12 +2039,17 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_LIONS_ROCK)
+            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+        );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+                .is_some()
         );
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
             (TIBIA_TALES_WITH_LIONS_ROCK, true),
+            (TIBIA_TALES_WITH_PHYSICAL_JOURNEYS, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -2036,13 +2064,18 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_LIONS_ROCK
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_LIONS_ROCK
+                        | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                successor == TIBIA_TALES_WITH_LIONS_ROCK
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_LIONS_ROCK | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                )
             );
         }
         Ok(())

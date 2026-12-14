@@ -109,6 +109,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
+                            | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
                     )
@@ -137,6 +138,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     .any(|(quest, prefix)| {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
+            || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)
             || matches!(

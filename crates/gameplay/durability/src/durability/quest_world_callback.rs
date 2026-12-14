@@ -76,6 +76,24 @@ pub struct QuestWorldPartyMember {
 #[path = "quest_world_callback/carried_batch.rs"]
 mod carried_batch;
 
+/// A sex-bound encounter deployment admits only a Character of that current sex.
+async fn encounter_sex_admitted(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    required: Option<oteryn_gameplay_quests::quest::world_callbacks::EncounterSex>,
+) -> Result<bool, DurabilityError> {
+    use crate::domain::appearance::Sex;
+    use oteryn_gameplay_quests::quest::world_callbacks::EncounterSex;
+    let Some(required) = required else {
+        return Ok(true);
+    };
+    let expected = match required {
+        EncounterSex::Female => Sex::Female,
+        EncounterSex::Male => Sex::Male,
+    };
+    Ok(super::character_appearance::item_action_sex(tx, character).await? == expected)
+}
+
 #[path = "quest_world_callback/repair_inputs.rs"]
 mod repair_inputs;
 #[path = "quest_world_callback/reward_inputs.rs"]
@@ -730,6 +748,14 @@ pub(super) async fn consume(
     if let Some(requirements) = &callback.character_requirements
         && !character_requirements::satisfied(tx, fence.character_id, requirements).await?
     {
+        return Ok(false);
+    }
+    let required_sex = callback
+        .effects
+        .encounter_deployment
+        .as_ref()
+        .and_then(|plan| plan.sex());
+    if !encounter_sex_admitted(tx, fence.character_id, required_sex).await? {
         return Ok(false);
     }
     // The Character root and current session are already fenced. Lock the actual

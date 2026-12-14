@@ -261,6 +261,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if callback.effects.direct_use_area.is_some()
+            && callback.effects.place_item.is_some()
+            && (selected_tool.is_none()
+                || !self
+                    .states
+                    .player_trades
+                    .physical(session, selected_tool.map(|(id, _)| *id)))
+        {
+            return UseDisposition::Rejected;
+        }
         let room_action = super::super::encounter_phases::room_action(&callback.key);
         let action_time = self.owner_now().get();
         if let Some(action) = room_action
@@ -643,7 +653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(crate::map::facts::QuestCallbackProjection::TimedTargetTransform {
                 key, ..
             }) => Some(*key),
-            _ => None,
+            _ => callback.effects.encounter_deployment.as_ref().map(|_| key),
         };
         if let Some(target) =
             projection_target.or_else(|| callback.has_fenced_regrowth_reward().then_some(key))
@@ -682,6 +692,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(appearance) = callback.effects.place_item {
             let Some(facts) = map.facts.movement_item_facts(appearance) else {
                 return UseDisposition::Rejected;
+            };
+            let pos = if callback.effects.direct_use_area.is_some() {
+                let Some(at) = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| native(p.position()))
+                else {
+                    return UseDisposition::Rejected;
+                };
+                if !callback.admits_direct_use(Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                }) {
+                    return UseDisposition::TooFar;
+                }
+                at
+            } else {
+                pos
             };
             if projection.is_some() || facts.pickupable || map.facts.house_tile(pos) {
                 return UseDisposition::Rejected;
@@ -882,21 +911,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
-        let projection_target =
-            if matches!(
-                callback.key.as_str(),
-                super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
-            ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
-                && callback.lever.is_some())
-                || super::amphoras::is_strike(callback)
-            {
-                Some(key)
-            } else {
-                match shared_projection_target(projection.as_ref(), key) {
-                    Ok(target) => target,
-                    Err(refusal) => return refusal,
-                }
-            };
+        let projection_target = if matches!(
+            callback.key.as_str(),
+            super::serpentine_lever::JOURNEY | super::serpentine_lever::SOURCE
+        ) || (matches!(
+            &projection,
+            Some(QuestCallbackProjection::Scene { .. })
+        ) && callback.lever.is_some())
+            || super::amphoras::is_strike(callback)
+            || callback.effects.weapon_destruction.is_some()
+            || (callback.effects.direct_use_area.is_some() && callback.effects.place_item.is_some())
+        {
+            Some(key)
+        } else {
+            match shared_projection_target(projection.as_ref(), key) {
+                Ok(target) => target,
+                Err(refusal) => return refusal,
+            }
+        };
         if let Some(target) = projection_target
             && !self
                 .states
@@ -909,6 +941,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let blocked = super::super::pvp_live::pz_blocked(states, actor, session, self.owner_now());
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
+        }
+        if let Some(source) = callback.effects.encounter_victory.as_deref()
+            && !self.has_encounter_victory(
+                runtime,
+                callback,
+                source,
+                actor,
+                session,
+                expected.position(),
+            )
+        {
+            return UseDisposition::Rejected;
         }
         if !states
             .quest_combat_gates
@@ -1317,6 +1361,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Exhausted;
         }
+        let direct_placement = if callback.effects.direct_use_area.is_some()
+            && callback.effects.place_item.is_some()
+        {
+            let Some(staged) = map.facts.stage_scene_close(
+                key,
+                expected_revision,
+                after,
+                &[],
+                &[],
+                projection.as_ref(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            Some(staged)
+        } else {
+            None
+        };
         if oteryn_gameplay_quests::quest::shared_switches::recipe(&callback.key).is_some() {
             if expected_revision.checked_add(2).is_none()
                 || !map.facts.quest_callback_capacity(key, expected_revision, 8)
@@ -1663,7 +1724,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        if durable && callback.effects.encounter.is_some() {
+        let deploy = callback.effects.encounter_deployment.is_some();
+        if durable && callback.effects.encounter.is_some() && !deploy {
             let preflight = self.execute_quest_encounter(
                 runtime,
                 states,
@@ -1715,7 +1777,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-        if callback.effects.encounter.is_some() && callback.has_personal_state() {
+        if callback.effects.encounter.is_some() && callback.has_personal_state() && !deploy {
             let ready = self.preflight_personal_quest_encounter(
                 runtime,
                 states,
@@ -1774,6 +1836,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut nest_spawn = None;
+        let mut deployment = None;
         if durable {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
@@ -1984,6 +2047,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     None
                 };
+            deployment = if deploy {
+                let target = match projection.as_ref() {
+                    Some(QuestCallbackProjection::TimedTargetTransform {
+                        key,
+                        expected,
+                        after,
+                        ..
+                    }) => Some((*key, *expected, *after)),
+                    None => None,
+                    _ => return UseDisposition::Rejected,
+                };
+                let Some(objects) = map
+                    .facts
+                    .reserve_encounter_objects((key, expected_revision, after), target)
+                else {
+                    self.states
+                        .quest_callbacks
+                        .release_unstaged_encounter(session);
+                    return UseDisposition::Rejected;
+                };
+                let Some(reservation) = personal_reservation.as_mut() else {
+                    return UseDisposition::Rejected;
+                };
+                let native = match self.reserve_encounter_deployment(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    key,
+                    expected_revision,
+                    after,
+                    cause,
+                    reservation,
+                ) {
+                    Ok(native) => native,
+                    Err(disposition) => {
+                        self.states
+                            .quest_callbacks
+                            .release_unstaged_encounter(session);
+                        return disposition;
+                    }
+                };
+                let Ok(mut pending) = self.states.quest_callbacks.records.lock() else {
+                    return UseDisposition::Rejected;
+                };
+                let Some(record) = pending.get_mut(&session) else {
+                    return UseDisposition::Rejected;
+                };
+                let participants = native.participant_sessions(session);
+                if !record.participants.is_empty() && record.participants != participants {
+                    return UseDisposition::Rejected;
+                }
+                record.participants = participants;
+                Some((native, objects))
+            } else {
+                None
+            };
             // Pending retains the exact source and receipt so the Character
             // commit can run without the Channel guards.
             if let (Some(guard), Some(tomb)) = (&mut tomb_turn, &tomb)
@@ -2248,6 +2370,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
+                        && !deploy
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {
                         self.schedule_quest_refresh(session);
@@ -2331,6 +2454,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             *use_plan = Some((after, lever));
             return UseDisposition::Committed;
+        }
+        if let Some((reserved, objects)) = deployment.take() {
+            #[cfg(test)]
+            if self
+                .states
+                .quest_callbacks
+                .interrupt_after_commit
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                return UseDisposition::Rejected;
+            }
+            let disposition = self.publish_reserved_encounter(
+                reserved,
+                runtime,
+                states,
+                actor,
+                session,
+                map,
+                callback,
+                key,
+                expected_revision,
+                after,
+                cause,
+                objects,
+                personal_reservation.as_mut(),
+            );
+            if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
+                pending.remove(&session);
+            }
+            if disposition == UseDisposition::Committed
+                && let Some(message) = success_message
+            {
+                self.states.chat.push_quest_feedback(session, &message);
+            }
+            return disposition;
         }
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             if let Some(kind) = coffin {
@@ -2535,7 +2693,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                 )
             };
-            if let Some((scene, delay)) = paid_scene {
+            if let Some(staged) = direct_placement {
+                staged.publish();
+            } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(proof) = scene_moves {
                 if let Some(publication) = scene_publication {
@@ -2616,6 +2776,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::Rejected;
                 }
             }
+        }
+        if let Some(spawn) = &callback.effects.weapon_destruction {
+            self.attempt_weapon_destruction_spawn(runtime, map, spawn);
         }
         if matches!(
             projection,

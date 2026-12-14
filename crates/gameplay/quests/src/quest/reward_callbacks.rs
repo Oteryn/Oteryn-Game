@@ -624,9 +624,13 @@ impl RewardCallback {
                     && self.present[0].count == 1
             }
             (Some(source), None) => {
-                matches!(self.take.as_slice(), [input]
-                if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
-                    && (self.give.is_none() || self.creature_target.is_some())
+                (matches!(self.take.as_slice(), [input]
+                    if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
+                    && (self.give.is_none() || self.creature_target.is_some()))
+                    || (self.corpse_target.is_some()
+                        && self.take.is_empty()
+                        && matches!(self.present.as_slice(), [tool]
+                            if tool.item == *source && tool.count == 1 && tool.fluid_subtype.is_none()))
             }
             (None, None) => true,
         }
@@ -824,6 +828,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/windward-survey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
@@ -5072,7 +5077,7 @@ mod tests {
         }
         assert_eq!(
             programmes.len() - actual_wayland_exchanges.len() - actual_friends_exchanges.len(),
-            172
+            183
         );
         let published = published_markers::keys()?;
         for callback in &programmes {

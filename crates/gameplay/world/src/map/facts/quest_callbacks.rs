@@ -747,9 +747,7 @@ impl CallbackStates {
 /// A reservation owns one map revision without holding a mutex across a durable pass.
 pub struct SourceBossLeverProjection {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
-    key: u64,
-    next: u64,
-    after: EntryFacts,
+    changes: Vec<(u64, u64, EntryFacts)>,
     reserved: bool,
 }
 
@@ -760,8 +758,10 @@ impl SourceBossLeverProjection {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
-        states.reserved.remove(&self.key);
-        states.changed.insert(self.key, (self.next, self.after));
+        for &(key, next, after) in &self.changes {
+            states.reserved.remove(&key);
+            states.changed.insert(key, (next, after));
+        }
         self.reserved = false;
     }
 }
@@ -773,7 +773,10 @@ impl Drop for SourceBossLeverProjection {
                 .callbacks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::make_mut(&mut states).reserved.remove(&self.key);
+            let states = Arc::make_mut(&mut states);
+            for &(key, _, _) in &self.changes {
+                states.reserved.remove(&key);
+            }
         }
     }
 }
@@ -2165,21 +2168,39 @@ impl BundleFacts {
         expected: u64,
         after: EntryFacts,
     ) -> Option<SourceBossLeverProjection> {
-        let next = expected.checked_add(1)?;
-        let mut states = self.callbacks.lock().ok()?;
-        let current = states.changed.get(&key).map_or_else(
-            || states.phase_revision(key).unwrap_or(0),
-            |(revision, _)| *revision,
-        );
-        if current != expected || states.key_reserved(key) || !states.has_capacity(1) {
+        self.reserve_encounter_objects((key, expected, after), None)
+    }
+
+    /// Reserve the exact callback source and optional remote prop as one publication.
+    pub fn reserve_encounter_objects(
+        &self,
+        source: (u64, u64, EntryFacts),
+        target: Option<(u64, u64, EntryFacts)>,
+    ) -> Option<SourceBossLeverProjection> {
+        if target.is_some_and(|(key, _, _)| key == source.0) {
             return None;
         }
-        Arc::make_mut(&mut states).reserved.insert(key);
+        let mut states = self.callbacks.lock().ok()?;
+        let count = 1 + usize::from(target.is_some());
+        if !states.has_capacity(count) {
+            return None;
+        }
+        let mut changes = Vec::with_capacity(count);
+        for (key, expected, after) in std::iter::once(source).chain(target) {
+            let current = states.changed.get(&key).map_or_else(
+                || states.phase_revision(key).unwrap_or(0),
+                |(revision, _)| *revision,
+            );
+            if current != expected || states.key_reserved(key) {
+                return None;
+            }
+            changes.push((key, expected.checked_add(1)?, after));
+        }
+        let reserved = &mut Arc::make_mut(&mut states).reserved;
+        reserved.extend(changes.iter().map(|(key, _, _)| *key));
         Some(SourceBossLeverProjection {
             callbacks: Arc::clone(&self.callbacks),
-            key,
-            next,
-            after,
+            changes,
             reserved: true,
         })
     }
@@ -2290,7 +2311,7 @@ impl BundleFacts {
         })
     }
 
-    /// Stage the exact scene projection before committing its durable item moves.
+    /// Stage a scene close or one direct placement before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
     pub fn stage_scene_close(
@@ -2302,34 +2323,45 @@ impl BundleFacts {
         replacements: &[(u64, EntryFacts, bool)],
         projection: Option<&QuestCallbackProjection>,
     ) -> Option<PreparedSceneClose<'_>> {
-        let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
-            return None;
-        };
         let mut keys = BTreeSet::from([key]);
         keys.extend(passages);
         keys.extend(replacements.iter().map(|(key, _, _)| *key));
         let mut positions = BTreeSet::new();
         let mut blockers = BTreeSet::new();
-        for edit in mutations {
-            match *edit {
-                QuestSceneMutation::Remove { key, .. }
-                | QuestSceneMutation::Replace { key, .. }
-                | QuestSceneMutation::Restore { key, .. } => {
-                    keys.insert(key);
-                }
-                QuestSceneMutation::RemoveCreated { position, .. } => {
-                    positions.insert(position);
-                }
-                QuestSceneMutation::Create {
-                    position, passable, ..
-                } => {
-                    positions.insert(position);
-                    if !passable {
-                        blockers.insert(position);
+        let (close, mutation_count) = match projection? {
+            QuestCallbackProjection::Scene { mutations, .. } => {
+                for edit in mutations {
+                    match *edit {
+                        QuestSceneMutation::Remove { key, .. }
+                        | QuestSceneMutation::Replace { key, .. }
+                        | QuestSceneMutation::Restore { key, .. } => {
+                            keys.insert(key);
+                        }
+                        QuestSceneMutation::RemoveCreated { position, .. } => {
+                            positions.insert(position);
+                        }
+                        QuestSceneMutation::Create {
+                            position, passable, ..
+                        } => {
+                            positions.insert(position);
+                            if !passable {
+                                blockers.insert(position);
+                            }
+                        }
                     }
                 }
+                (true, mutations.len())
             }
-        }
+            QuestCallbackProjection::MerchantTrap {
+                position,
+                barricade: None,
+                ..
+            } if passages.is_empty() && replacements.is_empty() => {
+                positions.insert(*position);
+                (false, 1)
+            }
+            _ => return None,
+        };
         let mut current = self.callbacks.lock().ok()?;
         let mut staged = Arc::clone(&current);
         if !Self::project_quest_callback(
@@ -2339,12 +2371,12 @@ impl BundleFacts {
             after,
             passages,
             replacements,
-            true,
+            close,
             projection,
         ) {
             return None;
         }
-        let footprint = mutations.len() * 3 + 1 + passages.len() + replacements.len();
+        let footprint = mutation_count * 3 + 1 + passages.len() + replacements.len();
         let reserved = keys.len() + positions.len();
         if !current.has_capacity(footprint.max(reserved)) {
             return None;
