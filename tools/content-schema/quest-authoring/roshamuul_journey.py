@@ -16,6 +16,7 @@ CRYSTAL = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/
 WIKI = "https://www.tibiawiki.com.br/index.php?oldid=428136"
 sys.path.insert(0, str(ROOT / "tools/content-schema/world-authoring"))
 from world_region_codec import decode_region, region_name
+from world_counter_order import ordered_definitions
 
 
 @functools.cache
@@ -125,21 +126,6 @@ def callbacks():
                         progress=[storage(f"bone-site-{n}", maximum=0), storage("bone", increment=True)],
                         reward=20055))
     return dict(schema=1, callbacks=sorted(rows, key=lambda row: row["key"]))
-
-
-# CounterKind::ALL order; credited-kills definitions are indexed by kind. Thornfire credits
-# come from thornfire-membership.json, so its definition has no kill sources.
-COUNTER_ORDER = (
-    "deeplings", "demon_wars", "fire_from_the_earth", "hive_born", "overhunting",
-    "the_fire_feathered_serpent", "the_mage_s_tower", "their_masters_voice", "poacher_caves",
-    "thornfire", "roshamuul",
-)
-
-
-def ordered_definitions(definitions):
-    if not any(d["key"] == "thornfire" for d in definitions):
-        definitions = definitions + [{"key": "thornfire", "kind": "thornfire", "sources": []}]
-    return sorted(definitions, key=lambda d: COUNTER_ORDER.index(d["key"]))
 
 
 def generated():

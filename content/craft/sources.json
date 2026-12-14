@@ -262,6 +262,10 @@
       "fluid_container": false,
       "max_stack": 100
     },
+    "11466": {
+      "fluid_container": false,
+      "max_stack": 100
+    },
     "12557": {
       "fluid_container": false,
       "max_stack": 100
@@ -270,6 +274,10 @@
       "fluid_container": false,
       "max_stack": 100
     },
+    "12819": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
     "133": {
       "fluid_container": false,
       "max_stack": 1
@@ -277,6 +285,22 @@
     "13992": {
       "fluid_container": false,
       "max_stack": 100
+    },
+    "20053": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20054": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20169": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20170": {
+      "fluid_container": false,
+      "max_stack": 1
     },
     "22008": {
       "fluid_container": false,

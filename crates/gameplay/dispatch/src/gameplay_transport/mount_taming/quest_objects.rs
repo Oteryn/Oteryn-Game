@@ -586,7 +586,31 @@ mod tests {
             })
             .collect();
         assert_eq!(tools.len(), 45);
-        assert!(tools.into_iter().all(accepts));
+        // Owner-approved 2026-12-14: Crystal 201189f8 construction_kits.lua:97-114 places
+        // Jack's furniture on a plain use inside the house, so the five kits reach the
+        // owner through its direct-use branch (`admits_direct_use`), not a targeted use.
+        let (direct, targeted): (Vec<_>, Vec<_>) = tools
+            .into_iter()
+            .partition(|callback| callback.effects.direct_use_area.is_some());
+        let direct_keys: std::collections::BTreeSet<_> = direct
+            .iter()
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert_eq!(
+            direct_keys,
+            [2775, 2797, 2799, 2800, 2805]
+                .map(|id| format!("oteryn:quest-callback/tibia-tales/jack-kit-{id}"))
+                .iter()
+                .map(String::as_str)
+                .collect()
+        );
+        for callback in direct {
+            let [first, last] = callback.effects.direct_use_area.ok_or("room")?;
+            assert!(callback.admits_direct_use(first) && callback.admits_direct_use(last));
+            assert!(callback.selector.position.is_some() && callback.selector.ordinal.is_some());
+        }
+        assert_eq!(targeted.len(), 40);
+        assert!(targeted.into_iter().all(accepts));
         Ok(())
     }
 }

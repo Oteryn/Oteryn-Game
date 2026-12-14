@@ -56,6 +56,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"272ccd80e302af88d734beafbca9cc7542e8cf3473445e6ea8ded8d38c5f5bac"),
             hash(b"3c670d06dc45c7ccceaeae4089dcd276a4e2c3cd2dfe55481cb17a376db8f865"),
             hash(b"9ad8f0f7619b12fd88a12b9267f4b5a656d78cb4856507e14c48226dd2187d6c"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"bf49c963b23509910fc4225623acd4ce058eb9776437278aa2805f496d67cb3e"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -66,6 +68,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"b1a966f9ae09ca969efbc2da137983d69411225a6db1f279a3c3ee33115ba263"),
             hash(b"6c811f379874a0f81d7a4a8174c697f1f8b0b1aa64fe23edb3aac3c92cacafb0"),
             hash(b"c3bca2b4b5c815550fa5f1e70b5d66f00743ac35803c75240b0ee8e436702687"),
+            // q115 train 1: only the death-plan keys differ from origin/staging.
+            hash(b"af1dcbc45e7982a55bc0018a79207cbde9be0f42ec84a835e50b252b2baa22a9"),
         ],
         hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d"),
     ),
@@ -83,6 +87,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"355bdcdf426cb8dc590f292aaed1ff131fc3b4067b5d5395b1971a040374fa92"),
             hash(b"900ea0e4e83b0211f72c3cd8f57ae182d65f0c7fa4a6e30fc6f06a22896234aa"),
             hash(b"5d05f60181e75b80a61b79da0d8c5a1c657afc6afea35b9c50bacaa67a8fb1ab"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"5604e214ff7f4b92d756430574de7683f2d8728a22d5ec7180d75db4611e177e"),
         ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
@@ -93,6 +99,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"f7c9ead503e7a464821fd981fd0bcb0f0aeb4f9a689294e0ce43897d2603b324"),
             hash(b"43a06bd63dbbe32e381544587e33bb480df4999c94133f587795490995dffd92"),
             hash(b"34c98baa60a3797d6ed17c1bbd230d245b678d30b93ca76dee816f1b8ccbab91"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"4dfc0ae4de98ecff6ed0590369e5f201dd451e38d2478f701eb6339e0b107837"),
         ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
@@ -103,6 +111,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"51b1253e7cc279db9a89812d74eb806e90146d071afc4644b032a370d40dddd5"),
             hash(b"09f8d16572a87bbcc2d58e1a1a08105a97684a12c407b255b90608c238799bbb"),
             hash(b"858afd81873881aa83e88779588b218e60b2a54acf43878b1a1365f1302b25aa"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"5ecaf1091364bbf67eb7033ac927e6390d3f0abd73e15fddd1a9c3c1bb0fbf26"),
         ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
@@ -113,6 +123,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"29d5cc7c724d01a636aa289a37c0806398d75789f606317331c11a2a0a8c2d2a"),
             hash(b"58800c6c1cc9891f103021b03c0cc7b53f92737e242575eb51a4941769de98a3"),
             hash(b"000531ecb7b5b406f4bed2de2262f8d42a785061401ed1ab05931f0e8e53d8d2"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"4314663038632105b2b8a5d4030131e877a2b42c8b605f1e2283e71fc2a919a1"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -130,6 +142,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"206370266fb71a337a2229620fc9fd574f63b24b9e858c660902449f6ba798c7"),
             hash(b"e3c19cd660ecfde50339b79d314fcb56e80317a5f676e0455baeb4d85590ab3c"),
             hash(b"fec10e5f8cf889a9a22a3f451e1a6c5afa0cec3a8db5dba04ece2faf4b34c777"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"eac303eea0e5502fa4c68bf67b4411a6f52fe56d7cac2558c6f23a95533379ac"),
         ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
@@ -140,8 +154,19 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"0cce3357a366347805acca38c283ccd99dfe3932f9dfdc80e9920890b7304d18"),
             hash(b"6197fa7ac0c7733081bf8331eba26147138505951cd15b80b696322b7b13ed00"),
             hash(b"6cb5480722843eab1d93c8e72156da877dec3bfbbdb7da599facff4a09a27efe"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"af3221dbca0ea8a84d1ee79772e71d9cd511d3e456e374a304569638f31495a4"),
         ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    // q115 train 1 changed only the death-plan keys of the shared-trials definition
+    // measured at 74bb1e548c (q115 integration 6).
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"34e7d8f9e0a86cd77b71f3f7d813cabef3700aebb7511cf731e2d1c9c52739eb",
+        )],
+        HERO_OF_RATHLETON_SHARED_TRIALS,
     ),
     // Q115 integration 4 refreshed the definition-shard citations only.
     (
@@ -173,6 +198,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"aea74102c7278131275c952b2e7ed67495f4d83395d9211f752cda7d300d2376"),
             hash(b"440f58de2ca03baccc19499251ea2d3e839a03561231500cc12d59a9e2cf9943"),
             hash(b"85386baf62ffdf3f4703c92c33bc67b7dd8cd78fb26ee8a32f0b6d16da37fd5c"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"f97f67d964e838416486d9f70ffd16465175012df94b041677cc49d2dc66149c"),
         ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
@@ -183,6 +210,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"a9a43d36d614eabb51afada546e9969048b0bdee74038f643247f99ea0ae6205"),
             hash(b"2fd51ac2940b311c1de80ee6b22d25ffb3d8cf47e477741a100318605cb3dfc7"),
             hash(b"33e4204c86e90de6ca44586e2f57cc5ff12ff04a81aa7727a5a216bac49896af"),
+            // q115 train 1: only the death- and World-plan keys differ from origin/staging.
+            hash(b"10892f37ce05b8b173cd2c1895a8f7b8b6aacfdbdc3be2aa4f61d4a43f3b2b7e"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),

@@ -913,8 +913,20 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
                 })
         })
         || rule.achievement.as_ref().is_some_and(|key| {
-            // An exact encounter callback (Feaster) or an encounter-only death (New Frontier).
-            (rule.encounter_source.is_none() && !rule.encounter_only)
+            // An exact encounter callback (Feaster), or the arena death of an encounter
+            // sequence: Crystal 201189f8 the_new_frontier/creaturescripts_tirecz_kill.lua
+            // grants Champion of Chazorai to the arena spectators from Tirecz's own
+            // onDeath. Such a rule is encounter-only, defines its transition and names the
+            // arena room; world_callbacks binds it to the sequence's last wave creature.
+            (rule.encounter_source.is_none()
+                && !(rule.encounter_only
+                    && rule.define_transition
+                    && rule.room.is_some()
+                    && rule.reward_destination.is_none()
+                    && rule.base_outfit.is_none()
+                    && !rule.requires_damage
+                    && !rule.top_damage_only
+                    && !rule.top_damage_party))
                 || !key.starts_with("oteryn:achievement/")
                 || !super::valid_quest_key(key)
         })
@@ -1476,6 +1488,48 @@ fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(),
                 "oteryn:creature.brother_worm"
             );
         }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Result<(), String> {
+    let arena = serde_json::json!({
+        "creature": "oteryn:creature.tirecz",
+        "transition": "oteryn:quest-transition/new-frontier/mortal-combat-won",
+        "define_transition": true,
+        "encounter_only": true,
+        "room": [33053, 31024, 33073, 31044, -3],
+        "achievement": "oteryn:achievement/champion_of_chazorai",
+        "effects": [{
+            "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+            "default": 0,
+            "from": {"kind": "between", "value": 15, "maximum": 25},
+            "set": 26
+        }]
+    });
+    let parse = |value: serde_json::Value| -> Result<Rule, String> {
+        let mut rule: Rule = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        rule.quest = "oteryn:quest.the_new_frontier_quest".into();
+        Ok(rule)
+    };
+    validate_rule(&parse(arena.clone())?)?;
+    for (field, value) in [
+        ("encounter_only", serde_json::json!(false)),
+        ("define_transition", serde_json::json!(false)),
+        ("room", serde_json::Value::Null),
+        ("requires_damage", serde_json::json!(true)),
+        ("top_damage_only", serde_json::json!(true)),
+        (
+            "base_outfit",
+            serde_json::json!("oteryn:outfit.x/quest-grant/0"),
+        ),
+    ] {
+        let mut widened = arena.clone();
+        widened[field] = value;
+        let rule = parse(widened)?;
+        assert!(validate_rule(&rule).is_err(), "{field}");
     }
     Ok(())
 }

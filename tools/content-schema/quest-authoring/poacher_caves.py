@@ -1,6 +1,8 @@
 """Bind the pinned Crystal wolf homes and the authored Poacher Caves cycle."""
 import json
 
+from world_counter_order import ordered_definitions
+
 KEY = "poacher_caves"
 QUEST = "oteryn:quest.authored.poacher_caves_mini_world_change"
 CREDITED_KILLS = "content/encounters/world-changes/credited-kills.json"
@@ -29,21 +31,6 @@ DISCOVER = (32759, 31929, 8)
 OBSERVE_GAME = (32762, 31934, 8)
 GAME_LANDING = (32769, 31933, 8)
 GROUND = 103
-
-
-# CounterKind::ALL order; credited-kills definitions are indexed by kind. Thornfire credits
-# come from thornfire-membership.json, so its definition has no kill sources.
-COUNTER_ORDER = (
-    "deeplings", "demon_wars", "fire_from_the_earth", "hive_born", "overhunting",
-    "the_fire_feathered_serpent", "the_mage_s_tower", "their_masters_voice", "poacher_caves",
-    "thornfire", "roshamuul",
-)
-
-
-def ordered_definitions(definitions):
-    if not any(d["key"] == "thornfire" for d in definitions):
-        definitions = definitions + [{"key": "thornfire", "kind": "thornfire", "sources": []}]
-    return sorted(definitions, key=lambda d: COUNTER_ORDER.index(d["key"]))
 
 
 def key(name):

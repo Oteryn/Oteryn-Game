@@ -55,7 +55,9 @@ MAIL_FACTS = "tools/content-schema/native-gameplay/mail-item-facts.json"
 QUEST_REWARDS = "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
 WRITABLE_PROFILES = "content/items/writable-profiles.json"
 WRITING_ADMISSION = "tools/content-schema/native-gameplay/writing-item-profiles.json"
-TASK_BOARD_PROFILES = "tools/content-schema/native-gameplay/task-board-item-profiles.json"
+TASK_BOARD_PROFILES = (
+    "tools/content-schema/native-gameplay/task-board-item-profiles.json"
+)
 
 
 def group_value(record, name):

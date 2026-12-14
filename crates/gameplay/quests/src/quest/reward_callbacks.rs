@@ -50,6 +50,25 @@ fn is_false(value: &bool) -> bool {
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
 
+/// Typed NPC hand-ins (callback, item, count, fluid subtype), each the exact
+/// `player:removeItem(item, count, subType)` of Crystal 201189f8.
+const FLUID_HAND_INS: &[(&str, &str, u16, u8)] = &[
+    // data-global/npc/bozo.lua:159, 18 vials of wine.
+    (
+        "oteryn:quest-reward/foolish-stage-07",
+        "oteryn:item.tibia.i2874",
+        18,
+        2,
+    ),
+    // data-global/npc/lazaran.lua:153, one flask of Firewater.
+    (
+        "oteryn:quest-reward/unnatural-selection/firewater-return",
+        "oteryn:item.tibia.i3465",
+        1,
+        3,
+    ),
+];
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemAmount {
@@ -2166,10 +2185,14 @@ fn validate_document_with_capacity(
             || c.take.iter().any(|s| {
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
                     || s.count == 0
-                    // An NPC fluid hand-in (Foolish 18 vials, Firewater one) never claims a
-                    // world item or a carried vessel.
+                    // A typed NPC hand-in is exactly its donor removeItem call and never
+                    // claims a world item or a carried vessel.
                     || s.fluid_subtype.is_some_and(|subtype| {
-                        subtype == 0 || c.world_claim.is_some() || c.carried_item.is_some()
+                        c.world_claim.is_some()
+                            || c.carried_item.is_some()
+                            || !FLUID_HAND_INS.iter().any(|&(key, item, count, fluid)| {
+                                key == c.key && item == s.item && count == s.count && fluid == subtype
+                            })
                     })
             })
             || c.give
@@ -6693,6 +6716,42 @@ fn firewater_typed_hand_in_is_admitted() -> Result<(), String> {
         .ok_or("Firewater row")?;
     row["take"][0]["count"] = 2.into();
     assert!(parse(&invalid.to_string()).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn foolish_wine_hand_in_takes_exactly_the_donor_vials() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let callback = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/foolish-stage-07")
+        .ok_or("Foolish wine hand-in")?;
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(
+        (callback.take[0].count, callback.take[0].fluid_subtype),
+        (18, Some(2))
+    );
+    let document = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../../../content/quests/npc-callbacks/what-a-foolish-quest.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    for (field, value) in [
+        ("count", serde_json::json!(17)),
+        ("fluid_subtype", serde_json::json!(3)),
+        ("item", serde_json::json!("oteryn:item.tibia.i2875")),
+    ] {
+        let mut invalid = document.clone();
+        let rows = invalid["callbacks"].as_array_mut().ok_or("callback rows")?;
+        let row = rows
+            .iter_mut()
+            .find(|row| row["key"] == callback.key)
+            .ok_or("Foolish row")?;
+        row["take"][0][field] = value;
+        assert!(parse(&invalid.to_string()).is_err(), "{field}");
+    }
     Ok(())
 }
 

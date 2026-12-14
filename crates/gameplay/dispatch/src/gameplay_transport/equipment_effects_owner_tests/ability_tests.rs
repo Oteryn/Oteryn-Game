@@ -461,6 +461,13 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     ("M35-GOBLIN-TEMPLE", 1),
 ];
 
+// q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
+// providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
+const Q115_ZERO_SPEED_IDS: [u32; 17] = [
+    4049, 4050, 6018, 9114, 9115, 9696, 9697, 9698, 9699, 12252, 12557, 20053, 20054, 20169, 20170,
+    21192, 21208,
+];
+
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
     match key {
         "oteryn:item.tibia.i3456"
@@ -1292,6 +1299,16 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .ok_or("missing raid corpse profile")?;
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
+    // q115 quest Items: Crystal 201189f8 items.xml declares no speed.
+    for id in Q115_ZERO_SPEED_IDS {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let record = profiles
+            .records
+            .iter()
+            .find(|record| record.production_definition.production_key == key)
+            .ok_or("missing q115 zero-speed profile")?;
+        assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
+    }
     let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
@@ -1507,6 +1524,12 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // ITEMCAP portable admissions carry no qualified speed.
         .chain(itemcap_equipment.into_keys())
+        // The q115 quest Items now have the exact donor speed 0, asserted above.
+        .filter(|key| {
+            !Q115_ZERO_SPEED_IDS
+                .iter()
+                .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
+        })
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",
