@@ -49,6 +49,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let actor = admitted.runtime_actor?;
+        // Capacity can be the first Premium consumer at entry, especially when
+        // the session's Wheel projection is deferred. Settle delivery before
+        // the read-only transaction samples the live, account-keyed view.
+        self.session_premium_gate(admitted.game_session_id).await;
         let timed = &self.states.timed_items;
         // The advisory read can wait on storage while other actors use their clocks.
         let (house, revision, weights) = {

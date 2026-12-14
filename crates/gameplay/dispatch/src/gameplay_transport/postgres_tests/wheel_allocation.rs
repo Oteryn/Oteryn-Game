@@ -194,6 +194,7 @@ enum WheelExtensionCase {
     Gift,
     GiftBusyJoin,
     Capacity,
+    CapacityPublication { on_admission: bool },
     ReplaceVessel,
     ReplaceVesselRefusal { mismatch: bool },
 }
@@ -302,6 +303,12 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             Some(activation.clone()),
             Some(h.root.clone()),
         );
+        let cold_gate = SpellPremiumCoordinator::new(
+            Arc::clone(&consumer),
+            Some(clock.clone()),
+            Some(activation.clone()),
+            Some(h.root.clone()),
+        );
         let gate = SpellPremiumCoordinator::new(
             consumer,
             Some(clock),
@@ -398,6 +405,13 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
         if matches!(transition, Some(WheelExtensionCase::Capacity)) {
             capacity::incoming_transfer(&h, &owner, &mut admitted, &gate, &free).await?;
             eprintln!("WHEEL_CAPACITY POSTGRES_CASE_COMPLETED");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if let Some(WheelExtensionCase::CapacityPublication { on_admission }) = transition {
+            Box::pin(capacity::publication(&mut owner, admitted, &cold_gate, on_admission)).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -695,7 +709,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                     assert_eq!(send(&restarted, &mut admitted, &[8, 0]).await?, reply(false, 2, points)?);
                     ([None; 4], 2)
                 }
-                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
+                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::CapacityPublication { .. } | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             };
@@ -717,7 +731,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                 WheelExtensionCase::Socket => eprintln!("WHEEL_SOCKET POSTGRES_CASE_COMPLETED"),
                 WheelExtensionCase::Unsocket => eprintln!("WHEEL_UNSOCKET POSTGRES_CASE_COMPLETED"),
                 WheelExtensionCase::Gift => eprintln!("WHEEL_GIFT POSTGRES_CASE_COMPLETED"),
-                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
+                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::CapacityPublication { .. } | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             }
