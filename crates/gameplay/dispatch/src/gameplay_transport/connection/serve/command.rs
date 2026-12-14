@@ -1486,9 +1486,9 @@ where
             ),
         )
         .await;
-        // A pending refresh or a late one keeps its retry on the next tick, as the other
-        // refresh callers do; only a failed refresh ends the serve.
-        if matches!(publication, Ok(None)) {
+        // A pending refresh keeps its retry on the next tick, as the other refresh callers
+        // do. A failed refresh, or one cut off mid-write by the deadline, ends the serve.
+        if !matches!(publication, Ok(Some(()))) {
             return Err(ServeEnd::Disconnected);
         }
     }
