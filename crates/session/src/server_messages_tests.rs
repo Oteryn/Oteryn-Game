@@ -229,8 +229,8 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                 assert_eq!(revision(&session), Some(0));
                 return Ok::<(), BoxError>(());
             }
-            // A change the client does not know (3) and a truncated notice are clean refusals.
-            for malformed in [vec![8, 7, 16, 3], vec![8, 7]] {
+            // A change the client does not know (5) and a truncated notice are clean refusals.
+            for malformed in [vec![8, 7, 16, 5], vec![8, 7]] {
                 assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 2, &malformed)?),
                     Err(SessionError::Protocol(FoundationProtocolError::MalformedFrame))));
             }

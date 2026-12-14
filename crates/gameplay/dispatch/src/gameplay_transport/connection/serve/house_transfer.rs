@@ -221,11 +221,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .await
             .map_err(|_| ServeEnd::Disconnected)?
             .ok_or(ServeEnd::Disconnected)?;
-        // House has its own wire projection, but shares the activity input guard.
-        authority
-            .activity_scope_snapshot(&mut staged)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+        // House has its own wire projection, but shares the activity input guard. That
+        // guard exists only with Boss encounters; without them the join has nothing to prove.
+        if selected.contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1) {
+            authority
+                .activity_scope_snapshot(&mut staged)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
+        }
         let sequence = staged
             .continuity
             .server_sequence
