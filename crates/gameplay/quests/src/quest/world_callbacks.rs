@@ -116,11 +116,12 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterCreatureMorph, EncounterMonster,
-    EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
-    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch,
-    StartupTransform, StepInTransition, TargetTransform, TimedItemPlacement, TransientSpawn,
+    CallbackEffectSet, CallbackEffects, CarriedTargetTransform, Encounter, EncounterCreatureMorph,
+    EncounterMonster, EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave,
+    EncounterWaveSequence, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect,
+    MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
+    RebirthPhase, RewardDoor, SharedLatch, StartupTransform, StepInTransition, TargetDecay,
+    TargetTransform, TimedItemPlacement, TransientSpawn,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1510,6 +1511,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     .zip(callback.effects.source_appearance)
                     .is_some_and(|(first, second)| first != second);
                 !coffin_pair
+                    && !effects::disjoint_operands(peer, callback)
                     && !separate_mounds
                     && !distinct_live_appearances
                     && !phase::exclusive(peer, callback)
@@ -1641,6 +1643,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
+                && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant
                 && callback.trigger != Trigger::RemoveItem)
             || selector.target_definition.as_ref().is_some_and(|definition| {

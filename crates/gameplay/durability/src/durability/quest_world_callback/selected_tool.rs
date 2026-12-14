@@ -31,6 +31,8 @@ pub(crate) struct SelectedQuestTool {
     #[serde(skip)]
     pub bare: bool,
     pub source: [u8; 16],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe_target: Option<[u8; 16]>,
     pub intent: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) target: Option<SelectedGroundTarget>,
@@ -76,7 +78,20 @@ impl QuestWorldContext {
         source: [u8; 16],
         intent: Vec<u8>,
     ) -> Option<QuestWorldToolContext> {
-        if source == [0; 16] || intent.is_empty() || intent.len() > 4096 {
+        self.with_selected_items(source, None, intent)
+    }
+
+    pub fn with_selected_items(
+        self,
+        source: [u8; 16],
+        recipe_target: Option<[u8; 16]>,
+        intent: Vec<u8>,
+    ) -> Option<QuestWorldToolContext> {
+        if recipe_target.is_some_and(|target| target == source || target == [0; 16])
+            || source == [0; 16]
+            || intent.is_empty()
+            || intent.len() > 4096
+        {
             return None;
         }
         let decoded = decode_use_intent_target(&USE_CAPABILITIES, &intent).ok()?;
@@ -84,7 +99,15 @@ impl QuestWorldContext {
         if matches!(decoded.target, UseTarget::WorldObject(_))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || (!direct && !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_))))
+            || match recipe_target {
+                Some(_) => {
+                    !matches!(decoded.target, UseTarget::Item(_))
+                        || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
+                }
+                None => {
+                    !direct && !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+                }
+            }
         {
             return None;
         }
@@ -93,6 +116,7 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
+                recipe_target,
                 intent,
                 bare: decoded.use_with_map_item.is_none(),
                 target: None,
@@ -139,6 +163,7 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
+                recipe_target: None,
                 intent,
                 direct: false,
                 bare: false,

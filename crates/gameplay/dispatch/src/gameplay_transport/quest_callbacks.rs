@@ -1942,6 +1942,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
+                    && (tool_definition.is_some()
+                        || !c.key.starts_with("oteryn:quest-callback/hidden-threats/")
+                        || c.item_on_target.is_none())
                     && matches(map, c, resolved.placement_key)
                     && c.activation.as_ref().is_none_or(|activation| {
                         self.states

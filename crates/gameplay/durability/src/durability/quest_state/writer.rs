@@ -970,6 +970,12 @@ impl DurabilityRoot {
             .cloned();
         if reward_callback
             .as_ref()
+            .is_some_and(|c| c.blessing_purchase.is_some())
+        {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
+        if reward_callback
+            .as_ref()
             .and_then(|c| c.map_mark.as_ref())
             .is_some_and(|mark| !mark.valid())
         {
@@ -2341,6 +2347,13 @@ impl DurabilityRoot {
                             tx.rollback().await?;
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
+                    }
+                    if let Some(transform) = callback.as_ref().and_then(|c| c.effects.carried_target_transform.as_ref())
+                        && !context.as_ref().and_then(|(_, _, native)| *native).is_some_and(|native|
+                            super::super::quest_world_callback::carried_replacement_is_admitted(native, &transform.from, &transform.to))
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if let (Some(callback), Some((permit, context, native))) = (&callback, &context)
                         && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, *native, (&recovery, &node)).await?

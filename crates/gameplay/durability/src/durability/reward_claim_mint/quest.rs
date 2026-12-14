@@ -134,6 +134,22 @@ pub(crate) async fn apply(
         }
         _ => return Ok(Err(QuestRefusal::StageMismatch)),
     };
+    let refund_eligible = if let Some(turn_in) = &callback.blessing_turn_in {
+        let character = fence.character_id.as_bytes().as_slice();
+        let all_held: bool = sqlx::query_scalar(
+            "SELECT count(*) = cardinality($2::text[]) FROM game_character_blessings
+             WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2::text[])",
+        ).bind(character).bind(&turn_in.required).fetch_one(&mut **tx).await?;
+        if !all_held {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+        let level = sqlx::query_scalar(
+            "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(character).fetch_one(&mut **tx).await?;
+        turn_in.refund_applies(level)
+    } else {
+        true
+    };
     if callback.key == "oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid" {
         use oteryn_gameplay_world_change::counter::{CounterKind, CounterState};
         let state: Option<sqlx::types::Json<CounterState>> = sqlx::query_scalar(
@@ -618,7 +634,7 @@ pub(crate) async fn apply(
     // A historical quest receipt returns before this transaction reaches the
     // draw. A failed mint rolls back consumption, progress and the whole draw.
     let (reward, percentile) = if callback.weighted_rewards.is_empty() {
-        (callback.give.as_ref(), None)
+        (callback.give.as_ref().filter(|_| refund_eligible), None)
     } else {
         let draw: i16 = sqlx::query_scalar("SELECT floor(random() * 100)::smallint")
             .fetch_one(&mut **tx)
@@ -733,6 +749,9 @@ pub(crate) async fn apply(
     }
     let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if !refund_eligible {
+        plan["give"] = serde_json::Value::Null;
+    }
     if let Some(percentile) = percentile {
         // Bind the exact minted bundle, its draw and the authored alternatives
         // in the same receipt. The receipt guard checks the bundle in plan.give.

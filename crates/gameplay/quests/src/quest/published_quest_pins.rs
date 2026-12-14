@@ -1740,6 +1740,62 @@ pub(super) fn published_hash(quest: &str, current: DefinitionHash) -> Definition
         .map_or(current, |(_, _, published)| *published)
 }
 
+const TIBIA_TALES: &str = "oteryn:quest.tibia_tales";
+
+/// Reconstruct the published Tibia Tales definition by removing only q115's
+/// additive tracks and callbacks. Accept it only if it matches the known pin.
+fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
+    let prefix = "oteryn:quest-callback/hidden-threats/";
+    catalogue.transition("oteryn:quest-callback/hidden-threats/heat-first")?;
+    let prior_track = |key: &str| {
+        !key.strip_prefix("oteryn:quest-progress/quest/u11_50/hidden_threats/")
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "forge_uses"
+                        | "corym_works_door01"
+                        | "corym_works_door02"
+                        | "corym_works_door03"
+                )
+            })
+    };
+    let tracks: Vec<_> = catalogue
+        .tracks
+        .values()
+        .filter(|track| track.quest == TIBIA_TALES)
+        .cloned()
+        .collect();
+    let transitions: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| transition.quest == TIBIA_TALES)
+        .cloned()
+        .collect();
+    let rebuilt = QuestStateCatalogue::new(
+        catalogue.content_revision(),
+        tracks.clone(),
+        transitions.clone(),
+    )
+    .ok()?;
+    if rebuilt.definition_hash(TIBIA_TALES) != catalogue.definition_hash(TIBIA_TALES) {
+        return None;
+    }
+    let previous = QuestStateCatalogue::new(
+        catalogue.content_revision(),
+        tracks
+            .into_iter()
+            .filter(|track| prior_track(&track.key))
+            .collect(),
+        transitions
+            .into_iter()
+            .filter(|transition| !transition.key.starts_with(prefix))
+            .collect(),
+    )
+    .ok()?
+    .definition_hash(TIBIA_TALES)?;
+    (previous == TIBIA_TALES_WITH_LIONS_ROCK).then_some(previous)
+}
+
 // The exact replacement NPC snapshots have the same absent-track defaults as the
 // earlier live snapshots. Preserve both under the measured active definition.
 const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, DefinitionHash)] = &[
@@ -1771,8 +1827,11 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
 ];
 
 fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
+    let tibia_tales_prior = before_hidden_threats(catalogue);
     for &(quest, active, saved, replacement) in NPC_SNAPSHOT_PREDECESSORS {
-        if active_before_fountain(catalogue, quest) != Some(active) {
+        if active_before_fountain(catalogue, quest) != Some(active)
+            && !(quest == TIBIA_TALES && tibia_tales_prior == Some(active))
+        {
             continue;
         }
         let defaults = match quest {
@@ -1831,12 +1890,29 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
 }
 
 pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
+    let prior = before_hidden_threats(catalogue);
     retain(
         catalogue,
         GAMEPLAY_PREDECESSORS
             .iter()
             .chain([&NEW_FRONTIER_NATIVE_PREDECESSORS]),
+        prior,
     );
+    if let Some(hash) = prior {
+        let predecessors = catalogue
+            .predecessors
+            .entry(TIBIA_TALES.into())
+            .or_default();
+        if !predecessors
+            .iter()
+            .any(|predecessor| predecessor.hash == hash)
+        {
+            predecessors.push(NpcDefinitionPredecessor {
+                hash,
+                defaults: Default::default(),
+            });
+        }
+    }
     retain_npc_snapshot_predecessors(catalogue);
     retain_troll_sabotage_pre_npc_defaults(catalogue);
 }
@@ -1858,12 +1934,13 @@ fn retain_troll_sabotage_pre_npc_defaults(catalogue: &mut QuestStateCatalogue) {
 }
 
 pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) {
-    retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS);
+    retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS, None);
 }
 
 fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,
+    tibia_tales_prior: Option<DefinitionHash>,
 ) {
     let before_fountain = tibia_tales_before_fountain(catalogue);
     if let Some(hash) = before_fountain {
@@ -1885,7 +1962,10 @@ fn retain<'a>(
         } else {
             active
         };
-        if is_successor(quest, current, active) {
+        if is_successor(quest, current, active)
+            || (quest == TIBIA_TALES
+                && tibia_tales_prior.is_some_and(|prior| is_successor(quest, current, Some(prior))))
+        {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
             for hash in previous.iter().copied().chain(unit_pin) {
@@ -1957,8 +2037,8 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
             )],
         ),
     ];
-    retain(catalogue, PINS);
-    retain(catalogue, TOKEN_EXCHANGE_PREDECESSORS);
+    retain(catalogue, PINS, None);
+    retain(catalogue, TOKEN_EXCHANGE_PREDECESSORS, None);
 }
 
 // Generated with quest_definition_hashes on main and the reviewed exchange catalogue.
@@ -1972,7 +2052,7 @@ const TOKEN_EXCHANGE_PREDECESSORS: &[GameplayPredecessors] = &[(
 )];
 
 pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
-    retain(catalogue, DAILY_PREDECESSORS);
+    retain(catalogue, DAILY_PREDECESSORS, None);
 
     // Preserve each pre-NPC catalogue's absent-track values. The listed tracks
     // first appeared after the saved definition (origin/main, e2750951 or 6ed77c6).
@@ -2349,6 +2429,10 @@ mod tests {
         assert_eq!(
             tibia_tales_before_fountain(&catalogue),
             Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+        );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+                .is_some()
         );
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)

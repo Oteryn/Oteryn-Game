@@ -2173,15 +2173,26 @@ pub fn record_creature_kill(
             .publish_boss_defeat(runtime, target, lethal, boss);
     }
     if let Some(states) = sink.prey {
-        states
-            .encounter_phases
-            .note_projected_death(runtime, target, now_ms);
+        states.encounter_phases.note_projected_death(
+            runtime,
+            target,
+            now_ms.saturating_mul(1000),
+            now_ms,
+        );
     }
     super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
     };
+    if wild && let Some(states) = sink.prey {
+        states.encounter_phases.shared_deaths.note_death(
+            runtime,
+            target,
+            &creature,
+            now_ms.saturating_mul(1000),
+        );
+    }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
     // otherwise the nonreward descendant still needs this sealed occurrence.

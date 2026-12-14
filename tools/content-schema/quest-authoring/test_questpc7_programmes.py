@@ -1137,7 +1137,16 @@ class ForgottenProgramme(unittest.TestCase):
         import questpc7_forgotten_programme as f
 
         worlds, objectives, rewards = f.build(q.ROOT, q.donor_inputs(), q.PIN)
-        self.assertEqual(len(worlds), 11)
+        self.assertEqual(len(worlds), 15)
+        gate, = f.shared_deaths()
+        callbacks = {row["key"]: row for row in worlds}
+        self.assertTrue(all(callbacks[key]["lever"] for key in gate["mechanisms"]))
+        self.assertEqual(callbacks[gate["entry"]]["selector"]["position"], gate["portal"])
+        encounter = callbacks[f.PREFIX + "lloyd-lever"]["effects"]["encounter"]
+        phase = encounter["phase"]["rebirth"]
+        self.assertEqual(phase["boss"], encounter["monsters"][0]["creature"])
+        self.assertIsNone(callbacks[gate["entry"]]["requirements"])
+        self.assertEqual(len(phase["dormant_forms"]), len(encounter["monsters"]) - 1)
         self.assertEqual(
             [r["creature"] for r in objectives],
             [
@@ -1183,6 +1192,7 @@ class ForgottenProgramme(unittest.TestCase):
                 r["requirements"]
                 == {"min_level": 0, "premium": True, "completed_quests": []}
                 for r in worlds + rewards
+                if r["key"] != gate["entry"]
             )
         )
 
@@ -1488,7 +1498,7 @@ class FeasterRouteOwnership(unittest.TestCase):
             (q.ROOT / "content/quests/questpc7-world-callbacks.json").read_bytes()
         )["callbacks"]
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
-        self.assertEqual(len(unrelated), 107)
+        self.assertEqual(len(unrelated), 129)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1510,7 +1520,7 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        self.assertEqual((len(main), len(phase)), (118, 2))
+        self.assertEqual((len(main), len(phase)), (140, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1519,7 +1529,7 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        self.assertEqual(len(main_keys | phase_keys), 120)
+        self.assertEqual(len(main_keys | phase_keys), 142)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

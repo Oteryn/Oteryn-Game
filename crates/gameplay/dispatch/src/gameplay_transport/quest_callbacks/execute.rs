@@ -289,6 +289,63 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((pos, mut after)) = callback_source_entry(map, callback, key) else {
             return UseDisposition::Rejected;
         };
+        let Ok(shared_objectives) = oteryn_gameplay_quests::quest::death_objectives::shared()
+        else {
+            return UseDisposition::Rejected;
+        };
+        for (index, definition) in shared_objectives.iter().enumerate() {
+            let ledger = &states.encounter_phases.shared_deaths;
+            let now = self.owner_now().get();
+            if let Some(side) = definition
+                .mechanisms
+                .iter()
+                .position(|id| id == &callback.key)
+            {
+                let Some([off, on]) = callback.lever else {
+                    return UseDisposition::Rejected;
+                };
+                let open = after.appearance_id == off;
+                if !open && after.appearance_id != on {
+                    return UseDisposition::Rejected;
+                }
+                let Some(replacement) = map
+                    .facts
+                    .quest_callback_replacement(key, if open { on } else { off })
+                else {
+                    return UseDisposition::Rejected;
+                };
+                return if ledger.activate(
+                    index,
+                    side,
+                    definition,
+                    self.movement_cells(),
+                    now,
+                    open,
+                    || {
+                        map.facts.apply_quest_callback(
+                            key,
+                            expected_revision,
+                            replacement,
+                            &[],
+                            &[],
+                            false,
+                            None,
+                        )
+                    },
+                ) {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                };
+            }
+            if definition.entry == callback.key
+                && !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| ledger.admits(index, definition, lease.character_id(), now))
+            {
+                return UseDisposition::Rejected;
+            }
+        }
         let binding = runtime.binding();
         let activation = runtime.content_pin().activation_sequence();
         let accepted_revision = map.facts.object_revision(key);
@@ -727,6 +784,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 );
             }
+        }
+        if let Some(decay) = &callback.effects.target_decay {
+            projection =
+                match super::source_transforms::prepare_decay(map, key, pos, after, decay.to) {
+                    Ok(projection) => Some(projection),
+                    Err(disposition) => return disposition,
+                };
         }
         if super::amphoras::is_strike(callback) {
             projection = match super::amphoras::prepare(
@@ -2750,7 +2814,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Readset projections carry the same timer for the Children lever owner.
             if paid_scene.is_none()
                 && !close
-                && let Some(delay) = reset_delay_ms
+                && let Some(delay) = reset_delay_ms.or_else(|| {
+                    callback
+                        .effects
+                        .target_decay
+                        .as_ref()
+                        .map(|decay| decay.after_ms)
+                })
             {
                 let Some(published_due) =
                     self.owner_now().get().checked_add(u64::from(delay) * 1_000)
