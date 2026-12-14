@@ -1396,10 +1396,6 @@ pub(super) async fn exercise(
         ))
         .await;
     }
-    if matches!(name, "qengine-rewards-q283-tarun" | "qengine-rewards-q284-cook") {
-        return Box::pin(super::q283_q284_talk_fixtures::exercise(owner, admitted, h, name))
-            .await;
-    }
     if name.starts_with("qengine-rewards-questpc4-paradox-upper-") {
         return pin_reward_fixture!(super::l6_paradox_upper_fixtures::exercise(
             owner, admitted, h, authority, name,
