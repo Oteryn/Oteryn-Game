@@ -1,3 +1,6 @@
+#[path = "party_membership_fixtures/invite_disband.rs"]
+mod invite_disband;
+
 use crate::bestiary_postgres_harness::{
     self as fixture, CHANNEL, Harness, TestResult, WORLD, debug, id,
 };
@@ -26,15 +29,15 @@ use std::time::Duration;
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
 pub(super) fn run(partyskull: bool) -> TestResult {
-    run_case(partyskull, false, ChatCase::None, false, false, None)
+    run_case(partyskull, false, ChatCase::None, false, None, None)
 }
 
 pub(super) fn run_reference_level() -> TestResult {
-    run_case(false, true, ChatCase::None, false, false, None)
+    run_case(false, true, ChatCase::None, false, None, None)
 }
 
 pub(super) fn run_chat() -> TestResult {
-    run_case(false, false, ChatCase::Wire, false, false, None)
+    run_case(false, false, ChatCase::Wire, false, None, None)
 }
 
 type ChatDriver = for<'h, 'a, 'b, 'c> fn(
@@ -55,15 +58,35 @@ enum ChatCase {
 
 #[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
 pub(super) fn run_client_chat(drive: ChatDriver) -> TestResult {
-    run_case(false, false, ChatCase::Client(drive), false, false, None)
+    run_case(false, false, ChatCase::Client(drive), false, None, None)
 }
 
 pub(super) fn run_busy_holder() -> TestResult {
-    run_case(false, false, ChatCase::None, true, false, None)
+    run_case(false, false, ChatCase::None, true, None, None)
 }
 
 pub(super) fn run_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, ChatCase::None, false, true, None)
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::JoinLeave), None)
+}
+
+pub(super) fn run_invite_disband_notices(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::InviteDisband), None)
+}
+
+pub(super) fn run_fanout_notices(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::Fanout), None)
+}
+
+pub(super) fn run_leader_joined_notice(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, false, Some(NoticeCase::LeaderJoined), None)
+}
+
+#[derive(Clone, Copy)]
+enum NoticeCase {
+    Fanout,
+    LeaderJoined,
+    JoinLeave,
+    InviteDisband,
 }
 
 #[derive(Clone, Copy)]
@@ -82,7 +105,7 @@ pub(super) enum HuntCase {
 }
 
 pub(super) fn run_hunt(admin: String, case: HuntCase) -> TestResult {
-    run_with_admin(admin, false, false, ChatCase::None, false, false, Some(case))
+    run_with_admin(admin, false, false, ChatCase::None, false, None, Some(case))
 }
 
 fn run_case(
@@ -90,7 +113,7 @@ fn run_case(
     reference_level: bool,
     chat: ChatCase,
     busy: bool,
-    notices: bool,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
@@ -105,7 +128,7 @@ fn run_with_admin(
     reference_level: bool,
     chat: ChatCase,
     busy: bool,
-    notices: bool,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     std::thread::Builder::new()
@@ -319,7 +342,7 @@ fn party_notice(
         if delta.domain_id == oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
             && delta.delta_type == DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1
         {
-            return Ok(Some(decode_party_membership_notice(delta.payload).map_err(debug)?));
+            return Ok(Some(decode_party_membership_notice_v2(delta.payload).map_err(debug)?));
         }
     }
     Ok(None)
@@ -413,7 +436,7 @@ async fn scenario(
     reference_level: bool,
     chat: ChatCase,
     busy: bool,
-    notices: bool,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     let now: i64 =
@@ -552,6 +575,15 @@ async fn scenario(
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, 42])
                 .ok_or("party offer")?;
     }
+    if matches!(notices, Some(NoticeCase::Fanout | NoticeCase::LeaderJoined)) {
+        return invite_disband::check_fanout(
+            &owner, &mut admitted, targets[1], characters, h,
+            matches!(notices, Some(NoticeCase::LeaderJoined)),
+        ).await;
+    }
+    if matches!(notices, Some(NoticeCase::InviteDisband)) {
+        return invite_disband::check(&owner, &mut admitted, targets[1], characters[0]).await;
+    }
     if busy {
         return super::party_busy_holder_fixtures::check(&owner, &mut admitted, &targets, h).await;
     }
@@ -645,7 +677,7 @@ async fn scenario(
         assert_eq!(result[1].disposition, PartyDisposition::Rejected);
         super::party_skull_fixtures::aggression(h, &targets, &characters, false).await?;
     }
-    if notices {
+    if matches!(notices, Some(NoticeCase::JoinLeave)) {
         return check_notices(&owner, &mut admitted).await;
     }
     let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_) | HuntCase::BusyValuation | HuntCase::BusySettingsFailure)) {

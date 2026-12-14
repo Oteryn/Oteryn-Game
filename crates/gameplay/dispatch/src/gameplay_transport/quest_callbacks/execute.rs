@@ -1822,6 +1822,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut nest_spawn = None;
+        let transient = if callback.effects.transient_spawn.is_some() {
+            let source = Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            };
+            match self.prepare_transient_spawn(runtime, map, callback, source) {
+                Ok(prepared) => Some(prepared),
+                Err(refusal) => return refusal,
+            }
+        } else {
+            None
+        };
         if durable {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
@@ -2271,6 +2284,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
                     fresh_effects = fresh || resuming_publication;
+                    if fresh && let Some(prepared) = transient {
+                        self.publish_transient_spawn(runtime, states, map, callback, prepared);
+                    }
                     if fresh_effects {
                         success_message = committed.hoard_reward.as_deref().and_then(super::committed_copy::hoard_message)
                             .or_else(|| committed.reward_roll
@@ -2296,6 +2312,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         mead_blackout = Some((command, committed.changes.clone()));
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
+                    if fresh && let Some(chance) = &callback.effects.reward_chance {
+                        let (speech, effect) = chance.feedback(&committed.changes);
+                        self.states.chat.publish_quest_speech(runtime, actor, session, speech);
+                        if let Some(at) = native(expected.position()) {
+                            map.facts.emit_movement_effect(at, effect);
+                        }
+                    }
                     if callback.effects.encounter.is_some()
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {
@@ -2555,6 +2578,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
             let personal_use_preserves_object = (callback.has_item_reward()
+                || callback.effects.transient_spawn.is_some()
                 || matches!(
                     callback.key.as_str(),
                     "oteryn:quest-callback/m09-treasure-telescope-legacy"
@@ -2797,6 +2821,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map.facts.emit_movement_effect(pos, 46);
         }
         if let Some(magic) = &callback.effects.magic
+            && (callback.effects.transient_spawn.is_none() || fresh_effects)
             && let Some(position) = magic
                 .position
                 .map(tile)
