@@ -2049,6 +2049,9 @@ def _outputs(
     import protected_loot_yields
 
     protected_loot_yields.admit(root, items, provider_order)
+    import inventory_grant_sources
+
+    inventory_grant_sources.admit(root, items, provider_order)
     # These late Item admissions belong to the base provider. Apply their
     # verified top-order facts before deriving the separate SRX-1 supplement.
     robbery_creatures = native_goal_corpse_items.bank_robbery_creatures(root)
@@ -2064,6 +2067,7 @@ def _outputs(
             late_item_ids
             | outfit_reward_item_profiles.SOURCE_ROWS.keys()
             | task_board_item_profiles.NEW_NATIVE_DELIVERIES
+            | inventory_grant_sources.IDS
         )
     }
     late_items = [
