@@ -65,6 +65,8 @@ pub(super) struct Offer {
     #[serde(default)]
     cooldown: Option<OfferCooldown>,
     next_topic: u16,
+    #[serde(default)]
+    weekday: Option<reward_callbacks::RewardWeekday>,
     // A dialogue alias can select the NPC's existing fenced reward callback.
     #[serde(default)]
     transition: Option<String>,
@@ -406,6 +408,26 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
+    use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, trade_available};
+
+    let scheduled_now = if context.2 == RASHID_NPC_KEY {
+        admission
+            .states
+            .npc_conversations
+            .schedule_now()
+            .filter(|&now| {
+                runtime.visible_entities().npcs.iter().any(|npc| {
+                    npc.actor.placement_identity() == intent.npc_actor.identity
+                        && npc.generation == intent.npc_actor.generation
+                        && trade_available(RASHID_NPC_KEY, npc.position, now)
+                })
+            })
+    } else {
+        None
+    };
+    let available = |weekday: Option<reward_callbacks::RewardWeekday>| {
+        weekday.is_none_or(|day| scheduled_now.is_some_and(|now| day.matches(now)))
+    };
     let placement = twenty_miles_placement(
         &context.2,
         runtime,
@@ -483,6 +505,7 @@ pub(super) fn prepare(
             )
             && offers.clone().any(|offer| {
                 offer.matches_npc(&context.2)
+                    && available(offer.weekday)
                     && !(awaiting_amount && offer.next_topic == 5)
                     && (phase == Phase::Offers || spike_commission || offer.reward_order.is_some())
                     && offer.matches_keyword(requests_offer)
@@ -549,6 +572,7 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| available(callback.weekday))
                 .filter(|callback| {
                     callback.npc_area.as_ref().is_none_or(|area| {
                         super::service_context::npc_in_talk_range(
@@ -590,7 +614,7 @@ pub(super) fn prepare(
                     });
                 }
             }
-            let offers = offers.filter(|offer| {
+            let offers = offers.filter(|offer| available(offer.weekday)).filter(|offer| {
                 eroth_uses_authored != Some(true)
                     || !offer.matches_npc(&context.2)
                     || !offer

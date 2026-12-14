@@ -158,7 +158,8 @@ fn valid(offers: &[Offer], capacity: usize) -> bool {
     offers.len() <= capacity
         && !offers.iter().any(|offer| {
             // Only the two Explorer Society leaders share these source offers.
-            offer.shared_with.as_deref().is_some_and(|other| {
+            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+                || offer.shared_with.as_deref().is_some_and(|other| {
                 offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
             }) || !offer.valid_travora_sharing()
                 || offer.requires.len() > 8
