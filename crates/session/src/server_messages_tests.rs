@@ -203,9 +203,13 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
     };
     use oteryn_protocol_oteryn::zones_nologout::{ServerMessage, encode_server_message};
     assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1));
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&754));
     const WITH: &[u32] = &[42, 92, 576];
+    const WITH_V2: &[u32] = &[42, 92, 576, 754];
     const WITHOUT: &[u32] = &[42, 92];
-    for (advertised, selected) in [(WITH, WITH), (WITHOUT, WITHOUT), (WITH, WITHOUT)] {
+    for (advertised, selected) in
+        [(WITH, WITH), (WITH_V2, WITH_V2), (WITHOUT, WITHOUT), (WITH, WITHOUT)]
+    {
         block_on(async {
             let (client, mut server) = tokio::io::duplex(64 * 1024);
             let peer = tokio::spawn(async move {
@@ -229,8 +233,10 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                 assert_eq!(revision(&session), Some(0));
                 return Ok::<(), BoxError>(());
             }
-            // A change the client does not know (3) and a truncated notice are clean refusals.
-            for malformed in [vec![8, 7, 16, 3], vec![8, 7]] {
+            // A change the client does not know and a truncated notice are clean refusals. An
+            // invitation (3) or disband (4) is known only with 754.
+            let unknown: &[u8] = if selected == WITH_V2 { &[5] } else { &[3, 4, 5] };
+            for malformed in unknown.iter().map(|change| vec![8, 7, 16, *change]).chain([vec![8, 7]]) {
                 assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 2, &malformed)?),
                     Err(SessionError::Protocol(FoundationProtocolError::MalformedFrame))));
             }
@@ -254,6 +260,19 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                 SessionEvent::PartyMembershipNotice(delta)
                     if delta.value.change == PartyMembershipChange::Left));
             assert_eq!(revision(&session), Some(3));
+            if selected == WITH_V2 {
+                for (sequence, base, change) in [
+                    (44, 3, PartyMembershipChange::Invited),
+                    (45, 4, PartyMembershipChange::Disbanded),
+                ] {
+                    let notice = encode_party_membership_notice(PartyMembershipNotice {
+                        member_handle: 7, change,
+                    }).map_err(|error| format!("{error:?}"))?;
+                    assert!(matches!(
+                        session.apply_state_delta(sequence, &payload(base, base + 1, 2, &notice)?)?,
+                        SessionEvent::PartyMembershipNotice(delta) if delta.value.change == change));
+                }
+            }
             Ok(())
         })??;
     }
