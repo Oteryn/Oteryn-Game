@@ -19,7 +19,7 @@ pub async fn reconcile_coin_market(owner:&CoinOwner,coins:&mut CoinClient)->bool
   match coins.receipt(&p.request).await {
    Ok(Ok(proof))=>{if owner.finish(p.operation,proof).await.is_err(){return false;}},
    Ok(Err(code))=>{if owner.failure(p,code).await.is_err(){return false;}},
-   Err(_)=>{if owner.failure(p,"unavailable".into()).await.is_err(){return false;}},
+   Err(_)=>{if owner.unacknowledged(p).await.is_err(){return false;}},
   }
  }
  true
@@ -52,7 +52,7 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_, '_, '_>,admitted:A
     reconcile_coin_market(&coin,coins).await;
     let op=uuid(&r.operation);
     coin.detail(op).await.ok()?
-   }else if result["operation"].is_string(){coin.detail(uuid(&r.operation)).await.ok()?}else{result}
+   }else{result}
   }
   7=>match coins.execute(&PlatformRequest::History{account,cursor:r.cursor}).await {
    Ok(Reply::History(h))=>json!({"result":"ok","history":h.entries.into_iter().map(|e|json!({"entry":e.entry_id,"operation":e.operation_id,"kind":e.kind,"coin_class":e.coin_class,"available_delta":e.available_delta,"reserved_delta":e.reserved_delta,"occurred_at":e.occurred_at})).collect::<Vec<_>>(),"next_cursor":h.next_cursor}),

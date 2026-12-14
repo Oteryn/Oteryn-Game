@@ -411,6 +411,17 @@
       "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
+      "event": "hotkey_equip_cooldown_started",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command_id",
+        "cooldown_started_at_us"
+      ],
+      "codes": [],
+      "note": "Successful hotkey equipment commit. Cooldown start is the action gate's monotonic time in microseconds from the Channel owner's clock origin. Command_id is the client command id."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -649,6 +660,27 @@
       ],
       "codes": [],
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+    },
+    {
+      "event": "quest_teleport_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "callback",
+        "source",
+        "destination",
+        "error"
+      ],
+      "codes": [],
+      "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
+    },
+    {
+      "event": "quick_loot_refused",
+      "level": "warn",
+      "span": false,
+      "fields": ["reason", "command_id", "server_sequence"],
+      "codes": [],
+      "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
     },
     {
       "event": "release_deferred",
@@ -935,6 +967,14 @@
       ],
       "codes": [],
       "note": "The first definite frame or I/O failure on a published gameplay transport."
+    },
+    {
+      "event": "use_relocation_published",
+      "level": "info",
+      "span": false,
+      "fields": ["command_id", "relocation_seq", "use_result_seq"],
+      "codes": [],
+      "note": "Successful relocating USE writes. relocation_seq is the last sequence in the relocation publication, including negotiated map updates. use_result_seq is the following command result."
     },
     {
       "event": "vip_premium_gate_refused",

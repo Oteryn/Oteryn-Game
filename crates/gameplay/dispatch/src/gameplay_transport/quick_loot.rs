@@ -88,6 +88,27 @@ macro_rules! authority_methods {
         {
             async { None }
         }
+        fn quick_loot_wire(
+            &self,
+            admitted: AdmittedSession,
+            command: UseCommand,
+            request: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
+        ) -> impl std::future::Future<Output = Option<(crate::foundation::CommandStatus, Vec<u8>)>>
+        {
+            async move {
+                use oteryn_protocol_oteryn::quick_loot as wire;
+                let (status, result) = self.quick_loot(admitted, command, request).await?;
+                let payload = if status == crate::foundation::CommandStatus::Rejected
+                    && result.items.is_empty()
+                {
+                    wire::encode_quick_loot_refusal(wire::QuickLootRefusal::Rejected)
+                } else {
+                    wire::encode_quick_loot_result(&result).ok()?
+                };
+                Some((status, payload))
+            }
+        }
+
         fn quick_loot(
             &self,
             _admitted: AdmittedSession,
@@ -136,6 +157,20 @@ macro_rules! composed_methods {
             )
             .await
         }
+        async fn quick_loot_wire(
+            &self,
+            admitted: connection::AdmittedSession,
+            command: connection::UseCommand,
+            request: oteryn_protocol_oteryn::quick_loot::QuickLootRequest,
+        ) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+            self.execute_quick_loot(
+                admitted,
+                command,
+                crate::durability::item_loop_move::QuickLootInput::Legacy(request),
+            )
+            .await
+        }
+
         async fn quick_loot(
             &self,
             admitted: connection::AdmittedSession,
@@ -145,16 +180,10 @@ macro_rules! composed_methods {
             crate::foundation::CommandStatus,
             oteryn_protocol_oteryn::quick_loot::QuickLootResult,
         )> {
-            let (status, result) = self
-                .execute_quick_loot(
-                    admitted,
-                    command,
-                    crate::durability::item_loop_move::QuickLootInput::Legacy(request),
-                )
-                .await?;
+            let (status, result) = self.quick_loot_wire(admitted, command, request).await?;
             Some((
                 status,
-                if status == crate::foundation::CommandStatus::Rejected && result.is_empty() {
+                if status == crate::foundation::CommandStatus::Rejected {
                     oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new() }
                 } else {
                     oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?
@@ -222,13 +251,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         input: QuickLootInput<'_>,
     ) -> Option<(CommandStatus, Vec<u8>)> {
-        let fence = command.item_fence?;
-        let reference = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).ok()?,
-        );
-        let refused = || Some((CommandStatus::Rejected, Vec::new()));
-        use oteryn_protocol_oteryn::quick_loot as wire;
+        use wire::QuickLootRefusal as Refusal;
+        let refused = |reason| {
+            let server_sequence = admitted.continuity.server_sequence.saturating_add(1);
+            let command_id = command.command_id;
+            super::operator_event(&format!(
+                "event=quick_loot_refused reason={reason:?} command_id={command_id} server_sequence={server_sequence}"
+            ));
+            Some((
+                CommandStatus::Rejected,
+                wire::encode_quick_loot_refusal(reason),
+            ))
+        };
+        let unavailable = |error: &crate::durability::DurabilityError| {
+            if let Some(busy) = super::checkout_outcome(error) {
+                super::park_command(busy);
+                refused(Refusal::Busy)
+            } else {
+                refused(Refusal::Unavailable)
+            }
+        };
+        let Some(fence) = command.item_fence else {
+            return refused(Refusal::Stale);
+        };
+        let Ok(command_id) = CommandId::new(command.command_id) else {
+            return refused(Refusal::InvalidRequest);
+        };
+        let reference = CommandRef::new(command.game_session_id, command_id);
         let input = match input {
             QuickLootInput::Legacy(request) => {
                 let payload =
@@ -243,7 +292,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let canonical;
         let (command_type, payload) = match &input {
             QuickLootInput::Legacy(request) => {
-                canonical = wire::encode_quick_loot_request(request).ok()?;
+                let Ok(encoded) = wire::encode_quick_loot_request(request) else {
+                    return refused(Refusal::InvalidRequest);
+                };
+                canonical = encoded;
                 (wire::COMMAND_TYPE_QUICK_LOOT, canonical.as_slice())
             }
             QuickLootInput::LegacyWire(_, payload) => {
@@ -255,32 +307,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..
             } => (*command_type, *payload),
         };
-        match self
-            .probe_owner_receipt(reference, command_type, payload, fence)
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        match budget
+            .retry_durability("quick_loot_receipt", || {
+                self.probe_owner_receipt(reference, command_type, payload, fence)
+            })
             .await
         {
             Ok(Some(crate::durability::command_replay::CommandReceipt::Payload(result))) => {
                 return Some((CommandStatus::Accepted, result));
             }
             Ok(None) => {}
-            Ok(Some(_)) | Err(_) => return refused(),
+            Ok(Some(_)) => return refused(Refusal::Rejected),
+            Err(error) => return unavailable(&error),
         }
-        let actor = admitted.runtime_actor?;
-        let Ok(permit) = self.spell_lane_permit().await else {
-            return refused();
+        let Some(actor) = admitted.runtime_actor else {
+            return refused(Refusal::Stale);
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => return unavailable(&error),
         };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let dead = states.is_dead(actor);
         let pending = states.has_pending_spell_commit(actor, command.game_session_id);
         drop(states);
-        let Some(content) = super::equipment_move::native_for_move(
-            &runtime,
-            self.active_generation,
-            dead,
-            pending,
-        ) else {
-            return refused();
+        let Some(content) =
+            super::equipment_move::native_for_move(&runtime, self.active_generation, dead, pending)
+        else {
+            return refused(Refusal::Stale);
         };
         // D85 corpse identity and the durable instance have different lifetimes.
         // Keep the incoming bytes for replay, and move only from the bound item.
@@ -304,7 +360,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .bound_corpse(identity)
                 .map_or(identity, |corpse| corpse.item.item_instance_id)
         });
-        let position = runtime.read_actor_position(actor).ok()?.position();
+        let Ok(position) = runtime.read_actor_position(actor) else {
+            return refused(Refusal::Stale);
+        };
+        let position = position.position();
         let loop_map_revision = self
             .bundle_map()
             .map(|map| crate::map::overlay::map_revision(map.overlay.base()));
@@ -320,21 +379,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(input, QuickLootInput::Managed { .. })
             && !super::battle_instinct_status::actor_is_current(&runtime, admitted)
         {
-            return Some((CommandStatus::Rejected, Vec::new()));
+            return refused(Refusal::Stale);
         }
         drop(runtime);
-        let premium = self
-            .session_premium_gate(admitted.game_session_id)
-            .await
-            .require()
-            .is_ok();
+        let premium = if input.needs_premium_decision()
+            && let Some(coordinator) = self.premium_coordinator
+            && let Some(account) = self.session_account(admitted.game_session_id)
+        {
+            match budget
+                .retry_durability("quick_loot_premium", || {
+                    coordinator.market_premium_gate(account)
+                })
+                .await
+            {
+                Ok(current) => current,
+                Err(error) => return unavailable(&error),
+            }
+        } else {
+            false
+        };
         let weights = super::item_ref_admission::NativeItemWeights(content)
             .for_pickup(self, fence.game_session_id);
         if !self.bind_use_receipt_owner(
             command,
             Some(super::session_ingress::UseReceipt::QuickLoot { command_type }),
         ) {
-            return refused();
+            return refused(Refusal::Rejected);
         }
         let result = self
             .root
@@ -362,9 +432,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Some((CommandStatus::Accepted, result))
             }
-            Ok(Err(_)) => {
+            Ok(Err(reason)) => {
                 self.mark_use_receipt(command, None);
-                refused()
+                refused(reason)
             }
             Err(error)
                 if error.is_holder_unavailable()
@@ -375,7 +445,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ) =>
             {
                 self.mark_use_receipt(command, None);
-                refused()
+                unavailable(&error)
             }
             // The route probe handles read failures above. Preserve the writer's
             // no-result path after an opaque transactional failure.

@@ -17,6 +17,26 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]
+pub(super) async fn route_wheel_gift_status_for_test(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: admitted.continuity.next_command_id,
+        command_type:
+            oteryn_protocol_oteryn::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
+        payload: &[],
+    };
+    match routing::wheel_presentation::route(owner, admitted, command)
+        .await
+        .ok()?
+    {
+        routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -35,6 +55,39 @@ pub(super) async fn test_analyser_route(
             Some(payload)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(super) async fn test_world_object_use_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    command_id: u64,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{ClientCommandView, world_object as wire};
+    let actor = admitted.runtime_actor.ok_or("positioned actor")?;
+    let payload = wire::encode_use_intent(target).map_err(|error| format!("{error:?}"))?;
+    let command = ClientCommandView {
+        command_id,
+        command_type: wire::COMMAND_TYPE_USE_INTENT,
+        payload: &payload,
+    };
+    match routing::use_item::route(
+        owner,
+        actor,
+        &mut admitted,
+        command,
+        &mut None,
+        &mut None,
+        &None,
+    )
+    .await
+    {
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => Ok(payload),
+        Ok(Dispatch::Use(outcome)) => wire::encode_use_result(outcome.disposition)
+            .map_err(|error| format!("{error:?}").into()),
+        _ => Err("missing world-object USE outcome".into()),
     }
 }
 
@@ -158,9 +211,11 @@ pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{
+    regression_grizzly_step_capacity, regression_routed_step_with_wait,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParkWake {
@@ -1010,6 +1065,31 @@ mod test_support;
 #[cfg(test)]
 pub use test_support::serve_connection;
 
+tokio::task_local! {
+    // The listener owns this slot from admission through snapshot publication.
+    pub(super) static FRESH_CHANNEL_ACCEPTANCE: std::cell::RefCell<Option<Vec<u8>>>;
+}
+
+fn fresh_acceptance_pending() -> bool {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow().is_some())
+        .unwrap_or(false)
+}
+
+fn fresh_acceptance_frame() -> Option<Vec<u8>> {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow().clone())
+        .ok()
+        .flatten()
+}
+
+pub(super) fn take_fresh_acceptance() -> Option<Vec<u8>> {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow_mut().take())
+        .ok()
+        .flatten()
+}
+
 /// Decode the entry frame, obtain the owning authority's decision and, only on
 /// commit, write `ServerAccepted`.
 #[allow(
@@ -1398,7 +1478,22 @@ where
         } else {
             accepted
         };
-    write_join_frame(stream, &accepted, admitted, 0).await?;
+    let mut acceptance = Some(accepted);
+    // Only a fresh Channel join with a runtime actor publishes a join snapshot;
+    // resume and House handoffs keep their own acceptance ordering.
+    if admitted.runtime_actor.is_some()
+        && admitted.item_fence.is_none_or(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            )
+        })
+    {
+        let _ = FRESH_CHANNEL_ACCEPTANCE.try_with(|slot| slot.replace(acceptance.take()));
+    }
+    if let Some(accepted) = acceptance {
+        write_join_frame(stream, &accepted, admitted, 0).await?;
+    }
     Ok(admitted)
 }
 
@@ -1676,6 +1771,19 @@ where
     }
     super::listener::transport_owner(admitted);
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    if fresh_acceptance_pending() {
+        let current = match end {
+            ConnectionEnd::AdmittedThenClosed(current, _)
+            | ConnectionEnd::AdmittedThenDisconnected(current)
+            | ConnectionEnd::AdmittedThenControlLost(current) => current,
+            _ => admitted,
+        };
+        send_join_unavailable(stream, 0, deadline).await;
+        return ConnectionEnd::AdmittedThenClosed(
+            current,
+            FoundationProtocolError::SessionJoinUnavailable,
+        );
+    }
     #[cfg(test)]
     if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
         // Let the EOF fixture return its pass before teardown checks readiness.
@@ -2286,7 +2394,9 @@ fn join_unavailable_by<S: AsyncWrite + Unpin>(
     join: Option<tokio::time::Instant>,
 ) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
     Box::pin(async move {
-        send_join_unavailable(stream, generation, join).await;
+        if !fresh_acceptance_pending() {
+            send_join_unavailable(stream, generation, join).await;
+        }
         ConnectionEnd::AdmittedThenDisconnected(admitted)
     })
 }
@@ -2346,3 +2456,41 @@ use oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
 
 #[cfg(test)]
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
+/// Run the command router with the same published corpse handle the client uses.
+#[cfg(test)]
+pub(super) async fn regression_routed_corpse_open(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &mut AdmittedSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+    items: &mut Option<SessionItemView>,
+    visibility: SessionVisibility,
+) -> Result<super::item_view::ItemViewDelta, String> {
+    let actor = admitted.runtime_actor.ok_or("corpse opener")?;
+    let payload = oteryn_protocol_oteryn::world_object::encode_use_item_intent(handle);
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: admitted.continuity.next_command_id,
+        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        payload: &payload,
+    };
+    match routing::use_item::route(
+        authority,
+        actor,
+        admitted,
+        command,
+        items,
+        &mut None,
+        &Some(visibility),
+    )
+    .await
+    {
+        Ok(routing::Dispatch::UseItem(OpenDecision::Open, Some(delta))) => Ok(delta),
+        Ok(routing::Dispatch::UseItem(decision, _)) => {
+            Err(format!("corpse USE returned {decision:?}"))
+        }
+        Ok(routing::Dispatch::Use(outcome)) => {
+            Err(format!("corpse USE returned {:?}", outcome.disposition))
+        }
+        _ => Err("corpse USE did not open a view".into()),
+    }
+}

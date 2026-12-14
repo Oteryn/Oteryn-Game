@@ -1,6 +1,7 @@
 //! Real command 424 -> the existing Atelier owner -> asset custody and receipt replay.
-use super::*;
 use super::super::antidup;
+use super::*;
+use crate::gameplay_transport::atelier::checkout_probe::{BUSY, Read};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -53,6 +54,7 @@ enum Case {
     WholeNestedReveal,
     NestedRevealOrder,
     NestedGrade,
+    PremiumRefresh(Option<Read>),
     NestedGold,
     WholeNestedGold,
     ManyNestedCoins,
@@ -82,6 +84,7 @@ impl Case {
                 | Self::Dismantle
                 | Self::SwitchDomain
                 | Self::GradeUp
+                | Self::PremiumRefresh(_)
                 | Self::ExAction
                 | Self::Resources
                 | Self::ResourcesUnselected
@@ -352,8 +355,7 @@ fn check_paid_refusal(case: Case, probe: RefusalProbe) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            scenario_with_retry(case, None, Some(probe))
-                .map_err(|error| error.to_string())
+            scenario_with_retry(case, None, Some(probe)).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "Atelier refusal PostgreSQL thread panic")??;
@@ -365,6 +367,30 @@ fn check_paid_refusal(case: Case, probe: RefusalProbe) -> TestResult {
 fn atelier_v2_route_preserves_distinct_writer_and_vessel_refusals() -> TestResult {
     check(Case::RefusalDetail(true))?;
     check(Case::RefusalDetail(false))
+}
+
+#[test]
+fn atelier_wire_first_premium_refresh_initializes_once() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    check(Case::PremiumRefresh(None))
+}
+
+#[test]
+fn atelier_wire_committed_refresh_retries_busy_projection() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    check(Case::PremiumRefresh(Some(Read::Projection)))
+}
+
+#[test]
+fn atelier_wire_refresh_busy_fence_is_unavailable() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    check(Case::PremiumRefresh(Some(Read::Fence)))
 }
 
 fn check(case: Case) -> TestResult {
@@ -386,6 +412,20 @@ async fn query(
 ) -> TestResult<wire::AtelierReply> {
     wire::decode_reply(&send_atelier(owner, admitted, wire::COMMAND_TYPE_ATELIER_QUERY, &[]).await?)
         .map_err(debug)
+}
+
+async fn premium_refresh(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<wire::v2::AtelierReply> {
+    let reply = send_atelier(
+        owner,
+        admitted,
+        wire::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+        &wire::v2::encode_query(),
+    )
+    .await?;
+    wire::v2::decode_reply(&reply).map_err(debug)
 }
 
 async fn footprint(h: &Harness) -> TestResult<(i64, i64, i64)> {
@@ -565,7 +605,10 @@ pub(super) async fn stow_asset_command(
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native stash content")?;
-    let permit = owner.optional_spell_lane_permit().await.ok_or("stash lane")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("stash lane")?;
     // Prepare the stash through its real atomic writer, using this admitted
     // fixture's resolved main-backpack item and current item fence.
     let receipt = owner
@@ -665,7 +708,8 @@ fn scenario_with_retry(
     run(async move |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "atelier_paid_wire", true, false).await?;
-        let contender = antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
+        let contender =
+            antidup::prepare_session_contender(&h, interrupt_commit == Some(false)).await?;
         let admission_request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -687,6 +731,7 @@ fn scenario_with_retry(
                 | Case::Reshape
                 | Case::ReshapeChoice
                 | Case::RefusalDetail(_)
+                | Case::PremiumRefresh(_)
         ) {
             let (channel_pin, bundle) = resources::bundle_fixture(&h, &pin, world).await?;
             (channel_pin, Some(bundle))
@@ -699,7 +744,7 @@ fn scenario_with_retry(
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let (consumer, clock, activation, entitlement) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
                 &activation.activation_id,
@@ -708,8 +753,9 @@ fn scenario_with_retry(
             )
             .await
             .map_err(debug)?;
+        let free_consumer = Arc::new(crate::premium::PremiumConsumer::default());
         let free = SpellPremiumCoordinator::new(
-            Default::default(),
+            Arc::clone(&free_consumer),
             Some(clock.clone()),
             Some(activation.clone()),
             Some(h.root.clone()),
@@ -770,7 +816,10 @@ fn scenario_with_retry(
             .await
             .map_err(debug)?;
         assert!(matches!(promoted, PurchaseOutcome::Committed(_)));
-        if matches!(case, Case::ReshapeChoice | Case::RefusalDetail(_)) {
+        if matches!(
+            case,
+            Case::ReshapeChoice | Case::RefusalDetail(_) | Case::PremiumRefresh(_)
+        ) {
             fixture::higher_level(&h).await?;
         }
         fixture::paid_assets(&h).await?;
@@ -779,6 +828,9 @@ fn scenario_with_retry(
             generation.active().ok_or("active native generation")?,
         )
         .await?;
+        if matches!(case, Case::PremiumRefresh(_)) {
+            owner.premium_coordinator = Some(&free);
+        }
         super::super::tutorial_vitals_fixture::admit(&owner, &deps, &admission_request).await?;
         owner.admit_wheel_session(session).await;
         let (current, _) =
@@ -787,7 +839,11 @@ fn scenario_with_retry(
                 .await?;
         if matches!(
             case,
-            Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)
+            Case::Resources
+                | Case::Reshape
+                | Case::ReshapeChoice
+                | Case::RefusalDetail(_)
+                | Case::PremiumRefresh(_)
         ) {
             deps.runtime
                 .lock()
@@ -827,7 +883,7 @@ fn scenario_with_retry(
                 wire::v2::CAPABILITY_GEM_ATELIER_V2,
                 wire::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
             ]
-        } else if matches!(case, Case::Reshape) {
+        } else if matches!(case, Case::Reshape | Case::PremiumRefresh(_)) {
             &[
                 wire::CAPABILITY_WHEEL_ALLOCATION_V1,
                 wire::v2::CAPABILITY_GEM_ATELIER_V2,
@@ -837,14 +893,18 @@ fn scenario_with_retry(
         };
         admitted.continuity.selected_capabilities = if matches!(
             case,
-            Case::Resources | Case::Reshape | Case::ReshapeChoice | Case::RefusalDetail(_)
+            Case::Resources
+                | Case::Reshape
+                | Case::ReshapeChoice
+                | Case::RefusalDetail(_)
+                | Case::PremiumRefresh(_)
         ) {
             crate::gameplay_transport::connection::fresh_capability_selection(&owner, capabilities)
                 .await
-            } else {
-                SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
-            }
-            .ok_or("Atelier capabilities")?;
+        } else {
+            SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
+        }
+        .ok_or("Atelier capabilities")?;
         if matches!(case, Case::Reshape | Case::ReshapeChoice) {
             assert!(
                 admitted
@@ -857,6 +917,75 @@ fn scenario_with_retry(
         if matches!(case, Case::Resources) {
             assert!(admitted.continuity.selected_capabilities.contains(148));
             assert!(admitted.continuity.selected_capabilities.contains(272));
+        }
+        if let Case::PremiumRefresh(fault) = case {
+            let before = scope_footprint(&h).await?;
+            assert!(before["atelier"].is_null());
+            let initial = premium_refresh(&owner, &mut admitted).await?;
+            assert!(!initial.premium);
+            assert!(initial.refused && initial.revision == 0 && initial.gems.is_empty());
+            assert_eq!(scope_footprint(&h).await?, before);
+
+            free_consumer.prove_for_test(entitlement);
+            let refreshed = if let Some(fault) = fault {
+                let result = BUSY
+                    .scope((fault, std::cell::Cell::new(false)), async {
+                        let result = send_atelier_status(
+                            &owner,
+                            &mut admitted,
+                            wire::v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+                            &wire::v2::encode_query(),
+                        )
+                        .await;
+                        assert!(
+                            BUSY.with(|(_, fired)| fired.get()),
+                            "holder fault reached the real checkout"
+                        );
+                        result
+                    })
+                    .await;
+                if fault == Read::Fence {
+                    let Err(error) = result else {
+                        return Err(
+                            format!("busy fence returned a command result: {result:?}").into()
+                        );
+                    };
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("result missing: AdmittedThenDisconnected"),
+                        "{error}"
+                    );
+                    assert_eq!(scope_footprint(&h).await?, before);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
+                let (status, bytes) = result?;
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+                wire::v2::decode_reply(&bytes).map_err(debug)?
+            } else {
+                premium_refresh(&owner, &mut admitted).await?
+            };
+            assert!(refreshed.premium);
+            assert!(
+                !refreshed.refused,
+                "the first current Premium refresh initializes Atelier"
+            );
+            let stored = super::stored(&h).await?;
+            assert!(stored.revision > 0 && !stored.gems.is_empty());
+            assert_eq!(refreshed.revision, stored.revision);
+            assert_eq!(refreshed.gems.len(), stored.gems.len());
+            let after = scope_footprint(&h).await?;
+            assert_eq!(after["receipts"], 1);
+            assert_eq!(premium_refresh(&owner, &mut admitted).await?, refreshed);
+            assert_eq!(scope_footprint(&h).await?, after);
+
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         let mut before = query(&owner, &mut admitted).await?;
         assert_eq!(before.gems.len(), 8);
@@ -879,7 +1008,12 @@ fn scenario_with_retry(
                 let request = wire::v2::ReshapeRequest {
                     occurrence: id(242),
                     expected_revision: before.revision,
-                    gem: before.gems.iter().find(|gem| gem.quality == 1).ok_or("regular gem")?.id,
+                    gem: before
+                        .gems
+                        .iter()
+                        .find(|gem| gem.quality == 1)
+                        .ok_or("regular gem")?
+                        .id,
                     position: 1,
                 };
                 let kind = wire::v2::COMMAND_TYPE_ATELIER_V2_RESHAPE;
@@ -900,24 +1034,33 @@ fn scenario_with_retry(
                 advance_ex_action(&mut owner)?;
                 if probe == RefusalProbe::Mismatch {
                     let changed = wire::v2::encode_reshape(&wire::v2::ReshapeRequest {
-                        expected_revision: request.expected_revision + 1, ..request.clone()
-                    }).map_err(debug)?;
-                    assert_eq!(send_atelier_status(&owner, &mut admitted, kind, &changed).await?,
-                        (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()));
+                        expected_revision: request.expected_revision + 1,
+                        ..request.clone()
+                    })
+                    .map_err(debug)?;
+                    assert_eq!(
+                        send_atelier_status(&owner, &mut admitted, kind, &changed).await?,
+                        (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new())
+                    );
                     query_wheel(&owner, &mut admitted).await?;
                 } else {
-                    assert_eq!(send_atelier(&owner, &mut admitted, kind, &payload).await?, refused,
-                        "the refused reshape must replay identical bytes after eligibility changes");
+                    assert_eq!(
+                        send_atelier(&owner, &mut admitted, kind, &payload).await?,
+                        refused,
+                        "the refused reshape must replay identical bytes after eligibility changes"
+                    );
                 }
                 assert_eq!(scope_footprint(&h).await?, funded);
                 advance_ex_action(&mut owner)?;
                 let fresh = wire::v2::encode_reshape(&wire::v2::ReshapeRequest {
-                    occurrence: id(243), ..request
-                }).map_err(debug)?;
+                    occurrence: id(243),
+                    ..request
+                })
+                .map_err(debug)?;
                 let fresh = send_atelier(&owner, &mut admitted, kind, &fresh).await?;
                 let choice_selected = matches!(case, Case::ReshapeChoice);
-                let (fresh, offer) = wire::v2::decode_reply_for_session(&fresh, choice_selected)
-                    .map_err(debug)?;
+                let (fresh, offer) =
+                    wire::v2::decode_reply_for_session(&fresh, choice_selected).map_err(debug)?;
                 assert!(!fresh.refused);
                 assert_eq!(offer.is_some(), choice_selected);
                 drop(owner);
@@ -992,7 +1135,8 @@ fn scenario_with_retry(
             | Case::ResourcesUnselected
             | Case::Reshape
             | Case::ReshapeChoice
-            | Case::RefusalDetail(_) => {
+            | Case::RefusalDetail(_)
+            | Case::PremiumRefresh(_) => {
                 return Err("resource query reached a mutation planner".into());
             }
             Case::Reveal
@@ -1078,7 +1222,12 @@ fn scenario_with_retry(
             antidup::interrupt(
                 &h.pool,
                 ATELIER_WRITE_LOCK,
-                send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload),
+                send_atelier(
+                    &owner,
+                    &mut admitted,
+                    wire::COMMAND_TYPE_ATELIER_MUTATE,
+                    &payload,
+                ),
             )
             .await?;
             antidup::unchanged_after(
@@ -1116,20 +1265,48 @@ fn scenario_with_retry(
                 .bind(request.occurrence.as_slice()).fetch_optional(&h.pool).await?;
             assert_eq!(fee, None);
             if probe == Some(RefusalProbe::Lock) {
-                let gem = reply.gems.iter().find(|gem| !gem.locked).ok_or("unlocked gem")?;
+                let gem = reply
+                    .gems
+                    .iter()
+                    .find(|gem| !gem.locked)
+                    .ok_or("unlocked gem")?;
                 let lock = wire::encode_set_lock(&wire::SetLockRequest {
-                    occurrence: id(182), expected_revision: reply.revision, gem: gem.id, locked: true,
-                }).map_err(debug)?;
+                    occurrence: id(182),
+                    expected_revision: reply.revision,
+                    gem: gem.id,
+                    locked: true,
+                })
+                .map_err(debug)?;
                 advance_ex_action(&mut owner)?;
-                let locked = send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_SET_LOCK, &lock).await?;
+                let locked = send_atelier(
+                    &owner,
+                    &mut admitted,
+                    wire::COMMAND_TYPE_ATELIER_SET_LOCK,
+                    &lock,
+                )
+                .await?;
                 let locked = wire::decode_reply(&locked).map_err(debug)?;
                 assert!(!locked.refused);
                 assert_eq!(locked.revision, reply.revision + 1);
-                assert!(locked.gems.iter().any(|view| view.id == gem.id && view.locked));
+                assert!(
+                    locked
+                        .gems
+                        .iter()
+                        .any(|view| view.id == gem.id && view.locked)
+                );
                 let footprint = scope_footprint(&h).await?;
                 advance_ex_action(&mut owner)?;
-                assert_eq!(send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload).await?,
-                    reply_bytes, "the intervening lock must not change the refused reply");
+                assert_eq!(
+                    send_atelier(
+                        &owner,
+                        &mut admitted,
+                        wire::COMMAND_TYPE_ATELIER_MUTATE,
+                        &payload
+                    )
+                    .await?,
+                    reply_bytes,
+                    "the intervening lock must not change the refused reply"
+                );
                 assert_eq!(scope_footprint(&h).await?, footprint);
             } else if let Some(probe) = probe {
                 assert_eq!(bank_before, 0);
@@ -1141,16 +1318,29 @@ fn scenario_with_retry(
                     let changed = wire::encode_mutate(&wire::MutateRequest {
                         expected_revision: request.expected_revision + 1,
                         ..request.clone()
-                    }).map_err(debug)?;
+                    })
+                    .map_err(debug)?;
                     assert_eq!(
-                        send_atelier_status(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &changed).await?,
+                        send_atelier_status(
+                            &owner,
+                            &mut admitted,
+                            wire::COMMAND_TYPE_ATELIER_MUTATE,
+                            &changed
+                        )
+                        .await?,
                         (oteryn_protocol_oteryn::CommandStatus::Rejected, Vec::new()),
                         "a recorded refusal binds the original intent"
                     );
                     query_wheel(&owner, &mut admitted).await?;
                 } else {
                     assert_eq!(
-                        send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &payload).await?,
+                        send_atelier(
+                            &owner,
+                            &mut admitted,
+                            wire::COMMAND_TYPE_ATELIER_MUTATE,
+                            &payload
+                        )
+                        .await?,
                         reply_bytes,
                         "a bank top-up must not turn a refused occurrence into a paid action"
                     );
@@ -1160,8 +1350,15 @@ fn scenario_with_retry(
                 let fresh = wire::encode_mutate(&wire::MutateRequest {
                     occurrence: id(181),
                     ..request
-                }).map_err(debug)?;
-                let fresh = send_atelier(&owner, &mut admitted, wire::COMMAND_TYPE_ATELIER_MUTATE, &fresh).await?;
+                })
+                .map_err(debug)?;
+                let fresh = send_atelier(
+                    &owner,
+                    &mut admitted,
+                    wire::COMMAND_TYPE_ATELIER_MUTATE,
+                    &fresh,
+                )
+                .await?;
                 assert!(!wire::decode_reply(&fresh).map_err(debug)?.refused);
             }
             drop(owner);
@@ -1186,7 +1383,8 @@ fn scenario_with_retry(
             | Case::ResourcesUnselected
             | Case::Reshape
             | Case::ReshapeChoice
-            | Case::RefusalDetail(_) => {
+            | Case::RefusalDetail(_)
+            | Case::PremiumRefresh(_) => {
                 return Err("resource query reached mutation verification".into());
             }
             Case::Reveal
@@ -1288,7 +1486,8 @@ fn scenario_with_retry(
             | Case::ResourcesUnselected
             | Case::Reshape
             | Case::ReshapeChoice
-            | Case::RefusalDetail(_) => {
+            | Case::RefusalDetail(_)
+            | Case::PremiumRefresh(_) => {
                 return Err("resource query reached a paid quote".into());
             }
             Case::Reveal
@@ -1348,14 +1547,21 @@ fn scenario_with_retry(
         if interrupt_commit == Some(false) {
             let value_after = antidup::totals(&h.pool).await?;
             let value_before = value_before.as_ref().ok_or("pre-dismantle totals")?;
-            assert_ne!(value_after["items"], value_before["items"], "no durable fragments");
-            assert_ne!(value_after["atelier"], value_before["atelier"], "no durable gem debit");
+            assert_ne!(
+                value_after["items"], value_before["items"],
+                "no durable fragments"
+            );
+            assert_ne!(
+                value_after["atelier"], value_before["atelier"],
+                "no durable gem debit"
+            );
             for (owner, balance) in value_before.as_object().ok_or("value snapshot")? {
                 if !matches!(owner.as_str(), "items" | "atelier") {
                     assert_eq!(&value_after[owner], balance, "dismantle changed {owner}");
                 }
             }
-            antidup::unchanged_after(&h.pool, &value_after, reconnect(&h, &owner, admitted)).await?;
+            antidup::unchanged_after(&h.pool, &value_after, reconnect(&h, &owner, admitted))
+                .await?;
             drop(owner);
             drop(authority);
             drop(seal);

@@ -81,21 +81,49 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Ok(Dispatch::Use(outcome));
     }
-    // A plain spatial USE opens a corpse through the read-only item view.
-    // The carried-item receipt and rune probes have no source for this handle.
+    // A published corpse uses the read-only corpse owner, including in an activity
+    // Instance. Unresolved handles still reach the carried-item receipt probes.
+    let carried_use = admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_ITEM_USE_V1);
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_USE_V1)
         && let Some(view) = item_view.as_mut()
-        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+        && let Some(key @ ItemKey::Entity(identity)) = view.resolve(*handle)
+        && (visibility
+            .as_ref()
+            .is_some_and(|shown| shown.shows_corpse(identity))
+            || carried_use)
     {
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: command.command_id,
+            item_fence: admitted.item_fence,
+        };
+        if authority
+            .player_trade_item_available(actor, use_command, Some(key))
+            .await
+            != Some(true)
+        {
+            return Ok(Dispatch::Use(UseOutcome::rejected()));
+        }
+        // Sessions that previously reached the map owner still give its direct
+        // encounter action precedence over opening the ordinary container view.
+        if !carried_use
+            && let Some(outcome) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.use_map_item(actor, *admitted, use_command, key),
+            )
+            .await
+            .map_err(|_| issued_unknown)?
+        {
+            return Ok(Dispatch::Use(outcome));
+        }
         let Some(observation) = authority.observe_item_target(actor, key).await else {
             return Ok(Dispatch::UseItem(OpenDecision::StaleState, None));
         };
@@ -202,7 +230,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && admitted
             .continuity
             .selected_capabilities
-            .contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1)
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
         && admitted
             .continuity
             .selected_capabilities
@@ -213,8 +241,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         if let Some(outcome) = authority
-            .server_modal_offer_bed(*admitted, intent.target.clone(), resolved)
+            .server_modal_offer_bed(*admitted, command.command_id, intent.target.clone(), resolved)
             .await
+            .map_err(|_| match transport::current_write() {
+                WriteState::NotIssued => read_failed,
+                write => write,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -243,6 +275,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
                 actor,
+                *admitted,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: command.command_id,
@@ -833,6 +866,32 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Err(_) => Dispatch::Use(UseOutcome::rejected()),
         }
     })
+}
+
+#[cfg(test)]
+impl transport::ComposedFreshAdmission<'_, '_, '_> {
+    /// Give the actual USE route a map handle minted by the test's item view.
+    pub(in crate::gameplay_transport) async fn route_bed_handle_for_test(
+        &self,
+        admitted: &mut AdmittedSession,
+        command: ClientCommandView<'_>,
+        item_view: SessionItemView,
+    ) -> Option<UseOutcome> {
+        match route(
+            self,
+            admitted.runtime_actor?,
+            admitted,
+            command,
+            &mut Some(item_view),
+            &mut None,
+            &None,
+        )
+        .await.ok()?
+        {
+            Dispatch::Use(outcome) => Some(outcome),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

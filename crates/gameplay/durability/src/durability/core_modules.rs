@@ -175,13 +175,17 @@ pub mod world_reset;
 // End sorted module declarations.
 
 pub use admission_journal::AdmissionReconnectJournal;
-#[cfg(any(test, feature = "test-support"))]
-pub use db::{with_store_commit_ack_loss, with_store_write_commit_barrier, with_commit_transport_loss, with_stalled_commit_response, with_stalled_food_mint_response};
 pub use db::{
-    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, HolderWaiter,
-    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, fresh_pass_issuance_deadline, holder_deadline,
-    holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
-    with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
+    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics,
+    HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
+    fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
+    observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
+    with_holder_contention, with_holder_deadline, with_holder_trace, with_pass_issuance_deadline,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub use db::{
+    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
+    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
@@ -409,9 +413,8 @@ impl Display for DurabilityError {
             Self::CommitRejected => {
                 formatter.write_str("PostgreSQL rejected durability transaction commit")
             }
-            Self::CommitTransactionTimeout => {
-                formatter.write_str("PostgreSQL terminated the durability transaction during commit")
-            }
+            Self::CommitTransactionTimeout => formatter
+                .write_str("PostgreSQL terminated the durability transaction during commit"),
             Self::CommitOutcomeUnknown => {
                 formatter.write_str("game durability commit outcome is unknown")
             }
@@ -1283,7 +1286,12 @@ async fn insert_candidate_session_v2(
     )
     .bind(retained_attempt_count)
     .bind(V2_RECONNECTABLE)
-    .bind(record.compatibility().account_security_generation().to_string())
+    .bind(
+        record
+            .compatibility()
+            .account_security_generation()
+            .to_string(),
+    )
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() != 1 {

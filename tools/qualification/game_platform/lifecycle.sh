@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared by node boot and the full-stack qualification runner.
 set +x
-readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly GAME_PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_ref() {
@@ -126,7 +126,7 @@ game_platform_start() {
     reference_accounts=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID")
   fi
   python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" "$WORK" "$ACCOUNT_ID" "$SECOND_ACCOUNT_ID" \
-    "$WORLD_ID" "$CHANNEL_ID" "$FRESH_PUBLIC_HEX" "$RECOVERY_PUBLIC_HEX" "$FRESH_KEY_ID" "$RECOVERY_KEY_ID" "${reference_accounts[@]}" \
+    "$WORLD_ID" "$CHANNEL_ID" "$FRESH_PUBLIC_HEX" "$RECOVERY_PUBLIC_HEX" "$FRESH_KEY_ID" "$RECOVERY_KEY_ID" "$(game_platform_ref)" "${reference_accounts[@]}" \
     || prepare_code=$?
   [[ "$prepare_code" != 3 ]] || game_platform_fail platform real_portal_binary_missing
   [[ "$prepare_code" == 0 ]] || game_platform_fail platform configuration_failed

@@ -816,12 +816,9 @@ where
             session.item_view.as_mut(),
             Some(&session.commands),
         )?;
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
+        session.sequence = result::next_sequence(session)?;
+        session.admitted.continuity.server_sequence = session.sequence;
         session
             .commands
             .terminalize_with(command.command_id, &result, || {
@@ -881,7 +878,7 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let dispatch = if woken {
-            wake_exit::resolve(
+            resolve_input_unavailable(
                 &session.admitted,
                 command,
                 write,
@@ -1128,7 +1125,7 @@ where
     } else if guard_deferred
         || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
     {
-        wake_exit::resolve(
+        resolve_input_unavailable(
             &session.admitted,
             command,
             crate::gameplay_transport::current_write(),
@@ -1145,7 +1142,7 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
-        wake_exit::resolve(
+        resolve_input_unavailable(
             &session.admitted,
             command,
             crate::gameplay_transport::current_write(),
@@ -1484,11 +1481,6 @@ where
         cast_revision,
     )?;
     session.sequence = session.admitted.continuity.server_sequence;
-    let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = result_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     let result = result::encode(session, command, &mut dispatch)?;
@@ -1545,13 +1537,12 @@ fn retain_walk_failure(
         return Ok(());
     }
     check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
-    let sequence = session
+    session.sequence = session
         .sequence
-        .max(session.admitted.continuity.server_sequence)
-        .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
-    session.sequence = sequence;
+        .max(session.admitted.continuity.server_sequence);
     let result = result::encode(session, command, &mut dispatch)?;
+    let sequence = result::next_sequence(session)?;
+    session.sequence = sequence;
     session
         .commands
         .terminalize(command.command_id, &result)
@@ -1561,6 +1552,31 @@ fn retain_walk_failure(
     Ok(())
 }
 
+fn resolve_input_unavailable(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    channel_step_expiry: bool,
+    item_view: Option<&mut SessionItemView>,
+) -> Result<Dispatch, ServeEnd> {
+    use oteryn_protocol_oteryn::charm_progression::{
+        COMMAND_TYPE_CHARM_PROGRESSION, catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
+    };
+
+    if write.is_not_issued()
+        && matches!(
+            command.command_type,
+            COMMAND_TYPE_CHARM_PROGRESSION | COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+        )
+    {
+        return Ok(Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        ));
+    }
+    wake_exit::resolve(admitted, command, write, channel_step_expiry, item_view)
+}
+
 pub(super) async fn finish_unavailable(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
@@ -1568,11 +1584,6 @@ pub(super) async fn finish_unavailable(
     command: ClientCommandView<'_>,
     mut dispatch: Dispatch,
 ) -> Result<(), ServeEnd> {
-    session.sequence = session
-        .sequence
-        .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
-    session.admitted.continuity.server_sequence = session.sequence;
     let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,

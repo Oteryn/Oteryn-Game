@@ -12,7 +12,7 @@
 //! schedule and drops the in-memory view.
 
 use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
-use super::{IngestOutcome, PremiumConsumer, PullTicket};
+use super::{IngestOutcome, PremiumConsumer, PullTicket, diagnostics::SnapshotTrace};
 use crate::durability::DurabilityRoot;
 use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use std::collections::HashMap;
@@ -169,6 +169,31 @@ impl PremiumRefresher {
         );
     }
 
+    /// Wait for the scheduled pull to fence its response. This does not issue
+    /// a new pull, bypass backoff or reserve the durability holder.
+    pub async fn wait_for_snapshot(&self, account: [u8; 16]) -> Result<(), &'static str> {
+        if self.inner.client.is_none() {
+            return Err("not_configured");
+        }
+        let mut status = self
+            .schedules()
+            .get(&account)
+            .map(|schedule| schedule.status.clone())
+            .ok_or("not_admitted")?;
+        let snapshot = tokio::time::timeout(
+            PULL_TIMEOUT + crate::durability::ROOT_RECOVERY_WINDOW,
+            status.wait_for(|status| status.completed.is_some()),
+        )
+        .await
+        .map_err(|_| "refresh_timeout")?
+        .map_err(|_| "schedule_closed")?
+        .completed;
+        match snapshot.ok_or("schedule_closed")?.1 {
+            Next::Refresh => Ok(()),
+            Next::Retry(failure, ..) => Err(failure),
+        }
+    }
+
     /// Join the active pull or ask the existing account task for a new pull.
     /// The caller holds no transaction while waiting. Respect backoff and the attempt floor.
     /// A queued pull beyond the caller's wait budget will run in the background.
@@ -231,6 +256,13 @@ impl PremiumRefresher {
         self.inner.consumer.release(account_id);
     }
 
+    /// Whether an admitted account still has a task that can supply its first snapshot.
+    pub fn has_schedule(&self, account_id: [u8; 16]) -> bool {
+        self.schedules()
+            .get(&account_id)
+            .is_some_and(|schedule| !schedule.task.is_finished())
+    }
+
     fn schedules(&self) -> std::sync::MutexGuard<'_, HashMap<[u8; 16], Schedule>> {
         self.schedules
             .0
@@ -250,7 +282,9 @@ async fn run(
     let Some(client) = &inner.client else { return };
     // A load failure only delays the restrictive durable facts: the first pull fences against
     // the same durable rows and returns them.
-    let _ = inner.consumer.load(&inner.root, account_id).await;
+    if let Err(error) = inner.consumer.load(&inner.root, account_id).await {
+        SnapshotTrace::new(account_id).result("initial_fence_load_failed", Some(&error));
+    }
     let mut attempt = 0;
     loop {
         heartbeat.beat();
@@ -264,11 +298,20 @@ async fn run(
         let delay = match next {
             Next::Refresh => {
                 attempt = 0;
-                let refresh_after = inner.consumer.refresh_after_us(account_id);
-                refresh_after.map_or(MIN_REFRESH_INTERVAL, |at| after_success(at, now_us()))
+                match (inner.consumer.refresh_after_us(account_id), now_us()) {
+                    (Some(at), Some(now)) => after_success(at, now),
+                    (Some(_), None) => {
+                        SnapshotTrace::new(account_id).result("refresh_clock_unavailable", None);
+                        MIN_REFRESH_INTERVAL
+                    }
+                    (None, _) => MIN_REFRESH_INTERVAL,
+                }
             }
             Next::Retry(kind, status, retry_after) => {
                 let delay = after_failure(attempt, retry_after, jitter());
+                if status != 200 || kind == "content_type" || kind == "oversize" {
+                    SnapshotTrace::new(account_id).result(kind, None);
+                }
                 let [a, b, c, d, ..] = account_id;
                 let account = format!("{a:02x}{b:02x}{c:02x}{d:02x}");
                 let retry_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
@@ -356,12 +399,11 @@ async fn pull(
     }
 }
 
-fn now_us() -> i64 {
+fn now_us() -> Option<i64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
-        .unwrap_or(0)
 }
 
 pub(crate) fn jitter() -> f64 {

@@ -26,6 +26,36 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum MovementWitness {
+    Follow(ExactActorRef, MovementPositionSnapshot),
+    ForcedPush(ExactActorRef, MovementPositionSnapshot),
+}
+
+impl MovementWitness {
+    pub(super) fn is_current(
+        self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        mover: ExactActorRef,
+        now: oteryn_simulation_determinism::SemanticTimeMicros,
+    ) -> bool {
+        let (witness, expected, observer, target) = match self {
+            Self::Follow(target, expected) => (target, expected, mover, target),
+            Self::ForcedPush(pusher, expected) => (pusher, expected, pusher, mover),
+        };
+        !states.is_dead(witness)
+            && (runtime.contains_live_creature(witness)
+                || runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .any(|player| player.actor == witness))
+            && runtime.read_actor_position(witness) == Ok(expected)
+            && !states.player_hidden_from(runtime, observer, target, now)
+    }
+}
+
 /// Every holder FIFO ticket one STEP takes, at lane entry and in its detached
 /// preflight. A source boss publication may need the holder to reconcile its
 /// receipt, so both are released before either publication wait; a later busy
@@ -73,25 +103,6 @@ pub(super) fn player_bundle_doors<'a>(
             .get(runtime, actor, session)
             .map(|state| state.character_facts().level),
     }
-}
-
-fn snowbunny_progress_operation(
-    snow_origin: bool,
-    actor: [u8; 16],
-    session: GameSessionId,
-    now: u64,
-) -> Option<[u8; 16]> {
-    use sha2::Digest;
-    snow_origin.then(|| {
-        let digest = sha2::Sha256::new()
-            .chain_update(actor)
-            .chain_update(session.as_bytes())
-            .chain_update(now.to_be_bytes())
-            .finalize();
-        let mut event = [0_u8; 16];
-        event.copy_from_slice(&digest[..16]);
-        event
-    })
 }
 
 use crate::foundation::MovementPositionSnapshot;
@@ -180,7 +191,6 @@ struct PendingStepPublication {
     doorway: Option<special_movement::DepartedDoorway>,
     now: u64,
     optional_pvp: Option<bool>,
-    snow_origin: bool,
     phase: StepCallback,
 }
 
@@ -200,7 +210,6 @@ pub(super) enum StepCallback {
     Primal,
     Rotten,
     Echo,
-    Snow,
     Door,
     Citizen,
     Soulpit,
@@ -242,7 +251,6 @@ pub(super) struct StepPublication<'a> {
     direction: StepDirection,
     now: u64,
     optional_pvp: Option<bool>,
-    snow_origin: bool,
     hicks: bool,
     blocked_stateless: Option<(MovementLocalPosition, usize, u64)>,
 }
@@ -306,7 +314,6 @@ impl StepPublication<'_> {
                 .map(|origin| owner.departed_doorway(origin.position())),
             now: self.now,
             optional_pvp: self.optional_pvp,
-            snow_origin: self.snow_origin,
             phase: StepCallback::Local,
         };
         if self.hicks {
@@ -411,13 +418,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<crate::foundation::MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
         let mut moved = None;
         let result = within_operation(
             deadline,
-            self.ordinary_paced_step_at(actor, session, direction, expected, follow, &mut moved),
+            self.ordinary_paced_step_at(actor, session, direction, expected, witness, &mut moved),
         )
         .await;
         result.unwrap_or_else(|_| {
@@ -438,7 +445,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
         moved: &mut Option<(StepOutcome, Option<Duration>)>,
     ) -> (StepOutcome, Option<Duration>) {
         let settled = match self.settle_step_publications_outcome(actor, session).await {
@@ -644,11 +651,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let pass = if needs_field_pass {
+            let snow = self.bundle_map().is_some_and(|map| {
+                runtime
+                    .read_actor_position(actor)
+                    .is_ok_and(|origin| special_movement::snow_at(map, origin.position()))
+            });
+            let pass = if needs_field_pass || snow {
                 // The fallback field path cannot use a pass for an unknown origin.
                 // Avoid parking its asynchronous return ahead of the door callback.
                 let cells = self.movement_cells();
-                if !crate::movement::source_floor_change::is_source_profile(cells)
+                if !snow
+                    && !crate::movement::source_floor_change::is_source_profile(cells)
                     && runtime.read_actor_position(actor).is_ok_and(|origin| {
                         let at = origin.position();
                         matches!(
@@ -712,16 +725,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
-        if follow.is_some_and(|(target, expected)| {
-            states.is_dead(target)
-                || (!runtime.contains_live_creature(target)
-                    && !runtime
-                        .visible_entities()
-                        .players
-                        .iter()
-                        .any(|player| player.actor == target))
-                || runtime.borrow_movement_position().read(target) != Ok(expected)
-        }) || states.is_dead(actor)
+        if witness
+            .is_some_and(|witness| !witness.is_current(&runtime, &states, actor, self.owner_now()))
+            || states.is_dead(actor)
             || !states.current_cooldown_transport(actor, session, generation)
             || position.is_none()
             || runtime.read_actor_position(actor).ok() != position
@@ -937,9 +943,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             );
         }
-        let snow_origin = self.bundle_map().is_some_and(|map| {
-            origin.is_some_and(|at| special_movement::snow_at(map, at.position()))
-        });
         #[cfg(test)]
         {
             use std::sync::atomic::Ordering::Relaxed;
@@ -982,12 +985,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             direction,
             now,
             optional_pvp,
-            snow_origin,
             hicks,
             blocked_stateless,
         };
         let outcome = if ordinary_step {
-            if field_pass.is_ok() {
+            let snow = self
+                .bundle_map()
+                .zip(origin)
+                .is_some_and(|(map, origin)| special_movement::snow_at(map, origin.position()));
+            let mut pass = Some(field_pass);
+            if !snow && pass.as_ref().is_some_and(Result::is_ok) {
                 let Some(previous) = turn.take() else {
                     operator_event("event=step_rejected_movement kind=NotQualified");
                     return (StepOutcome::rejected(), None);
@@ -1002,9 +1009,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .states
                     .cooldown_transport_generation(actor, session);
                 drop(previous);
-                if Self::return_unused_field_step_pass(field_pass)
-                    .await
-                    .is_err()
+                if let Some(pass) = pass.take()
+                    && Self::return_unused_field_step_pass(pass).await.is_err()
                 {
                     operator_event("event=step_rejected_field_pass_return");
                     return (StepOutcome::rejected(), None);
@@ -1029,41 +1035,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(current) = turn.as_mut() else {
                 unreachable!("ordinary step retains the physical turn");
             };
-            if let Err(error) = publication.reserve(self, &current.runtime, &current.states) {
-                return movement_failure(error);
-            }
-            let result = current.states.step_with_non_player_field_contact(
-                &mut current.runtime,
-                self.movement_cells(),
+            self.step_without_field_ingress(
+                current,
+                pass.and_then(Result::ok),
                 actor,
                 session,
                 now,
                 cardinal,
                 blocking,
                 equipped_speed_delta,
-                None,
-                None,
-                &|| self.owner_now().get(),
-            );
-            if let Ok((step, duration)) = result {
-                publication.stage(
-                    self,
-                    &mut current.runtime,
-                    &mut current.states,
-                    step,
-                    duration,
-                    false,
-                );
-                let _ = super::spite_step::stage(
-                    self,
-                    &mut current.runtime,
-                    &mut current.states,
-                    actor,
-                    session,
-                    step,
-                );
-            }
-            result
+                Some(&mut publication),
+            )
+            .await
         } else {
             self.step_with_field_publication(
                 &mut turn,
@@ -1074,7 +1057,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cardinal,
                 blocking,
                 equipped_speed_delta,
-                follow,
+                witness,
                 Some(&mut publication),
             )
             .await
@@ -1196,7 +1179,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             doorway: Some(doorway),
             now: self.owner_now().get(),
             optional_pvp: None,
-            snow_origin: false,
             phase: StepCallback::Door,
         };
         if let Ok(mut pending) = self.states.step_publications.pending.lock() {
@@ -1329,7 +1311,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 StepCallback::RottenMovement
                     | StepCallback::Primal
                     | StepCallback::Rotten
-                    | StepCallback::Snow
                     | StepCallback::Door
                     | StepCallback::Soulpit
                     | StepCallback::Quest
@@ -1418,30 +1399,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Echo => {
                         super::echo_warden::step_in(self, actor, session, step.now / 1000).await;
-                        StepCallback::Snow
-                    }
-                    StepCallback::Snow => {
-                        let permit = crate::gameplay_transport::flag_lane_checkout(
-                            self.try_spell_lane_permit().await.checkout_outcome(),
-                        )?;
-                        if let Some(event) = snowbunny_progress_operation(
-                            step.snow_origin,
-                            actor.placement_identity(),
-                            session,
-                            step.now,
-                        ) {
-                            match self.add_snowbunny_progress(&permit, session, event).await {
-                                Ok(committed) => {
-                                    if !committed {
-                                        operator_event("snowbunny_step_transaction_rolled_back");
-                                    }
-                                }
-                                Err(busy) => {
-                                    super::flag_busy(busy);
-                                    return None;
-                                }
-                            }
-                        }
                         StepCallback::Door
                     }
                     StepCallback::Door => {
@@ -1631,28 +1588,6 @@ fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Opti
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-mod snowbunny_operation_tests {
-    use super::*;
-
-    #[test]
-    fn snowbunny_stages_at_most_one_progress_operation_per_action() -> Result<(), &'static str> {
-        let mut bytes = [0; 16];
-        bytes[6] = 0x70;
-        bytes[8] = 0x80;
-        let session = GameSessionId::decode(&bytes).map_err(|_| "session")?;
-        assert!(snowbunny_progress_operation(false, [3; 16], session, 1).is_none());
-        let first = snowbunny_progress_operation(true, [3; 16], session, 1)
-            .ok_or("snow action operation")?;
-        assert_eq!(
-            snowbunny_progress_operation(true, [3; 16], session, 1),
-            Some(first),
-            "one action is represented by one idempotent database operation"
-        );
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 #[test]
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
@@ -1660,9 +1595,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
 
     let source = include_str!("paced_movement.rs");
     let (body, _) = source
-        .split_once(
-            "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
-        )
+        .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
     let (owner, _) = include_str!("mod.rs")
         .split_once("\nasync fn detect_parked_command")
@@ -1674,13 +1607,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
     assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
-    assert_eq!(
-        body.matches("operator_event(").count()
-            - body
-                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
-                .count(),
-        21
-    );
+    assert_eq!(body.matches("operator_event(").count(), 21);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -1696,10 +1623,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     let mut terminal = BTreeMap::new();
     let mut source_refusal = false;
     for branch in exits.split(placeholder) {
-        let diagnostics = branch.matches("operator_event(").count()
-            - branch
-                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
-                .count();
+        let diagnostics = branch.matches("operator_event(").count();
         let mut events = Vec::new();
         for suffix in branch.split("event=step_rejected_").skip(1) {
             let name = suffix

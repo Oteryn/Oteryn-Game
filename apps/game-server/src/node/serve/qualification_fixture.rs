@@ -35,7 +35,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
 
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
-        "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" => Some(("knight", 100, false)),
@@ -98,16 +98,28 @@ pub(super) async fn prepare(
                 return "rejected";
             }
         };
-    match Box::pin(prepare_build(
+    let outcome = Box::pin(prepare_build(
         root, authority, proof, config, native, session, profile, premium,
     ))
-    .await
-    {
+    .await;
+    prepare_reply(&session, profile, outcome)
+}
+
+fn prepare_reply(
+    session: &[u8; 16],
+    profile: &str,
+    outcome: Result<(), Box<dyn std::error::Error>>,
+) -> &'static str {
+    match outcome {
         Ok(()) => "qualified",
-        Err(error) => {
-            emit(PROCESS, &refusal_warning(&session, profile, error.as_ref()));
-            "rejected"
-        }
+        Err(error) => match error.downcast_ref::<FixtureMintRecovery>() {
+            Some(FixtureMintRecovery::NotCommitted) => "not_committed",
+            Some(FixtureMintRecovery::Unavailable) => "unavailable",
+            None => {
+                emit(PROCESS, &refusal_warning(session, profile, error.as_ref()));
+                "rejected"
+            }
+        },
     }
 }
 
@@ -825,6 +837,18 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
+    let character = crate::domain::CharacterId::from_bytes(
+        *current.current_character_lease().character_id().as_bytes(),
+    )
+    .map_err(|error| format!("qualification character: {error:?}"))?;
+    let fence = crate::durability::item_transfer::CurrentCharacterItemFence {
+        character_id: character,
+        game_session_id: current.current_game_session_id(),
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+    };
     let item_fixture: Option<(&[(u32, u32)], u64)> = match profile {
         "i12" => Some((&[(3456, 1), (10310, 1)], u64::MAX)),
         #[cfg(feature = "qualification-spawn")]
@@ -837,7 +861,7 @@ async fn prepare_build(
             root,
             authority,
             proof,
-            &current,
+            fence,
             native,
             deadline,
             items,
@@ -845,10 +869,6 @@ async fn prepare_build(
         )
         .await;
     }
-    let character = crate::domain::CharacterId::from_bytes(
-        *current.current_character_lease().character_id().as_bytes(),
-    )
-    .map_err(|error| format!("qualification character: {error:?}"))?;
     if profile == "premium" {
         #[cfg(feature = "qualification-spawn")]
         {
@@ -870,8 +890,11 @@ async fn prepare_build(
             )
             .await
             .map_err(qualification_build::debug)?;
-            if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000004" {
-                return Err("qualification Premium requires the I07 packet account".into());
+            if !matches!(
+                uuid_text(record.account_id.as_bytes()).as_str(),
+                "01934f10-7c00-7000-8000-000000000004" | "01934f10-7c00-7000-8000-000000000023"
+            ) {
+                return Err("qualification Premium requires the I07 or G23 fixture account".into());
             }
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
         }
@@ -903,6 +926,7 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    let funded_gear;
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,
@@ -915,22 +939,47 @@ async fn prepare_build(
         )
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
+    } else if profile == "g23" {
+        funded_gear = g23_gear()?;
+        &funded_gear
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {
-        &[(3276, 1), (3003, 1), (3457, 1)]
+        &STANDARD_GEAR
     };
     prepare_items(
         root,
         authority,
         proof,
-        &current,
+        fence,
         native,
         deadline,
         gear,
         u64::MAX,
     )
     .await
+}
+
+const STANDARD_GEAR: [(u32, u32); 3] = [(3276, 1), (3003, 1), (3457, 1)];
+
+fn g23_gear() -> Result<[(u32, u32); 4], Box<dyn std::error::Error>> {
+    let coin = crate::domain::currency::Coin::Crystal;
+    let price = oteryn_gameplay_progression::promotion::PROMOTION_PRICE;
+    if !price.is_multiple_of(coin.worth()) {
+        return Err("promotion price is not a whole number of crystal coins".into());
+    }
+    let coin_id = coin
+        .production_key()
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("promotion coin definition")?
+        .parse()?;
+    let [axe, rope, shovel] = STANDARD_GEAR;
+    Ok([
+        axe,
+        rope,
+        shovel,
+        (coin_id, u32::try_from(price / coin.worth())?),
+    ])
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -976,30 +1025,16 @@ async fn prepare_items(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     proof: &NodeIncarnationProof,
-    current: &crate::foundation::GameSessionAuthoritySnapshot<
-        crate::foundation::AuthenticatedTransportRefV1,
-    >,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
     command_id_base: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
-    use crate::durability::item_transfer::CurrentCharacterItemFence;
     use crate::durability::reward_claim_mint::RewardClaimMintRequest;
     use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 
-    let fence = CurrentCharacterItemFence {
-        character_id: crate::domain::CharacterId::from_bytes(
-            *current.current_character_lease().character_id().as_bytes(),
-        )
-        .map_err(|error| format!("qualification character: {error:?}"))?,
-        game_session_id: current.current_game_session_id(),
-        connection_generation: current.current_connection_generation(),
-        character_lease_generation: current.current_character_lease().generation(),
-        runtime_scope: current.current_runtime_scope(),
-        scope_ownership_generation: current.current_scope_generation(),
-    };
     let read_inventory = async || {
         qualification_build::retry_holder(
             Some(root),
@@ -1017,7 +1052,7 @@ async fn prepare_items(
     if inventory.backpack.is_none() {
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
-            key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
+            key: fixture_gear_claim(fence.game_session_id, "backpack"),
             ..StarterTemplate::main()
         };
         let outcome = qualification_build::retry_holder(
@@ -1076,15 +1111,12 @@ async fn prepare_items(
             additional_items: Vec::new(),
             // Reserved fixture ids cannot collide with the client's low command ids.
             command: crate::foundation::CommandRef::new(
-                current.current_game_session_id(),
+                fence.game_session_id,
                 crate::foundation::CommandId::new(command_id_base - ordinal as u64)?,
             ),
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),
-                production_key: fixture_gear_claim(
-                    current.current_game_session_id(),
-                    &format!("i{id}"),
-                ),
+                production_key: fixture_gear_claim(fence.game_session_id, &format!("i{id}")),
                 revision_ref: "qualification-v1".into(),
             },
             source_placement: "oteryn:qualification.node-boot".into(),
@@ -1102,26 +1134,7 @@ async fn prepare_items(
             quest_transition: None,
             key_number: None,
         };
-        // Reservation replay retains the same CommandRef and frozen semantic intent.
-        let mut candidate = qualification_build::retry_holder(
-            Some(root),
-            deadline,
-            |error| {
-                matches!(error, crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        error) if error.is_holder_unavailable())
-            },
-            async || {
-                root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
-                    .await
-            },
-        )
-        .await
-        .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
-        let outcome = root
-            .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
-            .await
-            .map_err(|error| format!("qualification Item commit: {error:?}"))?;
-        fixture_item_committed(outcome, quantity)?;
+        mint_fixture_item(root, authority, proof, fence, deadline, request).await?;
     }
     Ok(())
 }
@@ -1163,6 +1176,78 @@ impl crate::durability::item_loop_move::ItemLoopContent for FixtureItemContent<'
     ) -> Option<crate::durability::item_transfer::ItemDefinitionFacts> {
         oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition).ok()
     }
+}
+
+#[derive(Debug)]
+enum FixtureMintRecovery {
+    NotCommitted,
+    Unavailable,
+}
+
+impl std::fmt::Display for FixtureMintRecovery {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::NotCommitted => "qualification Item mint did not commit",
+            Self::Unavailable => "qualification Item mint outcome is unavailable",
+        })
+    }
+}
+
+impl std::error::Error for FixtureMintRecovery {}
+
+async fn mint_fixture_item(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    deadline: tokio::time::Instant,
+    request: crate::durability::reward_claim_mint::RewardClaimMintRequest,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
+    let quantity = request.quantity;
+    // Reservation replay retains the same CommandRef and frozen semantic intent.
+    let mut candidate = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(
+                error,
+                RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable()
+            )
+        },
+        async || {
+            root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
+                .await
+        },
+    )
+    .await
+    .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
+    let outcome = root
+        .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
+        .await;
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(RewardClaimMintError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
+            // The unknown-outcome pass retires its holder. Recover it before
+            // reading the receipt for the same frozen command.
+            tokio::time::timeout_at(deadline, root.await_ready())
+                .await
+                .map_err(|_| FixtureMintRecovery::Unavailable)?
+                .map_err(|_| FixtureMintRecovery::Unavailable)?;
+            let receipt = root
+                .reconcile_reward_claim_mint_waiting(authority, &mut candidate, deadline)
+                .await
+                .map_err(|_| FixtureMintRecovery::Unavailable)?
+                .ok_or(FixtureMintRecovery::NotCommitted)?;
+            return fixture_item_committed(
+                RewardClaimMintOutcome::AlreadyCommitted(receipt),
+                quantity,
+            )
+            .map_err(|_| FixtureMintRecovery::Unavailable.into());
+        }
+        Err(error) => return Err(format!("qualification Item commit: {error:?}").into()),
+    };
+    fixture_item_committed(outcome, quantity)
 }
 
 fn fixture_item_committed(
@@ -1760,6 +1845,155 @@ mod tests {
         assert!(
             fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt), 1).is_err()
         );
+    }
+
+    #[test]
+    fn g23_fixture_provisions_two_crystal_coins() -> crate::bestiary_postgres_harness::TestResult {
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        g23_funding_case(admin, "g23_funding", None, "qualified")
+    }
+
+    #[test]
+    fn g23_fixture_reconciles_a_lost_mint_acknowledgement()
+    -> crate::bestiary_postgres_harness::TestResult {
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        // The funding call first reads inventory, reserves, and charges a work unit.
+        // Losing the charge ack stops before minting; losing the next ack leaves a receipt.
+        g23_funding_case(admin.clone(), "g23_no_receipt", Some(2), "not_committed")?;
+        g23_funding_case(admin, "g23_late_ack", Some(3), "qualified")
+    }
+
+    fn g23_funding_case(
+        admin: String,
+        tag: &'static str,
+        stall_after: Option<usize>,
+        expected_reply: &'static str,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness as f;
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                f::runtime()
+                    .map_err(f::debug)?
+                    .block_on(async {
+                        let harness = f::Harness::create(admin, tag, true).await?;
+                        let outcome =
+                            exercise_g23_funding(&harness, stall_after, expected_reply).await;
+                        harness.cleanup().await?;
+                        outcome
+                    })
+                    .map_err(f::debug)
+            })?
+            .join()
+            .map_err(|_| "G23 fixture funding thread failed")?
+            .map_err(Into::into)
+    }
+
+    async fn exercise_g23_funding(
+        h: &crate::bestiary_postgres_harness::Harness,
+        stall_after: Option<usize>,
+        expected_reply: &str,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness as f;
+        use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+        use crate::domain::currency::Coin;
+        use crate::durability::content_activation::ContentActivationRequest;
+        use crate::durability::with_single_stalled_commit_response;
+
+        let fence = f::item_fence()?;
+        let world = fence.runtime_scope.world_id();
+        let channel = fence
+            .runtime_scope
+            .channel_id()
+            .ok_or("missing G23 channel")?;
+        let (controller, pin) = activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("missing G23 native content")?;
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
+             VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        h.root
+            .record_content_activation(&ContentActivationRequest {
+                world_id: world,
+                channel_id: channel,
+                activation_sequence: 1,
+                previous_sequence: None,
+                server_artifact_digest: native.source_digest(),
+                client_artifact_digest: pin.identity().client_artifact_digest(),
+                frame_binding_digest: pin.frame_binding().digest(),
+            })
+            .await
+            .map_err(f::debug)?;
+
+        let seal = h.recovery.seal_current().map_err(f::debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(f::debug)?;
+        let funded_gear = g23_gear()?;
+        let prepare = |fund_promotion| {
+            prepare_items(
+                &h.root,
+                &authority,
+                &h.node,
+                fence,
+                native,
+                tokio::time::Instant::now() + Duration::from_secs(15),
+                if fund_promotion {
+                    &funded_gear
+                } else {
+                    &STANDARD_GEAR
+                },
+                u64::MAX,
+            )
+        };
+        let outcome = if let Some(skip) = stall_after {
+            prepare(false).await?;
+            let (outcome, stalled) = with_single_stalled_commit_response(skip, prepare(true)).await;
+            assert!(
+                stalled,
+                "expected a late COMMIT acknowledgement for G23: {outcome:?}"
+            );
+            outcome
+        } else {
+            prepare(true).await
+        };
+        assert_eq!(
+            prepare_reply(fence.game_session_id.as_bytes(), "g23", outcome),
+            expected_reply
+        );
+        let inventory = h
+            .root
+            .read_item_use_inventory(&authority, &h.node, fence)
+            .await
+            .map_err(f::debug)?;
+        let bag = inventory.backpack.ok_or("missing G23 backpack")?;
+        let quantities: Vec<_> = bag
+            .entries
+            .iter()
+            .filter(|entry| entry.item.definition.production_key == Coin::Crystal.production_key())
+            .map(|entry| entry.item.quantity)
+            .collect();
+        let expected: &[_] = if expected_reply == "qualified" {
+            &[2]
+        } else {
+            &[]
+        };
+        assert_eq!(quantities, expected);
+        eprintln!("POSTGRES_EXECUTED g23 funding {expected_reply}");
+        Ok(())
     }
 
     fn assert_early_warning(reason: EarlyRefusal, expected: &str) {

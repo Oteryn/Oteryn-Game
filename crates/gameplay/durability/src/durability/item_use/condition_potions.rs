@@ -21,6 +21,7 @@ pub struct PreparedConditionPotion {
     owner_micros: u64,
     content_digest: [u8; 32],
     item_binding: [u8; 32],
+    equipped: bool,
     binding: [u8; 32],
     wire_intent: Option<Vec<u8>>,
 }
@@ -32,6 +33,7 @@ impl PreparedConditionPotion {
         request: &ItemUseRequest,
         content_digest: [u8; 32],
         mana_shield_capacity: u32,
+        equipped: bool,
     ) -> Result<Self> {
         let batch = physical.batch();
         let potion = PotionCondition::from_key(&request.source_definition.production_key)
@@ -115,7 +117,7 @@ impl PreparedConditionPotion {
         {
             return Err(ItemUseError::InvalidInput);
         }
-        let item_binding = request.binding();
+        let item_binding = request.binding_for(equipped);
         let binding = Sha256::new()
             .chain_update(b"oteryn:condition-potion-application:v1")
             .chain_update(format!("{batch:?}"))
@@ -133,6 +135,7 @@ impl PreparedConditionPotion {
             owner_micros: now,
             content_digest,
             item_binding,
+            equipped,
             binding,
             wire_intent: None,
         })
@@ -148,7 +151,7 @@ impl PreparedConditionPotion {
             && self.session == fence.game_session_id
             && self.lease_generation == fence.character_lease_generation
             && self.command == request.command_id
-            && self.item_binding == request.binding()
+            && self.item_binding == request.binding_for(self.equipped)
             && PotionCondition::from_key(&request.source_definition.production_key)
                 == Some(self.potion)
     }
@@ -203,7 +206,7 @@ async fn read_receipt(
     {
         return Err(ItemUseError::ConflictingCommand);
     }
-    replay(tx, fence, request)
+    replay_from(tx, fence, request, application.equipped)
         .await?
         .map(Some)
         .ok_or(ItemUseError::ConflictingCommand)
@@ -315,7 +318,7 @@ impl DurabilityRoot {
                 Err(error) => return Ok(Err(error)),
             }
             // A generic item-use receipt with the same identity is still a conflict.
-            match replay(&mut tx, &fence, &request).await {
+            match replay_from(&mut tx, &fence, &request, application.equipped).await {
                 Ok(None) => {}
                 Err(ItemUseError::Unavailable(error)) => return Err(error),
                 Ok(Some(_)) => return Ok(Err(ItemUseError::ConflictingCommand)),
@@ -326,7 +329,7 @@ impl DurabilityRoot {
                 return Ok(Ok(None));
             }
             let tuple = tx.tuple();
-            let outcome = match write(&mut tx, &fence, &request, tuple).await {
+            let outcome = match write_from(&mut tx, &fence, &request, tuple, application.equipped).await {
                 Ok(outcome @ ItemUseOutcome::Written { .. }) => outcome,
                 Ok(_) => return Ok(Err(ItemUseError::ConflictingCommand)),
                 Err(ItemUseError::Unavailable(error)) => return Err(error),

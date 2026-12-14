@@ -245,8 +245,20 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                     result = run(async {
                         let mut admitted = positioned()?;
                         admitted.first_entry = entry;
-                        let (_, frames) =
-                            drive_session(&JoinAuthority(observed), admitted, &[]).await?;
+                        let (_, frames) = join_recovery::JOIN_RECOVERY
+                            .scope(join_recovery::JoinRecovery::default(), async {
+                                if entry == FirstEntryOutcome::RefusedUnavailable {
+                                    join_recovery::retain_entry_refusal(
+                                        "resolve_session",
+                                        format_args!(
+                                            "{:?}",
+                                            crate::durability::DurabilityError::RootNotReady
+                                        ),
+                                    );
+                                }
+                                drive_session(&JoinAuthority(observed), admitted, &[]).await
+                            })
+                            .await?;
                         assert_eq!(frames.is_empty(), expected != "snapshot_flushed");
                         if expected == "snapshot_flushed" {
                             assert_eq!(
@@ -265,6 +277,9 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                         line.contains("level=info module=gameplay_transport event=join_progress")
                             && line.contains(&format!("phase={expected}"))
                             && line.contains(&format!("first_entry={entry:?}"))
+                            && (entry != FirstEntryOutcome::RefusedUnavailable
+                                || (line.contains("entry_stage=resolve_session")
+                                    && line.contains("cause=RootNotReady")))
                     }),
                     "missing {expected}: {lines:?}"
                 );

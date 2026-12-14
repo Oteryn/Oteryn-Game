@@ -111,6 +111,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if self.has_pending_paid_quest_callback(session)
             || self.states.dawnport_departures.held(session)
+            || self.states.guild_stone_moves.held(session)
             || self
                 .states
                 .npc_conversations

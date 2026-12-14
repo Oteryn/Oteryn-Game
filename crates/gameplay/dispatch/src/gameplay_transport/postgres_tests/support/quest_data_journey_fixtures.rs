@@ -84,7 +84,7 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
     let mut completed = if plans.is_empty() {
         0
     } else {
-        run_chests(&catalogue, &plans)?
+        run_chests(&catalogue, &plans, None)?
     };
     for (quest, adapter) in adapters {
         let started = std::time::Instant::now();
@@ -109,9 +109,10 @@ pub(super) fn run(filter: Option<&str>) -> TestResult {
     Ok(())
 }
 
-fn run_chests(
+pub(super) fn run_chests(
     catalogue: &Arc<QuestStateCatalogue>,
     plans: &[(String, &CatalogueChest, bool)],
+    selected_level: Option<u32>,
 ) -> TestResult<usize> {
     let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let activation = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -186,6 +187,7 @@ fn run_chests(
                 key: placement.bundle_placement_key,
                 transition,
                 requires_premium: *premium,
+                selected_level,
             },
         ));
     }
@@ -443,6 +445,7 @@ struct ChestJourney<'a> {
     key: u64,
     transition: Option<&'a str>,
     requires_premium: bool,
+    selected_level: Option<u32>,
 }
 
 async fn play(
@@ -460,6 +463,7 @@ async fn play(
         key,
         transition,
         requires_premium,
+        selected_level,
     } = journey;
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -629,6 +633,9 @@ async fn play(
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     deps.initialize(&owner).await;
+    if let Some(level) = selected_level.filter(|level| *level > 1) {
+        super::questpc8_magic_sword_fixtures::raise_level(&owner, &admitted, level, 203).await?;
+    }
     if battle_axe {
         // The closed shaft must leave the actor upstairs.
         step(
@@ -663,7 +670,31 @@ async fn play(
         placement,
         expected_revision: world.facts().object_revision(key),
     };
-    reward(&owner, &mut admitted, harness, chest, &target, transition).await
+    reward(&owner, &mut admitted, harness, chest, &target, transition).await?;
+    if selected_level.is_some() {
+        let saved = snapshot(&owner, &admitted, harness, chest).await?;
+        drop(owner);
+        // Keep the map position but discard the command cache and quest session.
+        let mut reloaded = deps.owner(harness, &authority);
+        reloaded.premium_coordinator = premium.as_ref();
+        if requires_premium {
+            reloaded.admit_premium(id(40), admitted.game_session_id);
+        }
+        reloaded.active_generation = Some(generation);
+        reloaded.quest_catalogue = Some(Arc::clone(catalogue));
+        reloaded.movement_cells = (&cells).into();
+        install_rooms(&mut reloaded, &room, true);
+        // The fresh ingress ledger starts at command 1, like a reconnect that lost its cache.
+        admitted.continuity.next_command_id = 1;
+        reloaded.admit_progression_session(&mut admitted).await;
+        reloaded.admit_quest_session(&admitted).await;
+        deps.initialize(&reloaded).await;
+        assert_eq!(snapshot(&reloaded, &admitted, harness, chest).await?, saved);
+        let next = admitted.continuity.next_command_id;
+        assert_refused(&reloaded, &mut admitted, chest, next, &target).await?;
+        assert_eq!(snapshot(&reloaded, &admitted, harness, chest).await?, saved);
+    }
+    Ok(())
 }
 
 async fn open_battle_axe_shaft(
@@ -1009,15 +1040,27 @@ async fn reward(
         [(CommandStatus::DuplicateReplay, UseDisposition::Committed)]
     );
     assert_eq!(snapshot(owner, admitted, harness, chest).await?, after);
+    assert_refused(owner, admitted, chest, command + 1, target).await?;
+    assert_eq!(snapshot(owner, admitted, harness, chest).await?, after);
+    Ok(())
+}
+
+async fn assert_refused(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    chest: &CatalogueChest,
+    command: u64,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    let send = super::quest_callbacks_fixtures::wire_use_targets_retained;
     let refused = if super::source_quest_rewards_fixtures::legacy_world_owned(&chest.claim)? {
         (CommandStatus::Rejected, UseDisposition::Rejected)
     } else {
         (CommandStatus::Accepted, UseDisposition::NothingToUse)
     };
     assert_eq!(
-        send(owner, admitted, &[(command + 1, target)]).await?,
+        send(owner, admitted, &[(command, target)]).await?,
         [refused]
     );
-    assert_eq!(snapshot(owner, admitted, harness, chest).await?, after);
     Ok(())
 }

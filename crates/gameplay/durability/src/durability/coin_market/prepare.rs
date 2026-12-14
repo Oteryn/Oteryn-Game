@@ -29,7 +29,7 @@ pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> 
         return Ok(if old.try_get::<Vec<u8>, _>("binding")? == binding {
             let phase = old.try_get::<i16, _>("phase")?;
             let error = old.try_get::<String, _>("last_error")?;
-            json!({"result":settled_result(phase,&error),"operation":op,"pending":phase!=1})
+            json!({"result":settled_result(phase,&error),"operation":op,"pending":phase!=1,"error":error})
         } else {
             json!({"result":"idempotency_conflict"})
         });

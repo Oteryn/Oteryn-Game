@@ -298,6 +298,13 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let quoted_context = request.as_ref().map(|request| {
+        (
+            request.catalogue_revision,
+            request.conversation_revision,
+            request.npc_key.clone(),
+        )
+    });
     let request_was_fresh = request.is_some();
     if request_was_fresh
         && !admission.bind_use_receipt_owner(
@@ -309,7 +316,7 @@ async fn execute(
     {
         return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
     }
-    let accepting = request.is_some();
+    drop(runtime);
     let result = admission
         .root
         .exchange_carried_coins(
@@ -343,7 +350,15 @@ async fn execute(
         }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
-            if accepting {
+            let (runtime, spells) = admission.runtime_with_spell_states().await;
+            if fence.game_session_id != command.game_session_id
+                || !super::super::composed_admission::current_item_actor(
+                    &runtime, &spells, actor, fence,
+                )
+            {
+                return Some(held_bank_outcome());
+            }
+            if request_was_fresh {
                 admission
                     .states
                     .npc_conversations
@@ -366,7 +381,7 @@ async fn execute(
                     command.game_session_id,
                     &intent,
                 )
-                .is_some();
+                .is_some_and(|context| quoted_context.is_none_or(|quoted| context == quoted));
             let mut outcome = NpcConversations::bank_reply(&intent, receipt.line);
             outcome.inventory_changed = receipt.changed;
             if !current && let Some(conversation) = outcome.conversation.as_mut() {

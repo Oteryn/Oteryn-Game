@@ -161,14 +161,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation?
             .native_gameplay()?
             .training_formula()?;
-        if retained.is_none()
-            && !matches!(
-                self.save_spell_training(actor, session, true).await,
+        if retained.is_none() {
+            let saved = match self.save_spell_training_checked(actor, session, true).await {
+                Ok(saved) => saved,
+                Err(error) if error.is_holder_unavailable() => {
+                    return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec());
+                }
+                Err(_) => return None,
+            };
+            if !matches!(
+                saved,
                 super::actor_spell::TrainingSave::Saved
                     | super::actor_spell::TrainingSave::NotApplicable
-            )
-        {
-            return None;
+            ) {
+                return None;
+            }
         }
         let fence = self.npc_vocation_fence(session).await?;
         if !same_authority(&initial, &fence) {

@@ -70,6 +70,7 @@ struct Owner {
     boss_rewards: Vec<SoulpitBossReward>,
     fail_spawn_ack: bool,
     fail_return: bool,
+    no_return_capacity_once: bool,
 }
 
 // Share only the immutable activated content of the one fixture World. Every Owner still
@@ -98,9 +99,12 @@ impl Owner {
         Self::fixture_with_capacity(allow_spawn, 3)
     }
     fn fixture_with_capacity(allow_spawn: bool, capacity: usize) -> TestResult<Self> {
+        Self::fixture_room(allow_spawn, capacity, 2)
+    }
+    fn fixture_room(allow_spawn: bool, capacity: usize, room: u8) -> TestResult<Self> {
         let world = WorldId::decode(&id(1)).map_err(debug)?;
         let native = native_fixture(world)?;
-        let scope = RuntimeScopeRefV1::instance(world, id(2)).map_err(debug)?;
+        let scope = RuntimeScopeRefV1::instance(world, id(room)).map_err(debug)?;
         let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
         let (carrier, continuity) =
             oteryn_gameplay_entities::carrier::soulpit::physical_test_kernel(
@@ -118,7 +122,7 @@ impl Owner {
         );
         Ok(Self {
             binding: SoulpitActivityBinding {
-                handoff_id: id(3),
+                handoff_id: id(room + 1),
                 scope,
                 generation,
             },
@@ -143,6 +147,7 @@ impl Owner {
             boss_rewards: Vec::new(),
             fail_spawn_ack: false,
             fail_return: false,
+            no_return_capacity_once: false,
         })
     }
 }
@@ -245,6 +250,10 @@ impl ActivityHandoffOwnerRuntime for Owner {
         phase: EncounterPhase,
     ) -> Result<(), SoulpitRuntimeError> {
         self.returns.push(phase);
+        if std::mem::take(&mut self.no_return_capacity_once) {
+            // The native adapter maps the refused NoCapacity return to this room error.
+            return Err(SoulpitRuntimeError::AdapterUnavailable.at("return_due_activity"));
+        }
         if self.fail_return {
             self.fail_return = false;
             Err(SoulpitRuntimeError::AdapterUnavailable)
@@ -653,4 +662,59 @@ fn srx3_soulpit_prepared_positions_emit_four_native_cues_once_without_spawn_redr
             );
             Ok(())
         })
+}
+
+#[test]
+fn soulpit_return_capacity_retries_one_room_and_retires_the_next() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(debug)?
+                .block_on(async {
+                    let mut rooms = [Owner::fixture(true)?, Owner::fixture_room(true, 3, 4)?];
+                    for room in &mut rooms {
+                        drive_soulpit_deadlines(room, 4_250_000)
+                            .await
+                            .map_err(debug)?;
+                        assert_eq!(room.stored.encounter.snapshot().monsters_alive, 3);
+                    }
+                    rooms[0].no_return_capacity_once = true;
+                    let now = 600_250_000;
+                    // Visit due rooms in order, stopping on an error just like the live cursor.
+                    let pass = async {
+                        let mut deadlines = Vec::new();
+                        for room in &mut rooms {
+                            deadlines.push(drive_soulpit_activity(room, now).await.map_err(debug)?);
+                        }
+                        Ok::<_, String>(deadlines)
+                    }
+                    .await;
+                    assert_eq!(rooms[1].returns, [EncounterPhase::TimedOut]);
+                    assert!(
+                        rooms[1]
+                            .carrier
+                            .soulpit_actors(&rooms[1].continuity, rooms[1].binding.handoff_id,)
+                            .map_err(debug)?
+                            .is_empty()
+                    );
+                    assert_eq!(pass?, [Some(now + 1_000_000), None]);
+                    assert_eq!(rooms[0].returns, [EncounterPhase::TimedOut]);
+                    let terminal_revision = rooms[0].stored.revision;
+                    assert_eq!(
+                        drive_soulpit_deadlines(&mut rooms[0], now + 1_000_000)
+                            .await
+                            .map_err(debug)?,
+                        None,
+                    );
+                    assert_eq!(rooms[0].returns, [EncounterPhase::TimedOut; 2]);
+                    assert_eq!(rooms[0].stored.revision, terminal_revision);
+                    Ok(())
+                })
+        })
+        .map_err(debug)?
+        .join()
+        .map_err(|_| "Soulpit return capacity scenario panicked".to_owned())?
 }

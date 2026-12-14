@@ -130,6 +130,7 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+await_holding_lock = "deny"
 dbg_macro = "deny"
 expect_used = "deny"
 panic = "deny"

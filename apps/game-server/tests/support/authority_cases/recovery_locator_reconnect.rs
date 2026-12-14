@@ -28,7 +28,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     sync::Mutex,
 };
@@ -41,6 +41,9 @@ const CHANNEL: &str = "2b020304-0506-7008-800a-0b0c0d0e0f2b";
 
 #[test]
 fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("locator_reconnect", async |h| {
         bind_assignment(h).await?;
         let (evidence, peer) = platform(h, 1).await?;
@@ -48,6 +51,43 @@ fn recovery_locator_same_session_reconnect_advances_only_on_commit() -> TestResu
         peer.abort();
         result
     })
+}
+
+/// The fixture Character is interpreted under `content-1`; production pairs the
+/// training formula and the authored appearance packet under `s3b-content-1`. Rebind both to
+/// the Character's revision, as the dispatch composed fixtures do, so offline training
+/// settlement at admission proves the same content context instead of refusing it.
+fn content_one_generation(
+    world: oteryn_protocol_oteryn::WorldId,
+) -> TestResult<(
+    oteryn_gameplay_content::content::ContentActivationController,
+    oteryn_gameplay_content::content::NativeEntryContentPin,
+)> {
+    use oteryn_gameplay_content::content::native_gameplay::{NativeGameplayInput, test_support};
+    use sha2::Digest;
+    const CONTENT: &str = "content-1";
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/spells.manifest.json");
+    let mut supplied = NativeGameplayInput::from_manifest(&manifest).map_err(debug)?;
+    if supplied.loot_tables.is_none() {
+        return Err("the manifest pins loot_tables".into());
+    }
+    supplied
+        .build_training
+        .as_mut()
+        .ok_or("the manifest pins build training")?
+        .content_revision = CONTENT.into();
+    let cosmetics = &mut supplied.cosmetics;
+    let mut packet: Value = serde_json::from_slice(&cosmetics.bytes)?;
+    if packet["availability"] == "authored" {
+        packet["authoring"]["document"]["content_revision"] = CONTENT.into();
+        cosmetics.bytes = serde_json::to_vec(&packet)?;
+        cosmetics.sha256 = sha2::Sha256::digest(&cosmetics.bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    }
+    Ok(test_support::try_activate_input(world, &supplied).map_err(debug)?)
 }
 
 async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
@@ -66,10 +106,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     let scope = fixture::scope()?;
     let world = scope.world_id();
     let channel = scope.channel_id().ok_or("Channel")?;
-    let (content, pin) =
-        oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
-            world, None,
-        );
+    let (content, pin) = content_one_generation(world)?;
     sqlx::query(
         "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
          VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
@@ -215,12 +252,7 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         .map_err(debug)?;
         client.write_u32(frame.len().try_into()?).await?;
         client.write_all(&frame).await?;
-        let length = usize::try_from(client.read_u32().await?)?;
-        if length > 1 << 20 {
-            return Err("unbounded bootstrap response".into());
-        }
-        let mut accepted = vec![0; length];
-        client.read_exact(&mut accepted).await?;
+        let accepted = read_join_frame(&mut client).await?;
         assert_eq!(
             decode_wire_envelope(&accepted)
                 .map_err(debug)?
@@ -228,6 +260,20 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
             MessageType::ServerAccepted
         );
         assert_row(h, Some((true, 1))).await?;
+        // Acceptance acknowledges the durable admission before the playable
+        // join snapshot. Disconnect only once that snapshot has committed.
+        loop {
+            let frame = read_join_frame(&mut client).await?;
+            match decode_wire_envelope(&frame).map_err(debug)?.message_type() {
+                MessageType::SnapshotBegin | MessageType::SnapshotChunk => {}
+                MessageType::SnapshotCommit => break,
+                kind => {
+                    return Err(
+                        format!("unexpected {kind:?} before the join snapshot commit").into(),
+                    );
+                }
+            }
+        }
         drop(client);
         let session: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(game_session_id) FROM game_durability_reconnect_sessions",
@@ -274,6 +320,16 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
     };
     let ((), result) = tokio::join!(Box::pin(serving), checked);
     result
+}
+
+async fn read_join_frame(stream: &mut (impl AsyncRead + Unpin)) -> TestResult<Vec<u8>> {
+    let length = usize::try_from(stream.read_u32().await?)?;
+    if length > 1 << 20 {
+        return Err("unbounded join response".into());
+    }
+    let mut frame = vec![0; length];
+    stream.read_exact(&mut frame).await?;
+    Ok(frame)
 }
 
 pub(super) fn tls(alpn: &[u8]) -> TestResult<(Arc<rustls::ServerConfig>, CertificateDer<'static>)> {

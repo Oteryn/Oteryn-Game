@@ -11,7 +11,7 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly PLATFORM_SHA=6b122337fbf36339d9cb845c70d049a50b357ca9
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -21,6 +21,7 @@ readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
+readonly G23_ACCOUNT=01934f10-7c00-7000-8000-000000000023
 readonly W11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000022
 readonly LIGHT_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000d
 readonly EXTRA_WORLD_ACCOUNTS=(01934f10-7c00-7000-8000-000000000007 01934f10-7c00-7000-8000-000000000008 01934f10-7c00-7000-8000-000000000009 01934f10-7c00-7000-8000-00000000000a 01934f10-7c00-7000-8000-00000000000b 01934f10-7c00-7000-8000-00000000000c)
@@ -28,9 +29,9 @@ readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7022-805b-3b1122334422)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Boss Chain Knight")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player" "Catalogue Player" "Boss Chain Knight")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -59,6 +60,9 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   as_operator=()
 fi
 blocked() { printf 'NODE_BOOT_RESULT=BLOCKED reason=%s%s\n' "$1" "$result_mode"; exit 2; }
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && ( "${CI:-}" == true || -n "${GITHUB_ACTIONS:-}" ) ]]; then
+  blocked unprivileged_mode_is_cloud_only
+fi
 if [[ "$NODE_BOOT_UNPRIVILEGED" != 1 ]]; then
   SERVICE_USER="${NODE_BOOT_SERVICE_USER:-oteryn-node-boot}"
   BASE="${NODE_BOOT_BASE:-/srv/oteryn-node-boot}"
@@ -120,7 +124,11 @@ case "${NODE_BOOT_LIFECYCLE:-}" in
     ;;
   *) blocked unknown_lifecycle ;;
 esac
-for program in docker python3 node openssl cargo "${as_operator[@]}" psql setsid timeout; do
+programs=(docker python3 node openssl cargo setsid timeout)
+if [[ "$NODE_BOOT_UNPRIVILEGED" != 1 ]]; then
+  programs+=(sudo psql)
+fi
+for program in "${programs[@]}"; do
   command -v "$program" >/dev/null 2>&1 || blocked "missing_binary_$program"
 done
 NODE_BOOT_PLATFORM_PIN="$PLATFORM_SHA"
@@ -221,6 +229,9 @@ fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -n "${NODE_BOOT_E2E_ONLY:-}" ]]; then
+  NODE_BOOT_SKIP_BASIC=1
+fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
   && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
   && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
@@ -230,7 +241,7 @@ if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
 fi
 readonly BOOTSTRAP_ACCOUNTS
@@ -257,8 +268,13 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
 elif [[ "$NODE_BOOT_SPELLS" == 1 ]]; then
   NODE_REQUIRED_CAPABILITIES='[]'
 fi
+platform_source_override="${PLATFORM_SOURCE:-}"
 PLATFORM_SOURCE="${PLATFORM_SOURCE:-$GAME_SOURCE/_platform}"
-if [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" != "$NODE_BOOT_PLATFORM_PIN" ]]; then
+clone_platform=0
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && -z "$platform_source_override" &&
+  ! -e "$PLATFORM_SOURCE" && ! -L "$PLATFORM_SOURCE" ]]; then
+  clone_platform=1
+elif [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" != "$NODE_BOOT_PLATFORM_PIN" ]]; then
   blocked exact_platform_checkout_missing
 fi
 readonly SPAWN_PROOF=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend
@@ -278,6 +294,13 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
   done
+  command -v npm >/dev/null 2>&1 || blocked missing_binary_npm
+fi
+if [[ "$clone_platform" == 1 ]]; then
+  git clone --depth 1 --revision "$NODE_BOOT_PLATFORM_PIN" \
+    https://github.com/Oteryn/Oteryn-Platform.git "$PLATFORM_SOURCE" || blocked platform_clone_failed
+  [[ "$(git -C "$PLATFORM_SOURCE" rev-parse HEAD 2>/dev/null)" == "$NODE_BOOT_PLATFORM_PIN" ]] \
+    || blocked exact_platform_checkout_missing
 fi
 NODE_BOOT_LIBTEST=""
 WORLD_COMPILER=(cargo +1.100.1 run --locked --release -p oteryn-world-bundle-compiler --)
@@ -456,7 +479,15 @@ compose() {
   docker compose --project-name "$WP5_PROJECT" --file "$GAME_SOURCE/$COMPOSE_FILE" \
     --file "$GAME_SOURCE/$COMPOSE_S3B" --file "$GAME_SOURCE/$COMPOSE_OVERLAY" "$@"
 }
-psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"; }
+psql_admin() {
+  local -a command=(docker exec -i)
+  if [[ -n "${readback_seconds:-}" ]]; then
+    # Bound both Docker on the host and the query if its client disappears.
+    command=(timeout -s KILL "${readback_seconds}s" docker exec -i
+      -e "PGCONNECT_TIMEOUT=$readback_seconds" -e "PGOPTIONS=-c statement_timeout=${readback_seconds}s")
+  fi
+  "${command[@]}" "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"
+}
 evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
 install_owned() {
   local owner=$1
@@ -471,7 +502,17 @@ install_owned() {
 }
 node_signal() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    python3 "$GAME_SOURCE/tools/qualification/node_boot/signal_node.py" "$WORK/node-pids/$2" "$1"
+    python3 -B - "$GAME_SOURCE/tools/qualification/node_boot" "$WORK/node-pids/$2" "$1" <<'PY_SIGNAL'
+from pathlib import Path
+import signal
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from signal_node import signal_node
+
+signals = {"-0": 0, "-TERM": signal.SIGTERM, "-KILL": signal.SIGKILL}
+sys.exit(signal_node(Path(sys.argv[2]), signals[sys.argv[3]]))
+PY_SIGNAL
   else
     sudo kill "$@"
   fi
@@ -547,10 +588,16 @@ cleanup() {
     evidence "stack=kept project=$WP5_PROJECT rerun=NODE_BOOT_REUSE_STACK=1 remove=NODE_BOOT_REUSE_STACK=teardown"
   else
     if [[ "${NODE_BOOT_UNPRIVILEGED:-0}" == 1 ]]; then
-      local pid_file
+      local pid_file pid attempt
       for pid_file in "$WORK"/node-pids/*; do
         [[ -f "$pid_file" ]] || continue
-        node_signal -TERM "${pid_file##*/}" 2>/dev/null || true
+        pid="${pid_file##*/}"
+        node_signal -TERM "$pid" 2>/dev/null || continue
+        for attempt in {1..20}; do
+          node_signal -0 "$pid" 2>/dev/null || break
+          sleep 0.1
+        done
+        node_signal -KILL "$pid" 2>/dev/null || true
       done
     else
       [[ -z "$NODE_PID" ]] || sudo kill -TERM "$NODE_PID" 2>/dev/null || true
@@ -594,6 +641,9 @@ trap 'interrupted INT 130' INT
 trap 'interrupted TERM 143' TERM
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   evidence "privilege=unprivileged isolation_checks=skipped"
+  if [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" ]]; then
+    mkdir -p -- "$NODE_BOOT_FAILURE_LOG_DIR"
+  fi
   mkdir "$WORK/node-pids"
 fi
 if [[ "$NODE_BOOT_REUSE_STACK" == teardown ]]; then
@@ -672,9 +722,40 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 
 # Use the merged native producer for every shard; the PHP producer is retired.
-game_platform_start
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+  npm_config_cache="${npm_config_cache:-$WORK/npm-cache}" game_platform_start
+else
+  game_platform_start
+fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
+  # I07.full uses the second core account. P19 and W15c use the packet pair.
+  # Seed these disposable accounts at the Platform snapshot authority before admission.
+  platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
+  [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
+  docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
+    -U game_platform_admin -d "$platform_db" \
+    -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
+    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" <<'SQL_PREMIUM_FIXTURE'
+WITH accounts AS (
+    INSERT INTO premium_authority (account_id)
+    VALUES (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid)
+    RETURNING account_id
+), grants AS (
+    INSERT INTO premium_ledger (
+        request_id, account_id, actor_id, event_type, duration_days, reason_sha256,
+        entitlement_id, lifecycle_revision, delta_seconds, effective_from, effective_until
+    )
+    SELECT uuidv7(), account_id, account_id, 'GRANT', 1,
+           sha256(convert_to('Disposable node-boot Premium fixture', 'UTF8')),
+           uuidv7(), 1, 86400, date_trunc('second', statement_timestamp()),
+           date_trunc('second', statement_timestamp()) + interval '86400 seconds'
+    FROM accounts
+    RETURNING request_id, account_id, actor_id
+)
+INSERT INTO premium_audit (request_id, account_id, actor_id, event_name)
+SELECT request_id, account_id, actor_id, 'products.premium_granted' FROM grants;
+SQL_PREMIUM_FIXTURE
 fi
 
 # Shipped binaries and the SEAM client harness.
@@ -794,6 +875,15 @@ secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
 secret_to "$SERVICE_UID" "$WP5_PKI/db-ca.crt" "$BASE/node/secrets/db-ca.pem"
 secret_to "$SERVICE_UID" "$WP5_PKI/server-ca.crt" "$BASE/node/secrets/platform-roots.pem"
+if [[ "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+  cat "$PORTAL_E2E_OUT/certs/clients/premium.pem" "$PORTAL_E2E_OUT/certs/clients/premium.key" \
+    | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$BASE/node/secrets/premium.pem"
+  NODE_GAMEPLAY_ENV+=(
+    "OTERYN_PREMIUM_SNAPSHOT_URL=https://127.0.0.1:$PORTAL_E2E_INTERNAL_PORT"
+    "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/premium.pem"
+    "OTERYN_PREMIUM_PLATFORM_CA_PEM=$BASE/node/secrets/platform-roots.pem"
+  )
+fi
 secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-client.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.crt" "$BASE/node/secrets/gameplay.crt"
@@ -940,6 +1030,39 @@ start_node() { launch_node NODE_PID "$BASE/node/node.toml" "$node_log"; }
 await_log() { # pattern seconds
   for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
   fail "missing node event: $1"
+}
+
+assert_ready_activation() {
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued remaining
+  local reason="content activation readback failed"
+  while (( SECONDS < deadline )); do
+    if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
+      fail "content activation refused in the ready node log"
+      return 1
+    elif [[ $? != 1 ]]; then
+      fail "could not read the ready node log"
+      return 1
+    fi
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if issued="$(readback_seconds="$remaining" psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
+SELECT EXISTS (
+  SELECT 1 FROM game_content_activations
+  WHERE world_id = :'world'::uuid AND channel_id = :'channel'::uuid
+);
+SQL
+    )"; then
+      if [[ "$issued" == t ]] && (( SECONDS < deadline )); then
+        return 0
+      fi
+      reason="no content activation for the ready World and Channel"
+    else
+      reason="content activation readback failed"
+    fi
+    (( SECONDS < deadline )) || break
+    sleep 0.2
+  done
+  fail "$reason"
 }
 
 # Every stage runs to a recorded outcome, so one run reports every failing
@@ -1429,8 +1552,10 @@ node_complete_assignment() {
   local -a report_args=()
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
-  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
@@ -1476,9 +1601,23 @@ node_complete_assignment() {
   evidence "node registered=1 assignment=operator ungranted=refused content_activation=sequence_1 content_ungranted=refused content_replay=exact content_stale=refused readiness=true control_socket=$control_socket_mode"
 }
 
-control_socket_peer() { # a non-root peer is closed without an answer
+control_socket_peer() {
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
-    evidence "control_socket service_user_peer=skipped"
+    python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
+import json
+import socket
+import sys
+
+with socket.socket(socket.AF_UNIX) as peer:
+    peer.settimeout(5)
+    peer.connect(sys.argv[1])
+    peer.sendall(b"health\n")
+    peer.shutdown(socket.SHUT_WR)
+    with peer.makefile("rb") as response:
+        if json.load(response).get("readiness") is not True:
+            raise SystemExit("qualification peer did not receive ready health")
+PY_PEER
+    evidence "control_socket current_uid_peer=accepted service_user_isolation=unverified"
     return 0
   fi
   sudo -u "$SERVICE_USER" python3 - "$BASE/run/control.sock" "${INTENT_OPERATIONS[0]}" <<'PY'
@@ -1504,7 +1643,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     name="${INTENT_NAMES[$index]}"
     index=$((index + 1))
     requested_vocation="$vocation"
-    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
@@ -1597,7 +1736,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
-    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
+    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
@@ -1685,8 +1824,10 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   assignment_report_args
   ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
-  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
   node_signal -TERM "$NODE_PID"
   for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
@@ -1780,8 +1921,10 @@ SQL
   [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World policy is not Open PvP"
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
-  pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  pvp_await_log "event=readiness .*ready=true" 60
+  pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
+  local ready_deadline=$((SECONDS + 60))
+  pvp_await_log "event=readiness .*ready=true" 60 || return 1
+  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then

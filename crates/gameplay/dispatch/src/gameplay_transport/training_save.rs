@@ -77,8 +77,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         force: bool,
     ) -> TrainingSave {
+        self.save_spell_training_checked(actor, session, force)
+            .await
+            .unwrap_or(TrainingSave::Unknown)
+    }
+
+    /// Keep an exhausted checkout at the training fence distinct from unknown writes.
+    pub(in crate::gameplay_transport) async fn save_spell_training_checked(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+    ) -> Result<TrainingSave, DurabilityError> {
         let budget = AdmissionRetryBudget::for_command(self.root);
-        self.save_spell_training_with_budget(actor, session, force, &budget)
+        self.save_spell_training_checked_with_budget(actor, session, force, &budget)
             .await
     }
 
@@ -102,12 +114,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> TrainingSave {
+        self.save_spell_training_checked_with_budget(actor, session, force, budget)
+            .await
+            .unwrap_or(TrainingSave::Unknown)
+    }
+
+    async fn save_spell_training_checked_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<TrainingSave, DurabilityError> {
         crate::gameplay_transport::within_operation(
             budget.deadline,
             self.save_spell_training_until(actor, session, force, budget),
         )
         .await
-        .unwrap_or(TrainingSave::Unknown)
+        .unwrap_or(Ok(TrainingSave::Unknown))
     }
 
     async fn save_spell_training_until(
@@ -116,13 +140,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
-    ) -> TrainingSave {
+    ) -> Result<TrainingSave, DurabilityError> {
         match self
             .save_weapon_proficiency_with_budget(actor, session, force, budget)
             .await
         {
-            TrainingSave::Unknown => return TrainingSave::Unknown,
-            TrainingSave::FencedOut => return TrainingSave::FencedOut,
+            TrainingSave::Unknown => return Ok(TrainingSave::Unknown),
+            TrainingSave::FencedOut => return Ok(TrainingSave::FencedOut),
             TrainingSave::NotApplicable | TrainingSave::Saved => {}
         }
         // Resting gains use their own retained occurrence and must be acknowledged before
@@ -133,8 +157,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .save_resting_stamina_with_budget(actor, session, budget)
                 .await
             {
-                TrainingSave::Unknown => return TrainingSave::Unknown,
-                TrainingSave::FencedOut => return TrainingSave::FencedOut,
+                TrainingSave::Unknown => return Ok(TrainingSave::Unknown),
+                TrainingSave::FencedOut => return Ok(TrainingSave::FencedOut),
                 TrainingSave::NotApplicable => break,
                 TrainingSave::Saved => {}
             }
@@ -146,8 +170,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .save_hunting_stamina_with_budget(actor, session, budget)
                 .await
             {
-                TrainingSave::Unknown => return TrainingSave::Unknown,
-                TrainingSave::FencedOut => return TrainingSave::FencedOut,
+                TrainingSave::Unknown => return Ok(TrainingSave::Unknown),
+                TrainingSave::FencedOut => return Ok(TrainingSave::FencedOut),
                 TrainingSave::NotApplicable => break,
                 TrainingSave::Saved => {}
             }
@@ -160,31 +184,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .stamina_to_flush(actor, session)
         {
-            return TrainingSave::Unknown;
+            return Ok(TrainingSave::Unknown);
         }
         if !self.training_before_save(actor, session, force).await {
-            return TrainingSave::Unknown;
+            return Ok(TrainingSave::Unknown);
         }
         let saved = self
             .save_spell_training_once(actor, session, force, budget)
-            .await;
+            .await?;
         if saved != TrainingSave::Saved
             || !self
                 .spell_training_successor_due(actor, session, force)
                 .await
         {
-            return saved;
+            return Ok(saved);
         }
         // A replayed receipt merged the hits resolved while it was retained. A level they
         // reach is written now, never left to the cadence (SKILLS-0 §3.4); a forced save
         // writes all of them.
-        match self
-            .save_spell_training_once(actor, session, force, budget)
-            .await
-        {
-            TrainingSave::NotApplicable => TrainingSave::Saved,
-            other => other,
-        }
+        Ok(
+            match self
+                .save_spell_training_once(actor, session, force, budget)
+                .await?
+            {
+                TrainingSave::NotApplicable => TrainingSave::Saved,
+                other => other,
+            },
+        )
     }
     async fn spell_training_successor_due(
         &self,
@@ -211,32 +237,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
-    ) -> TrainingSave {
+    ) -> Result<TrainingSave, DurabilityError> {
         let formula = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|native| native.training_formula());
         let Some(formula) = formula else {
-            return TrainingSave::NotApplicable;
+            return Ok(TrainingSave::NotApplicable);
         };
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let Ok((current, _)) = budget
+        let (current, _) = match budget
             .retry_durability("training_session", async || {
                 store.current_session_at(session).await
             })
             .await
-        else {
-            return TrainingSave::Unknown;
+        {
+            Ok(value) => value,
+            Err(error) if error.is_holder_unavailable() => return Err(error),
+            Err(_) => return Ok(TrainingSave::Unknown),
         };
         if current.session_state() == GameSessionState::Terminal {
-            return TrainingSave::FencedOut;
+            return Ok(TrainingSave::FencedOut);
         }
         let Ok(character) =
             crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
         else {
-            return TrainingSave::Unknown;
+            return Ok(TrainingSave::Unknown);
         };
-        let Ok(root) = budget
+        let root = match budget
             .retry_durability("training_character", async || {
                 self.root
                     .read_current_character(self.character, character)
@@ -244,8 +272,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(character_read_error)
             })
             .await
-        else {
-            return TrainingSave::Unknown;
+        {
+            Ok(value) => value,
+            Err(error) if error.is_holder_unavailable() => return Err(error),
+            Err(_) => return Ok(TrainingSave::Unknown),
         };
         let current_fence = CurrentCharacterGameplayFence {
             character_id: character,
@@ -259,7 +289,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Keep the existing reservation order. The writer independently verifies
         // the readback's generation and root revision when this slot is acquired.
         let Ok((slot, runtime, mut states)) = self.lock_training_turn(character).await else {
-            return TrainingSave::Unknown;
+            return Ok(TrainingSave::Unknown);
         };
         let binding = runtime.binding();
         if current_fence.runtime_scope != binding.runtime_scope()
@@ -267,14 +297,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || runtime.player_control_facts(actor, session).is_err()
             || runtime.owner_fence().is_err()
         {
-            return TrainingSave::FencedOut;
+            return Ok(TrainingSave::FencedOut);
         }
         let Some(state) = states.get_mut(&runtime, actor, session) else {
-            return TrainingSave::NotApplicable;
+            return Ok(TrainingSave::NotApplicable);
         };
         let retained = if let Some(retained) = state.pending_training_checkpoint() {
             if retained.formula_digest != formula.digest() {
-                return TrainingSave::Unknown;
+                return Ok(TrainingSave::Unknown);
             }
             retained.clone()
         } else {
@@ -283,7 +313,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 bytes[8] = (bytes[8] & 63) | 0x80;
                 BuildOccurrence::from_bytes(bytes).ok()
             }) else {
-                return TrainingSave::Unknown;
+                return Ok(TrainingSave::Unknown);
             };
             let prepared = match state.prepare_training_checkpoint(
                 self.owner_now().get(),
@@ -292,13 +322,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 force,
             ) {
                 Ok(Some(prepared)) => prepared,
-                Ok(None) => return TrainingSave::NotApplicable,
-                Err(_) => return TrainingSave::Unknown,
+                Ok(None) => return Ok(TrainingSave::NotApplicable),
+                Err(_) => return Ok(TrainingSave::Unknown),
             };
             let retained =
                 RetainedTrainingCheckpoint::new(current_fence, prepared, formula.digest());
             if state.retain_training_checkpoint(retained.clone()).is_err() {
-                return TrainingSave::Unknown;
+                return Ok(TrainingSave::Unknown);
             }
             retained
         };
@@ -318,20 +348,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         // The write consumed the revision slot. Readback revalidates the exact occurrence.
         if matches!(outcome, Err(CharacterProgressionError::RespawnPending)) {
-            return TrainingSave::FencedOut;
+            return Ok(TrainingSave::FencedOut);
         }
         #[cfg(test)]
         if let Ok(barrier) = TRAINING_READBACK_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        budget
+        Ok(budget
             .retry_durability("training_readback", async || {
                 self.finish_training_checkpoint_once(actor, session, &store, &retained, &outcome)
                     .await
             })
             .await
-            .unwrap_or(TrainingSave::Unknown)
+            .unwrap_or(TrainingSave::Unknown))
     }
 
     /// One readback attempt after a single write. Root acquisition misses leave

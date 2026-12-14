@@ -401,6 +401,7 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen { task: "TK-W19" },
         calls: &[
             ("gameplay_transport/cosmetic_item_use.rs", 1),
+            ("gameplay_transport/creature_push.rs", 1),
             // Ground dispensers and map-base cask minting both require the ground owner proof.
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
@@ -1059,6 +1060,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/engenc2_nomads_use.rs", 1),
     ("gameplay_transport/postgres_tests/engenc2_cults.rs", 1),
+    // Creature push delay fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/creature_push_delay.rs",
+        1,
+    ),
     // Qualified activity content inherits the origin gate, checked below.
     ("gameplay_transport/activity_content.rs", 3),
     // Scoped activity assets explicitly withhold qualification, checked below.
@@ -1127,7 +1133,17 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
         1,
     ),
+    // The equipped-hotkey USE fixture supplies the pinned Bundle combat room only.
+    (
+        "gameplay_transport/postgres_tests/equipped_hotkey_use.rs",
+        1,
+    ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
+    // FSBOOT-1a: the cold bundle-boot Spite case supplies the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,
@@ -1238,6 +1254,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Quest journey readmission fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/w15dq_quest_journey_readmission.rs",
+        2,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",

@@ -2170,3 +2170,86 @@ fn bounty_offer_provenance_distinguishes_baseline_and_bonus()
     );
     Ok(())
 }
+
+#[test]
+fn completed_bounty_requires_claim_before_reroll() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| completed_bounty_reroll_scenario().map_err(|error| format!("{error:?}")))
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "completed bounty scenario panicked".to_owned())?
+}
+
+fn completed_bounty_reroll_scenario() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    let selected = data
+        .bounty
+        .active
+        .clone()
+        .ok_or(TaskBoardRefusal::WrongState)?;
+    for _ in 0..selected.required {
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::CreditKill {
+                race: selected.race.clone(),
+            },
+            &ctx,
+        )?;
+    }
+    assert_eq!(data.bounty.state, BountyStatus::Completed);
+
+    let completed = data.clone();
+    for tokens in [1, 0, MAX_REROLL_TOKENS, MAX_REROLL_TOKENS + 1] {
+        ctx.reroll_tokens = tokens;
+        assert_eq!(
+            apply(
+                &mut data,
+                &mut balances,
+                TaskBoardAction::RerollBounty,
+                &ctx
+            ),
+            Err(TaskBoardRefusal::WrongState),
+            "completed bounty with {tokens} reroll tokens"
+        );
+        assert_eq!(data, completed);
+        assert_eq!(balances, TaskBoardBalances::default());
+    }
+
+    ctx.reroll_tokens = 1;
+    let claim = apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx)?;
+    assert_eq!(claim.experience, selected.experience);
+    assert_eq!(balances.bounty_points, i64::from(selected.points));
+    assert_eq!(
+        (claim.reroll_tokens_granted, claim.reroll_tokens_spent),
+        (1, 0)
+    );
+    assert_eq!(
+        apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::WrongState)
+    );
+    let reroll = apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::RerollBounty,
+        &ctx,
+    )?;
+    assert_eq!(
+        (reroll.reroll_tokens_granted, reroll.reroll_tokens_spent),
+        (0, 1)
+    );
+    assert_eq!(data.bounty.state, BountyStatus::Selection);
+    assert_eq!(balances.bounty_points, i64::from(selected.points));
+    Ok(())
+}
