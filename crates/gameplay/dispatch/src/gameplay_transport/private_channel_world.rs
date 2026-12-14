@@ -592,7 +592,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(line)) => Ok(Some(line)),
             // A busy holder has not reached the custody callback. Let the next
             // cadence prove membership and the current session again.
-            Err(DurabilityError::RootUnavailable) => Err(DurabilityError::RootUnavailable),
+            Err(error) if error.is_holder_unavailable() => Err(error),
             _ => {
                 self.states.chat.accept_private_channel_line(
                     &admitted,

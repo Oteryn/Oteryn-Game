@@ -12,11 +12,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let speaker = if self.states.chat.knows(session) {
             None
         } else {
-            Some(
-                self.chat_speaker_name(session)
-                    .await
-                    .ok_or(AdmissionRefusal::Unavailable)?,
-            )
+            Some(self.read_chat_admission(session).await?)
         };
         let sex = if npc {
             self.npc_speaker_sex(session).await
@@ -30,11 +26,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok_or(AdmissionRefusal::Rejected)?;
         if !self.states.chat.knows(session) {
-            let (name, character, level) = speaker.ok_or(AdmissionRefusal::Unavailable)?;
-            self.states
-                .chat
-                .admit_as(session, &name, Some(character), self.owner_now());
-            self.states.chat.admit_level(session, level);
+            let admission = speaker.ok_or(AdmissionRefusal::Unavailable)?;
+            self.apply_chat_admission(session, admission);
         }
         if chat {
             self.states.chat.refresh(session);

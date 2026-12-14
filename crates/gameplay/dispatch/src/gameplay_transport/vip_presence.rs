@@ -15,11 +15,13 @@ use tokio::time::Instant;
 // Accepted VIP0 section 8.2 / VIP0-RL-09 and -16.
 const RECONCILE: Duration = Duration::from_secs(60);
 const CONFIRM: Duration = Duration::from_millis(wire::CONFIRMED_FOR_MS as u64);
+const HINT_WINDOW: Duration = Duration::from_micros(crate::chat::relay::FRESHNESS_MICROS);
 
 struct Known {
     target: [u8; 16],
     visible: bool,
     value: PresenceEntry,
+    pending_until: Option<Instant>,
 }
 
 struct Watcher {
@@ -175,19 +177,21 @@ impl VipPresenceRuntime {
             if moved {
                 channel_moves.push(row.entry);
             }
+            // SQL can expose the committed transition before its hint reaches the watcher.
+            // Retain that edge briefly so a later matching hint can confirm it exactly once.
+            let pending_until = prior
+                .filter(|old| old.visible && row.visible && row.notify)
+                .and_then(|old| match (old.value.status, row.status) {
+                    (Status::Offline, Status::Online) | (Status::Online, Status::Offline) => {
+                        Some(now + HINT_WINDOW)
+                    }
+                    (before, after) if before == after => old.pending_until.filter(|t| *t > now),
+                    _ => None,
+                });
             let announce = moved
-                || row.notify
-                    && row.visible
-                    && prior.is_some_and(|old| {
-                        old.visible
-                            && matches!(
-                                (old.value.status, row.status),
-                                (Status::Offline, Status::Online)
-                                    | (Status::Online, Status::Offline)
-                            )
-                            && plan.hints.get(row.target.as_bytes())
-                                == Some(&(row.status == Status::Online))
-                    });
+                || pending_until.is_some()
+                    && plan.hints.get(row.target.as_bytes())
+                        == Some(&(row.status == Status::Online));
             let value = PresenceEntry {
                 channel: row.channel.filter(|_| row.status == Status::Online),
                 entry: row.entry,
@@ -206,6 +210,7 @@ impl VipPresenceRuntime {
                     target: *row.target.as_bytes(),
                     visible: row.visible,
                     value: value.clone(),
+                    pending_until: pending_until.filter(|_| !announce),
                 },
             );
             entries.push(value);
@@ -225,6 +230,7 @@ fn unconfirm(watcher: &mut Watcher) -> PresenceBatch {
         .known
         .values_mut()
         .map(|known| {
+            known.pending_until = None;
             if known.value.status == Status::Online {
                 known.value.status = Status::Unconfirmed;
                 known.value.channel = None;
