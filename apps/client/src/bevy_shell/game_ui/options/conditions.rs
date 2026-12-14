@@ -67,7 +67,7 @@ pub(super) fn build(
             );
             commands
                 .entity(button)
-                .insert(Shift { index, down })
+                .try_insert(Shift { index, down })
                 .observe(shift);
         }
         for (caption, hud, column) in [("HUD", true, "hud"), ("Status Bar", false, "status")] {
@@ -82,7 +82,7 @@ pub(super) fn build(
             );
             commands
                 .entity(button)
-                .insert(Toggle {
+                .try_insert(Toggle {
                     key: key.clone(),
                     hud,
                 })

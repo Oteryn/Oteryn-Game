@@ -422,7 +422,7 @@ pub(super) async fn acquire_bundles(
         request_fixture_control(session, "--profile", "w19a-shop".to_owned())
             .await
             .map_err(|error| format!("step 1: fenced shop funding refused: {error}"))?;
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+        let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step 1: shop funding LOGOUT refused: {detail}").into());
         }

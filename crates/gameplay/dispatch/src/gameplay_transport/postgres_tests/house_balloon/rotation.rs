@@ -185,10 +185,10 @@ async fn instance_receipts(
 ) -> TestResult {
     use super::super::item_mutation_receipt::{fail_recovery_read, recover, reserve};
     use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::command_write::with_lost_use_ack;
     use crate::gameplay_transport::item_rotate::{Target, execute};
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::{item_rotate, world_object};
-    use std::{future::Future, task::Poll};
     let request = rotation::Request::Rotate(rotation::Target::Item {
         item: id(71),
         expected_revision: 2,
@@ -198,27 +198,26 @@ async fn instance_receipts(
         admitted.game_session_id,
         CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
-    let fence = admitted.item_fence;
     let before = super::scenario::receipts(h).await?;
     let commands = [(rotation::COMMAND, wire)];
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(owner, &mut admitted, &commands));
-        let finished = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
-            Poll::Ready(reply) => Poll::Ready(Some(reply)),
-            Poll::Pending if owner.states.command_ingress.pending_use_receipt(reference.game_session_id(), fence).is_none() => {
-                Poll::Ready(None)
-            }
-            Poll::Pending => Poll::Pending,
-        }).await;
-        if let Some(reply) = finished {
-            return Err(format!("House rotation ended before receipt binding: {reply:?}").into());
-        }
-        let (replies, committed) = crate::durability::with_stalled_commit_response(serving).await;
-        assert!(committed, "the actual rotation writer must commit");
-        assert!(replies?.is_empty(), "the original rotation must stay pending for receipt recovery");
-        Ok::<_, Box<dyn std::error::Error>>(())
-    }).await??;
-    assert_eq!(super::scenario::receipts(h).await?, before + 1);
+    let replies = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        with_lost_use_ack(super::super::store_fixtures::serve(
+            owner,
+            &mut admitted,
+            &commands,
+        )),
+    )
+    .await??;
+    assert_eq!(
+        super::scenario::receipts(h).await?,
+        before + 1,
+        "the actual rotation writer must commit"
+    );
+    assert!(
+        replies.is_empty(),
+        "the original rotation must stay pending for receipt recovery"
+    );
     fail_recovery_read(owner, &admitted, reference).await?;
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(

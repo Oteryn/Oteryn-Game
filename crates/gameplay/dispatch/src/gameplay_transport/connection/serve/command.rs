@@ -1468,6 +1468,28 @@ where
     ) {
         return Err(ServeEnd::Disconnected);
     }
+    if matches!(dispatch, Dispatch::TaskBoardDelivery(_))
+        && let Some(view) = session.item_view.as_mut()
+    {
+        // The client can read its cached inventory as soon as it sees this result.
+        // Publish the committed custody deltas before allocating the result sequence.
+        let publication = tokio::time::timeout(
+            session.policy.interval,
+            item_use_view_refresh::refresh(
+                stream,
+                authority,
+                session.actor,
+                &mut session.admitted,
+                view,
+                session.container_views.as_mut(),
+                &mut session.sequence,
+            ),
+        )
+        .await;
+        if !matches!(publication, Ok(Some(()))) || view.inventory_refresh_pending {
+            return Err(ServeEnd::Disconnected);
+        }
+    }
     let cast_revision = match &dispatch {
         Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
             cast.vitals.map(|(revision, _)| revision)

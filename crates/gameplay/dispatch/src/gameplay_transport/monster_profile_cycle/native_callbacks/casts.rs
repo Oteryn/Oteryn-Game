@@ -365,18 +365,14 @@ impl NativeCasts {
                 self.owner = Some(CallbackCastOwner::new_current(runtime).map_err(|_| ())?);
             }
             self.tenebris.reserve(&source)?;
-            let scheduled = self
-                .owner
-                .as_mut()
-                .ok_or(())?
-                .schedule_current(
+            let scheduled =
+                super::callback_scheduled(self.owner.as_mut().ok_or(())?.schedule_current(
                     runtime,
                     stamp,
                     &source,
                     proposal,
                     SemanticTimeMicros::from_micros(now),
-                )
-                .map_err(|_| ())?;
+                ))?;
             if scheduled {
                 self.tenebris.enqueue(&source, proposal, now);
                 let _ = super::bog::apply(runtime, states, native, &source, proposal, now);

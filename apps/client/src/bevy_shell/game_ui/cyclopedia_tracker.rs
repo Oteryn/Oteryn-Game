@@ -480,7 +480,7 @@ fn button(
         .observe(activate)
         .id();
     if disabled {
-        commands.entity(button).insert(InteractionDisabled);
+        commands.entity(button).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skins.font.clone()))

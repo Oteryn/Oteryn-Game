@@ -244,7 +244,7 @@ fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: Marker
             .observe(activate)
             .id();
         if id == usize::from(selected) {
-            commands.entity(button).insert(Checked);
+            commands.entity(button).try_insert(Checked);
         }
         let preview = commands
             .spawn((
@@ -292,7 +292,7 @@ fn project_icon_selection(
         if let Action::ChooseIcon(id) = control.action {
             let selected = id == editor.color;
             if selected && !checked {
-                commands.entity(button).insert(Checked);
+                commands.entity(button).try_insert(Checked);
             } else if checked && !selected {
                 commands.entity(button).remove::<Checked>();
             }

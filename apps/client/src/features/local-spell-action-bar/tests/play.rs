@@ -599,7 +599,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 learned: true,
                 available: true,
                 cooldown_groups: vec![],
-                rune_item: Some(42),
+                rune_item: Some(3155),
                 needs_direction: None,
                 target_or_direction: None,
             }],
@@ -613,7 +613,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 entries: vec![oteryn_session::ItemEntry {
                     appearance_id: 0,
                     handle: 1_u64.try_into()?,
-                    item_definition_ref: 42_u32.try_into()?,
+                    item_definition_ref: 18938_u32.try_into()?,
                     count: 7_u32.try_into()?,
                     sub_type: 0,
                 }],

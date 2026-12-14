@@ -180,7 +180,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             },
             ModeButton,
         ))
-        .insert(fixed(Vec2::splat(INPUT_HEIGHT)))
+        .try_insert(fixed(Vec2::splat(INPUT_HEIGHT)))
         .observe(activate)
         .id();
     let icon = art::icon(
@@ -191,7 +191,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
     );
     commands
         .entity(icon)
-        .insert(chat_size(INPUT_HEIGHT - 2., INPUT_HEIGHT - 2.));
+        .try_insert(chat_size(INPUT_HEIGHT - 2., INPUT_HEIGHT - 2.));
     commands.entity(mode).add_child(icon);
     let frame = commands
         .spawn((
@@ -220,7 +220,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 ..default()
             },
         ))
-        .insert((TextColor(INACTIVE_TAB), Pickable::IGNORE))
+        .try_insert((TextColor(INACTIVE_TAB), Pickable::IGNORE))
         .id();
     commands.entity(frame).add_children(&[input, hint]);
     let chat_mode = sized_button(
@@ -230,7 +230,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         Vec2::new(CHAT_MODE_WIDTH, INPUT_HEIGHT),
         Action::ComposerMode,
     );
-    commands.entity(chat_mode).insert(ChatModeButton);
+    commands.entity(chat_mode).try_insert(ChatModeButton);
     let typing = commands
         .spawn((
             ComposerTypingStatus,
@@ -272,7 +272,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             MirrorText,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(mirror).add_child(mirror_text);
     commands
@@ -376,7 +376,7 @@ fn sized_button(
     action: Action,
 ) -> Entity {
     let entity = button(commands, skins, caption, size.x, action, 0);
-    commands.entity(entity).insert(fixed(size));
+    commands.entity(entity).try_insert(fixed(size));
     entity
 }
 /// The node of a fixed-size framed button, scaled with the chat module.
