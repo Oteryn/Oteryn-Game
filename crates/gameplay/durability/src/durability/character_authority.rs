@@ -831,7 +831,7 @@ pub fn uuid_text(value: &str) -> std::result::Result<[u8; 16], DurabilityError> 
     Ok(out)
 }
 
-async fn read_current_character_in_transaction(
+pub(super) async fn read_current_character_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: [u8; 16],
 ) -> std::result::Result<Option<CharacterAuthorityRecord>, DurabilityError> {

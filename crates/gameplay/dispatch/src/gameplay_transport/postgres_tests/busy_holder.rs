@@ -57,6 +57,48 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
 }
 
 #[test]
+fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("cast-facts-holder", || {
+        run(async |admin| {
+            use crate::domain::CharacterId;
+            use crate::durability::DurabilityRoot;
+            use crate::gameplay_transport::{CastFactsLoad, load_character_cast_facts};
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            let h = crate::bestiary_postgres_harness::Harness::create_with_bootstrap_vocation(
+                admin, "cast_facts_holder", "Druid",
+            ).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let character = CharacterId::from_bytes(super::fixture::id(41)).map_err(debug)?;
+            {
+                let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    load_character_cast_facts(&h.root, &authority, character)
+                ));
+                let first = poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+
+                // Reserve the next checkout after the cast-facts read has taken
+                // its first holder. Another owner must not split its snapshot.
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("next holder reservation")?;
+                let loaded = read.await;
+                assert!(matches!(loaded, CastFactsLoad::Ready { facts, character_revision }
+                    if character_revision.get() == 1
+                        && facts.vocation == crate::spell::Vocation::Druid
+                        && facts.level == 1), "{loaded:?}");
+                drop(queued);
+            }
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-holder", || {
         run(async |admin| {
