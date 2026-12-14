@@ -34,6 +34,9 @@ const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
     hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
+// The Dream Warden commission makes Eruaran's two hand-ins addon-only (q115).
+const OUTFITS_WITH_DREAM_WARDEN: DefinitionHash =
+    hash(b"b40b78f096d27ee064e94f40deee6290329842462c7ce42266dc5cc0bfb04c70");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -844,6 +847,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     (
+        "oteryn:quest.outfit_and_addon_quests",
+        OUTFITS_WITH_DREAM_WARDEN,
+        &[OUTFITS_BEFORE_SHAMAN_ADDONS],
+    ),
+    (
         "oteryn:quest.giant_smithhammer_quest",
         hash(b"02d322ad993f1194f9b16fab996570c08b8d23b29d85d1cc39c19f1473e5c3e4"),
         &[
@@ -1355,6 +1363,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
         OUTFITS_BEFORE_SHAMAN_ADDONS,
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        OUTFITS_WITH_DREAM_WARDEN,
     ),
     (
         "oteryn:quest.the_ape_city_quest",
@@ -2409,9 +2422,14 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
         ),
         Some(&Default::default())
     );
+    let outfits = "oteryn:quest.outfit_and_addon_quests";
     assert_eq!(
-        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
-        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+        catalogue.definition_hash(outfits),
+        Some(OUTFITS_WITH_DREAM_WARDEN)
+    );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(catalogue, outfits, &OUTFITS_BEFORE_SHAMAN_ADDONS),
+        Some(&Default::default())
     );
     Ok(())
 }

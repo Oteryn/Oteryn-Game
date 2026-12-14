@@ -21,7 +21,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1792;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -3624,6 +3624,12 @@ mod tests {
                     {
                         assert_eq!(callback.quest, "oteryn:quest.wrath_of_the_emperor_quest");
                         "oteryn:quest-progress/wrath-city/"
+                    } else if callback
+                        .key
+                        .starts_with("oteryn:quest-callback/authored-q115-face-")
+                    {
+                        assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
+                        "oteryn:quest-progress/roshamuul/dream-warden/"
                     } else {
                         "oteryn:quest-progress/chosen/"
                     };
@@ -4816,4 +4822,42 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod dream_warden_tests {
+    #[test]
+    fn q115_world_witnesses_bind_to_the_shared_quest_owner() -> Result<(), String> {
+        let rows = super::load()?;
+        let ours = rows
+            .iter()
+            .filter(|row| row.key.starts_with("oteryn:quest-callback/authored-q115-"))
+            .collect::<Vec<_>>();
+        assert_eq!(ours.len(), 12);
+        assert!(
+            ours.iter()
+                .all(|row| row.quest == "oteryn:quest.roshamuul_quest")
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-trace-")
+                    && row
+                        .item_reward()
+                        .as_ref()
+                        .is_some_and(|reward| reward.item == "oteryn:item.tibia.i20047"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-face-")
+                    && row
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|rule| !rule.reusable))
+                .count(),
+            3
+        );
+        Ok(())
+    }
 }
