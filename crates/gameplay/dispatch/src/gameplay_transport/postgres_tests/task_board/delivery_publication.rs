@@ -52,12 +52,12 @@ pub(super) async fn exercise(
     let deliveries = &mut data.weekly.as_mut().ok_or("weekly board")?.deliveries;
     let mut entries = vec![("oteryn:item.tibia.i2854", 1)];
     let mut assignments = Vec::new();
-    // Use the qualification lane's two partial-stack consumption amounts.
-    for (slot, (required, funded)) in (0..).zip([(11, 20), (80, 100)]) {
+    // Two partial-stack consumptions at staging's authored fixed delivery amounts.
+    for (slot, (required, funded)) in (0..).zip([(20, 31), (50, 100)]) {
         let item = DELIVERY_ITEMS
             .iter()
             .find(|item| {
-                item.quantity.contains(&required)
+                item.amount == required
                     && catalogue
                         .items
                         .get(&item.item_id)
@@ -221,7 +221,7 @@ async fn exercise_wire(
         );
     }
     client.shutdown().await?;
-    eprintln!("PG_EXECUTED task_board_deliver first custody counts 20 -> 9 and 100 -> 20");
+    eprintln!("PG_EXECUTED task_board_deliver first custody counts 31 -> 11 and 100 -> 50");
     Ok(())
 }
 
