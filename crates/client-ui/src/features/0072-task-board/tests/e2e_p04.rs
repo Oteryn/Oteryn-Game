@@ -216,3 +216,61 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
     assert_eq!(panel.weekly.as_ref(), Some(&refused));
     Ok(())
 }
+
+#[test]
+fn p04_delivery_click_requires_confirmation_and_rejects_a_changed_assignment() -> Result<(), Error>
+{
+    let mut panel = TaskBoardPanel {
+        open: true,
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    let mut reply =
+        task_board::full::decode_reply(&fixture()?.query).map_err(|error| format!("{error:?}"))?;
+    reply.weekly.started = true;
+    reply
+        .weekly
+        .deliveries
+        .push(task_board::full::DeliveryTask {
+            item: 813,
+            required: 72,
+            current: 102,
+            delivered: false,
+        });
+    super::apply_weekly(&mut panel, reply);
+    let display = WeeklyDeliveryConfirmation::open(&panel, 0).ok_or("confirmation must open")?;
+    assert_eq!(
+        display.prompt(),
+        "Do you really want to deliver 72x item 813?"
+    );
+    assert!(!panel.pending);
+    assert_eq!(display.confirm(&panel), Some(FullIntent::Deliver(0)));
+    let board = panel.weekly.as_mut().ok_or("board")?;
+    board.weekly.deliveries[0].required = 73;
+    assert!(display.confirm(&panel).is_none());
+    Ok(())
+}
+
+#[test]
+fn p04_master_start_click_requires_level_four_hundred() -> Result<(), Error> {
+    let mut panel = TaskBoardPanel {
+        open: true,
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    let reply =
+        task_board::full::decode_reply(&fixture()?.query).map_err(|error| format!("{error:?}"))?;
+    super::apply_weekly(&mut panel, reply);
+    assert!(weekly_start_click(&panel, Some(399), 3).is_none());
+    assert!(weekly_start_click(&panel, None, 3).is_none());
+    assert_eq!(
+        weekly_start_click(&panel, Some(400), 3),
+        Some(FullIntent::StartWeekly(3))
+    );
+    assert_eq!(
+        weekly_start_click(&panel, Some(8), 0),
+        Some(FullIntent::StartWeekly(0))
+    );
+    assert!(weekly_start_click(&panel, Some(400), 4).is_none());
+    Ok(())
+}

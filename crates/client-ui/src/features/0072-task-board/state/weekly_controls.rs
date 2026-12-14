@@ -1,0 +1,58 @@
+use super::{FullIntent, TaskBoardPanel, task_board::full::DeliveryTask};
+
+/// Availability is derived from the admitted character level and current Weekly board.
+pub fn weekly_start_click(
+    panel: &TaskBoardPanel,
+    level: Option<u32>,
+    difficulty: u8,
+) -> Option<FullIntent> {
+    // Global Weekly Tasks difficulty chooser.
+    let minimum = *[8, 30, 150, 400].get(usize::from(difficulty))?;
+    let board = panel.weekly.as_ref()?;
+    (panel.open
+        && panel.selected
+        && !panel.pending
+        && !board.weekly.started
+        && level.is_some_and(|level| level >= minimum))
+    .then_some(FullIntent::StartWeekly(difficulty))
+}
+
+/// The quantity and assignment shown to the player when a delivery was selected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WeeklyDeliveryConfirmation {
+    period: u64,
+    slot: u8,
+    item: u32,
+    quantity: u32,
+}
+
+impl WeeklyDeliveryConfirmation {
+    pub fn open(panel: &TaskBoardPanel, slot: u8) -> Option<Self> {
+        let board = panel.weekly.as_ref()?;
+        let task: &DeliveryTask = board.weekly.deliveries.get(usize::from(slot))?;
+        (panel.open
+            && panel.selected
+            && !panel.pending
+            && board.weekly.started
+            && !task.delivered
+            && task.required > 0
+            && task.current >= task.required)
+            .then_some(Self {
+                period: board.period,
+                slot,
+                item: task.item,
+                quantity: task.required,
+            })
+    }
+
+    pub fn prompt(self) -> String {
+        format!(
+            "Do you really want to deliver {}x item {}?",
+            self.quantity, self.item
+        )
+    }
+
+    pub fn confirm(self, panel: &TaskBoardPanel) -> Option<FullIntent> {
+        (Self::open(panel, self.slot) == Some(self)).then_some(FullIntent::Deliver(self.slot))
+    }
+}
