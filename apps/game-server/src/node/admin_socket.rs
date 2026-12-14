@@ -9,7 +9,10 @@ use super::{
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::character_authority::lock_character_recovery_seal;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
-use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
+use crate::durability::{
+    CheckoutOutcome, DurabilityError, DurabilityRoot, HolderCommitError,
+    begin_semantic_transaction, commit_holder_transaction,
+};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
@@ -496,9 +499,10 @@ async fn execute_with_receipt(
             }));
         }
     };
+    let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
     let prepared = match input.command {
         NodeCommand::CharacterRenameStaff(ref params) => {
-            staff_rename::prepare(&mut holder, scope, &input, params).await
+            staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
         }
         NodeCommand::CharacterItemCompensate(_)
         | NodeCommand::CharacterItemConfiscate(_)
@@ -517,7 +521,16 @@ async fn execute_with_receipt(
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
         | NodeCommand::WorldStateSet(_) => {
-            prepare(root, &mut holder, scope, input, recovery, seal_refusal).await
+            prepare(
+                root,
+                &mut holder,
+                scope,
+                input,
+                recovery,
+                seal_refusal,
+                deadline,
+            )
+            .await
         }
     };
     let (tx, reply) = match prepared {
@@ -525,10 +538,28 @@ async fn execute_with_receipt(
         Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
         Ok(Prepared::Replied(reply)) | Err(reply) => return Node(reply),
     };
-    match tx.commit().await {
+    match commit_holder_transaction(tx, deadline).await {
         Ok(()) => reply,
-        Err(error) if authority_deadline_elapsed(&error) => Node(refused(E::AdmExpired)),
-        Err(_) => Node(Reply::IssuedUnknown),
+        Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
+            Node(refused(E::AdmExpired))
+        }
+        Err(error) => Node(admin_commit_reply(error)),
+    }
+}
+
+fn admin_begin_reply(error: DurabilityError) -> Reply {
+    match error {
+        DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement) => {
+            refused(E::AdmBusy)
+        }
+        _ => Reply::ReadFailed,
+    }
+}
+
+fn admin_commit_reply(error: HolderCommitError) -> Reply {
+    match error {
+        HolderCommitError::BeforeCommit(_) => Reply::ReadFailed,
+        _ => Reply::IssuedUnknown,
     }
 }
 
@@ -553,13 +584,18 @@ async fn prepare<'a>(
     input: Validated,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
     seal_refusal: bool,
+    deadline: tokio::time::Instant,
 ) -> Result<Prepared<'a>, Reply> {
-    let mut tx = holder.begin().await.map_err(read_error)?;
+    let mut tx = begin_semantic_transaction(holder, deadline)
+        .await
+        .map_err(admin_begin_reply)?;
     let sealing = seal_refusal.then(|| input.envelope.clone());
     let reply = match prepare_in(root, &mut tx, scope, input, recovery, seal_refusal).await {
         Ok(Step::Replied(reply)) => return Ok(Prepared::Replied(reply)),
         Ok(Step::CommitThenReply(reply)) => {
-            tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+            commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(admin_commit_reply)?;
             return Ok(Prepared::Replied(reply));
         }
         Ok(Step::Commit(receipt)) => return Ok(Prepared::Commit(tx, receipt)),
@@ -1448,6 +1484,7 @@ mod tests {
                 input(request.clone())?,
                 None,
                 false,
+                tokio::time::Instant::now() + COMMAND_TIMEOUT,
             )
             .await,
             Err(Reply::NotIssued {
@@ -1498,10 +1535,17 @@ mod tests {
             .bind(&input.binding)
             .execute(&mut *connection)
             .await?;
-            let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&harness.root, &mut connection, &scope, input, None, false)
-                    .await
-                    .map_err(|e| format!("{e:?}"))?
+            let Prepared::Replied(Reply::KickPreview { preview, .. }) = prepare(
+                &harness.root,
+                &mut connection,
+                &scope,
+                input,
+                None,
+                false,
+                tokio::time::Instant::now() + COMMAND_TIMEOUT,
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?
             else {
                 return Err("expected kick preview".into());
             };
@@ -1517,6 +1561,7 @@ mod tests {
             input(request)?,
             None,
             false,
+            tokio::time::Instant::now() + COMMAND_TIMEOUT,
         )
         .await
         .map_err(|e| format!("{e:?}"))?

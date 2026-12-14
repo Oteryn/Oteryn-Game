@@ -85,9 +85,10 @@ mechanics.
    in between (`oteryn-dev` `references/ci-merge.md`, *Merge conditions*).
    After the last one, `git rev-parse origin/main^{tree}` (`origin/staging`
    while the staging flow is in use) must equal the train head's `^{tree}`;
-   then close the train. When the train changed a derived file beyond the
-   units, the train PR itself lands instead (`oteryn-dev`
-   `references/ci-merge.md`, *The content train*).
+   then close the train and hand the unit branches over for deletion
+   (`oteryn-dev`, *Branches are cleaned up*). When the train changed a
+   derived file beyond the units, the train PR itself lands instead
+   (`oteryn-dev` `references/ci-merge.md`, *The content train*).
 
 ## 6. Close the wave
 
