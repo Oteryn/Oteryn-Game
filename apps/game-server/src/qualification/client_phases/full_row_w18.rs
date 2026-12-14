@@ -29,7 +29,8 @@ use sqlx::Connection;
 
 const TOWN_KEY: &str = "oteryn:content.area.city.thais";
 const OWNED_HOUSE: &str = "oteryn:content.house.alai_flats_flat_03";
-const FIXTURE_CHARACTER: usize = 1;
+// The remaining rows in this shard exercise the second packet character.
+const FIXTURE_CHARACTER: usize = 0;
 const PODIUM_KEY: &str = "oteryn:item.tibia.i42367";
 const PODIUM_NAME: &str = "podium of tenacity";
 const DISPLAY_KEY: &str = "oteryn:creature.rat";
@@ -276,6 +277,35 @@ async fn assign_fixture_house(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+async fn place_fixture_at_entrance(clients: &SeamClients<'_>, at: TilePos) -> TestResult {
+    // Let the real logout owner create the position's world and content pins.
+    let mut staging = connect_character(clients, 0xc7, FIXTURE_CHARACTER).await?;
+    let reply = staging.session_mut().logout().await?;
+    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("W18 entrance fixture logout observed={reply:?}").into());
+    }
+    drop(staging);
+    wait_character_released(clients, FIXTURE_CHARACTER).await?;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[FIXTURE_CHARACTER].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut database)
+    .await?;
+    if saved.rows_affected() != 1 {
+        return Err("W18 entrance fixture has no saved position after terminal logout".into());
+    }
+    Ok(())
+}
+
 async fn enter_house(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -496,7 +526,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         stock,
     )
     .await?;
+    place_fixture_at_entrance(clients, entrance).await?;
     let mut client = connect_character(clients, 0xc8, FIXTURE_CHARACTER).await?;
+    let admitted = tile(client.world_spatial().actor_position)?;
+    if admitted != entrance {
+        return Err(format!("W18 admission restored {admitted:?}, expected entrance {entrance:?}").into());
+    }
     if !client
         .selected_capabilities()
         .contains(&house_wire::CAPABILITY_HOUSE_V1)
