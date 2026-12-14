@@ -80,7 +80,18 @@ pub fn reward_eligibility_for_boss(boss: &str, participants: &[RewardParticipati
     ) {
         return reward_eligibility(participants);
     }
-    const SCALE: u128 = 1_000_000_000;
+    let dealers = participants.iter().filter(|p| p.damage_dealt > 0).count() as u128;
+    participants
+        .iter()
+        .zip(normalized_contribution_scores(participants))
+        .map(|(p, score)| p.damage_dealt > 0 && score * 100 * dealers >= 30 * CONTRIBUTION_SCALE)
+        .collect()
+}
+
+const CONTRIBUTION_SCALE: u128 = 1_000_000_000;
+
+/// Sum the fixed-point shares of outgoing damage, incoming damage and healing.
+pub fn normalized_contribution_scores(participants: &[RewardParticipation]) -> Vec<u128> {
     let dealt: u128 = participants
         .iter()
         .map(|p| u128::from(p.damage_dealt))
@@ -93,16 +104,17 @@ pub fn reward_eligibility_for_boss(boss: &str, participants: &[RewardParticipati
         .iter()
         .map(|p| u128::from(p.healing_others))
         .sum();
-    let dealers = participants.iter().filter(|p| p.damage_dealt > 0).count() as u128;
-    let fraction =
-        |value: u64, total: u128| (u128::from(value) * SCALE).checked_div(total).unwrap_or(0);
+    let fraction = |value: u64, total: u128| {
+        (u128::from(value) * CONTRIBUTION_SCALE)
+            .checked_div(total)
+            .unwrap_or(0)
+    };
     participants
         .iter()
         .map(|p| {
-            let score = fraction(p.damage_dealt, dealt)
+            fraction(p.damage_dealt, dealt)
                 + fraction(p.damage_received, received)
-                + fraction(p.healing_others, healed);
-            p.damage_dealt > 0 && score * 100 * dealers >= 30 * SCALE
+                + fraction(p.healing_others, healed)
         })
         .collect()
 }

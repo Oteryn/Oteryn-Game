@@ -451,6 +451,7 @@ struct ReleasingMark {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceDropRefusalReason {
+    InvalidBossRewardPlan,
     QueueFull,
     PrincipalGone,
 }
@@ -518,7 +519,7 @@ impl KillQueueState {
         entry: &PendingKillSettlement,
         reason: SourceDropRefusalReason,
     ) {
-        if entry.source_death_pending
+        if (entry.source_death_pending || reason == SourceDropRefusalReason::InvalidBossRewardPlan)
             && !self
                 .source_refusals
                 .iter()
@@ -907,8 +908,8 @@ impl KillSettlementQueue {
             .any(|entry| entry.target == begin.actor() && entry.facts.death == begin.death_key())
     }
 
-    /// Missing work alone proves nothing. Only an original capacity or lifecycle refusal
-    /// may finish a copied death without invoking an uncredited physical writer.
+    /// Missing work alone proves nothing. A retained terminal refusal can finish a copied
+    /// death without invoking an uncredited physical writer.
     pub(super) fn source_drop_refusal(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -3887,7 +3888,7 @@ fn capture_boss_achievements(
 pub(super) async fn prepare_source_boss_victory(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
-) -> Result<(), DurabilityError> {
+) -> Result<bool, DurabilityError> {
     admission.settle_activity_boss_defeat(entry).await?;
     admission.prepare_boss_rewards(entry).await
 }
@@ -4284,6 +4285,17 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // A missing reward row admits no additional progression, Task Board,
         // equipment, proficiency or loot descendant.
         if entry.row.is_none() {
+            if entry.prey_checkpoint.is_some() {
+                let _permit = admission.spell_lane_permit().await?;
+                let mut slot = admission
+                    .revision_sequencer
+                    .acquire(self.fence.character_id)
+                    .await;
+                admission
+                    .credit_prey_kill(entry, None, &mut slot, self.fence)
+                    .await
+                    .map_err(progression_failure)?;
+            }
             let report = SettleReport {
                 verdict: SettleVerdict::Final,
                 no_progression: false,
@@ -4308,7 +4320,20 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .map_err(progression_failure)?;
         }
-        admission.prepare_boss_rewards(entry).await?;
+        if !admission.prepare_boss_rewards(entry).await? {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .kills()
+                .state()
+                .refuse_source_drop(entry, SourceDropRefusalReason::InvalidBossRewardPlan);
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Final,
+                no_progression: false,
+            });
+        }
         let proficiency_only = admission
             .states
             .attack
@@ -4400,22 +4425,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             let _ = entry.talisman.set(snapshot);
         }
         let mut entry = entry.clone();
-        let Some(_) = entry.row.as_ref() else {
-            if entry.prey_checkpoint.is_some() {
-                let mut slot = admission
-                    .revision_sequencer
-                    .acquire(self.fence.character_id)
-                    .await;
-                admission
-                    .credit_prey_kill(&entry, None, &mut slot, self.fence)
-                    .await
-                    .map_err(progression_failure)?;
-            }
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Final,
-                no_progression: false,
-            });
-        };
         let event_rates = self.event_rates;
         let row = prepare_experience(admission, &mut entry, event_rates)
             .await

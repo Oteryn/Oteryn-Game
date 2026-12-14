@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 mod build_capabilities;
+mod build_decoders;
 
 struct Registry {
     output: &'static str,
@@ -289,6 +290,10 @@ fn run() -> Result<(), String> {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").map_err(|error| error.to_string())?;
     let out = std::env::var("OUT_DIR").map_err(|error| error.to_string())?;
     let root = Path::new(&manifest).join("../..");
+    build_decoders::generate(
+        Path::new("src"),
+        Path::new(&out).join("decoder_inventory.rs"),
+    )?;
     for registry in [&PROTOCOL, &RESOURCE_LIMITS] {
         let aggregate = assemble(&root, registry)?;
         if registry.prefix_is_id {

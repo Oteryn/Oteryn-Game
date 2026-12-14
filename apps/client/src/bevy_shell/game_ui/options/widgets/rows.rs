@@ -14,7 +14,7 @@ fn row(commands: &mut Commands, skins: &Skins, label: &str) -> Entity {
         .id();
     let text = commands
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 flex_grow: 1.,
@@ -161,7 +161,7 @@ pub(super) fn choice(
             &format!("{}.{}", field.id, index),
         );
         if index == value {
-            commands.entity(entity).insert(bevy::ui::Checked);
+            commands.entity(entity).try_insert(bevy::ui::Checked);
         }
         commands.entity(popup).add_child(entity);
     }
