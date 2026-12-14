@@ -442,7 +442,7 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
     }
     if case == Case::WaitForLane {
         let leader = admitted[0];
-        let lane = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let lane = owner.spell_lane_permit().await.map_err(debug)?;
         let mut view = SessionTeamFinderView::default();
         let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
         let mut publish =

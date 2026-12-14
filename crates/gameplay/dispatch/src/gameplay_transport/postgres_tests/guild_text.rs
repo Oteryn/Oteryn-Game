@@ -404,7 +404,7 @@ async fn busy_replay(
     ] {
         let command = leader.continuity.next_command_id;
         let expected = edit(owner, &mut leader, &payload, (1, Some(revision))).await?;
-        let holder = owner.root.try_issue_background_semantic_pass()?;
+        let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?;
         let retry = crate::durability::DurabilityRoot::with_holder_owner(
             owner.guild_command(leader, command, EDIT, &payload),
         );

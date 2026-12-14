@@ -1,6 +1,5 @@
 //! W19: ordinary framed USE in actual House custody, including a real guest ACL.
 use super::TestResult;
-use super::house_balloon_fixtures::{Case, run_case};
 use super::house_balloon_fixtures::{Case, MoveCheck, run_case};
 
 #[test]

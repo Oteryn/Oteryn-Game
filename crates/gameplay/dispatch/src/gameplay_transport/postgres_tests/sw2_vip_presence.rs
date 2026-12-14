@@ -148,7 +148,7 @@ async fn scenario(admin: String) -> TestResult {
                     progression::initialize(&target_owner, target.admitted).await?;
                     target.initialize(&target_owner).await;
                     let target_character = oteryn_protocol_oteryn::CharacterId::decode(&id(world::RECIPIENT)).map_err(debug)?;
-                    target_owner.vip_presence_publish_target(target_character, true).await;
+                    target_owner.vip_presence_publish_target(target_character, Some(target.admitted.game_session_id)).await;
                     let online = observe(&owner, admitted, Status::Online).await?;
                     let received_at = Instant::now();
                     assert!(online.announce);
