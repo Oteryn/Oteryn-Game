@@ -301,7 +301,7 @@ fn gap_0609_bestiary_quick_loot() -> Result<(), Error> {
             fallback_to_main: false,
             filter_mode: Some(loot::QuickLootFilterMode::Skip),
             filter_definition_ref: Some(42),
-        }).map_err(|e| format!("{e:?}"))?, loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![] }).map_err(|e| format!("{e:?}"))?),
+        }).map_err(|e| format!("{e:?}"))?, loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![], committed_corpse_count: None }).map_err(|e| format!("{e:?}"))?),
     ]);
     scenario(&[4, 6, 67, 98, 609], exchanges, |app| {
         open_bestiary(app)?;
@@ -465,7 +465,7 @@ fn bestiary_saved_loot_filter_offers_remove_on_relog() -> Result<(), Error> {
                 filter_definition_ref: Some(definition.get()),
             })
             .map_err(|error| format!("{error:?}"))?,
-            loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![] })
+            loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![], committed_corpse_count: None })
                 .map_err(|error| format!("{error:?}"))?,
         ),
     ]);

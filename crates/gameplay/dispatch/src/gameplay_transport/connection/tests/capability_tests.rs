@@ -575,7 +575,10 @@ fn unreadable_stash_sequences_refusal_and_quick_loot_leaves_ordinal_available()
             assert!(self.readable.get());
             Some((
                 CommandStatus::Accepted,
-                QuickLootResult { items: Vec::new() },
+                QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                },
             ))
         }
 

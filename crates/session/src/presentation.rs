@@ -189,6 +189,8 @@ pub(super) fn apply<S: SessionStream>(
     }
     let cooldowns = delta.domain_id == STATE_DOMAIN_ACTOR_COOLDOWNS;
     let sparse_cooldowns = cooldowns && session.is_selected(CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1);
+    let perfect_shot_selected = session
+        .is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1);
     let row = session
         .gated_revisions
         .iter_mut()
@@ -224,6 +226,20 @@ pub(super) fn apply<S: SessionStream>(
             && value
                 .iter()
                 .any(|event| matches!(event.kind, PresentationEventKind::AmbientSound { .. }))
+        {
+            return Err(SessionError::SessionUnusable);
+        }
+        // ValueText field 7 belongs to capability 758; an unselected marker fails closed.
+        if !perfect_shot_selected
+            && value.iter().any(|event| {
+                matches!(
+                    event.kind,
+                    PresentationEventKind::ValueText {
+                        perfect_shot: true,
+                        ..
+                    }
+                )
+            })
         {
             return Err(SessionError::SessionUnusable);
         }
