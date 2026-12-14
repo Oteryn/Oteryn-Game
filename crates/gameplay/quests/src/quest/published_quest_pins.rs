@@ -33,6 +33,11 @@ const GRIMVALE_INVESTIGATION_UNIT: DefinitionHash =
 const GRIMVALE_SHAMAN_TREASURE_PIN: DefinitionHash =
     hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d");
 
+// The merged q115 train (int10 Grave Danger change); measured with
+// load_embedded_quest_state on fin-q115-train3. It succeeds d1cdf6655a94.
+const GRAVE_DANGER_Q115_TRAIN: DefinitionHash =
+    hash(b"7056b173cc302ba83366bb71ec04a8fca2b15b6cfd6b1ff7f08171f395a411f4");
+
 const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
     hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e");
 
@@ -1052,6 +1057,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     (
+        "oteryn:quest.grave_danger_quest",
+        GRAVE_DANGER_Q115_TRAIN,
+        &[hash(
+            b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
+        )],
+    ),
+    (
         "oteryn:quest.hand_of_the_inquisition_outfits_quest",
         hash(b"2524a17ebf71ea5d741672793c0152ef2c7cde8a0e0d858b8c0a424a13426441"),
         &[
@@ -1528,6 +1540,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
+        GRAVE_DANGER_Q115_TRAIN,
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         hash(b"ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823"),
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
@@ -1743,22 +1760,11 @@ pub(super) fn published_hash(quest: &str, current: DefinitionHash) -> Definition
 const TIBIA_TALES: &str = "oteryn:quest.tibia_tales";
 
 /// Reconstruct the published Tibia Tales definition by removing only q115's
-/// additive tracks and callbacks. Accept it only if it matches the known pin.
+/// additive tracks and callbacks (hidden threats and the Lions Rock fountain).
+/// Accept it only if it matches a known pin: Lions Rock, or the Arito entrance
+/// pin it became in the composed q115 train.
 fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
-    let prefix = "oteryn:quest-callback/hidden-threats/";
     catalogue.transition("oteryn:quest-callback/hidden-threats/heat-first")?;
-    let prior_track = |key: &str| {
-        !key.strip_prefix("oteryn:quest-progress/quest/u11_50/hidden_threats/")
-            .is_some_and(|suffix| {
-                matches!(
-                    suffix,
-                    "forge_uses"
-                        | "corym_works_door01"
-                        | "corym_works_door02"
-                        | "corym_works_door03"
-                )
-            })
-    };
     let tracks: Vec<_> = catalogue
         .tracks
         .values()
@@ -1784,16 +1790,40 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
         catalogue.content_revision(),
         tracks
             .into_iter()
-            .filter(|track| prior_track(&track.key))
+            .filter(|track| !is_tibia_tales_addition_track(&track.key))
             .collect(),
         transitions
             .into_iter()
-            .filter(|transition| !transition.key.starts_with(prefix))
+            .filter(|transition| !is_tibia_tales_addition_transition(&transition.key))
             .collect(),
     )
     .ok()?
     .definition_hash(TIBIA_TALES)?;
-    (previous == TIBIA_TALES_WITH_LIONS_ROCK).then_some(previous)
+    (previous == TIBIA_TALES_WITH_LIONS_ROCK || previous == TIBIA_TALES_WITH_ARITO_ENTRANCE)
+        .then_some(previous)
+}
+
+/// A Tibia Tales track added by the hidden-threats unit or the Lions Rock fountain.
+/// Every predecessor reconstruction strips both addition sets.
+fn is_tibia_tales_addition_track(key: &str) -> bool {
+    key == super::lions_rock::FOUNTAIN_CLOCK
+        || key
+            .strip_prefix("oteryn:quest-progress/quest/u11_50/hidden_threats/")
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "forge_uses"
+                        | "corym_works_door01"
+                        | "corym_works_door02"
+                        | "corym_works_door03"
+                )
+            })
+}
+
+/// A Tibia Tales callback added by the hidden-threats unit or the Lions Rock fountain.
+fn is_tibia_tales_addition_transition(key: &str) -> bool {
+    super::lions_rock::FOUNTAIN_TRANSITIONS.contains(&key)
+        || key.starts_with("oteryn:quest-callback/hidden-threats/")
 }
 
 // The exact replacement NPC snapshots have the same absent-track defaults as the
@@ -1801,7 +1831,7 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
 const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.grave_danger_quest",
-        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+        GRAVE_DANGER_Q115_TRAIN,
         GRAVE_DANGER_PRE_ZELOS,
         hash(b"62b1a9c525aea095845afd89a9bfa0d478b729b851dc86d006eacb3b5b405e2f"),
     ),
@@ -2184,7 +2214,8 @@ fn active_before_fountain(catalogue: &QuestStateCatalogue, quest: &str) -> Optio
     }
 }
 
-/// Only the two admitted source transitions and their new clock were added.
+/// Only the two admitted source transitions and their new clock were added; the
+/// hidden-threats additions are stripped as well.
 fn tibia_tales_before_fountain(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
     use super::lions_rock::{FOUNTAIN_CLOCK, FOUNTAIN_TRANSITIONS, QUEST};
     catalogue.track(FOUNTAIN_CLOCK)?;
@@ -2203,14 +2234,14 @@ fn tibia_tales_before_fountain(catalogue: &QuestStateCatalogue) -> Option<Defini
     let tracks = catalogue
         .tracks
         .iter()
-        .filter(|(key, track)| track.quest == QUEST && key.as_str() != FOUNTAIN_CLOCK)
+        .filter(|(key, track)| track.quest == QUEST && !is_tibia_tales_addition_track(key))
         .map(|(key, track)| (key.clone(), track.clone()))
         .collect();
     let transitions = catalogue
         .transitions
         .iter()
         .filter(|(key, transition)| {
-            transition.quest == QUEST && !FOUNTAIN_TRANSITIONS.contains(&key.as_str())
+            transition.quest == QUEST && !is_tibia_tales_addition_transition(key)
         })
         .map(|(key, transition)| (key.clone(), transition.clone()))
         .collect();
@@ -2428,6 +2459,11 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             tibia_tales_before_fountain(&catalogue),
+            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+        );
+        // Both reconstructions strip both addition sets; Lions Rock stays admitted below.
+        assert_eq!(
+            before_hidden_threats(&catalogue),
             Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
         );
         assert!(
