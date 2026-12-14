@@ -41,13 +41,16 @@ def bind_koshei(creatures):
     details['corpse_item'] = {**corpse, 'key': 'oteryn:item.tibia.i7535'}
 
 
+# The Global walkthrough identifies the stronger forms. Crystal's
+# midnight_asura.lua:32 and frost_flower_asura.lua:32 prove those native bodies.
+ASURI_PRINCESS_FORMS = (
+    ("midnight_asura", "the_moonlight_aster", 21988),
+    ("frost_flower_asura", "the_winter_bloom", 28807),
+)
+
+
 def bind_asuri_princess_corpses(creatures):
-    # The Global walkthrough identifies the stronger forms. Crystal's
-    # midnight_asura.lua:32 and frost_flower_asura.lua:32 prove those native bodies.
-    forms = (
-        ("midnight_asura", "the_moonlight_aster", 21988),
-        ("frost_flower_asura", "the_winter_bloom", 28807),
-    )
+    forms = ASURI_PRINCESS_FORMS
     prefix = "oteryn:creature."
     keys = {prefix + name for normal, royal, _ in forms for name in (normal, royal)}
     details = {
