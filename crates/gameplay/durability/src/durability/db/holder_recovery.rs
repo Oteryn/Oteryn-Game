@@ -179,12 +179,13 @@ async fn configure_session(connection: &mut sqlx::PgConnection) -> Result<(), Du
     // A lost client releases the fence within about 30 s by TCP keepalive while idle and by
     // tcp_user_timeout while sent data is unacknowledged, not by an idle-session limit: a busy
     // runtime can leave the holder idle without the node being gone. An inherited
-    // idle_session_timeout is cleared for the same reason.
+    // idle_session_timeout is cleared for the same reason. No session transaction_timeout:
+    // begin_transaction would keep it as a caller bound and end a longer boot pass early.
     sqlx::raw_sql(
         "SET client_connection_check_interval = 0;
          SET lock_timeout = '2s';
          SET statement_timeout = '2s';
-         SET transaction_timeout = '2s';
+         SET transaction_timeout = 0;
          SET idle_in_transaction_session_timeout = '2s';
          SET tcp_keepalives_idle = 10;
          SET tcp_keepalives_interval = 5;

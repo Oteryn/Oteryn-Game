@@ -204,6 +204,90 @@ fn blocked_commit_ends_by_its_deadline_without_landing_its_write() -> TestResult
     })
 }
 
+// HOLDER1: the holder's own session bounds are not a caller bound. A boot pass
+// deadline longer than them still bounds the whole transaction.
+#[test]
+fn boot_pass_transaction_outlasts_the_holder_session_transaction_bound() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_boot_transaction").await?;
+        let root = ready_root(&url).await?;
+        let _boot = root.boot_pass_deadline(Duration::from_secs(6));
+        let pass = root.try_issue_semantic_pass()?;
+        let started = std::time::Instant::now();
+        let committed = pass
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    for _ in 0..3 {
+                        sqlx::query("SELECT pg_sleep(0.9)").execute(&mut *tx).await?;
+                    }
+                    super::commit_semantic_transaction(tx, deadline).await
+                })
+            })
+            .await;
+        assert!(committed.is_ok(), "the boot pass ended early: {committed:?}");
+        assert!(started.elapsed() >= Duration::from_millis(2_700));
+        database.cleanup(&root.pool).await
+    })
+}
+
+// HOLDER1: a boot pass may stay idle in its transaction for longer than the
+// holder's session idle bound while its own deadline lasts.
+#[test]
+fn boot_pass_idle_transaction_outlasts_the_holder_session_idle_bound() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_boot_idle").await?;
+        let root = ready_root(&url).await?;
+        let _boot = root.boot_pass_deadline(Duration::from_secs(6));
+        let pass = root.try_issue_semantic_pass()?;
+        let committed = pass
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                    tokio::time::sleep(Duration::from_millis(2_500)).await;
+                    sqlx::query("SELECT 1").execute(&mut *tx).await?;
+                    super::commit_semantic_transaction(tx, deadline).await
+                })
+            })
+            .await;
+        assert!(committed.is_ok(), "the idle boot pass ended early: {committed:?}");
+        database.cleanup(&root.pool).await
+    })
+}
+
+// HOLDER1: a holder retired by an unknown COMMIT outcome stays checked out
+// until its drain closes it; the root must show recovery demand meanwhile.
+#[test]
+fn ambiguous_commit_retirement_is_recovery_demand_until_the_root_is_ready() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_ambiguous_demand").await?;
+        let root = ready_root(&url).await?;
+        let pass = root.try_issue_semantic_pass()?;
+        let (committed, stalled) = super::with_stalled_commit_response(pass.run(
+            move |holder, deadline| {
+                Box::pin(async move {
+                    let tx = super::begin_semantic_transaction(holder, deadline).await?;
+                    super::commit_semantic_transaction(tx, deadline).await
+                })
+            },
+        ))
+        .await;
+        assert!(stalled, "the pass must reach the stalled COMMIT");
+        assert!(
+            matches!(committed, Err(crate::durability::DurabilityError::CommitOutcomeUnknown)),
+            "{committed:?}"
+        );
+        assert!(
+            root.is_ready() || root.has_ready_demand(),
+            "a root that is not ready after an ambiguous COMMIT must show recovery demand"
+        );
+        assert!(root.maintain_ready_once().await?);
+        assert!(root.is_ready());
+        database.cleanup(&root.pool).await
+    })
+}
+
 fn run_holder_postgres_test(
     future: impl Future<Output = TestResult> + Send + 'static,
 ) -> TestResult {

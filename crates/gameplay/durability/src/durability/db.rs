@@ -1789,12 +1789,15 @@ impl DurabilityRoot {
     #[cfg(any(test, feature = "test-support"))]
     #[allow(dead_code)]
     pub fn connect_test_runtime(database_url: &str) -> Result<Self, DurabilityError> {
-        static NEXT_FIXTURE_SLOT: std::sync::atomic::AtomicI32 =
-            std::sync::atomic::AtomicI32::new(-1);
-        Self::connect_test_runtime_with_slot(
-            database_url,
-            NEXT_FIXTURE_SLOT.fetch_sub(1, Ordering::Relaxed),
-        )
+        static NEXT_FIXTURE_ROOT: std::sync::atomic::AtomicU32 =
+            std::sync::atomic::AtomicU32::new(0);
+        // The holder fence is per database, and restart fixtures run a second
+        // test process on the same database while the parent's roots are live:
+        // key the slot by process id (below 2^22 on Linux) and root ordinal.
+        let ordinal = NEXT_FIXTURE_ROOT.fetch_add(1, Ordering::Relaxed) % 512;
+        let process = std::process::id() % (1 << 22);
+        let slot = -1 - i32::try_from(process * 512 + ordinal).unwrap_or(i32::MAX);
+        Self::connect_test_runtime_with_slot(database_url, slot)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -2449,6 +2452,7 @@ impl DurabilityRoot {
         let issued = Instant::now();
         CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
             owner: PassOwner::new(caller, issued),
@@ -2528,6 +2532,7 @@ impl DurabilityRoot {
         let issued = Instant::now();
         CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
             owner: PassOwner::new(caller, issued),
@@ -2560,6 +2565,7 @@ impl DurabilityRoot {
         let holder = Self::legacy_checkout(self.checkout_ready_at(caller))?;
         Ok(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
             owner: PassOwner::new(caller, issued),
@@ -2590,6 +2596,7 @@ where
 
 pub struct IssuedSemanticPass {
     runtime: RootRuntime,
+    recovery: Arc<HolderRecovery>,
     holder: PoolConnection<Postgres>,
     deadline: TokioInstant,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
@@ -2740,6 +2747,9 @@ impl IssuedSemanticPass {
                 "DURABILITY_PASS_RETIRED caller={} reason=commit_outcome_unknown",
                 self.owner.caller
             );
+            // The holder stays checked out until the drain below closes it, so the
+            // root is neither ready nor empty meanwhile: record recovery demand now.
+            self.recovery.requested.store(true, Ordering::Release);
             let mut holder = self.holder;
             let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
             drop(oteryn_task_supervisor::spawn_lifecycle_supervised(
@@ -2916,6 +2926,7 @@ pub async fn begin_transaction<'a>(
                      WHEN caller BETWEEN 1 AND $3 THEN caller::text || 'ms' \
                      ELSE $3::text || 'ms' END, true), \
                  set_config('statement_timeout', $1, true), \
+                 set_config('idle_in_transaction_session_timeout', $1, true), \
                  set_config('lock_timeout', $2, true) \
                  FROM (SELECT setting::bigint AS caller FROM pg_catalog.pg_settings \
                        WHERE name = 'transaction_timeout') AS current",
