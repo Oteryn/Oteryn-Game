@@ -716,6 +716,9 @@ class KnownFailRowsTests(unittest.TestCase):
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                # The client replay gate has its own tests; this one covers the W19a check.
+                'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
+                '|| command python3 "$@"; }',
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),

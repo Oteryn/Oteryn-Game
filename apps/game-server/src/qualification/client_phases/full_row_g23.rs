@@ -63,7 +63,7 @@ async fn send(
 }
 
 async fn finish(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }

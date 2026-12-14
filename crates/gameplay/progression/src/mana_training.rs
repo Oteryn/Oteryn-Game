@@ -78,6 +78,56 @@ mod tests {
         )
         .unwrap()
     }
+
+    #[test]
+    fn mana_training_consumes_exact_levels_and_preserves_remainders() {
+        let formula = formula();
+        for (stored, pending, expected) in [
+            ((0, 0), 1599, (0, 1599)),
+            ((0, 1599), 1, (1, 0)),
+            ((0, 100), 3260, (2, 0)),
+            ((0, 100), 3267, (2, 7)),
+            ((1, 1759), 0, (1, 1759)),
+        ] {
+            assert_eq!(advance(&formula, "druid", 0, stored, pending), expected);
+        }
+        assert_eq!(
+            advance(&formula, "druid", 0, (MAX_BUILD_LEVEL, 1), u64::MAX),
+            (MAX_BUILD_LEVEL, MAX_BUILD_PROGRESS)
+        );
+    }
+
+    #[test]
+    fn training_due_checks_mana_and_each_skill_independently() {
+        let formula = formula();
+        let start = [(10, 0); 7];
+        for vocation in ["knight", "druid", "monk"] {
+            assert!(!level_due(&formula, vocation, (0, 0), 1599, start, [0; 7]));
+            assert!(level_due(&formula, vocation, (0, 0), 1600, start, [0; 7]));
+            for family in SkillFamily::ALL {
+                let required = formula.required(vocation, family.index() + 1, 11).unwrap();
+                for (paid, due) in [(required - 1, false), (required, true)] {
+                    assert_eq!(
+                        skill_level_due(&formula, vocation, family, (10, 0), paid),
+                        Ok(due)
+                    );
+                    let mut pending = [0; 7];
+                    pending[family.index()] = paid;
+                    assert_eq!(
+                        level_due(&formula, vocation, (0, 0), 0, start, pending),
+                        due,
+                        "{vocation} {family:?}: {paid} tries"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            skill_level_due(&formula, "missing", SkillFamily::Fist, (10, 0), 1000),
+            Err(TrainingError::UnknownVocation)
+        );
+        assert!(!level_due(&formula, "missing", (0, 0), 1600, start, [0; 7]));
+    }
+
     #[test]
     fn source_float_storage_and_all_vocations_are_preserved() {
         let f = formula();

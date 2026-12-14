@@ -532,7 +532,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let (item, revision) = furniture_action(&mut client, &kit, house_wrap::Action::Unwrap, Some(item), stock).await?;
         evidence(&format!("W18_CHECK step=3 furnished_podium item_revision={revision}"));
         let expected = change_display(&mut client, item).await?;
-        let (logout, detail, _, _) = logout_retrying_busy(&mut client).await?;
+        let (logout, detail, _, _) = logout_once(&mut client).await?;
         if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step-6 logout observed={detail}").into());
         }
@@ -545,7 +545,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if podium_projection(&fresh, &after)?.as_ref() != Some(&expected) {
             return Err("step-6 fresh admission did not retain the podium display".into());
         }
-        let (logout, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+        let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
         if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step-6 final logout observed={detail}").into());
         }
