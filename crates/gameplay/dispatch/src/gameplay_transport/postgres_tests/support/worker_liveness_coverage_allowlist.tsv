@@ -33,7 +33,7 @@ release retired holder sessions	crates/gameplay/durability/src/durability/fresh_
 remaining	crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:263	Reads the remaining entries of one private reward. Needs a reward claim caller fixture.
 retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native_activity_return.rs:251	Needs two retained transfer attempts with independent commit receipts.
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
-return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:459	Needs two participants in one Instance with separate Channel return outcomes.
+return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:466	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:117	Needs two independently recoverable Characters under the node recovery locator.
 run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:739	Needs scripted clock ticks over two separately acknowledged raid firings.
 run source owner cycles	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:14	Needs mixed queued units with independent tick and progress observations.
