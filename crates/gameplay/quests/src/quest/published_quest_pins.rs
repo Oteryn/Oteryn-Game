@@ -1442,6 +1442,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
         ICE_ISLANDS_TRAIN_PIN,
     ),
+    // Q115 Drefia port: ingredient, amphora and servant callbacks.
+    (
+        "oteryn:quest.the_gravedigger_of_drefia_quest",
+        hash(b"35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586"),
+        hash(b"1eec06cf57bac242209652627a3c791a2978d73541ea6b874baf04c85a39a5e2"),
+    ),
     (
         "oteryn:quest.the_secret_library_quest",
         hash(b"22db0b0b39a6a299def5ea0466fd0def68f98d9ccba6e209ae2108ecefec0a6b"),
