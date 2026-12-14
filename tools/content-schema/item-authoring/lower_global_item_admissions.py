@@ -212,8 +212,10 @@ def header_holds(root, ground_carriers):
     )
     # The authored callback's XML custody path depends on the Reference header.
     # Keep that path so its richer native mechanics survive ordinary composition.
+    # The Ulala offering takes the lizard leather whose header the existing
+    # gathering provider already admits.
     _, authored_items, _ = _requested_inputs(root)
-    keys.update(authored_items)
+    keys.update(authored_items - {f"{PREFIX}5876"})
     for key in keys:
         holds.setdefault(key, "sealed_owner_header")
     return holds

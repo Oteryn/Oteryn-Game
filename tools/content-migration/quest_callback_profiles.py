@@ -483,6 +483,17 @@ def _requested_inputs(root, extra_keys=()):
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
+    itemcap_packet = (
+        root / "tools/content-schema/native-gameplay/itemcap-portable-source.json"
+    )
+    itemcap_cohort = (
+        {
+            f"oteryn:item.tibia.i{row['id']}"
+            for row in json.loads(itemcap_packet.read_bytes())["candidates"]
+        }
+        if itemcap_packet.is_file()
+        else set()
+    )
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
@@ -514,6 +525,9 @@ def _requested_inputs(root, extra_keys=()):
                 items.discard(callback["give"]["item"])
             # The Writing provider already qualifies the Tactical Map.
             items.discard("oteryn:item.tibia.i637")
+            # The closed ITEMCAP cohort owns these Items' headers and typed
+            # custody facts; a callback that names one uses that owner.
+            items.difference_update(itemcap_cohort)
             authored_keys.update(items)
             keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
