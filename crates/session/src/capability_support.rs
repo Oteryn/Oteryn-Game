@@ -285,6 +285,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+    // Typed title-selection refusal on command 113 (756, requires 97).
+    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

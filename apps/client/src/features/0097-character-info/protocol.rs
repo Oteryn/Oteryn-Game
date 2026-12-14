@@ -72,6 +72,11 @@ pub(in crate::play) fn apply(
     if !accepted(result) {
         let feedback = if result.payload == [wire::CharacterInfoRefusal::AuthorizationDenied as u8] {
             tr!("Permission denied")
+        } else if matches!(command.payload.as_slice(), [3, id]
+            if wire::decode_ineligible_title(&result.payload).is_some_and(|title| title.id() == *id))
+        {
+            // Capability 756: the server named the unearned title this Select asked for.
+            tr!("Locked or ineligible")
         } else {
             tr!("The server refused the request")
         };
