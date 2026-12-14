@@ -214,5 +214,6 @@ mod creature_cycle_tests {
         assert_eq!(restored.stable_entry(rule, start, 0), restored);
     }
 }
+#[cfg(test)]
 #[path = "owner/seasonal_tests.rs"]
 mod seasonal_tests;

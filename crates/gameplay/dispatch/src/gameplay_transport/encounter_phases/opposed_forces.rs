@@ -223,14 +223,23 @@ impl OpposedForces {
             if damage == 0 {
                 continue;
             }
+            // An unattributed owner commit needs a NUL-free occurrence bound as
+            // `occurrence\0...` (damage_ledger), so the binary identity is hex-encoded.
+            let commit_occurrence: String = occurrence
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            let mut binding = commit_occurrence.as_bytes().to_vec();
+            binding.push(0);
+            binding.extend_from_slice(b"quest-encounter:opposed-forces");
             let lethal = runtime
                 .borrow_exact_actor_commit_at_us(now)
                 .commit_raw_creature_damage_batch(
                     &[target],
                     OwnerDamageCommand {
                         target: &identity,
-                        occurrence: &occurrence,
-                        binding: b"quest-encounter:opposed-forces",
+                        occurrence: commit_occurrence.as_bytes(),
+                        binding: &binding,
                         damage,
                     },
                     |receipts| {

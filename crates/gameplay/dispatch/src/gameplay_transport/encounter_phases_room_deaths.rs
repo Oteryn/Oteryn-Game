@@ -159,14 +159,24 @@ impl RoomDeaths {
             return Ok(None);
         }
         let target = runtime.companion_snapshot(self.terminal)?;
+        // An unattributed owner commit needs a NUL-free occurrence bound as
+        // `occurrence\0...` (damage_ledger), so the binary death key is hex-encoded.
+        let occurrence: String = death
+            .native_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let mut binding = occurrence.as_bytes().to_vec();
+        binding.push(0);
+        binding.extend_from_slice(b"quest-encounter-linked-death-v1");
         let result = runtime
             .borrow_exact_actor_commit_at_us(now_us)
             .commit_raw_creature_damage_batch(
                 &[self.terminal],
                 OwnerDamageCommand {
                     target: target.state.policy.definition_key.as_bytes(),
-                    occurrence: &death.native_bytes(),
-                    binding: b"quest-encounter-linked-death-v1",
+                    occurrence: occurrence.as_bytes(),
+                    binding: &binding,
                     damage: target.maximum_health,
                 },
                 |results| results.first().copied().ok_or(CarrierError::PlanConflict),
@@ -347,7 +357,8 @@ mod tests {
                 OwnerDamageCommand {
                     target: worm.creature.as_bytes(),
                     occurrence: b"q115-worm",
-                    binding: b"q115-worm-death",
+                    // An unattributed commit binds as `occurrence\0...` (damage_ledger).
+                    binding: b"q115-worm\0death",
                     damage: health,
                 },
             )

@@ -52,13 +52,16 @@ fn map_changes(
     hash.update(b"oteryn.world_change.physical.seed.v1\0");
     hash.update(world.as_bytes());
     hash.update(changes.reset_epoch.to_be_bytes());
+    // A fresh World without an admitted reset projects only the inactive geometry (seasonal
+    // nests, variant and lake bases); the epoch's rolled grants wait for its first reset.
+    let admitted = changes.reset_epoch != 0;
     Ok(crate::map::daily::DailyMap {
         seed: hash.finalize().into(),
-        fungus: changes.their_masters_voice,
+        fungus: admitted && changes.their_masters_voice,
         lumberjack: changes.lumberjack,
         thornfire_stage: changes.thornfire_stage,
-        grimvale_full_moon: changes.grimvale_full_moon,
-        items: changes.items().collect(),
+        grimvale_full_moon: admitted && changes.grimvale_full_moon,
+        items: changes.items().filter(|_| admitted).collect(),
         seasonal_items: changes
             .seasonal_items()
             .map(|(appearance, at, active)| crate::map::daily::SeasonalItem {
@@ -68,7 +71,10 @@ fn map_changes(
             })
             .collect(),
         lake_state: Some(changes.lake_state),
-        trader: changes.oriental_trader.map(|town| town.layer()),
+        trader: changes
+            .oriental_trader
+            .filter(|_| admitted)
+            .map(|town| town.layer()),
         rotating_spawns: changes
             .spirit_grounds_binding()
             .map(
