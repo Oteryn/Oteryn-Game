@@ -68,7 +68,16 @@ async fn decide(
             operation: operation.into(), intent: raw, receipt,
         }).await,
         Ok(None) => {}
-        Err(error) => eprintln!("event=prey_store_delivery_unresolved operation={operation} error={error}"),
+        Err(error) => oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Warn,
+                "gameplay_transport",
+                "prey_store_delivery_unresolved",
+            )
+            .field("operation", oteryn_error_codes::FieldValue::Token(operation))
+            .field("error", oteryn_error_codes::FieldValue::Token(&format!("{error}"))),
+        ),
     }
 }
 
