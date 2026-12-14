@@ -1300,6 +1300,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.actor,
                         target,
                         applied,
+                        perfect != 0,
                     )
                 {
                     map.facts.emit_creature_visual(&runtime, cue);
@@ -1902,7 +1903,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trained: &mut TrainingDue,
     ) -> bool {
         if let Some(magnitude) = hit.committed_magnitude {
-            self.emit_pvp_swing_visuals(runtime, hit, magnitude);
+            // The reconciled receipt no longer carries the landing's Perfect Shot bonus.
+            self.emit_pvp_swing_visuals(runtime, hit, magnitude, false);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
@@ -2218,7 +2220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
-                self.emit_pvp_swing_visuals(runtime, hit, magnitude);
+                self.emit_pvp_swing_visuals(runtime, hit, magnitude, perfect_damage != 0);
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }
@@ -2239,6 +2241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime: &mut ChannelRuntimeV1,
         hit: &PvpSwing,
         magnitude: i64,
+        perfect_shot: bool,
     ) {
         let Some(applied) = u64::try_from(magnitude)
             .ok()
@@ -2251,7 +2254,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Ok(stamp) = runtime.issue_owner_work()
             && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
-                runtime, stamp, hit.actor, hit.target, applied,
+                runtime,
+                stamp,
+                hit.actor,
+                hit.target,
+                applied,
+                perfect_shot,
             )
         {
             map.facts.emit_creature_visual(runtime, cue);

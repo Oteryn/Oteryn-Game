@@ -28,6 +28,8 @@ pub enum CreatureVisualKind {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        /// Direct ranged damage that received a Perfect Shot bonus.
+        perfect_shot: bool,
     },
 }
 
@@ -188,6 +190,7 @@ impl CreatureVisualCue {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        perfect_shot: bool,
     ) -> Option<Self> {
         let position = Self::damage_position(runtime, target)?;
         Self::capture_binding(
@@ -199,6 +202,7 @@ impl CreatureVisualCue {
                 attacker,
                 target,
                 applied,
+                perfect_shot,
             },
         )
     }
