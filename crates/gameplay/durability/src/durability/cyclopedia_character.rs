@@ -53,12 +53,14 @@ pub(super) async fn character_visible(
 
 impl DurabilityRoot {
     /// Re-prove the current session and target visibility before releasing a retained reply.
+    /// A profile reply (`profile`) re-proves the profile rule, which also admits friends.
     pub async fn authorize_retained_reply(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         viewer_fence: CurrentCharacterItemFence,
         target: Option<CharacterId>,
+        profile: bool,
         badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, CharacterAuthorityError> {
         let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
@@ -73,7 +75,12 @@ impl DurabilityRoot {
             }
             let allowed = match target {
                 Some(target) => {
-                    if !character_visible(&mut tx, viewer_fence.character_id, target).await? {
+                    let visible = if profile {
+                        profile::profile_visible(&mut tx, viewer_fence.character_id, target).await?
+                    } else {
+                        character_visible(&mut tx, viewer_fence.character_id, target).await?
+                    };
+                    if !visible {
                         false
                     } else if badges.is_empty() || target == viewer_fence.character_id {
                         true
