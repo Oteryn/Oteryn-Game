@@ -657,6 +657,7 @@ fn store_descriptor(
 
 /// A Store client identity of its own: distinct from the listener and every other
 /// Platform client identity. Returns the descriptor and its leaf certificate.
+#[allow(clippy::too_many_arguments)] // each dedicated Store identity names its own certificate, key and config section
 fn dedicated_store_descriptor(
     config: &NodeConfig,
     endpoint: &(String, u16),

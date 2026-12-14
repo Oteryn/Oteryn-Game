@@ -1,22 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
 use super::*;
-use oteryn_dev_client::EntityDetail;
-use oteryn_protocol_oteryn::item_view::ItemHandle;
-
-fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
-    match detail {
-        EntityDetail::Object {
-            item_handle: Some(handle),
-            ..
-        }
-        | EntityDetail::ObjectWithAppearance {
-            item_handle: Some(handle),
-            ..
-        } => Ok(handle),
-        _ => Err("hunt corpse has no server-issued item handle".into()),
-    }
-}
-
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
 fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
@@ -191,43 +174,6 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         entries.len()
     ));
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hunt_corpse_requires_a_handle_in_both_object_shapes() -> TestResult<()> {
-        let handle = ItemHandle::MIN;
-        for item_handle in [Some(handle), None] {
-            for detail in [
-                EntityDetail::Object {
-                    item_definition_ref: 1,
-                    quantity: 1,
-                    item_handle,
-                },
-                EntityDetail::ObjectWithAppearance {
-                    item_definition_ref: 1,
-                    quantity: 1,
-                    item_handle,
-                    appearance_id: std::num::NonZeroU16::MIN,
-                },
-            ] {
-                match item_handle {
-                    Some(expected) => assert_eq!(corpse_handle(detail)?, expected),
-                    None => assert_eq!(
-                        corpse_handle(detail)
-                            .err()
-                            .map(|error| error.to_string())
-                            .as_deref(),
-                        Some("hunt corpse has no server-issued item handle")
-                    ),
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

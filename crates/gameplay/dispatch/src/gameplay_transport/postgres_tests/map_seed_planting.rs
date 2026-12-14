@@ -322,7 +322,7 @@ fn scenario(case: Case) -> TestResult {
                 .freeze_map_item_mint(owner.character, owner.holder, fence, request)
                 .await
                 .map_err(debug)?;
-            let permit = owner.spell_lane_permit().await.ok_or("pot lane")?;
+            let permit = owner.spell_lane_permit().await.map_err(debug)?;
             maintain_ready(&owner).await?;
             let minted = owner
                 .root
@@ -345,7 +345,7 @@ fn scenario(case: Case) -> TestResult {
                 use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
                 // Commit pickup after the MOVE owner's observation. Its cached projection is
                 // intentionally left intact until the fenced seed transaction rechecks custody.
-                let permit = owner.spell_lane_permit().await.ok_or("pickup lane")?;
+                let permit = owner.spell_lane_permit().await.map_err(debug)?;
                 maintain_ready(&owner).await?;
                 let picked_up = owner.root.commit_item_loop_move(
                     &permit, owner.character, owner.holder, &fence,
@@ -405,7 +405,7 @@ fn scenario(case: Case) -> TestResult {
                             item_fence: Some(fence),
                         },
                     ).await,
-                    Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved)
+                    crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
                 ));
             }
             let pot: (String, i64, bool) = sqlx::query_as("SELECT definition_production_key,quantity,EXISTS(SELECT 1 FROM game_item_ground_locations g WHERE g.item_instance_id=i.item_instance_id AND g.spatial_position=$2) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid")

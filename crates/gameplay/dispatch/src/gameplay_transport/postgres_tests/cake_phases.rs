@@ -88,7 +88,7 @@ fn run_case(case: Case) -> TestResult {
                     assert_eq!(rotated.disposition, UseDisposition::Committed);
                     assert_eq!(map.facts.object_revision(key), 1);
 
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = h.root.issue_ready_semantic_pass().await?;
                     let refused = owner.use_object(
                         deps.actor,
                         UseCommand { command_id: 76, ..command },

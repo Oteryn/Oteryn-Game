@@ -783,16 +783,18 @@ async fn run(
             );
             let holding = async {
                 barrier.wait().await;
-                let holder = h.root.try_acquire_ready();
+                let holder = h.root.issue_ready_semantic_pass().await;
                 barrier.wait().await;
-                let mut holder = holder?;
+                let holder = holder?;
                 assert!(!h.root.is_ready());
-                tokio::time::sleep(COMMAND_HOLDER_WINDOW / 2).await;
                 holder
-                    .return_to_pool_observed_until(
-                        std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
-                    )
-                    .await;
+                    .run(|_, _| {
+                        Box::pin(async {
+                            tokio::time::sleep(COMMAND_HOLDER_WINDOW / 2).await;
+                            Ok(())
+                        })
+                    })
+                    .await?;
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             let (wire, held) =
