@@ -63,6 +63,7 @@ pub(super) struct PvpSwing {
     pub(super) ordinal: u16,
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
     pub(super) outgoing_percent: i32,
+    modifiers: HitModifiers,
     pub(super) committed_magnitude: Option<i64>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
@@ -782,10 +783,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     continue;
                 };
+                let critical = (physical > 0 || secondary > 0)
+                    && !cleave
+                    && critical_roll <= u64::from(offence.player_critical().0);
                 let extend_component = |value| {
                     if cleave {
                         // Cleave extensions skip critical and Fatal Hit processing.
-                        Some(value)
+                        Some((value, false))
                     } else {
                         // Fatal Hit uses the attack's roll for every blast target.
                         equipped_offence::critical_swing(
@@ -799,10 +803,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                     }
                 };
-                let (Some(physical), Some(secondary)) =
+                let (Some((physical, primary_fatal)), Some((secondary, secondary_fatal))) =
                     (extend_component(physical), extend_component(secondary))
                 else {
                     continue;
+                };
+                let mut modifiers = HitModifiers {
+                    critical,
+                    fatal: primary_fatal || secondary_fatal,
+                    perfect_shot: false,
                 };
                 let Some((physical, secondary, element)) =
                     offence.convert_physical(physical, secondary, element)
@@ -855,6 +864,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ordinal,
                         components: (raw[0], raw[1], element),
                         outgoing_percent: retained,
+                        modifiers,
                         committed_magnitude: None,
                         revision,
                         weapon: selected.weapon.clone(),
@@ -1119,6 +1129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     |dx, dy| offence.perfect_damage(dx, dy),
                 )
                 .unwrap_or_default();
+                modifiers.perfect_shot = perfect != 0;
                 let magic = selected
                     .weapon
                     .ranged
@@ -1304,6 +1315,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &root,
                         swing_occurrence(entry.actor, swing.lineage, ordinal, b"poison-arrow"),
                         now,
+                    );
+                }
+                if result.committed_health_loss().is_some() {
+                    self.publish_hit_modifiers(
+                        &runtime,
+                        &mut states,
+                        (entry.actor, entry.session),
+                        (target, Some(snapshot.position)),
+                        plan.occurrence().id().as_str(),
+                        modifiers,
                     );
                 }
                 if !extension && result.applied {
@@ -2185,6 +2206,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 damage,
                 poison,
+                HitModifiers {
+                    perfect_shot: perfect_damage != 0,
+                    ..hit.modifiers
+                },
             )
             .await
         {

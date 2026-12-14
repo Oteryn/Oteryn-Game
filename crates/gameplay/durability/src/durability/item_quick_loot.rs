@@ -510,10 +510,14 @@ impl DurabilityRoot {
                       AND ($5::bytea IS NULL OR i.item_instance_id=COALESCE(
                           (SELECT corpse FROM game_corpse_loot_origin(encode($5,'hex')::uuid,encode($1,'hex')::uuid)),
                           CASE WHEN NOT $10::boolean THEN encode($5,'hex')::uuid END))
+                      AND (r.loot_table_family<>'PlayerDeath' OR ($12::boolean AND $5::bytea IS NOT NULL))
                     ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                     .bind(world.as_slice()).bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
                     .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click)
-                    .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_all(&mut *tx).await?;
+                    .bind(instance.as_ref().map(<[u8;16]>::as_slice))
+                    // Nearby Quick Loot never empties a player's body; only an explicit
+                    // click on that corpse does.
+                    .bind(request.action == QuickLootAction::Click).fetch_all(&mut *tx).await?;
                 let mut result=QuickLootResult { items: Vec::new() };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;

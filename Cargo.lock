@@ -5338,6 +5338,7 @@ dependencies = [
 name = "oteryn-gameplay-entities"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "oteryn-error-codes",
  "oteryn-gameplay-content",
  "oteryn-gameplay-domain",
