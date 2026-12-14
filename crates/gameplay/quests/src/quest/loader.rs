@@ -313,7 +313,7 @@ pub(crate) fn retain_quest_binding_predecessors(
         if catalogue.definition_hash(quest).is_none() {
             continue;
         }
-        let tracks: std::collections::BTreeMap<_, _> = catalogue
+        let mut tracks: std::collections::BTreeMap<_, _> = catalogue
             .tracks
             .iter()
             .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
@@ -334,6 +334,17 @@ pub(crate) fn retain_quest_binding_predecessors(
             transitions.remove(&key);
             transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
         }
+        if quest == "oteryn:quest.makeshift_warrior_outfits_quest" {
+            let track = tracks
+                .get_mut("oteryn:quest-progress/quest/makeshift_warrior/qualification")
+                .ok_or("makeshift qualification")?;
+            track.max = 2;
+            let second = transitions
+                .get_mut("oteryn:quest-reward/l11-makeshift-second")
+                .ok_or("makeshift second addon")?;
+            second.completes = false;
+            second.effects.clear();
+        }
         let hash = definition_hash(quest, &tracks, &transitions);
         catalogue
             .predecessors
@@ -342,23 +353,6 @@ pub(crate) fn retain_quest_binding_predecessors(
             .push(NpcDefinitionPredecessor {
                 hash: super::published_quest_pins::published_hash(quest, hash),
                 defaults: Default::default(),
-            });
-    }
-    // The selected scythe entrance adds a transition without changing past Library progress.
-    let quest = "oteryn:quest.the_secret_library_quest";
-    let mut previous = catalogue.transitions.clone();
-    if previous
-        .remove("oteryn:quest-callback/secret-library-isle-of-the-kings")
-        .is_some()
-    {
-        let hash = definition_hash(quest, &catalogue.tracks, &previous);
-        catalogue
-            .predecessors
-            .entry(quest.into())
-            .or_default()
-            .push(NpcDefinitionPredecessor {
-                hash: super::published_quest_pins::published_hash(quest, hash),
-                defaults: std::collections::BTreeMap::new(),
             });
     }
     Ok(())
