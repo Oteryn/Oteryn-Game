@@ -50,6 +50,7 @@ database = "oteryn"
 username = "control_login"
 password_file = "/etc/oteryn/ops/pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "/var/lib/oteryn/character-fence"
 authority_scope_id = "character-primary"

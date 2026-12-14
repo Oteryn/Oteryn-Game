@@ -1574,6 +1574,20 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/secret-library/{suffix}")));
         }
         assert_eq!(expected.len() - before_secret_library, 8);
+        let before_secret_library = expected.len();
+        for suffix in [
+            "falcon-anteroom-entry",
+            "finale",
+            "ghulosh",
+            "gorzindel",
+            "lokathmor",
+            "mazzinor",
+            "oberon",
+            "scythe-entry",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/secret-library/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_secret_library, 8);
         let before_foolish = expected.len();
         for suffix in [
             "age-cloth",

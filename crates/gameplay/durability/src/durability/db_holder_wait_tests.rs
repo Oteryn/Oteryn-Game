@@ -152,8 +152,9 @@ fn retired_pass_schedules_bounded_root_recovery() {
         .split_once("impl Drop for HolderCheckout")
         .unwrap_or_default();
     let (cleanup, _) = cleanup.split_once("type Site").unwrap_or_default();
-    assert!(cleanup.contains("root.pool.size() == 0"));
-    assert!(cleanup.contains("root.recover_retired_holder()"));
-    assert!(db.contains("outside_holder_deadline(root.maintain_ready_once_inner()).await"));
-    assert!(db.contains("self.retired_demand.compare_exchange("));
+    assert!(cleanup.contains(".returned(self.generation, self.disposition, &self.pool)"));
+    let recovery = include_str!("db/holder_recovery.rs");
+    assert!(recovery.contains("self.wake.notify_one()"));
+    assert!(recovery.contains("tokio::time::sleep(delay)"));
+    assert!(recovery.contains("state.validated.store(generation, Ordering::Release)"));
 }
