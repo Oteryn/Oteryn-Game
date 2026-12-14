@@ -106,7 +106,12 @@ where
 {
     let background = matches!(
         next,
-        Next::Serene | Next::QuestLog | Next::Chat | Next::Combat | Next::Npc
+        Next::Serene
+            | Next::QuestLog
+            | Next::Chat
+            | Next::ChatLines
+            | Next::Combat
+            | Next::Npc
     );
     let work = start_receive_inner(stream, authority, session, next);
     if background {
@@ -280,6 +285,10 @@ where
             }
             Next::Chat => {
                 refresh::chat(stream, authority, session).await?;
+                return Ok(None);
+            }
+            Next::ChatLines => {
+                refresh::chat_lines(stream, authority, session).await?;
                 return Ok(None);
             }
             Next::Npc => {
