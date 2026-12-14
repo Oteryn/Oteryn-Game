@@ -6706,7 +6706,7 @@
       },
       "success_message": "The cosmic mechanism starts gathering energy.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
@@ -6749,7 +6749,7 @@
       },
       "success_message": "The cosmic mechanism starts gathering energy.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
@@ -6797,7 +6797,7 @@
       "requirements": null,
       "success_message": "You have absorbed enough energy.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa",
@@ -6840,7 +6840,7 @@
       },
       "success_message": "The chamber opens.",
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:aed0b791e015988ecc2d372d69d5d0e70ec6505826d7caf372a4b35ed8c3c2bd",
         "content/world/placements/region-z14-x127-y128.b3:1:sha256:f818c8913aab12300cd2e84dc6593a76215f758a8b83c8ac9c62c5329b29b3e7",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lloyd.lua:1-85:sha256:2bd54561f922b68fce4759d195fbd885ec8e7beffb2ff771104de12b96f68767",
