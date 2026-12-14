@@ -190,6 +190,7 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
     LogoutBlock,
+    RatTiming { held_at_due: bool },
     RatTransform { drag: bool, successor: bool },
     Retirement(bool),
     Client(CorpseClientDriver),
@@ -225,9 +226,17 @@ pub(super) fn scenario_with_rat_successor() -> TestResult {
     scenario_with_rat_decay(true, true)
 }
 
+pub(super) fn scenario_with_rat_decay_timing(held_at_due: bool) -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::RatTiming { held_at_due })
+}
+
 fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::RatTransform { drag, successor })
+}
+
+fn scenario_with_rat_check(check: CorpseDecayCheck) -> TestResult {
     scenario_with_creature_observed(
-        Some(CorpseDecayCheck::RatTransform { drag, successor }),
+        Some(check),
         false,
         None,
         false,
@@ -259,7 +268,10 @@ fn scenario_with_creature_observed(
     let client_loot = super::w22a_loot_fixtures::CLIENT_LOOT.get();
     let bundle = client_loot.is_some()
         || melee_lethal.is_some()
-        || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+        || matches!(
+            decay_check,
+            Some(CorpseDecayCheck::RatTransform { .. } | CorpseDecayCheck::RatTiming { .. })
+        );
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
         floor: if bundle { -position.floor } else { position.floor },
         ..position
@@ -1800,6 +1812,10 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
+            Some(CorpseDecayCheck::RatTiming { held_at_due }) => {
+                super::corpse_decay_fixtures::qualify_transform_timing(&owner, &harness, held_at_due)
+                    .await
+            }
             Some(CorpseDecayCheck::LogoutBlock) => {
                 logout_block::qualify(&owner, admitted, lethal_swing_at.get()).await
             }

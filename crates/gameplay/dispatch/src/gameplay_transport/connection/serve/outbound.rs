@@ -736,6 +736,18 @@ where
             session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
         }
+        // A Quick Loot that moved at least one item changes the open backpack
+        // views and carried capacity, as an explicit item move does.
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if command.command_type
+                == oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                && session.item_view.is_some()
+                && oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&payload)
+                    .is_ok_and(|result| result.items.iter().any(|item| item.accepted)) =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            forge::refresh(stream, authority, session).await?;
+        }
         Dispatch::ItemMove(outcome, deltas, _) => {
             effects::item_move(stream, authority, session, outcome, deltas).await?;
         }
