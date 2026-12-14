@@ -681,8 +681,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
             }
             Ok(intent) if transport::rune_use_bridge::routes(
-                &intent, &admitted.continuity.selected_capabilities,
-            ) => match transport::rune_use_bridge::dispatch(
+                authority, &intent, &admitted.continuity.selected_capabilities,
+                item_view.as_ref(), container_views.as_ref(),
+            ).await => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -693,7 +694,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 &admitted.continuity.selected_capabilities,
             ).await {
                 Some(outcome) => {
-                    // Plain carried USE can fall through this bridge to a scroll.
                     if authority.item_use_pending(actor, admitted.game_session_id).await {
                         return Err(issued_unknown);
                     }

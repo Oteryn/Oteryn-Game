@@ -12,19 +12,10 @@ pub fn keypad_step(events: &[NormalizedInputEvent], selected: bool) -> Option<St
         return None;
     }
     events.iter().find_map(|event| match event {
-        NormalizedInputEvent::Key {
-            code,
-            state: ButtonState::Pressed,
-            modifiers,
-            ..
-        } if *modifiers == Modifiers::NONE => match code.get() {
-            // Stable HID mappings already owned by input-platform::winit_adapter.
-            95 => Some(StepDir::NorthWest),
-            97 => Some(StepDir::NorthEast),
-            89 => Some(StepDir::SouthWest),
-            91 => Some(StepDir::SouthEast),
-            _ => None,
-        },
+        NormalizedInputEvent::Key { modifiers, .. } if *modifiers == Modifiers::NONE => {
+            crate::paced_movement::arrow_step(std::slice::from_ref(event), selected)
+                .filter(|direction| direction.is_diagonal())
+        }
         _ => None,
     })
 }

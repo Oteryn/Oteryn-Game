@@ -283,6 +283,11 @@ async fn admit_peer_inner(
 ) -> TestResult<GameSessionId> {
     let character = id(100 + member);
     let account = id(120 + member);
+    let suffix = if member < 26 {
+        char::from(b'A' + member).to_string()
+    } else {
+        format!("A{}", char::from(b'A' + member - 26))
+    };
     // Only initial Character/progression input is fixture data, as in Harness.
     // Session, claim, ledger and transport facts are committed by their owner.
     sqlx::query("INSERT INTO game_character_account_guards VALUES(encode($1,'hex')::uuid)")
@@ -291,7 +296,7 @@ async fn admit_peer_inner(
         .await?;
     sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,1,'profile-1','ruleset-1','content-1','starter-1',$4,2,'knight')")
         .bind(character.as_slice()).bind(account.as_slice()).bind(id(42).as_slice())
-        .bind(format!("Fixture Member {}",char::from(b'A' + member))).execute(&h.pool).await?;
+        .bind(format!("Fixture Member {suffix}")).execute(&h.pool).await?;
     // Gameplay entry initializes XP through the active content owner. The
     // private chest-only case retains its historical progression fixture.
     if seed_progression {

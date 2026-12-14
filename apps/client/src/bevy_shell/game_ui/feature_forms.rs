@@ -202,7 +202,7 @@ fn project(
             for (entity, control) in &shown_widgets.controls {
                 if control.root == shown.root && control.action.is_some() {
                     if view.pending {
-                        commands.entity(entity).insert(InteractionDisabled);
+                        commands.entity(entity).try_insert(InteractionDisabled);
                     } else {
                         commands.entity(entity).remove::<InteractionDisabled>();
                     }
@@ -507,7 +507,7 @@ fn build(
             .observe(activate)
             .id();
         if pending && action.is_some() {
-            commands.entity(button).insert(InteractionDisabled);
+            commands.entity(button).try_insert(InteractionDisabled);
         }
         let text = commands
             .spawn(source::button_caption(caption(label), skin.font.clone()))

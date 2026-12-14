@@ -80,3 +80,12 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
 }
+
+
+#[test]
+fn pvp_reconciliation_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(26))
+}

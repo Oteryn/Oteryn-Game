@@ -1,4 +1,5 @@
 //! Islet-hole refusal and committed movement tutorial transitions.
+use super::paced_movement::MovementWitness;
 use super::*;
 use oteryn_gameplay_quests::tutorial::{FORCEFIELD_ARRIVAL, HOLE_TEXT, ISLET_HOLE, TutorialEvent};
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
@@ -20,14 +21,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<crate::foundation::MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         if self.states.newhaven_travel.held(session) {
             return (StepOutcome::rejected(), None);
         }
         if !self.tutorial_enabled().await {
             return self
-                .ordinary_paced_step(actor, session, direction, expected, follow)
+                .ordinary_paced_step(actor, session, direction, expected, witness)
                 .await;
         }
         if !self
@@ -78,7 +79,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let outcome = self
-            .ordinary_paced_step(actor, session, direction, expected, follow)
+            .ordinary_paced_step(actor, session, direction, expected, witness)
             .await;
         if let Some(moved) = outcome.0.moved_to {
             let cell = moved.actor_position;

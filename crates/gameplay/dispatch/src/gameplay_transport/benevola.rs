@@ -145,13 +145,26 @@ pub(super) async fn apply(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let pending = match step {
         Step::Reply(line) => return NpcConversations::bank_reply(&intent, line.into()),
         Step::Commit(pending) => pending,
     };
     let Some(handover) = pending.retained.clone() else {
-        return rejected();
+        return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    };
+    let attempted = handover.command;
+    let rejected = || {
+        if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+            && let Some(state) = sessions.get_mut(&command.game_session_id)
+            && state
+                .benevola
+                .as_ref()
+                .and_then(|p| p.retained.as_ref())
+                .is_some_and(|current| current.command == attempted)
+        {
+            state.benevola = None;
+        }
+        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
     let Some(permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
@@ -250,7 +263,7 @@ pub(super) async fn apply(
         Ok(_) => rejected(),
         Err(_) => NpcTalkOutcome {
             unknown: true,
-            ..rejected()
+            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
     }
 }

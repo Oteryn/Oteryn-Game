@@ -19,14 +19,17 @@ pub(super) async fn execute(tx: &mut PgConnection, id: Identity, r: Request) -> 
     hash.update(account.as_bytes());
     hash.update(id.world.as_bytes());
     let binding = hash.finalize().to_vec();
-    if let Some(old) =
-        sqlx::query("SELECT binding,phase FROM game_coin_operations WHERE operation_id=$1::uuid")
-            .bind(&op)
-            .fetch_optional(&mut *tx)
-            .await?
+    if let Some(old) = sqlx::query(
+        "SELECT binding,phase,last_error FROM game_coin_operations WHERE operation_id=$1::uuid",
+    )
+    .bind(&op)
+    .fetch_optional(&mut *tx)
+    .await?
     {
         return Ok(if old.try_get::<Vec<u8>, _>("binding")? == binding {
-            json!({"result":"ok","operation":op,"pending":old.try_get::<i16,_>("phase")?!=1})
+            let phase = old.try_get::<i16, _>("phase")?;
+            let error = old.try_get::<String, _>("last_error")?;
+            json!({"result":settled_result(phase,&error),"operation":op,"pending":phase!=1,"error":error})
         } else {
             json!({"result":"idempotency_conflict"})
         });

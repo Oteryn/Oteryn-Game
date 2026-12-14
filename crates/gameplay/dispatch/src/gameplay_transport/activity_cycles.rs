@@ -70,15 +70,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // heartbeat below only discovers newly occupied scopes.
                     let task = Box::pin(async move {
                         let _ = super::first(
-                            super::first(
-                                view.run_source_owner_cycles(&running),
-                                view.run_last_position_writes(&running),
-                            ),
+                            view.run_source_owner_cycles(&running),
                             view.states.kill_source_owner.cancelled(),
                         )
                         .await;
-                        // first() has dropped both child futures before the join
-                        // acknowledgement; a terminal snapshot cannot race them.
+                        // The cycle has stopped before the join acknowledgement;
+                        // a terminal snapshot cannot race it.
                         view.states.kill_source_owner.complete();
                     });
                     jobs.push((key, stop, task));
