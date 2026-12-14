@@ -230,9 +230,10 @@ fn carried_row(
         || target_operand.role != ProjectV2ConversionRole::Target
         || target_operand.item_id != *target
         || target_operand.count != 1
+        // A fluid container without a stored fluid subtype is empty, subtype 0 (Crystal).
         || target_operand
             .sub_type
-            .is_some_and(|required| Some(u32::from(required)) != target_sub_type)
+            .is_some_and(|required| u32::from(required) != target_sub_type.unwrap_or(0))
     {
         return None;
     }
