@@ -140,8 +140,8 @@ pub(super) async fn exercise_refusal(
     match case {
         TimedRefusalCase::NoCharges => {
             assert!(matches!(result, Err(TimedWriteError::NotAStoreableChange)), "{result:?}");
-            assert_eq!(owner.root.read_timed_row(owner.character, owner.holder, fence, item)
-                .await.map_err(debug)?.is_none(), true);
+            assert!(owner.root.read_timed_row(owner.character, owner.holder, fence, item)
+                .await.map_err(debug)?.is_none());
         }
         TimedRefusalCase::NestedUse => return Err("expected timed refusal fixture".into()),
         TimedRefusalCase::PendingReplay => {
@@ -155,10 +155,10 @@ pub(super) async fn exercise_refusal(
                 ItemClock { at_ms: 0, pending: Some((conflicting, 1)) },
             );
             drop(permit);
-            assert_eq!(owner.stop_timed_actor(actor, session).await, true);
+            assert!(owner.stop_timed_actor(actor, session).await);
             let clocks = owner.states.timed_items.sessions.lock().await;
-            assert_eq!(clocks.get(&session).and_then(|clock| clock.items.get(&item))
-                .is_some_and(|lane| lane.pending.is_some()), false);
+            assert!(!clocks.get(&session).and_then(|clock| clock.items.get(&item))
+                .is_some_and(|lane| lane.pending.is_some()));
         }
     }
     let expected_writes = i64::from(matches!(case, TimedRefusalCase::PendingReplay));
