@@ -82,6 +82,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/children-poison-water"
                             | "oteryn:quest-callback/explorer-society/collect-bells"
                             | "oteryn:quest-callback/explorer-society/cut-ice"
+                            | "oteryn:quest-callback/secret-library/scythe-entry"
                             | "oteryn:quest-callback/to-blind-the-enemy/mirror"
                             | "oteryn:quest-callback/postman-folda-mailbox"
                             | "oteryn:quest-callback/postman-letterbag-delivery"

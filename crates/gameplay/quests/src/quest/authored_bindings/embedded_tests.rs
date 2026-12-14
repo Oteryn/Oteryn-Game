@@ -697,9 +697,7 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        // Q03 adds the Insectoid costume claims track; the q115 integration adds the
-        // tracks of every merged lane.
-        assert_eq!(before.tracks.len(), 2_473);
+        assert_eq!(before.tracks.len(), 2_517);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

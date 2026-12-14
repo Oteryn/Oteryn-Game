@@ -20,6 +20,7 @@ use sqlx::Row;
 use super::consume_transform_audit as audit;
 use super::consume_transform_cosmetics::{self as cosmetics, Preparation};
 mod cake;
+pub mod carried_demand;
 pub use cake::CakeBakerContext;
 mod dispenser;
 #[path = "consume_transform_ground.rs"]
@@ -127,6 +128,7 @@ enum ActionContext<'a> {
     CrystalPackage,
     SecretAgentJam,
     CakeBaker(&'a CakeBakerContext),
+    CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
     WorldContribution(&'a WorldContributionContext),
     Ground(&'a GroundActionContext),
     DispenserTarget(&'a GroundActionContext),
@@ -400,7 +402,7 @@ impl DurabilityRoot {
             let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
-            let cake_baker = matches!(context.3, ActionContext::CakeBaker(_));
+            let cake_baker = matches!(context.3, ActionContext::CakeBaker(_) | ActionContext::CarriedDemand(..));
             if cake_baker && (probe || previous.is_some()) &&
                 observe_equipment_replay(&mut tx,&node,&fence,request.command,context.1.loop_content_digest()).await.is_err() {
                 return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
@@ -424,7 +426,10 @@ impl DurabilityRoot {
                     ActionContext::SecretAgentJam => recipe == SECRET_AGENT_JAM,
                     ActionContext::WorldContribution(caller) => recipe == world_contribution::RECIPE
                         && effects.get("npc_key").and_then(Value::as_str) == Some(caller.npc_key.as_str()),
-                    _ => recipe != cake::RECIPE && recipe != world_contribution::RECIPE,
+                    ActionContext::CarriedDemand(profile, action) => recipe == carried_demand::RECIPE
+                        && effects["quest"].as_str() == Some(profile.quest)
+                        && effects["returning"].as_bool() == Some(matches!(action, carried_demand::DemandAction::Return)),
+                    _ => recipe != cake::RECIPE && recipe != world_contribution::RECIPE && recipe != carried_demand::RECIPE,
                 };
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
@@ -459,6 +464,12 @@ impl DurabilityRoot {
                 }
             } else if assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await.is_err() {
                 return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
+            }
+            if let ActionContext::CarriedDemand(profile, carried_demand::DemandAction::Return) = context.3 {
+                let Some(source) = carried_demand::return_source(&mut tx, fence, profile).await? else {
+                    return Ok(Some(ConsumeTransformResult::refused(UseDisposition::NotPossible)));
+                };
+                request.source = source;
             }
             let ground_fences = ActionGroundFences { permit: context.4, recovery: &record, node: &node };
             let result = write(&mut tx, fence, &request, context.0, context.1, context.2, context.3, &ground_fences).await?;
@@ -567,6 +578,11 @@ async fn write<C: ItemLoopContent>(
             }}),
             extra_inputs: Vec::new(),
         })
+    } else if let ActionContext::CarriedDemand(profile, action) = ground {
+        let Some(plan) = carried_demand::prepare(tx, fence, request, &definition, native, profile, action).await? else {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        };
+        Some(plan)
     } else if npc_plan.is_some() {
         npc_plan
     } else if matches!(ground, ActionContext::Carried)
@@ -897,6 +913,7 @@ async fn write<C: ItemLoopContent>(
         .unwrap_or(0);
     let capacity = if event_reward
         || conversion.recipe == cake::RECIPE
+        || conversion.recipe == carried_demand::RECIPE
         || conversion.recipe.starts_with("oteryn:novelty-item.")
         || conversion.recipe.starts_with("oteryn:item-cosmetic.")
     {
@@ -1210,6 +1227,12 @@ async fn persist_action(
         .await?;
     }
     apply_achievements(tx, fence, &plan.effects, &event).await?;
+    if plan.recipe == carried_demand::RECIPE
+        && plan.effects["quest"].as_str() == Some(carried_demand::DEMONS_LULLABY.quest)
+        && plan.effects["returning"].as_bool() == Some(true)
+    {
+        carried_demand::grant_return(tx, fence, &super::item_mint::uuid_text(&event)?).await?;
+    }
     use oteryn_gameplay_progression::achievement_granters::{self, TRANSFORM_SOURCE_KIND};
     let progress = if plan.recipe == "oteryn:lottery-ticket.v1" && plan.outputs.is_empty() {
         // TibiaWiki page 62544, revision 844225: only a blank ticket counts.

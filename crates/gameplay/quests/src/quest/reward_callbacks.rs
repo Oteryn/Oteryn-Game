@@ -861,6 +861,7 @@ struct Document {
 // Cartography 101's captured assignment stays offline pending the landmark and report bindings.
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-secret-library.json"),
     include_str!("../../../../../content/quests/chosen-reward-callbacks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../../content/quests/native-reward-callbacks/engclaim.json"),

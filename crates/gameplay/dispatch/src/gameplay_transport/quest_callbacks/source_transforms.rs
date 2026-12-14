@@ -97,11 +97,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+pub(super) fn prepare_pair(
+    map: &BundleMap,
+    pair: oteryn_gameplay_quests::quest::world_callbacks::PairedTransform,
+    close: bool,
+) -> Result<QuestCallbackProjection, UseDisposition> {
+    let [from, to] = pair.appearances;
+    let (from, to) = if close { (to, from) } else { (from, to) };
+    let (key, revision, _, after) = read_transform(map, pair.position, from, to)?;
+    Ok(QuestCallbackProjection::ReadsetTransforms {
+        entries: vec![(key, revision, Some(after))],
+        reset: None,
+    })
+}
+
 pub(super) fn prepare(
     map: &BundleMap,
     target: &TargetTransform,
 ) -> Result<QuestCallbackProjection, UseDisposition> {
-    let at = tile(target.position);
+    let (key, expected, restore, after) =
+        read_transform(map, target.position, target.from, target.to)?;
+    Ok(QuestCallbackProjection::TimedTargetTransform {
+        key,
+        expected,
+        after,
+        restore,
+        due: 0,
+        floor_change_walkable: map.facts.walkable_floor_change(after),
+    })
+}
+
+fn read_transform(
+    map: &BundleMap,
+    position: Position,
+    from: u16,
+    to: u16,
+) -> Result<
+    (
+        u64,
+        u64,
+        crate::map::view::EntryFacts,
+        crate::map::view::EntryFacts,
+    ),
+    UseDisposition,
+> {
+    let at = tile(position);
     if map.facts.house_tile(at) {
         return Err(UseDisposition::Rejected);
     }
@@ -120,9 +160,7 @@ pub(super) fn prepare(
             let ordinal = u8::try_from(ordinal).ok()?;
             let key = placement_key(at, ordinal)?;
             let before = map.facts.base_entry(at, ordinal, *id)?;
-            (!map.facts.base_hidden(key)
-                && before.appearance_id == target.from
-                && !before.pickupable)
+            (!map.facts.base_hidden(key) && before.appearance_id == from && !before.pickupable)
                 .then_some((key, before))
         });
     let (key, restore) = candidates.next().ok_or(UseDisposition::NothingToUse)?;
@@ -135,15 +173,8 @@ pub(super) fn prepare(
     }
     let after = map
         .facts
-        .quest_callback_replacement(key, target.to)
+        .quest_callback_replacement(key, to)
         .filter(|facts| !facts.pickupable)
         .ok_or(UseDisposition::Rejected)?;
-    Ok(QuestCallbackProjection::TimedTargetTransform {
-        key,
-        expected,
-        after,
-        restore,
-        due: 0,
-        floor_change_walkable: map.facts.walkable_floor_change(after),
-    })
+    Ok((key, expected, restore, after))
 }

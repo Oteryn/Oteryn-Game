@@ -192,14 +192,9 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach, plus Q03's
-        // three Insectoid costume claims. Quest train Q02 adds the Calassa dive,
-        // Erayo's entrance and the Monk shrine reset; q05 adds its quests' callbacks;
-        // q06 adds the Outlaw Camp power switches, NRWicked offerings, Orcsoberfest
-        // ferry, the Lions Rock fountain and ritual and the three Demon Helmet access callbacks;
-        // q07 adds the Nomads entrance, Royal Bounacean forest and Galthen and Chakoya callbacks;
-        // the q115 integration counts the callbacks of every merged lane.
-        assert_eq!(base.len(), 1_798);
+        // and train 5's World callbacks, including the Pocaro approach. The q115
+        // integration adds the callbacks of every merged lane on both branches.
+        assert_eq!(base.len(), 1_882);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -211,7 +206,7 @@ mod tests {
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 140);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_938);
+        assert_eq!(callbacks.len(), 2_022);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
