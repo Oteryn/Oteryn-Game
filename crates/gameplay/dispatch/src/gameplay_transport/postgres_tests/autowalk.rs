@@ -650,6 +650,34 @@ fn scenario_with_snow(
                 "a coordinate walk must plan while the unrelated Ground holder is occupied"
             );
         }
+        assert!(owner.ensure_source_map_initialized().await);
+        let target = object(world.base().digest(), pos(1, 6), 0)?;
+        let door = crate::map::view::placement_key(pos(1, 6), 1).ok_or("door placement")?;
+        assert!(owner.bundle_map().is_some_and(|map| map.facts.doors().contains(door)));
+        owner.states.loop_ground.invalidate();
+        let holder = crate::gameplay_transport::fixture_checkout(
+            owner.root.checkout_semantic_pass(),
+        )
+        .map_err(debug)?;
+        let route = crate::gameplay_transport::without_holder_wait(async {
+            Ok(owner
+                .item_walk_route(
+                    deps.actor,
+                    admitted.game_session_id,
+                    AutoWalkTarget::Object(target),
+                )
+                .await)
+        })
+        .await;
+        drop(holder);
+        let route = match route {
+            Ok(Ok(Some(route))) => route,
+            _ => return Err("authored door route depends on unrelated ground holder".into()),
+        };
+        assert_eq!(
+            route.steps.into_iter().collect::<Vec<_>>(),
+            vec![oteryn_protocol_oteryn::world_spatial::StepDirection::South; 4]
+        );
         let open = owner
             .item_walk_route(
                 deps.actor,

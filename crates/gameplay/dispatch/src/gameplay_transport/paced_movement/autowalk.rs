@@ -36,11 +36,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return Ok(None);
         }
-        // Only map-backed targets resolve through Ground. Coordinate walks and FOLLOW
-        // use the movement and entity owners, so an unrelated read cannot stall them.
-        let resolve_ground = matches!(target, AutoWalkTarget::Object(_) | AutoWalkTarget::Item(_))
-            && !matches!(target, AutoWalkTarget::Item(item_view::ItemKey::Entity(_)));
-        let ground = if resolve_ground && let Some(map) = self.bundle_map() {
+        // Authored doors are fixed placements with their own live owner. Their route
+        // must not wait for the separate inventory Ground projection.
+        let map = self.bundle_map();
+        let resolve_ground = match &target {
+            AutoWalkTarget::Item(key) => !matches!(key, item_view::ItemKey::Entity(_)),
+            AutoWalkTarget::Object(target) => !map.is_some_and(|map| {
+                world_map::placement_key_for_target(map.overlay.base().digest(), target)
+                    .is_ok_and(|key| map.facts.doors().contains(key))
+            }),
+            _ => false,
+        };
+        let ground = if resolve_ground && let Some(map) = map {
             let index = {
                 let runtime = self.runtime.lock().await;
                 item_ref_admission::pinned_index(&runtime, self.active_generation)
