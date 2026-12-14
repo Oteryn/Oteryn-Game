@@ -107,6 +107,7 @@ fn scenario_case(
         name,
         new_frontier_journey_fixtures::NAME
             | new_frontier_journey_fixtures::BAIT_RECOVERY
+            | new_frontier_journey_fixtures::HORIZONS
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
@@ -2214,7 +2215,12 @@ fn scenario_case(
             )
             || name.contains("l6-beggar-")
             || name == "npcfix-m38-mistrock"
-            || name == "qengine-rewards-m01a-sven"
+            || matches!(
+                name,
+                "qengine-rewards-m01a-sven"
+                    | "qengine-rewards-q283-tarun"
+                    | "qengine-rewards-q284-cook"
+            )
             || name == super::super::qd_world_fixtures::AHMET
             || (qm03 && name.ends_with("-premium"))
             || name.contains("l7-knight-")

@@ -891,6 +891,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/postman.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/new-frontier-mission-eight.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/dream-courts.json"
     ))?);
     callbacks.extend(parse(include_str!(

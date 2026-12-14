@@ -207,6 +207,7 @@ pub fn load_embedded_quest_state(
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -266,10 +267,101 @@ fn admit_native_bindings(
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
+    retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+// Reconstruct the staging definitions for saves that were already in progress
+// before these bindings. Only the changed tracks and writer keys differ.
+pub(crate) fn retain_quest_binding_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    use super::{NpcDefinitionPredecessor, definition_hash, reward_callbacks};
+
+    let rewards = reward_callbacks::load()?;
+    for (quest, new_track, world, npcs) in [
+        (
+            "oteryn:quest.liquid_black_quest",
+            None,
+            Some("oteryn:quest-callback/liquid-black-coordinates-notes"),
+            &[][..],
+        ),
+        (
+            "oteryn:quest.machinery_of_war_quest",
+            Some("oteryn:quest-progress/m07/machinery_of_war/war_plans"),
+            Some("oteryn:quest-callback/authored-machinery-war-plans"),
+            &[
+                "machinery-war-plans-commission",
+                "machinery-war-plans-report",
+            ][..],
+        ),
+        (
+            "oteryn:quest.no_rest_for_the_wicked_quest",
+            Some(
+                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+            ),
+            None,
+            &[
+                "nrwicked-fernlor-investigation",
+                "nrwicked-lai-initial-essences",
+            ][..],
+        ),
+    ] {
+        if catalogue.definition_hash(quest).is_none() {
+            continue;
+        }
+        let tracks: std::collections::BTreeMap<_, _> = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let mut transitions: std::collections::BTreeMap<_, _> = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| transition.quest == quest && Some(key.as_str()) != world)
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        for name in npcs {
+            let key = format!("oteryn:quest-reward/{name}");
+            let callback = rewards
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or("quest reward")?;
+            transitions.remove(&key);
+            transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
+        }
+        let hash = definition_hash(quest, &tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: Default::default(),
+            });
+    }
+    // The selected scythe entrance adds a transition without changing past Library progress.
+    let quest = "oteryn:quest.the_secret_library_quest";
+    let mut previous = catalogue.transitions.clone();
+    if previous
+        .remove("oteryn:quest-callback/secret-library-isle-of-the-kings")
+        .is_some()
+    {
+        let hash = definition_hash(quest, &catalogue.tracks, &previous);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: std::collections::BTreeMap::new(),
+            });
+    }
+    Ok(())
 }
 
 pub(super) fn lower_embedded_quest_state(
@@ -413,6 +505,8 @@ pub(super) fn lower_embedded_quest_state(
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
+    super::reward_callbacks::retain_oramond_ballot_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }

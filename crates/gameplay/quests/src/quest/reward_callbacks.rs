@@ -778,6 +778,8 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m20-cursed-crystal-recipes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m56-cursed-crystal-wax.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/machinery-of-war.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/no-rest-for-the-wicked.json"),
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
@@ -788,11 +790,13 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/podzilla-rathleton.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/quest-handoffs.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
@@ -881,6 +885,36 @@ pub(super) fn retain_cyclops_predecessor(active: &mut QuestStateCatalogue) -> Re
                 .into_iter()
                 .map(|(key, track)| (key, track.initial))
                 .collect(),
+        });
+    Ok(())
+}
+
+/// Existing Oramond saves predate Marvin's debit transitions, with identical track defaults.
+pub(super) fn retain_oramond_ballot_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.oramond_quest";
+    let mut previous = catalogue.transitions.clone();
+    for callback in load()?.iter().filter(|callback| {
+        callback
+            .key
+            .starts_with("oteryn:quest-reward/rathleton/cast-")
+    }) {
+        if previous
+            .remove(&participant_key(&callback.key, 0))
+            .is_none()
+        {
+            return Err(format!("missing Oramond ballot debit {}", callback.key));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
         });
     Ok(())
 }
@@ -4855,6 +4889,15 @@ mod tests {
         );
         let added_keys = [
             "oteryn:quest-reward/between-the-lines-phillip-accept",
+            "oteryn:quest-reward/dark-trails-barazbaz-notebook",
+            "oteryn:quest-reward/dark-trails-barnabas-pollen",
+            "oteryn:quest-reward/dark-trails-barnabas-seance",
+            "oteryn:quest-reward/dark-trails-beggar-king-sewers",
+            "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jacob-sewers-permission",
+            "oteryn:quest-reward/dark-trails-jondrin-necrometer",
+            "oteryn:quest-reward/dark-trails-marvin-archives-vote",
+            "oteryn:quest-reward/dark-trails-sholley-friend",
             "oteryn:quest-reward/l10-brotherhood-dread-lord",
             "oteryn:quest-reward/l10-nightmare-lord-protector",
             "oteryn:quest-reward/l11-dream-warrior-task-base",
@@ -4893,7 +4936,7 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        assert_eq!(legacy.len(), 217);
+        assert_eq!(legacy.len(), 226);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
@@ -5675,7 +5718,12 @@ mod lane_counter_tests {
         let published = published_markers::keys()?;
         let callback = parse(DOCUMENTS[0])?
             .into_iter()
-            .find(|callback| !callback.storage.is_empty() && callback.give.is_some())
+            // An empty catalogue declares no foreign prerequisite tracks.
+            .find(|callback| {
+                !callback.storage.is_empty()
+                    && callback.give.is_some()
+                    && callback.requires.is_empty()
+            })
             .ok_or("published item callback")?;
         assert!(!published_markers::needs_marker(&callback, &published));
         let before = callback_hash(callback.clone(), Vec::new())?;

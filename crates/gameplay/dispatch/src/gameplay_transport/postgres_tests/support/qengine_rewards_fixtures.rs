@@ -1093,6 +1093,12 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     name: &str,
 ) -> TestResult {
+    if name.starts_with("qengine-rewards-quest-slice-") {
+        return Box::pin(super::quest_completion_slice_fixtures::exercise(
+            owner, admitted, h, authority, name,
+        ))
+        .await;
+    }
     // Keep each route's future state out of this shared dispatcher's inline state.
     if matches!(
         name,
@@ -1389,6 +1395,10 @@ pub(super) async fn exercise(
             name.ends_with("-bank"),
         ))
         .await;
+    }
+    if matches!(name, "qengine-rewards-q283-tarun" | "qengine-rewards-q284-cook") {
+        return Box::pin(super::q283_q284_talk_fixtures::exercise(owner, admitted, h, name))
+            .await;
     }
     if name.starts_with("qengine-rewards-questpc4-paradox-upper-") {
         return pin_reward_fixture!(super::l6_paradox_upper_fixtures::exercise(

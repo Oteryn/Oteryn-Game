@@ -537,9 +537,9 @@ type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionH
 const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
     hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
 const NEW_FRONTIER_AUTHORED_PIN: DefinitionHash =
-    hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
+    hash(b"3038720e0f301a477b02e62c5556b273fefa245f80960b9241bc0db8c877811d");
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
-    hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0");
+    hash(b"28f65907d58d9861801d8f7fbf08e559e9c549fb93f6eacbcc0fb4c90482947f");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
@@ -548,7 +548,11 @@ const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
     hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
-    &[NEW_FRONTIER_SOURCE_PIN],
+    &[
+        NEW_FRONTIER_SOURCE_PIN,
+        // The native route before the Mission 10 Chrak and Ongulf track bounds.
+        hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
+    ],
 );
 
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
@@ -584,10 +588,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.dark_trails_quest",
-        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
-        &[hash(
-            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
-        )],
+        hash(b"e1c0ccfd0bbbd1726853732d3110d9602e20ed7146c2d3dbb46f6c3ea1591dca"),
+        &[
+            hash(b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966"),
+            // Before the Beggar King, Glooth brothers, Marvin, Jondrin, Barazbaz,
+            // Sholley and Barnabas reward writers.
+            hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        ],
     ),
     (
         "oteryn:quest.feaster_of_souls_quest",
@@ -1523,6 +1530,8 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
             hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
+            // Before the Mission 8 Ztiss and Mission 10 Chrak and Ongulf writers.
+            hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963"),
         ],
     ),
 ];
@@ -1613,6 +1622,79 @@ pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {
 
 pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) {
     retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS);
+}
+
+/// These bindings only add tracks and transitions. Preserve the definition of
+/// each quest before those additions so characters already on the route can continue.
+pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogue) {
+    const ADDITIONS: &[(&str, &[&str], &[&str])] = &[
+        (
+            "oteryn:quest.between_the_lines_quest",
+            &["oteryn:quest-progress/quest/between_the_lines/inkwing"],
+            &["oteryn:quest-transition/between-the-lines/inkwing-defeat"],
+        ),
+        (
+            "oteryn:quest.bloody_tusks_quest",
+            &[],
+            &["oteryn:quest-reward/bloody-tusks-into-the-grave"],
+        ),
+        (
+            "oteryn:quest.feral_trappers_quest",
+            &["oteryn:quest-progress/m01c-feral-trappers-crocodiles"],
+            &["oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile"],
+        ),
+        (
+            "oteryn:quest.the_dream_courts_quest",
+            &[],
+            &[
+                "oteryn:quest-reward/dream-courts-join-summer",
+                "oteryn:quest-reward/dream-courts-report-ward-stones",
+                "oteryn:quest-transition/dream-courts/nightmare-beast-defeat",
+            ],
+        ),
+        (
+            "oteryn:quest.the_ice_islands_quest",
+            &["oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal"],
+            &[
+                "oteryn:quest-reward/waterskin-of-mead-memory-crystal-report",
+                "oteryn:quest-reward/waterskin-of-mead-mine-handoff",
+            ],
+        ),
+    ];
+    for &(quest, added_tracks, added_transitions) in ADDITIONS {
+        if !added_transitions
+            .iter()
+            .all(|key| catalogue.transition(key).is_some())
+        {
+            continue;
+        }
+        let tracks = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && !added_tracks.contains(&key.as_str()))
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let transitions = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| {
+                transition.quest == quest && !added_transitions.contains(&key.as_str())
+            })
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        let hash = published_hash(quest, super::definition_hash(quest, &tracks, &transitions));
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash,
+                defaults: tracks
+                    .into_values()
+                    .map(|track| (track.key, track.initial))
+                    .collect(),
+            });
+    }
 }
 
 fn retain<'a>(
