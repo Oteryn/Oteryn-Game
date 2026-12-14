@@ -540,6 +540,14 @@ pub enum EncounterPhase {
     SecretLibrary,
     #[serde(rename = "wave_sequence")]
     WaveSequence(EncounterWaveSequence),
+    #[serde(rename = "room_deaths")]
+    RoomDeaths {
+        #[serde(default)]
+        linked_spawn_after_ms: Option<u32>,
+        timeout_ms: u32,
+        after_kill_ms: u32,
+        exit: Position,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -566,14 +574,6 @@ pub struct EncounterCreatureMorph {
     pub creature: String,
     pub tile: Position,
     pub appearance: u16,
-    #[serde(rename = "room_deaths")]
-    RoomDeaths {
-        #[serde(default)]
-        linked_spawn_after_ms: Option<u32>,
-        timeout_ms: u32,
-        after_kill_ms: u32,
-        exit: Position,
-    },
 }
 
 impl Encounter {
@@ -1391,7 +1391,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         && !callback.has_state()
         && callback.selector.position.is_some()
         && matches!(
-            effects.encounter.as_ref().and_then(|room| room.phase),
+            effects.encounter.as_ref().and_then(|room| room.phase.as_ref()),
             Some(EncounterPhase::RoomDeaths { .. })
         );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
