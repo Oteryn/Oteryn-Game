@@ -173,15 +173,16 @@ $$;
 DO $migration$
 DECLARE patch RECORD; body TEXT; original TEXT; ground_anchor TEXT;
 BEGIN
+ -- Market stock and settlement read the shared eligibility in 3690's
+ -- game_market_stock_candidates, which replaced game_market_write's own check.
  FOR patch IN SELECT * FROM (VALUES
-  ('game_item_loop_line_admit()', 'NEW.item_instance_id', ' = '),
-  ('game_house_container_line_admit(game_item_loop_move_lines)', 'l.item_instance_id', '='),
-  ('game_market_write(uuid,uuid,uuid,numeric,numeric,numeric,uuid,smallint,uuid,text,text,smallint,integer,bigint,boolean,integer,bytea,bytea)',
-   'item.item_instance_id', '=')
- ) p(signature, operand, eq)
+  ('game_item_loop_line_admit()', 'NEW.item_instance_id', 'EXISTS (', ' = '),
+  ('game_house_container_line_admit(game_item_loop_move_lines)', 'l.item_instance_id', 'EXISTS(', '='),
+  ('game_market_stock_candidates(uuid,uuid,integer,text[],text[],uuid,uuid)',
+   '(r.instance).item_instance_id', 'EXISTS(', ' = ')
+ ) p(signature, operand, exists_open, eq)
  LOOP
-  original:='EXISTS (SELECT 1 FROM game_spell_item_temporal_schedules WHERE item_instance_id'||patch.eq||patch.operand||')';
-  IF patch.eq='=' THEN original:=replace(original,'EXISTS (','EXISTS('); END IF;
+  original:=patch.exists_open||'SELECT 1 FROM game_spell_item_temporal_schedules WHERE item_instance_id'||patch.eq||patch.operand||')';
   body:=pg_get_functiondef(patch.signature::regprocedure);
   IF (length(body)-length(replace(body,original,'')))/length(original)<>1 THEN
    RAISE EXCEPTION 'missing exact shield movement guard in %',patch.signature;
@@ -263,8 +264,9 @@ BEGIN
  ) p(signature, item)
  LOOP
   body:=pg_get_functiondef(patch.signature::regprocedure);
-  -- 3131 adds the ice sample to the scroll's original terminal-only predicate.
-  anchor:=$old$p.definition_production_key NOT IN ('oteryn:item.tibia.i25718','oteryn:item.tibia.i4837') OR p.target_family IS NOT NULL$old$;
+  -- 3131, 3363 and 3597 add the ice sample, molten gold and first-move items
+  -- to the scroll's original terminal-only predicate.
+  anchor:=$old$p.definition_production_key NOT IN ('oteryn:item.tibia.i25718','oteryn:item.tibia.i4837','oteryn:item.tibia.i12804','oteryn:item.tibia.i54267') OR p.target_family IS NOT NULL$old$;
   IF strpos(body,anchor)=0 THEN RAISE EXCEPTION 'missing unattended Item proof in %',patch.signature; END IF;
   body:=replace(body,anchor,'(('||anchor||') AND NOT game_rainbow_shield_moves('||patch.item||'))');
   IF patch.item='r.item_instance_id' THEN
@@ -295,7 +297,7 @@ $proof$;
  END LOOP;
 
  body:=pg_get_functiondef('game_temple_scroll_expire_due(uuid,uuid,numeric,integer)'::regprocedure);
- anchor:=$old$p.definition_production_key IN ('oteryn:item.tibia.i25718','oteryn:item.tibia.i4837') AND p.target_family IS NULL$old$;
+ anchor:=$old$p.definition_production_key IN ('oteryn:item.tibia.i25718','oteryn:item.tibia.i4837','oteryn:item.tibia.i12804','oteryn:item.tibia.i54267') AND p.target_family IS NULL$old$;
  IF strpos(body,anchor)=0 THEN RAISE EXCEPTION 'missing unattended Item timer selection'; END IF;
  body:=replace(body,anchor,'(('||anchor||') OR game_rainbow_shield_moves(p.item_instance_id))');
  anchor:='k.slot,k.equipment_revision';
