@@ -2,9 +2,7 @@ use super::TestResult;
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::RecoverySource;
 use super::preadmission_fixtures::FrozenAdmissionClock;
-use crate::native_admission_source::character_commands::{
-    Decision, Input, PendingDeletionCancel,
-};
+use crate::native_admission_source::character_commands::{Decision, Input, PendingDeletionCancel};
 use crate::native_admission_source::character_services_v2::CharacterCommandIntentV2;
 use serde_json::{Value, json};
 
@@ -115,9 +113,10 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
         .execute(&h.pool)
         .await?;
     super::HOST_NOW.set(Some(deadline + 1));
-    source
-        .clock
-        .store((deadline + 1).try_into()?, std::sync::atomic::Ordering::SeqCst);
+    source.clock.store(
+        (deadline + 1).try_into()?,
+        std::sync::atomic::Ordering::SeqCst,
+    );
     source
         .evidence
         .refresh_account(&h.root, &h.node, &account)
@@ -195,10 +194,7 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
 
     stage.set("finalization after the honoured cancel");
     assert_eq!(
-        h.root
-            .character_service_scan_time()
-            .await
-            .map_err(debug)?,
+        h.root.character_service_scan_time().await.map_err(debug)?,
         None
     );
     let finalized = h
@@ -221,7 +217,13 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(
-        (finalized, lifecycle, schedule_exists, finalize_exists, cancel_exists),
+        (
+            finalized,
+            lifecycle,
+            schedule_exists,
+            finalize_exists,
+            cancel_exists
+        ),
         (false, 1, false, false, true)
     );
     eprintln!("PG_ASSERT g56_hold_restore_cancel_lost_does_not_finalize ok");
