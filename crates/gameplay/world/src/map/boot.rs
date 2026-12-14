@@ -758,7 +758,7 @@ impl BundleWorld {
         if let Some(daily) = &self.daily {
             sources.extend(super::daily::grimvale_spawns(self, daily, &profile)?);
             if let Some(variants) = &daily.variants {
-                super::daily::variant_spawns(self, variants, &mut sources, profile)?;
+                super::daily::variant_spawns(self, variants, &mut sources, &profile)?;
             }
             if let Some(spawns) = &daily.rotating_spawns {
                 sources.extend(super::daily::rotating_spawns(self, spawns, &profile)?);

@@ -18,6 +18,7 @@ pub struct DailyMap {
     pub seasonal_items: Vec<SeasonalItem>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+    pub variants: Option<variants::Projection>,
     pub rotating_spawns: Option<RotatingSpawns>,
 }
 
@@ -27,7 +28,6 @@ pub struct RotatingSpawns {
     pub creature: &'static str,
     pub homes: &'static [(u16, u16, i8)],
     pub respawn_ms: u64,
-    pub variants: Option<variants::Projection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

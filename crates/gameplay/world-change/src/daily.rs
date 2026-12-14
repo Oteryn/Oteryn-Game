@@ -90,7 +90,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 11] = [
+pub const DRAW_PURPOSES: [&str; 13] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
