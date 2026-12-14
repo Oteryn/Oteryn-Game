@@ -536,6 +536,24 @@ pub struct ResumeAttempt<'a> {
     pub supported_capabilities: &'a [u32],
 }
 
+/// Activity scope projection from the current durable session.
+pub enum ActivityScopeProjection {
+    /// This GameSession has no activity destination or return to protect.
+    Ordinary,
+    /// The admitted scope does not provide an activity classification.
+    Unclassified,
+    Snapshot(Vec<u8>),
+}
+
+impl ActivityScopeProjection {
+    pub(crate) fn into_payload(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Snapshot(payload) => Some(payload),
+            Self::Ordinary | Self::Unclassified => None,
+        }
+    }
+}
+
 /// Authority-committed admission: the only state that lets a transport claim a
 /// GameSession.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -756,6 +774,10 @@ pub enum AdmissionRefusal {
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
     Unavailable,
+    /// Fresh admission exhausted its wait for the single PostgreSQL holder.
+    PostgresHolderUnavailable {
+        waited: std::time::Duration,
+    },
     /// Refused with an N8 admission refusal code (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2); nothing
     /// was admitted. The client receives the code in one `ProtocolError` before the close.
     Classified(FoundationProtocolError),
@@ -765,6 +787,18 @@ pub enum AdmissionRefusal {
     /// Sent as `RECOVERY_CAPABILITY_REQUIRED` (1118, CP D1187); no claim is released and no
     /// recovery grant is consumed.
     RecoveryCapabilityRequired,
+}
+
+impl AdmissionRefusal {
+    pub(super) fn protocol_error(self) -> Option<FoundationProtocolError> {
+        match self {
+            Self::Classified(error) => Some(error),
+            Self::PostgresHolderUnavailable { .. } => {
+                Some(FoundationProtocolError::AdmissionRootUnavailable)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// N8: the one pre-admission refusal frame is written and flushed within this bound, or dropped.
@@ -801,7 +835,10 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
             )
         }
         AdmissionRefusal::Unavailable => ("unavailable", None),
-        AdmissionRefusal::Classified(error) => ("classified", Some(error)),
+        AdmissionRefusal::Classified(_) => ("classified", refusal.protocol_error()),
+        AdmissionRefusal::PostgresHolderUnavailable { .. } => {
+            ("unavailable", refusal.protocol_error())
+        }
         AdmissionRefusal::Queued(_) => ("queued", None),
         AdmissionRefusal::RecoveryCapabilityRequired => ("recovery_capability", None),
     };
@@ -963,6 +1000,8 @@ pub enum ConnectionEnd {
     AdmittedThenClosed(AdmittedSession, FoundationProtocolError),
     /// Admitted, then the peer closed or the transport failed.
     AdmittedThenDisconnected(AdmittedSession),
+    /// Admitted, then reading the next frame failed at the transport layer.
+    AdmittedThenFrameReadFailed(AdmittedSession, std::io::ErrorKind),
     /// Admitted, then the authenticated liveness cadence proved playable control lost
     /// (`DISCONNECT-PROTECTION-V1` §1). No durable session state is changed here.
     AdmittedThenControlLost(AdmittedSession),
@@ -1335,7 +1374,7 @@ where
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
             }
-            if activity_scope.is_none()
+            if !matches!(activity_scope, ActivityScopeProjection::Snapshot(_))
                 && (resumed.game_session_id != resume.game_session_id
                     || resumed.item_fence.is_some_and(|f| {
                         matches!(
@@ -1396,7 +1435,7 @@ where
                 return Err(join_unavailable(stream, committed, 0).await);
             }
             report_admission_refusal(refusal);
-            if let AdmissionRefusal::Classified(error) = refusal {
+            if let Some(error) = refusal.protocol_error() {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
                 let _ = bounded_leaf_wait(
@@ -1805,6 +1844,7 @@ where
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenFrameReadFailed(current, _)
         | ConnectionEnd::AdmittedThenControlLost(current)
         | ConnectionEnd::AdmittedThenLoggedOut(current) => current,
         _ => admitted,
