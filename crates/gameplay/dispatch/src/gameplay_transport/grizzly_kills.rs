@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 mod encounters;
 pub(super) use encounters::{KosheiVisitClaim, PreparedEncounter};
 mod guardians;
+pub(super) use guardians::note_projected_death as note_guardian_death;
 pub(super) mod native_goals;
 
 use oteryn_gameplay_quests::quest::{
@@ -208,6 +209,7 @@ fn freeze_at(
     corpse: Option<crate::foundation::MovementLocalPosition>,
     hunt_at: Option<i64>,
     snapshots: &[TaskSnapshot],
+    guardian_terminal: Option<&str>,
 ) -> FrozenGrizzlyDeath {
     let death_position = corpse.map(|position| [position.x, position.y, i32::from(position.floor)]);
     if !principal_present {
@@ -341,6 +343,8 @@ fn freeze_at(
             .filter(|objective| {
                 (character == principal || (source.party_id.is_some() && objective.party_credit))
                     && !death_objectives::is_grave_boss(&objective.key)
+                    && (objective.guardian_phase().is_none()
+                        || guardian_terminal == Some(objective.key.as_str()))
                     && snapshot.objective_keys.contains(&objective.key)
                     && corpse.is_some_and(|position| {
                         objective.matches(creature, position.x, position.y, position.floor)
@@ -384,7 +388,7 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, None, snapshots)
+    freeze_at(source, principal, present, creature, None, None, snapshots, None)
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -472,6 +476,11 @@ pub(super) fn capture(
         .flatten()
         .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
         .cloned();
+    let guardian_terminal = cache
+        .guardians
+        .iter()
+        .find_map(|slot| slot.terminal_credit(runtime, entry.target))
+        .map(str::to_owned);
     entry.grizzly = Some(
         cache.remember(entry.target, entry.facts.occurrence, |snapshots, runs| {
             let live: Vec<_> = snapshots
@@ -494,6 +503,7 @@ pub(super) fn capture(
                 Some(entry.facts.corpse),
                 lethal_unix_micros,
                 &live,
+                guardian_terminal.as_deref(),
             );
             frozen.source_party_at_death = frozen.source.as_ref().and_then(|party| {
                 Some(crate::durability::world_party::SourceDeathParty {

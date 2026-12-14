@@ -2167,6 +2167,7 @@ pub fn record_creature_kill(
             .encounter_phases
             .note_projected_death(runtime, target, now_ms);
     }
+    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
