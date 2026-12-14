@@ -127,7 +127,8 @@ Steps 1 to 10 happen once by hand. Whenever the manifest or any pinned gameplay 
 
 Set `database.holder_slot` to a stable integer for each logical node slot. Roots that
 must run concurrently against one database need distinct slots, including the
-offline operator root. Configurations that omit it use slot `0`.
+offline operator root. The field is required; the templates use `0` for the node, `1`
+for the ops root and `2` for the projection ops root.
 
 On a slot’s first fenced rollout, stop the old unfenced binary and drain its
 PostgreSQL sessions before starting the replacement. Set PostgreSQL

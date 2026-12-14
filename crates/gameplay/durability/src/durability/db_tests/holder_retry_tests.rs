@@ -288,6 +288,30 @@ fn ambiguous_commit_retirement_is_recovery_demand_until_the_root_is_ready() -> T
     })
 }
 
+// HOLDER1: a pass that ends at its deadline without using the holder returns a healthy
+// holder; a zero release budget retired it and left the root to win its fence again.
+#[test]
+fn pass_at_its_deadline_keeps_a_healthy_holder() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_deadline_release").await?;
+        let root = ready_root(&url).await?;
+        let ended = root
+            .try_issue_semantic_pass()?
+            .run(move |_holder, deadline| {
+                Box::pin(async move {
+                    tokio::time::sleep_until(deadline).await;
+                    Ok(())
+                })
+            })
+            .await;
+        eprintln!("HOLDER_PG deadline_release ended={ended:?}");
+        let ready = root.is_ready();
+        database.cleanup(&root.pool).await?;
+        assert!(ready, "a healthy holder was retired at its pass deadline");
+        Ok(())
+    })
+}
+
 fn run_holder_postgres_test(
     future: impl Future<Output = TestResult> + Send + 'static,
 ) -> TestResult {

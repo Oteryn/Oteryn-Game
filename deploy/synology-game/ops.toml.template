@@ -14,6 +14,7 @@ database = "<DB_NAME>"
 username = "<CONTROL_ROLE>"
 password_file = "<ROOT_BASE>/ops/pg-password"
 root_ca_file = "<ROOT_BASE>/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "<BASE>/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -29,3 +30,4 @@ database = "<DB_NAME>"
 username = "<MIGRATION_ROLE>"
 password_file = "<ROOT_BASE>/ops/projection-pg-password"
 root_ca_file = "<ROOT_BASE>/ops/db-ca.pem"
+holder_slot = 2

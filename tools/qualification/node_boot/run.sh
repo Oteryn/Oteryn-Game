@@ -909,6 +909,7 @@ database = "oteryn_node_boot"
 username = "nb_control"
 password_file = "$BASE/ops/pg-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -942,6 +943,7 @@ database = "oteryn_node_boot"
 username = "nb_runtime"
 password_file = "$BASE/node/secrets/pg-password"
 root_ca_file = "$BASE/node/secrets/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"

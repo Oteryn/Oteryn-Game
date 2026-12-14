@@ -44,6 +44,9 @@ pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MI
 // The client stops waiting for a COMMIT this long before the pass deadline, where
 // the transaction bound armed at BEGIN ends a blocked COMMIT on the server.
 const COMMIT_SERVER_GRACE: Duration = Duration::from_millis(250);
+// A pass at its deadline still gets this long to prove its holder idle on return; with no
+// budget, a healthy holder is retired and the root must win its fence again before it is ready.
+const HOLDER_RELEASE_FLOOR: Duration = Duration::from_millis(250);
 pub const ROOT_RECOVERY_WINDOW: Duration = Duration::from_secs(5);
 const HOLDER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const HOLDER_MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
@@ -2771,8 +2774,11 @@ impl IssuedSemanticPass {
         }
 
         // SQLx takes a system-clock deadline, so transfer only the remaining budget.
-        let release_deadline =
-            Instant::now() + self.deadline.saturating_duration_since(TokioInstant::now());
+        let release_deadline = Instant::now()
+            + self
+                .deadline
+                .saturating_duration_since(TokioInstant::now())
+                .max(HOLDER_RELEASE_FLOOR);
         let cleanup = self.holder.return_to_pool_observed_until(release_deadline);
         let returned = {
             let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);

@@ -412,9 +412,15 @@ fn retained_config_is_reserved_against_same_root_i_for_its_full_lifetime()
 #[test]
 fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = DurabilityRoot::new(config()?)?;
+    // A ready miss starts the recovery worker, which connects. The worker is spawned on
+    // this undriven runtime, so a connection seen below can only come from an admission.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let _context = runtime.enter();
+    let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
     let clone = root.clone();
-    let other = DurabilityRoot::new(config()?)?;
+    let other = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
@@ -444,6 +450,7 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         root.has_ready_demand(),
         "a real ready miss must request recovery"
     );
+    assert!(root.recovery.started.load(Ordering::Acquire));
     assert_eq!(
         root.pool.size(),
         0,
