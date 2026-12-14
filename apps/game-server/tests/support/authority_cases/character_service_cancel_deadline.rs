@@ -1,7 +1,7 @@
 //! A retained schedule and a pending cancel meet at the first worker poll after restore.
 use super::*;
 use native_admission_source::{
-    character_commands::{CommandDescriptor, Decision, Input},
+    character_commands::{CommandDescriptor, Decision, Input, PendingDeletionCancel},
     character_services_v2::CharacterCommandIntentV2,
     descriptor::ProducerDescriptor,
 };
@@ -193,6 +193,43 @@ async fn exercise(database: &Database) -> TestResult {
         .bind(deadline)
         .execute(&pool)
         .await?;
+
+    // After restore an expired cancel stays undecided, so it still holds the schedule.
+    let revision: String = sqlx::query_scalar(
+        "SELECT character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    let scanned_at = root
+        .character_service_scan_time()
+        .await
+        .map_err(|error| format!("{error:?}"))?
+        .ok_or("the due deletion must give the sweep a cutoff")?;
+    let expired = PendingDeletionCancel {
+        account_id: account.clone(),
+        character_id: character.clone(),
+        deletion_operation_id: schedule.clone(),
+        expected_character_revision: revision,
+        issued_at: (deadline - 1).try_into()?,
+        expires_at: deadline.try_into()?,
+    };
+    let finalized = root
+        .finalize_character_service_deletion(&authority, &node, scanned_at, &[expired])
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    let held: (i16, Option<i64>, bool) = sqlx::query_as(
+        "SELECT r.lifecycle,d.finalized_at,EXISTS (
+             SELECT 1 FROM game_character_service_changes c
+             WHERE c.character_id=r.character_id AND c.purpose='FINALIZE'
+         ) FROM game_character_roots r JOIN game_character_service_deletions d USING (character_id)
+         WHERE r.character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((finalized, held), (false, (3, None, false)));
+    eprintln!("PG_ASSERT restored deadline: expired pending cancel holds finalization");
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = ("127.0.0.1".into(), listener.local_addr()?.port());
