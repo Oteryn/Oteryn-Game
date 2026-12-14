@@ -102,11 +102,13 @@ fn browser_cancel() -> TestResult {
     let port = redirect.port().ok_or("loopback redirect port")?;
     let mut callback = TcpStream::connect((host, port))?;
     callback.set_read_timeout(Some(DEADLINE))?;
-    write!(
-        callback,
+    // One write: the loopback server answers and closes after the request line, so a request
+    // split across several writes can hit a closed socket (EPIPE).
+    let request = format!(
         "GET {}?error=access_denied&state={state} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n",
         redirect.path()
-    )?;
+    );
+    callback.write_all(request.as_bytes())?;
     let mut response = String::new();
     callback.read_to_string(&mut response)?;
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));

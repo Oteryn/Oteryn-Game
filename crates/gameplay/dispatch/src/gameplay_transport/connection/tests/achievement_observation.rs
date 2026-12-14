@@ -87,6 +87,7 @@ impl FreshAdmissionAuthority for FactsAuthority {
         &self,
         _: AdmittedSession,
         _: Option<[u8; 16]>,
+        _: bool,
         _: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, crate::durability::DurabilityError> {
         // A committed USE does not depend on the live read authority.
@@ -304,8 +305,8 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
             assert_eq!(
                 texts,
                 [
-                    "Congratulations! You earned the achievement Here, Fishy Fishy!.",
-                    "Congratulations! You earned the achievement Skin-Deep."
+                    "Congratulations! You earned the achievement \"Here, Fishy Fishy!\".",
+                    "Congratulations! You earned the achievement \"Skin-Deep\"."
                 ]
             );
             assert_eq!(

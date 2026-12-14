@@ -3,7 +3,7 @@ use super::*;
 use crate::foundation::{AuthenticatedTransportRefV1, FoundationProtocolError};
 use crate::gameplay_transport::connection::{
     ConnectionEnd, ControlLossResult, FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt,
-    UseCommand, serve_admitted,
+    UseCommand, serve_admitted, with_connection_trace,
 };
 use crate::gameplay_transport::tcp_tls::write_frame;
 use crate::gameplay_transport::world_spatial::*;
@@ -14,6 +14,42 @@ use oteryn_protocol_oteryn::{
 };
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
+
+async fn resume_with_protection_start<F: std::future::Future>(
+    resume: F,
+    trace: [u8; 16],
+) -> F::Output {
+    use std::task::Poll;
+
+    let mut resume = std::pin::pin!(with_connection_trace(trace, resume));
+    let mut starts = Vec::new();
+    let earliest = oteryn_error_codes::unix_ms();
+    let result = std::future::poll_fn(|cx| {
+        let mut outcome = Poll::Pending;
+        let lines = oteryn_error_codes::capture(|| outcome = resume.as_mut().poll(cx));
+        starts.extend(
+            lines
+                .into_iter()
+                .filter(|line| line.contains("event=monster_target_protection_started")),
+        );
+        outcome
+    })
+    .await;
+    let latest = oteryn_error_codes::unix_ms();
+    assert_eq!(
+        starts.len(),
+        1,
+        "reconnect logs exactly one protection start"
+    );
+    let trace = crate::gameplay_transport::format_connection_trace(trace);
+    assert!(starts[0].contains(&format!("trace={trace}")));
+    assert!(starts[0].contains("kind=reentry"));
+    let ts = starts[0]
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix("ts=")?.parse::<u64>().ok());
+    assert!(ts.is_some_and(|ts| (earliest..=latest).contains(&ts)));
+    result
+}
 
 #[test]
 fn seam_second_same_session_resume_has_deterministic_frames_with_busy_holder() -> TestResult {
@@ -115,7 +151,8 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                 deps.bind_lease(admitted.item_fence.ok_or("initial session fence")?).await?;
                 owner.states.command_ingress.admit(admitted.game_session_id);
                 for generation in [2, 3] {
-                    let token = super::house_transfer_fixtures::RecoverySource::token(generation as u8)?;
+                    let token =
+                        super::house_transfer_fixtures::RecoverySource::token(generation as u8)?;
                     let attempt = ResumeAttempt {
                         game_session_id: admitted.game_session_id,
                         recovery_material: token.as_bytes(),
@@ -124,6 +161,7 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                         last_applied_server_sequence: admitted.continuity.server_sequence,
                         supported_capabilities: &[],
                     };
+                    let trace = id(generation as u8);
                     admitted = if delay_loss_publication {
                         let barrier =
                             Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
@@ -164,20 +202,23 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                                 let result = tokio::time::timeout_at(deadline + Duration::from_millis(250), still_waiting).await?;
                                 assert!(matches!(result, Err(crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)));
                                 barrier.1.notify_one();
-                                return owner.resume(attempt).await.map_err(debug);
+                                return resume_with_protection_start(owner.resume(attempt), trace)
+                                    .await
+                                    .map_err(debug);
                             }
                             let held = crate::gameplay_transport::fixture_checkout(
                                 h.root.checkout_semantic_pass(),
                             )?;
                             let registered = Arc::new(tokio::sync::Notify::new());
-                            let mut resume = std::pin::pin!(
+                            let mut resume = std::pin::pin!(resume_with_protection_start(
                                 crate::durability::DurabilityRoot::with_holder_owner(
                                     crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
                                         Arc::clone(&registered),
                                         owner.resume(attempt),
                                     ),
-                                )
-                            );
+                                ),
+                                trace,
+                            ));
                             tokio::select! {
                                 result = &mut resume => return Err(format!("resume ended before taking a holder ticket: {result:?}").into()),
                                 () = registered.notified() => {}
@@ -205,7 +246,9 @@ fn resume_frames(delay_loss_publication: bool, expire_before_publication: bool) 
                             owner.lose_control(admitted, Duration::ZERO, None).await,
                             ControlLossResult::Recorded
                         );
-                        owner.resume(attempt).await.map_err(debug)?
+                        resume_with_protection_start(owner.resume(attempt), trace)
+                            .await
+                            .map_err(debug)?
                     };
                     assert_eq!(admitted.continuity.connection_generation, generation);
                     // Resume advances the transport generation while retaining the Character lease.

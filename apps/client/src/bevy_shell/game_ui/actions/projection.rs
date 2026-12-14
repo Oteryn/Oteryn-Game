@@ -220,7 +220,7 @@ pub(super) fn project(
         let mut entity = commands.entity(entity);
         match visual {
             Some(SlotArtwork::Item(item)) => {
-                entity.insert(item);
+                entity.try_insert(item);
             }
             other => {
                 entity

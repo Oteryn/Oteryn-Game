@@ -1145,6 +1145,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // ATTACK-0 §4: a creature attack on a player runs the incoming Charm hooks, and a
                     // landed attack starts the player's in-fight deadline. A replayed think returns its
                     // recorded dispatch without resolving a target again, so nothing runs twice.
+                    // A prior bite may have killed the target in this batch. Refusals
+                    // finish without writing to stderr while the owner locks are held.
                     let (Some((player, session)), Ok(dispatch)) = (attacked.get(), dispatch) else {
                         continue;
                     };

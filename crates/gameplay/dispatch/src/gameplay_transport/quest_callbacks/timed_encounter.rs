@@ -14,20 +14,49 @@ pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
 const MERCHANT_CLEANUP_RETRY_US: u64 = 100_000;
 
 pub(super) struct TimedEncounter {
-    callback: Callback,
+    pub(super) callback: Callback,
     key: u64,
     revision: u64,
     content: [u8; 32],
     map: [u8; 32],
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
-    reset_at: u64,
-    spawned: Vec<ExactActorRef>,
+    pub(super) reset_at: u64,
+    pub(super) spawned: Vec<ExactActorRef>,
+    pub(super) latch: Option<super::shared_latch::LatchRun>,
     merchant_loot: Option<Vec<(TilePos, u64)>>,
 }
 impl TimedEncounter {
+    pub(super) fn for_latch(
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        source: (u64, u64),
+        spawned: Vec<ExactActorRef>,
+        reset_at: u64,
+        latch: super::shared_latch::LatchRun,
+    ) -> Self {
+        Self {
+            callback: callback.clone(),
+            key: source.0,
+            revision: source.1,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            reset_at,
+            spawned,
+            latch: Some(latch),
+            merchant_loot: None,
+        }
+    }
+
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
-        self.key == key && self.merchant_loot.is_none()
+        (self.key == key && self.merchant_loot.is_none())
+            || self
+                .latch
+                .as_ref()
+                .is_some_and(|run| run.switches.iter().any(|(_, switch, _)| *switch == key))
     }
 
     pub(super) fn overlaps_merchant_wave(&self, callback: &Callback) -> bool {
@@ -76,6 +105,12 @@ impl TimedEncounter {
                 .encounter
                 .as_ref()
                 .is_some_and(|room| super::encounter::room_contains(room, position))
+    }
+
+    fn latch_due_us(&self) -> Option<u64> {
+        self.latch
+            .as_ref()
+            .map(|latch| latch.warning.unwrap_or(self.reset_at))
     }
 }
 
@@ -200,6 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 participant: personal.then_some((actor, session)),
                 reset_at,
                 spawned: Vec::new(),
+                latch: None,
                 merchant_loot: None,
             },
         );
@@ -223,11 +259,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        {
-            let mut states = self.states.spell_states.lock().await;
-            self.expire_regional_visits(&mut runtime, &mut states, map);
-            self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
-        }
+        let mut states = self.states.spell_states.lock().await;
+        self.expire_regional_visits(&mut runtime, &mut states, map);
+        self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;
         };
@@ -239,10 +273,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             memo.content == content
                 && memo.map == base
                 && memo.scope == scope
-                && (memo.callback.starts_merchant_wave()
+                && (memo.latch.is_some()
+                    || memo.callback.starts_merchant_wave()
                     || map.facts.object_revision(memo.key) == memo.revision)
         };
         pending.run_due(now, is_current, |deadline, memo| {
+            if memo.latch.is_some() {
+                if self.tick_shared_latch(&mut runtime, &mut states, map, memo, now) {
+                    return None;
+                }
+                return memo.latch_due_us();
+            }
             let encounter = memo.callback.effects.encounter.as_ref()?;
             if let Some(loot) = &mut memo.merchant_loot {
                 let Ok(records) = self.states.quest_callbacks.records.lock() else {

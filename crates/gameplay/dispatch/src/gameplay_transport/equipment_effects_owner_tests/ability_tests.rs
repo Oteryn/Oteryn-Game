@@ -469,7 +469,16 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         // Oramond survey rewards are not equipment and carry no speed.
         | "oteryn:item.tibia.i9233"
         | "oteryn:item.tibia.i9235"
-        | "oteryn:item.tibia.i9251" => None,
+        | "oteryn:item.tibia.i9251"
+        // Demon's Lullaby reward dolls are not equipment and carry no speed.
+        | "oteryn:item.tibia.i12178"
+        | "oteryn:item.tibia.i12575"
+        | "oteryn:item.tibia.i12576"
+        | "oteryn:item.tibia.i12577"
+        | "oteryn:item.tibia.i12578"
+        | "oteryn:item.tibia.i30362"
+        | "oteryn:item.tibia.i30363"
+        | "oteryn:item.tibia.i30364" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),
@@ -540,6 +549,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i11701",
             "oteryn:item.tibia.i12171",
             "oteryn:item.tibia.i12173",
+            "oteryn:item.tibia.i12178",
             "oteryn:item.tibia.i12186",
             "oteryn:item.tibia.i12187",
             "oteryn:item.tibia.i12189",
@@ -550,6 +560,10 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i12533",
             "oteryn:item.tibia.i12534",
             "oteryn:item.tibia.i12535",
+            "oteryn:item.tibia.i12575",
+            "oteryn:item.tibia.i12576",
+            "oteryn:item.tibia.i12577",
+            "oteryn:item.tibia.i12578",
             "oteryn:item.tibia.i12599",
             "oteryn:item.tibia.i12601",
             "oteryn:item.tibia.i12785",
@@ -723,6 +737,9 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i30344",
             "oteryn:item.tibia.i30345",
             "oteryn:item.tibia.i3035",
+            "oteryn:item.tibia.i30362",
+            "oteryn:item.tibia.i30363",
+            "oteryn:item.tibia.i30364",
             "oteryn:item.tibia.i30401",
             "oteryn:item.tibia.i30402",
             "oteryn:item.tibia.i30403",

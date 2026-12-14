@@ -380,13 +380,13 @@ fn refresh(
             ActionKind::Button(_) => false,
         };
         if selected && !checked {
-            commands.entity(entity).insert(Checked);
+            commands.entity(entity).try_insert(Checked);
         }
         if !selected && checked {
             commands.entity(entity).remove::<Checked>();
         }
         if queued && !disabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         }
         if !queued && disabled {
             commands.entity(entity).remove::<InteractionDisabled>();

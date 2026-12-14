@@ -12,7 +12,10 @@ import re
 from pathlib import Path
 
 import native_catalog
-from build_executable_catalog import apply_c18b_spell_policy
+from build_executable_catalog import (
+    apply_animate_dead_rune_policy,
+    apply_c18b_spell_policy,
+)
 from jsonschema import Draft202012Validator
 from validate_spell import validate, walk
 
@@ -306,6 +309,7 @@ def assemble(profiles):
 def register_profile(profile):
     spell = profile["spell"]
     apply_c18b_spell_policy(spell)
+    apply_animate_dead_rune_policy(spell)
     profile["execution"] = copy.deepcopy(spell["execution"])
     if profile_id(profile) == "rune-destroy_field_rune":
         # PKG1R2, owner 2026-10-30; Global revs 1189762 / 1182654.

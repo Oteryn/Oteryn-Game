@@ -65,7 +65,7 @@ pub(super) fn build(
             ),
             Name::new("coin_market.server"),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(body).add_child(text);
     for (index, caption) in ["Coin amount", "Gold per coin", "Offer or transaction row"]
@@ -166,7 +166,7 @@ fn button(
         )),
     ));
     if disabled {
-        button.insert(InteractionDisabled);
+        button.try_insert(InteractionDisabled);
     }
     let entity = button.observe(activate).id();
     let text = commands

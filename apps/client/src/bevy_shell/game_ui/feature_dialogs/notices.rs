@@ -29,7 +29,7 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     let death = overlay(&mut commands, 175, DeathOverlay);
     let panel = notice_panel(&mut commands, &skins, death, "You are dead");
-    commands.entity(panel).insert(death_controls::Panel);
+    commands.entity(panel).try_insert(death_controls::Panel);
     let text = commands
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
@@ -39,7 +39,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     let scroll = commands
         .spawn((
@@ -69,7 +69,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             },
             GlobalZIndex(30),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
     let notices = overlay(&mut commands, 170, NoticeOverlay);
     let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
@@ -90,7 +90,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             source::text("", source::font(skins.font.clone(), false)),
             NoticeText,
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(scroll).add_child(text);
     commands.entity(panel).add_child(scroll);

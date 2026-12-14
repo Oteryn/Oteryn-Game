@@ -422,7 +422,7 @@ fn widget(
                     kind,
                 },
             ))
-            .insert(Node {
+            .try_insert(Node {
                 width: percent(100.),
                 min_height: px(24.),
                 height: Val::Auto,

@@ -1,5 +1,20 @@
 //! PostgreSQL-backed durability and native world adapters.
 
+// Declared before every module so all of them can name it.
+/// The `build_binding` column for the build projection aliased `b`: the binding of the receipt
+/// `b.last_build_occurrence_id` names, or, when that receipt is an admin correction (which keeps
+/// the encoding and binds only its intent digest), of the newest earlier build receipt.
+macro_rules! durable_build_binding_column {
+    () => {
+        "(SELECT mr.command_binding FROM game_character_build_receipts lr \
+          CROSS JOIN LATERAL (SELECT er.command_binding FROM game_character_build_receipts er \
+            WHERE er.character_id = lr.character_id AND er.cause <> 'admin_correction' \
+              AND er.committed_character_revision <= lr.committed_character_revision \
+            ORDER BY er.committed_character_revision DESC LIMIT 1) mr \
+          WHERE lr.build_occurrence_id = b.last_build_occurrence_id) AS build_binding"
+    };
+}
+
 include!("core_modules.rs");
 
 // Keep sorted by module name; insert in order, never append.

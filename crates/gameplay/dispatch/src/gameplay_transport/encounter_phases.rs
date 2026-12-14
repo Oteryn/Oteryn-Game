@@ -7,10 +7,14 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
+    secret_library::LibraryEncounter,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
+
+mod waves;
+use waves::WaveFight;
 
 #[path = "encounter_phases_room_deaths.rs"]
 mod room_deaths;
@@ -32,6 +36,7 @@ pub(super) struct ActivePhase {
     cells: crate::content::NativeEntryMovementCells,
     fire: Option<crate::map::overlay::TilePos>,
     arbaziloth_deadline: Option<u64>,
+    library_deadline: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -39,6 +44,8 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    SecretLibrary(Box<LibraryEncounter>),
+    Waves(Box<WaveFight>),
     RoomDeaths(Box<RoomDeaths>),
     BossForms {
         actor: Option<ExactActorRef>,
@@ -52,6 +59,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::SecretLibrary(fight) => fight.is_current(runtime),
+            Self::Waves(fight) => fight.is_current(runtime),
             Self::RoomDeaths(fight) => fight.is_current(runtime),
             Self::BossForms { actor, .. } => {
                 actor.is_some_and(|actor| runtime.contains_live_creature(actor))
@@ -64,6 +73,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::SecretLibrary(fight) => fight.contains(actor),
+            Self::Waves(fight) => fight.contains(actor),
             Self::RoomDeaths(fight) => fight.contains(actor),
             Self::BossForms { actor: current, .. } => *current == Some(actor),
         }
@@ -74,6 +85,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::SecretLibrary(fight) => fight.contains_terminal(actor),
+            Self::Waves(fight) => fight.contains_terminal(actor),
             Self::RoomDeaths(fight) => fight.is_terminal(actor),
             Self::BossForms { .. } => false,
         }
@@ -89,6 +102,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
+            Self::Waves(fight) => Ok(fight.projected_death(actor)),
             Self::RoomDeaths(fight) => fight.projected_death(runtime, actor, now_us),
             Self::BossForms { .. } => Ok(false),
         }
@@ -102,6 +117,8 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::SecretLibrary(fight) => fight.victors(runtime),
+            Self::Waves(fight) => Ok(fight.victors()),
             Self::RoomDeaths(fight) => Ok(fight.victors()),
             Self::BossForms { .. } => Ok(None),
         }
@@ -161,7 +178,10 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::RoomDeaths(_)) {
+            if matches!(
+                phase.fight,
+                Fight::CourtWarlock(_) | Fight::RoomDeaths(_) | Fight::SecretLibrary(_)
+            ) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -304,6 +324,58 @@ impl Registry {
         })
     }
 
+    pub(super) fn answer_oberon(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        player: ExactActorRef,
+        session: GameSessionId,
+        words: &str,
+    ) {
+        if let Ok(mut active) = self.active.lock() {
+            for phase in active.iter_mut() {
+                if let Fight::SecretLibrary(fight) = &mut phase.fight
+                    && fight.answer_oberon(runtime, player, session, words) == Ok(true)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    pub(super) fn unleash_library_desk(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.active.lock().is_ok_and(|mut active| {
+            active.iter_mut().any(|phase| {
+                let Fight::SecretLibrary(fight) = &mut phase.fight else {
+                    return false;
+                };
+                fight.unleash_desk(runtime, player, session, position)
+            })
+        })
+    }
+
+    pub(super) fn library_terminal_roster(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+    ) -> Option<Vec<(ExactActorRef, GameSessionId)>> {
+        let active = self.active.lock().ok()?;
+        active.iter().find_map(|phase| {
+            let Fight::SecretLibrary(fight) = &phase.fight else {
+                return None;
+            };
+            if !fight.contains_terminal(actor) {
+                return None;
+            }
+            fight.victors(runtime).ok()?.map(<[_]>::to_vec)
+        })
+    }
+
     pub(super) fn capture_terminal(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -320,7 +392,10 @@ impl Registry {
         {
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::RoomDeaths(_)) {
+            if matches!(
+                phase.fight,
+                Fight::CourtWarlock(_) | Fight::RoomDeaths(_) | Fight::SecretLibrary(_)
+            ) {
                 return;
             }
             if phase.fight.victors(runtime).ok().flatten().is_none() {
@@ -329,17 +404,29 @@ impl Registry {
             let (_, recipients) = phase.frozen.get_or_insert_with(|| {
                 (
                     entry.target,
-                    grizzly_kills::freeze_encounter_credit(
-                        runtime,
-                        states,
-                        &entry.creature,
-                        &phase.credits,
-                        &entry.damage_shares,
-                        matches!(phase.fight, Fight::Arbaziloth(_)).then_some(entry.facts.death),
-                    ),
+                    if matches!(phase.fight, Fight::Waves(_)) {
+                        grizzly_kills::freeze_reward_room_credit(
+                            runtime,
+                            states,
+                            entry,
+                            &phase.credits,
+                        )
+                    } else {
+                        grizzly_kills::freeze_encounter_credit(
+                            runtime,
+                            states,
+                            &entry.creature,
+                            &phase.credits,
+                            &entry.damage_shares,
+                            matches!(phase.fight, Fight::Arbaziloth(_))
+                                .then_some(entry.facts.death),
+                        )
+                    },
                 )
             });
-            grizzly_kills::replace_encounter_native_credit(entry, recipients.clone());
+            if !matches!(phase.fight, Fight::Waves(_)) || !recipients.is_empty() {
+                grizzly_kills::replace_encounter_native_credit(entry, recipients.clone());
+            }
         }
     }
 }
@@ -359,6 +446,22 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(EncounterPhase::WaveSequence(sequence)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Waves(Box::new(WaveFight::bind(
+                runtime, sequence, actors, players, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
     if matches!(encounter.phase, Some(EncounterPhase::RoomDeaths { .. })) {
         return Ok(ActivePhase {
             key,
@@ -437,6 +540,7 @@ pub(super) fn bind(
             frozen: None,
             cells,
             fire: None,
+            library_deadline: None,
             arbaziloth_deadline: Some(
                 now_us
                     .checked_add(ARBAZILOTH_ATTEMPT_US)
@@ -491,6 +595,23 @@ pub(super) fn bind(
             cells,
             fire: None,
             arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if encounter.phase == Some(EncounterPhase::SecretLibrary) {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::SecretLibrary(Box::new(LibraryEncounter::bind(
+                runtime, players, actors, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: Some(now_us.saturating_add(17 * 60 * 1_000_000)),
         });
     }
     if encounter.phase != Some(EncounterPhase::Cults) || actors.len() != 10 {
@@ -552,6 +673,7 @@ pub(super) fn bind(
         cells,
         fire: None,
         arbaziloth_deadline: None,
+        library_deadline: None,
     })
 }
 
@@ -847,6 +969,7 @@ fn tick_phases(
             fight,
             cells,
             room,
+            library_deadline,
             ..
         } = phase;
         let advance = match fight {
@@ -860,6 +983,22 @@ fn tick_phases(
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
+            Fight::SecretLibrary(fight) => match tick_library(
+                runtime,
+                fight,
+                cells,
+                room,
+                *key,
+                now_us,
+                library_deadline.is_some_and(|deadline| now_us >= deadline),
+            ) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
+            Fight::Waves(fight) => match fight.advance(runtime, states, cells, room, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
             Fight::RoomDeaths(fight) => {
                 let mut tick = || {
                     let players: Vec<_> = runtime
@@ -967,4 +1106,113 @@ fn eject_room(
     }
     runtime.commit_quest_relocation(proofs, || true)?;
     Ok(())
+}
+
+fn tick_library(
+    runtime: &mut ChannelRuntimeV1,
+    fight: &mut LibraryEncounter,
+    cells: &crate::content::NativeEntryMovementCells,
+    room: &Encounter,
+    key: u64,
+    now_us: u64,
+    expired: bool,
+) -> Result<bool, CarrierError> {
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+    use crate::map::overlay::TilePos;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err(CarrierError::PlanConflict);
+    };
+    let map = index.map();
+    let census = runtime.positioned_melee_census()?;
+    let mut room_players = census
+        .iter()
+        .filter(|(_, at, session)| {
+            session.is_some() && super::quest_callbacks::room_contains(room, at.position())
+        })
+        .peekable();
+    let done = room_players.peek().is_none() || fight.exit_due(runtime, now_us, expired)?;
+    let expired_portal_return = fight.expired_portal_return(now_us);
+    if done || expired_portal_return.is_some() {
+        let closed = crate::map::floor::BundleDoors(&map.facts);
+        let mut proofs = Vec::new();
+        for &(actor, at, session) in room_players {
+            let destination = if done {
+                fight.exit_position()
+            } else if let Some((side, center)) = expired_portal_return {
+                let pos = at.position();
+                if pos.floor != side.floor
+                    || pos.x.abs_diff(side.x) > 3
+                    || pos.y.abs_diff(side.y) > 3
+                {
+                    continue;
+                }
+                center
+            } else {
+                continue;
+            };
+            proofs.push(
+                crate::map::floor::prepare_quest_encounter_ejection(
+                    runtime,
+                    cells,
+                    actor,
+                    session.ok_or(CarrierError::PlanConflict)?,
+                    at,
+                    destination,
+                    &closed,
+                )
+                .map_err(|_| CarrierError::PlanConflict)?,
+            );
+        }
+        if !proofs.is_empty() {
+            runtime.commit_quest_relocation(proofs, || true)?;
+        }
+        if !map.facts.project_encounter_portal(key, None) {
+            return Err(CarrierError::PlanConflict);
+        }
+        if done {
+            fight.retire(runtime)?;
+            return Ok(false);
+        }
+    }
+
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    let mut occurrence = [0; 16];
+    occurrence[..8].copy_from_slice(&key.to_be_bytes());
+    occurrence[8..].copy_from_slice(&now_us.to_be_bytes());
+    let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let mut counter = 0;
+    let draw = |upper| {
+        let value = deterministic_decision_u64(&root, occurrence, "oberon.challenge", counter);
+        counter += 1;
+        value.map_or(upper, |value| (value % u64::from(upper)) as u32)
+    };
+    fight.advance(runtime, now_us, draw, |runtime, at| {
+        super::quest_callbacks::room_contains(room, at) && placement(cells, runtime, at)
+    })?;
+    if let Some((speaker, text)) = fight.take_speech()
+        && let Some(line) =
+            crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, 36, text)
+    {
+        map.facts.emit_movement_speech(line);
+    }
+    if let Some((from, to, until)) = fight.portal(now_us) {
+        let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
+            Ok(TilePos {
+                x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
+                y: u16::try_from(p.y).map_err(|_| CarrierError::PlanConflict)?,
+                floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
+            })
+        };
+        if !placement(cells, runtime, to)
+            || !map
+                .facts
+                .project_encounter_portal(key, Some((tile(from)?, tile(to)?, 1949, until)))
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+    }
+    Ok(true)
 }

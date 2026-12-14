@@ -745,7 +745,7 @@ fn native_limit_raise_all_stages_are_paid_and_the_226th_is_refused() -> TestResu
             let original_revision = revision(h).await?;
             for stage in 0..225u16 {
                 // Every high limit is reached through all preceding paid native commits. No
-                // tampered 4580/4600 fixture stands in for historical unlock authority.
+                // fixture jumps directly to the cap.
                 fund(h, stage + 1, u32::MAX).await?;
                 let candidate = reserve(h, &authority, stage + 1, stage).await?;
                 let result = h
@@ -784,7 +784,7 @@ fn native_limit_raise_all_stages_are_paid_and_the_226th_is_refused() -> TestResu
                 audit_forge_dust_ledger(&mut connection, native::fence()?.character_id, 450)
                     .await
                     .map_err(debug)?;
-            assert_eq!(ledger.balance.limit().get(), 4600);
+            assert_eq!(ledger.balance.limit().get(), 4_600);
             assert_eq!(ledger.spent, (25u64 + 249) * 225 / 2);
             assert_eq!(
                 ledger.credited - ledger.spent,
@@ -808,7 +808,7 @@ fn native_limit_raise_partial_ledger_and_forged_terminal_receipt_cannot_commit()
             fund(h, 1, 100).await?;
             let _candidate = reserve(h, &authority, 1, 0).await?;
             let before = effect_counts(h).await?;
-            // Legal D1230 arithmetic and a correct chain are not sufficient without the exact
+            // Legal Global arithmetic and a correct chain are not sufficient without the exact
             // same-TX receipt, event and history. This direct runtime-role forgery must roll back.
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
