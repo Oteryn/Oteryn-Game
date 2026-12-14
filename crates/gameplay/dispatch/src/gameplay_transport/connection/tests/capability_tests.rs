@@ -307,7 +307,14 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
         let boot_subset =
             SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected.as_slice())
                 .ok_or("boot selection exceeded capacity")?;
-        assert!(!boot_subset.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        // Fresh admission composes live optional producers outside the boot offer.
+        assert!(
+            selected
+                .as_slice()
+                .iter()
+                .any(|capability| !boot_subset.contains(*capability)),
+            "the fully composed selection has no producer outside the boot offer"
+        );
         assert_eq!(
             retained_fresh_capability_selection(&FullBundle, selected.as_slice()).await,
             Some(selected),
