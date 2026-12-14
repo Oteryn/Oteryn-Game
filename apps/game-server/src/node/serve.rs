@@ -4931,6 +4931,10 @@ async fn boot_and_serve(
     };
     let owners = GameplaySeamOwners {
         platform_enforcement_enabled: enforcement_clients.is_some(),
+        chat_relay_keys_file: config
+            .chat_relay
+            .as_ref()
+            .map(|relay| relay.keys_file.as_path()),
         premium_client,
         cast,
         activity_templates: &activity_templates,
