@@ -1,9 +1,9 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
 use super::*;
-use oteryn_gameplay_world_change::variants;
 pub use oteryn_gameplay_world_change::contribution::LakeState;
 use oteryn_gameplay_world_change::phase;
+use oteryn_gameplay_world_change::variants;
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};

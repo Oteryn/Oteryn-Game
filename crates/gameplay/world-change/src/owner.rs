@@ -2,9 +2,9 @@
 pub mod civic;
 
 use crate::daily::DailyWorldChanges;
-pub mod timed_hatch;
 pub mod creature_cycle;
 pub mod seasonal;
+pub mod timed_hatch;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
