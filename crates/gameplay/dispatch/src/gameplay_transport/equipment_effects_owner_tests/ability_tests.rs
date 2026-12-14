@@ -474,7 +474,9 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         | "oteryn:item.tibia.i12578"
         | "oteryn:item.tibia.i30362"
         | "oteryn:item.tibia.i30363"
-        | "oteryn:item.tibia.i30364" => None,
+        | "oteryn:item.tibia.i30364"
+        // The Hunt for the Sea Serpent bait is a tool, not equipment, and carries no speed.
+        | "oteryn:item.tibia.i939" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),

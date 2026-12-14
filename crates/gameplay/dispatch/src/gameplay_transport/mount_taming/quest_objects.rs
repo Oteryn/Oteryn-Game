@@ -573,7 +573,7 @@ mod tests {
                     && callback.item_on_target.is_some()
             })
             .collect();
-        assert_eq!(tools.len(), 35);
+        assert_eq!(tools.len(), 45);
         assert!(tools.into_iter().all(accepts));
         Ok(())
     }

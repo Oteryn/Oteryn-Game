@@ -4801,7 +4801,8 @@ def build():
         + ready_callbacks
         + l13_callbacks
         + programme_callbacks
-        + exchange_callbacks,
+        + exchange_callbacks
+        + dream_callbacks,
         inputs,
     )
     generated["content/dialogues/quests/shared-reward-greetings.json"] = encoded(

@@ -468,13 +468,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !matches!(key, "oteryn:item.tibia.i12722" | "oteryn:item.tibia.i12819") {
                     return disposition(UseDisposition::StaleState);
                 }
-                let inventory = retry_item_use_holder(&retry, async || {
+                let inventory = match retry_item_use_holder(&retry, async || {
                     self.root
                         .read_item_use_inventory(self.character, self.holder, fence)
                         .await
                 })
                 .await
-                .ok()?;
+                {
+                    Ok(inventory) => inventory,
+                    Err(ItemUseError::Unavailable(error)) => {
+                        attempt.busy = super::checkout_outcome(&error);
+                        if attempt.busy.is_none() {
+                            return disposition(UseDisposition::Rejected);
+                        }
+                        return None;
+                    }
+                    Err(_) => return None,
+                };
                 inventory
                     .first_unreserved(
                         &TypedDefinitionRef {
