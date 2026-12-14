@@ -431,10 +431,10 @@ pub(super) async fn place_at_depot_slot(
     .await
 }
 
-fn request_intent(target: [u8; 16], request: Request) -> Vec<u8> {
+fn request_intent(target: [u8; 16], request: Request) -> Option<Vec<u8>> {
     let mut intent = target.to_vec();
-    intent.extend(request.encode());
-    intent
+    intent.extend(request.encode()?);
+    Some(intent)
 }
 async fn receipt(
     tx: &mut Transaction<'_, Postgres>,
@@ -449,7 +449,7 @@ async fn receipt(
         let intent: Vec<u8> = row.try_get("intent")?;
         Ok(
             uuid_text(row.try_get("character_id")?)? == *character.as_bytes()
-                && intent.get(16..) == Some(request.encode().as_slice())
+                && intent.get(16..) == request.encode().as_ref().map(<[u8; 4]>::as_slice)
                 && target.is_none_or(|id| intent.get(..16) == Some(id.as_slice())),
         )
     })
@@ -511,7 +511,9 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let intent = request_intent(target, request);
+        // The wire decoder admits only encodable requests.
+        let intent =
+            request_intent(target, request).ok_or(DurabilityError::InvalidStoredState)?;
         let mut context = content;
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, content| {

@@ -64,10 +64,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = encounter_for_boss_key(&request.boss_key) else {
             return Ok(Err(EntryRefusal::ContentUnavailable));
         };
-        let Some(fence) =
-            super::character_gameplay_fence::current(self, admitted.game_session_id, false).await
-        else {
-            return Err(CharacterProgressionError::AuthorityRejected);
+        let fence = match super::character_gameplay_fence::current_once(
+            self,
+            admitted.game_session_id,
+            false,
+        )
+        .await
+        {
+            Ok(Some(fence)) => fence,
+            Err(error) if encounter.family() == QuestFamily::PrimalOrdeal => {
+                return Err(error.into());
+            }
+            _ => return Err(CharacterProgressionError::AuthorityRejected),
         };
         if fence.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.item_fence.is_none_or(|expected| {

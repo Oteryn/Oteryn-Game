@@ -43,7 +43,7 @@ fn rotten_blood_postgres_bakragore_entry_refused_until_children() -> TestResult 
             coins -= quantity;
         }
         super::item_look_fixtures::seed_main_backpack(&h, &stacks).await?;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         prepare_current_session(&h).await?;

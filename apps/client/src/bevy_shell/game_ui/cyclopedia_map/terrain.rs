@@ -80,7 +80,7 @@ pub(super) fn project(
         if let Some(handle) = &cache.image {
             commands
                 .entity(entity)
-                .insert(ImageNode::new(handle.clone()));
+                .try_insert(ImageNode::new(handle.clone()));
         } else if let Some(error) = &cache.error {
             commands.spawn((
                 ChildOf(entity),

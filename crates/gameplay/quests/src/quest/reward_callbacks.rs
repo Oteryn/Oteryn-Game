@@ -745,6 +745,7 @@ struct Document {
 // Cartography 101's captured assignment stays offline pending the landmark and report bindings.
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-secret-library.json"),
     include_str!("../../../../../content/quests/chosen-reward-callbacks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../../content/quests/native-reward-callbacks/engclaim.json"),
@@ -2227,7 +2228,7 @@ fn civic_ballot_is_valid(callback: &RewardCallback) -> bool {
         && !callback.completes
 }
 
-fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
+pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
     let digest: String = Sha256::digest(value_plan(callback)?)
         .iter()
         .map(|b| format!("{b:02x}"))

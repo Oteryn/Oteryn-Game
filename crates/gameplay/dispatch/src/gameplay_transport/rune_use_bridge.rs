@@ -90,12 +90,38 @@ impl LegacyRuneUse {
     }
 }
 
-pub(super) fn routes(intent: &UseIntent, selected: &SelectedCapabilities) -> bool {
-    selected.contains(CAPABILITY_RUNE_USE_V1)
-        && (matches!(intent.target, UseTarget::Item(_))
-            || (matches!(intent.target, UseTarget::ItemByDefinition(_))
-                && (intent.use_with.is_some() || intent.use_with_position.is_some())))
-        && intent.use_with_map_item.is_none()
+pub(super) async fn routes(
+    authority: &impl FreshAdmissionAuthority,
+    intent: &UseIntent,
+    selected: &SelectedCapabilities,
+    items: Option<&SessionItemView>,
+    containers: Option<&super::container_view::ContainerViewState>,
+) -> bool {
+    if !selected.contains(CAPABILITY_RUNE_USE_V1) || intent.use_with_map_item.is_some() {
+        return false;
+    }
+    // A targeted use goes to the authority, which refuses a missing or non-rune source.
+    if intent.use_with.is_some() || intent.use_with_position.is_some() {
+        return matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
+        );
+    }
+    // A plain use reaches the bridge only for a rune source, so other carried uses keep
+    // their own routes.
+    let definition = match intent.target {
+        UseTarget::Item(handle) => items.and_then(|items| {
+            let key = items.resolve(handle)?;
+            items
+                .projected_definition(key)
+                .or_else(|| containers?.projected_definition(key))
+        }),
+        _ => None,
+    };
+    match definition {
+        Some(definition) => authority.is_rune_use_source(definition).await,
+        None => false,
+    }
 }
 
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
@@ -582,24 +608,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
             }) else {
                 if plain_use {
-                    let item = ItemKey::Instance(instance);
-                    if crate::domain::currency::Coin::from_production_key(&entry.production_key)
-                        .is_some()
-                        && let Some(outcome) = self.use_coin(actor, command, item, false).await
-                    {
-                        return outcome;
+                    // The rune offer extends USE. A plain non-rune use still
+                    // reaches the ordinary fenced item owners.
+                    let outcome = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        self.use_item_completion(actor, command, ItemKey::Instance(instance)),
+                    )
+                    .await
+                    .ok()
+                    .flatten()?;
+                    if self.item_use_pending(actor, command.game_session_id).await {
+                        return None;
                     }
-                    if oteryn_gameplay_items::reward_bag::is_reward_bag(&entry.production_key)
-                        && let Some(outcome) = tokio::time::timeout(
-                            std::time::Duration::from_secs(10),
-                            self.use_reward_bag(actor, command, item),
-                        )
-                        .await
-                        .ok()?
-                    {
-                        return outcome;
-                    }
-                    return Some(self.use_backpack_item(actor, command, item).await);
+                    return Some(outcome);
                 }
                 return Some(outcome(UseDisposition::NothingToUse));
             };

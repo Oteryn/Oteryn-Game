@@ -164,6 +164,106 @@ fn attack_and_fight_mode_intents_are_sent_and_the_combat_state_is_kept() -> Resu
     })?
 }
 
+/// With command refusal details negotiated, Foundation's generic busy refusal to an attack
+/// intent is a retryable rejection, not a malformed detail carrier: the session stays usable
+/// and the next attack is exchanged normally.
+#[test]
+fn a_busy_attack_refusal_keeps_a_refusal_detail_session_usable() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+    };
+    const SELECTED: &[u32] = &[
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        attack::CAPABILITY_ATTACK_V1,
+        CAPABILITY_REFUSAL_DETAIL_V1,
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    ];
+    block_on(async {
+        let (client, mut stream) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move {
+            read_frame(&mut stream).await?;
+            write_frame(
+                &mut stream,
+                &encode_server_accepted(&ServerAcceptedValue {
+                    game_session_id: GameSessionId::decode(&uuid_v7(1))?,
+                    world_id: WorldId::decode(&uuid_v7(2))?,
+                    channel_id: ChannelId::decode(&uuid_v7(3))?,
+                    connection_generation: 1,
+                    current_server_sequence: 0,
+                    next_command_id: 7,
+                    schema_revision: 1,
+                    selected_capabilities: SELECTED,
+                })?,
+            )
+            .await?;
+            let (spatial_type, spatial_payload) = entity_snapshot(vec![]);
+            let overlay = encode_world_object_overlay_snapshot(&[])
+                .map_err(|error| format!("overlay snapshot: {error:?}"))?;
+            let combat = attack::encode_actor_combat_state(&combat_state(None, false))
+                .map_err(|error| format!("combat: {error:?}"))?;
+            let domains = [
+                DomainSnapshot {
+                    domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    revision: 5,
+                    snapshot_type: spatial_type,
+                    payload: &spatial_payload,
+                },
+                DomainSnapshot {
+                    domain_id: STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    revision: 2,
+                    snapshot_type: SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    payload: &overlay,
+                },
+                DomainSnapshot {
+                    domain_id: attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+                    revision: 1,
+                    snapshot_type: attack::SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+                    payload: &combat,
+                },
+            ];
+            for frame in encode_single_chunk_snapshot(1, 1, 40, &domains)? {
+                write_frame(&mut stream, &frame).await?;
+            }
+            for (sequence, status, payload) in [
+                (
+                    41,
+                    CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                ),
+                (
+                    42,
+                    CommandStatus::Rejected,
+                    attack::encode_attack_intent_result(AttackIntentDisposition::Rejected),
+                ),
+            ] {
+                let command = read_frame(&mut stream).await?;
+                let command = decode_wire_envelope(&command)?.client_command(1)?;
+                assert_eq!(command.command_type, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT);
+                write_frame(
+                    &mut stream,
+                    &encode_command_result(1, sequence, command.command_id, status, &payload)?,
+                )
+                .await?;
+            }
+            Ok::<(), BoxError>(())
+        });
+        let mut admission = admission()?;
+        admission.supported_capabilities = SELECTED;
+        let mut session = Session::admit(client, admission).await?;
+        let busy = session.attack_target(Some(&target_ref())).await?;
+        assert_eq!(busy.status, CommandStatus::Rejected);
+        assert_eq!(busy.disposition, AttackIntentDisposition::Rejected);
+        assert_eq!(busy.refusal_detail, None);
+        assert!(session.is_usable());
+        let next = session.attack_target(Some(&target_ref())).await?;
+        assert_eq!(next.disposition, AttackIntentDisposition::Rejected);
+        assert_eq!(next.result_server_sequence, 42);
+        assert!(session.is_usable());
+        server.await??;
+        Ok(())
+    })?
+}
+
 #[test]
 fn a_join_snapshot_without_domain_10_is_refused_when_capability_17_is_selected()
 -> Result<(), BoxError> {

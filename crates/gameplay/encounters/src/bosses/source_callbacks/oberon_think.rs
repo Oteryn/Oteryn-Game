@@ -14,6 +14,17 @@ pub const OBERON_ASKING: [&str; 9] = [
     "I lead the most honourable and formidable following of knights!",
     "ULTAH SALID'AR, ESDO LO!",
 ];
+const RESPONSES: [&str; 9] = [
+    "How appropriate, you look like something worms already got the better of!",
+    "Are you ever going to fight or do you prefer talking!",
+    "Even before they smell your breath?",
+    "Then let me show you the concept of mortality before it!",
+    "Too bad you barely exist at all!",
+    "Excuse me but I still do not get the message!",
+    "Dare strike up a Minnesang and you will receive your last accolade!",
+    "Then why are we fighting alone right now?",
+    "SEHWO ASIMO, TOLIDO ESD",
+];
 pub const OBERON_SUMMONS: [&str; 2] = [
     "oteryn:creature.falcon_knight",
     "oteryn:creature.falcon_paladin",
@@ -89,6 +100,21 @@ impl OberonThinkOwner {
     #[must_use]
     pub const fn lives_used(&self) -> u8 {
         self.lives_used
+    }
+
+    /// Only the reply to the current challenge releases the immunity.
+    pub fn answer(&mut self, words: &str) -> bool {
+        let Some(response) = self
+            .asking
+            .and_then(|index| RESPONSES.get(usize::from(index - 1)))
+        else {
+            return false;
+        };
+        if !words.trim().eq_ignore_ascii_case(response) {
+            return false;
+        }
+        self.asking = None;
+        true
     }
 
     /// The donor `Asking` storage: 1-based index into OBERON_ASKING of the last taunt.

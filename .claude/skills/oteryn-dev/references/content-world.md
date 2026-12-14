@@ -40,6 +40,9 @@ content digests are derived from committed inputs.
   native providers and their registry pins without rebuilding the World package.
 - To refresh only the World pins:
   `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-refresh .`
+  This is the whole fix when a merge conflicts only in world pins (owner
+  2026-12-14); the full `--resolve` run is for conflicts in Quest, Item or
+  Spell data.
 - The gate is
   `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-check . <outdir>`.
   Run it before pushing any content change.

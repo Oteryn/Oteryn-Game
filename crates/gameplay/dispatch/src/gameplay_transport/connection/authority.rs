@@ -297,6 +297,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        _profile: bool,
         _badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> impl Future<Output = Result<bool, crate::durability::DurabilityError>> {
         async move { Ok(cfg!(test) && target.is_none()) }
@@ -304,8 +305,8 @@ pub trait FreshAdmissionAuthority {
     fn activity_scope_snapshot(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, ()>> {
-        async { Ok(None) }
+    ) -> impl Future<Output = Result<ActivityScopeProjection, ()>> {
+        async { Ok(ActivityScopeProjection::Unclassified) }
     }
 
     fn house_transfer_input(
@@ -1108,6 +1109,10 @@ pub trait FreshAdmissionAuthority {
         _target: Option<ItemKey>,
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { Some(UseOutcome::rejected()) }
+    }
+
+    fn is_rune_use_source(&self, _definition: std::num::NonZeroU32) -> impl Future<Output = bool> {
+        async { false }
     }
 
     /// Capability 22's exact direct-entry Rune adapter. Unknown commits keep the command open.

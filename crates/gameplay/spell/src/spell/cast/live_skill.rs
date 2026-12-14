@@ -68,6 +68,7 @@ impl PlayerSpellState {
             level,
             tries,
             loyalty.projection.points,
+            build.legacy_mana(),
         ))
     }
 

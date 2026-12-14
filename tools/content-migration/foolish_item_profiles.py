@@ -40,6 +40,22 @@ def capture(xml_path, appearances_path):
     (ROOT / PACKET).write_text(json.dumps(packet, indent=2, sort_keys=True) + "\n")
 
 
+def published(row):
+    """The row as the provider publishes it: unknown semantics, top order and nulls elided."""
+    row = {name: value for name, value in row.items() if value is not None}
+    row["semantics"] = {
+        name: value
+        for name, value in row["semantics"].items()
+        if value != {"state": "UNKNOWN"}
+    }
+    row["attributes"] = {
+        name: value
+        for name, value in row["attributes"].items()
+        if value is not None and name not in ("always_on_top", "always_on_top_order")
+    }
+    return row
+
+
 def admit(root, items, order):
     packet = json.loads((root / PACKET).read_bytes())
     records = packet["records"]
@@ -53,8 +69,12 @@ def admit(root, items, order):
     existing = {row["production_definition"]["production_key"]: row for row in items["records"]}
     for row in records:
         key = row["production_definition"]["production_key"]
-        if key in existing and row != existing[key]:
-            raise ValueError("Conflicting existing item profile " + key)
+        if key in existing:
+            # A regenerated provider already carries this admission in its
+            # published form; any other difference is a foreign profile.
+            if published(row) != published(existing[key]):
+                raise ValueError("Conflicting existing item profile " + key)
+            continue
         existing[key] = row
     items["records"] = sorted(existing.values(), key=order)
 

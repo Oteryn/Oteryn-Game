@@ -1,5 +1,5 @@
 //! Source-qualified Primal lever admission through the shared W02 handoff owner.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom, QualifiedActivityRoomTemplate,
 };
@@ -61,6 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn prepare_primal_catalogue(
         &self,
         admitted: AdmittedSession,
+        command_id: u64,
     ) -> Result<(), ActivityRefusal> {
         let template = self.primal_template()?;
         let active = self
@@ -84,15 +85,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted
             .item_fence
             .ok_or(ActivityRefusal::AuthorityRejected)?;
-        if !ActivityHandoffOwner::new(self.root.clone())
-            .activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template)
+        let owner = ActivityHandoffOwner::new(self.root.clone());
+        let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
+        let activated = budget
+            .retry_preparation(async || {
+                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template).await
+            })
             .await
-            .map_err(|_error| {
-                #[cfg(test)]
-                eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation refusal={_error:?}");
-                ActivityRefusal::AuthorityRejected
-            })?
-        {
+            .map_err(|error| {
+                super::operator_event(&format!(
+                    "event=boss_activity_refused phase=primal_catalogue error={error:?} command_id={command_id}",
+                ));
+                if super::transient_preparation(&error) {
+                    ActivityRefusal::ContentUnavailable
+                } else {
+                    ActivityRefusal::AuthorityRejected
+                }
+            })?;
+        if !activated {
             #[cfg(test)]
             eprintln!("PR3056_PRIMAL_ENTRY stage=catalogue_activation refusal=ContentChanged");
             return Err(ActivityRefusal::ContentChanged);
