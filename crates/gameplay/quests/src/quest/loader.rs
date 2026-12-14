@@ -1552,6 +1552,22 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        let before_foolish = expected.len();
+        for suffix in [
+            "age-cloth",
+            "cat-basket",
+            "collect-sulphur",
+            "cut-flower",
+            "scare-kazzan",
+            "seat-cushion",
+            "shave-emperor",
+            "swap-crates",
+            "watch-to-past",
+            "watch-to-present",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
+        }
+        assert_eq!(expected.len() - before_foolish, 10);
         for task in [
             "blue-djinns",
             "green-djinns",
