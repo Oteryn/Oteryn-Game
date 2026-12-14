@@ -698,7 +698,7 @@ mod main_native_contract {
             })
         );
         // Lightbearer adds the mission and first deed claim tracks.
-        assert_eq!(before.tracks.len(), 2_459);
+        assert_eq!(before.tracks.len(), 2_474);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -763,6 +763,7 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::world_callbacks::retain_tinder_box_predecessor(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);

@@ -760,6 +760,9 @@ impl BundleWorld {
             if let Some(variants) = &daily.variants {
                 super::daily::variant_spawns(self, variants, &mut sources, profile)?;
             }
+            if let Some(spawns) = &daily.rotating_spawns {
+                sources.extend(super::daily::rotating_spawns(self, spawns, &profile)?);
+            }
         }
         Some(sources)
     }
@@ -2176,6 +2179,7 @@ pub mod tests {
                 items: Vec::new(),
                 seasonal_items: Vec::new(),
                 trader: None,
+                rotating_spawns: None,
                 variants: None,
             })
             .boot(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, served)?;

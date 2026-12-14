@@ -551,6 +551,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Occupied;
         }
+        if callback.effects.random_outcome.is_some()
+            && (selected_tool.is_none()
+                || callback.selector.appearance != Some(after.appearance_id))
+        {
+            return UseDisposition::StaleState;
+        }
         let before = after;
         if let Some(pair) = callback.lever {
             after.appearance_id = pair[usize::from(!close)];
@@ -574,6 +580,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Both lifecycle deadlines belong to this operation, even when preparing
         // its remote object read set takes time.
         let lifecycle_now = self.owner_now().get();
+        if callback.effects.random_outcome.is_some()
+            && callback.effects.reset_after_ms.is_some()
+            && expected_revision.checked_add(2).is_none()
+        {
+            return UseDisposition::Exhausted;
+        }
         let random = |purpose, index| {
             use oteryn_simulation_determinism::{
                 DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -605,6 +617,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => callback.effects.reset_after_ms,
         };
         if !close && let Some(delay) = reset_delay_ms {
+            let restore = if let Some(outcome) = &callback.effects.random_outcome {
+                let Some(restore) = map
+                    .facts
+                    .quest_callback_replacement(key, outcome.base_appearance)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                restore
+            } else {
+                before
+            };
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
@@ -625,10 +648,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             restore: before,
                         }
                     } else {
-                        crate::map::facts::QuestCallbackProjection::TimedTransform {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }
                     },
                 );
             }
@@ -912,6 +932,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.random_outcome.is_some()
             {
                 Some(key)
             } else {
@@ -1296,6 +1317,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     3
                 } else if callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
+                    || (callback.effects.random_outcome.is_some() && projection.is_some())
                     || matches!(
                         &projection,
                         Some(crate::map::facts::QuestCallbackProjection::Scene {
@@ -2595,6 +2617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_use_preserves_object
+                && callback.effects.timed_obstruction.is_none()
             {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
@@ -2670,7 +2693,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(proof) = teleport {
-            let Ok(snapshot) = runtime.commit_source_step(proof) else {
+            let result = if let Some(item) = callback.effects.timed_obstruction {
+                let at = tile(item.position);
+                let Some(due) = self
+                    .owner_now()
+                    .get()
+                    .checked_add(u64::from(item.lifetime_ms) * 1_000)
+                else {
+                    return UseDisposition::Exhausted;
+                };
+                if map.overlay.base().tile(at.x, at.y, at.floor).is_none() {
+                    return UseDisposition::NotPossible;
+                }
+                runtime
+                    .commit_source_step_and_project(proof, || {
+                        map.facts
+                            .create_movement_obstruction(at, item.appearance, due)
+                    })
+                    .inspect(|_| states.owner_wake.notify_one())
+            } else {
+                runtime.commit_source_step(proof)
+            };
+            let Ok(snapshot) = result else {
                 return UseDisposition::Rejected;
             };
             committed_teleport = Some(snapshot);

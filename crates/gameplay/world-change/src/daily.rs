@@ -100,6 +100,8 @@ pub const DRAW_PURPOSES: [&str; 11] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "spirit-grounds-gate",
+    "spirit-grounds-population",
     "nomads-active",
     "nomads-camp",
 ];
@@ -179,6 +181,8 @@ pub struct DailyWorldChanges {
     /// Projected from the occurrence catalogue in the same reset snapshot.
     #[serde(skip)]
     pub lumberjack: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_grounds: Option<crate::rotating_passage::Selection>,
     pub thawing: bool,
     pub their_masters_voice: bool,
     pub oriental_trader: Option<OrientalTraderTown>,
@@ -249,6 +253,8 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            spirit_gate,
+            spirit_population,
             nomads_active,
             nomads_camp,
         ] = DRAW_PURPOSES;
@@ -269,11 +275,16 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let spirit_grounds = (reset_epoch != 0)
+            .then(|| crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS))
+            .flatten()
+            .and_then(|recipe| recipe.select(draw(spirit_gate), draw(spirit_population)));
         let nomads = (reset_epoch != 0
             && (u128::from(draw(nomads_active)) * 1000) >> 64
                 < u128::from(candidates.nomads_permille))
         .then(|| NomadCamp::ALL[choice(draw(nomads_camp), NomadCamp::ALL.len() as u64) as usize]);
         Self {
+            spirit_grounds,
             nomads,
             stampede,
             fire_from_the_earth,
@@ -307,7 +318,23 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                self.spirit_grounds_binding()
+                    .map(|(_, gate, _)| gate.layer.as_str()),
+            )
             .collect()
+    }
+
+    pub fn spirit_grounds_binding(
+        &self,
+    ) -> Option<(
+        &'static crate::rotating_passage::Passage,
+        &'static crate::rotating_passage::Gate,
+        &'static str,
+    )> {
+        let passage = crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)?;
+        let (gate, creature) = passage.resolve(self.spirit_grounds?)?;
+        Some((passage, gate, creature))
     }
 
     /// Return choice stays available when the entrance is inactive (W10's343permille).
@@ -468,6 +495,10 @@ mod tests {
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
+                spirit_grounds: crate::rotating_passage::passage(
+                    crate::rotating_passage::SPIRIT_GROUNDS
+                )
+                .and_then(|recipe| recipe.select(u64::MAX, u64::MAX)),
                 thawing: true,
                 their_masters_voice: true,
                 oriental_trader: Some(OrientalTraderTown::LibertyBay),

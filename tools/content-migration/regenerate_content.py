@@ -1178,7 +1178,6 @@ def main() -> int:
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
-    run(["python3", NOMADS_CAMPS_GENERATOR])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
         run(["python3", "tools/content-migration/qengine_equipment_audit.py", "content"])
@@ -1277,6 +1276,7 @@ def main() -> int:
             "--available",
         ]
     )
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     refresh_quest_callback_proof()
     # Source-backed field regeneration uses the same explicit source root as its tests.
     # Without local donor checkouts the committed, pinned source catalogue is retained.

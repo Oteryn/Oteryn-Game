@@ -92,6 +92,8 @@ pub mod phase;
 #[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
+mod random_outcome;
+pub use random_outcome::RandomOutcome;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -104,18 +106,20 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
+    AnnualWindow, CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterSequence, EncounterTiming, EncounterWave, Facing, ItemCycle,
     ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
     Portal, PortalPair, QuestCompletion, RewardDoor, Skirmish, StepInTransition, TargetTransform,
-    TimedInteraction, TimedMechanic, WardWaves,
+    TimedInteraction, TimedMechanic, TimedObstruction, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
 };
 
 mod scene;
-pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
+pub use scene::{
+    GroundScene, GroundSceneGroup, SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation,
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -971,6 +975,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/m07-lion-offerings.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1065,6 +1072,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/tinder-box.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-finale.json"
@@ -1289,6 +1299,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     validate_definition_targets(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     for callback in callbacks {
+        if !random_outcome::valid_pair(callback, callbacks) {
+            return Err("invalid random callback pair".into());
+        }
         if let Some(fallback) = callback.vampire_coffin_fallback()
             && !callbacks.iter().any(|ordinary| {
                 ordinary.key == fallback
@@ -1351,6 +1364,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
                 !coffin_pair
                     && !separate_mounds
+                    && !random_outcome::paired(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)
@@ -1517,7 +1531,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|p| !valid_pos(*p) || Some(*p) == selector.position)
             || (!selector.position_aliases.is_empty()
                 && (selector.position.is_none()
-                    || callback.trigger == Trigger::Use
+                    || (callback.trigger == Trigger::Use && callback.effects.random_outcome.is_none())
                     || callback.native_rule.is_some()))
             || (selector.ordinal.is_some() && selector.position.is_none())
             || (callback.trigger != Trigger::Use
@@ -1670,6 +1684,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
                         && !callback.effects.force_failure_teleport
+                        && !(callback.trigger == Trigger::StepIn && callback.selector.native.is_some())
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()
@@ -1999,6 +2014,52 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
     Ok(document.callbacks)
 }
 
+/// Characters who entered before the throne circuit keep their original Quest pin.
+pub(super) fn retain_pits_predecessor(catalogue: &mut QuestStateCatalogue) {
+    let quest = "oteryn:quest.the_pits_of_inferno_quest";
+    let prefix = "oteryn:quest-progress/crystalserver/pits-of-inferno/";
+    let added = [
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_lever_door",
+    ];
+    let tracks: BTreeMap<_, _> = catalogue
+        .tracks
+        .iter()
+        .filter(|(_, track)| {
+            track.quest == quest
+                && !track.key.starts_with(prefix)
+                && !added.contains(&track.key.as_str())
+        })
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    if tracks.is_empty() {
+        return;
+    }
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| {
+            transition.quest == quest
+                && transition
+                    .effects
+                    .iter()
+                    .all(|effect| tracks.contains_key(&effect.track))
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = super::definition_hash(quest, &tracks, &transitions);
+    let defaults = tracks
+        .into_iter()
+        .map(|(key, track)| (key, track.initial))
+        .collect();
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
+}
+
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let callbacks = load()?;
     extend_callbacks(catalogue, &callbacks)
@@ -2080,14 +2141,9 @@ fn extend_callbacks(
             continue;
         }
         if published_markers::needs_marker(callback, &published) {
-            let digest: String =
-                Sha256::digest(serde_json::to_vec(&callback).map_err(|e| e.to_string())?)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
             transitions.push(QuestTransition {
                 world_change: None,
-                key: format!("oteryn:quest-world-plan/{digest}"),
+                key: world_plan_key(callback)?,
                 quest: callback.quest.clone(),
                 effects: vec![QuestEffect {
                     track: callback
@@ -2111,6 +2167,57 @@ fn extend_callbacks(
     }
     QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|e| format!("{e:?}"))
+}
+
+fn world_plan_key(callback: &Callback) -> Result<String, String> {
+    let digest: String = Sha256::digest(serde_json::to_vec(callback).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("oteryn:quest-world-plan/{digest}"))
+}
+
+/// Admit the exact summit-only definition for players already on the western approach.
+pub(super) fn retain_tinder_box_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.tinder_box_quest_chyllfroest";
+    const CLAIM: &str = "oteryn:quest-callback/authored-tinder-box-bones";
+    const COOLDOWN: &str = "oteryn:quest-progress/chosen/tinder-box/claimed-at";
+    const OBEDIENCE: &str = "oteryn:quest-progress/chosen/tinder-box/obedience";
+    let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
+        return Err("missing Tinder Box summit callback".into());
+    };
+    let current_marker = world_plan_key(&claim)?;
+    claim.storage[0].maximum = 1;
+    claim.state_ops.clear();
+    claim.effects.annual_window = None;
+    claim.effects.item_reward_cycle = None;
+    claim.failure_message = None;
+    claim
+        .sources
+        .retain(|source| !source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:"));
+    let mut transitions = catalogue.transitions.clone();
+    let mut tracks = catalogue.tracks.clone();
+    let mut marker = transitions
+        .remove(&current_marker)
+        .ok_or("missing summit marker")?;
+    marker.key = world_plan_key(&claim)?;
+    transitions.insert(marker.key.clone(), marker);
+    transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
+    transitions.insert(CLAIM.into(), primary_transition(&claim)?);
+    tracks.remove(COOLDOWN);
+    tracks.remove(OBEDIENCE);
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str =
@@ -4890,6 +4997,48 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             }));
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn q115_pits_routes_keep_distinct_throne_writes_and_read_only_gates() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("q115")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let by_name = |name: &str| {
+        callbacks
+            .iter()
+            .find(|row| row.key == format!("oteryn:quest-callback/q115/pits-{name}"))
+            .ok_or_else(|| name.to_owned())
+    };
+    for throne in [
+        "infernatil",
+        "tafariel",
+        "verminor",
+        "apocalypse",
+        "bazir",
+        "ashfalor",
+        "pumin",
+    ] {
+        let absorbed = by_name(&format!("throne-{throne}"))?;
+        let gate = by_name(&format!("check-{throne}"))?;
+        assert!(gate.is_read_only());
+        assert_eq!(gate.storage[0].track, absorbed.storage[0].track);
+        assert_eq!(gate.storage[0].minimum, absorbed.storage[0].set);
+    }
+    let trap = by_name("second-trap")?;
+    let mut invalid = trap.clone();
+    invalid
+        .effects
+        .timed_obstruction
+        .as_mut()
+        .ok_or("obstruction")?
+        .position = trap.teleport.ok_or("landing")?;
+    assert!(!effects::valid(&invalid));
+    invalid = trap.clone();
+    invalid.trigger = Trigger::Use;
+    assert!(!effects::valid(&invalid));
     Ok(())
 }
 

@@ -5,6 +5,7 @@ pub mod counter;
 pub mod daily;
 pub mod decision;
 pub mod owner;
+pub mod rotating_passage;
 pub mod rules;
 pub mod scheduled;
 pub mod timed_objects;

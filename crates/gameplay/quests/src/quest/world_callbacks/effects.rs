@@ -44,6 +44,30 @@ pub struct ItemDisguiseRequirement {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct AnnualWindow {
+    pub start: [u8; 2],
+    pub end: [u8; 2],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outside: bool,
+}
+
+impl AnnualWindow {
+    pub fn admits(self, date: [u8; 2]) -> bool {
+        ((self.start..=self.end).contains(&date)) != self.outside
+    }
+
+    fn valid(self) -> bool {
+        let valid_date = |[month, day]: [u8; 2]| {
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                .get(usize::from(month.wrapping_sub(1)))
+                .is_some_and(|days| (1..=*days).contains(&day))
+        };
+        valid_date(self.start) && valid_date(self.end) && self.start <= self.end
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct RandomRelocation {
     pub minimum: Position,
     pub maximum: Position,
@@ -69,6 +93,8 @@ pub enum StepInTransition {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annual_window: Option<AnnualWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_in_transition: Option<StepInTransition>,
     /// Relocate a refused read-only StepIn even when the explicit landing is occupied.
@@ -96,6 +122,9 @@ pub struct CallbackEffects {
     /// Opt in to source-script displacement onto a present blocked pad.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scripted_teleport: bool,
+    /// A channel-local blocking item published with the native StepIn transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_obstruction: Option<TimedObstruction>,
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
@@ -135,10 +164,15 @@ pub struct CallbackEffects {
     pub outfit_reward: Option<super::super::reward_callbacks::OutfitReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<super::SceneEdits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_scene: Option<super::GroundScene>,
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
     pub transform: Option<u16>,
+    /// One of two mutually exclusive effects for an exact live tool target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_outcome: Option<RandomOutcome>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
@@ -661,8 +695,54 @@ impl Callback {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedObstruction {
+    pub position: Position,
+    pub appearance: u16,
+    pub lifetime_ms: u32,
+}
+
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
+    if effects.annual_window.is_some_and(|window| !window.valid()) {
+        return false;
+    }
+
+    if let Some(item) = effects.timed_obstruction {
+        let allowed = CallbackEffects {
+            timed_obstruction: Some(item),
+            teleport_effect: effects.teleport_effect,
+            ..CallbackEffects::default()
+        };
+        if **effects != allowed
+            || callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback
+                .selector
+                .native
+                .as_ref()
+                .is_none_or(|source| source.position == item.position)
+            || callback
+                .teleport
+                .is_none_or(|destination| destination == item.position)
+            || callback.remote_teleport.is_some()
+            || !callback.return_on_failure
+            || callback.has_state()
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback.passages.is_empty()
+            || !callback.world_requirements.is_empty()
+            || item.appearance == 0
+            || !(1..=60_000).contains(&item.lifetime_ms)
+            || !(-15..=0).contains(&item.position.floor)
+        {
+            return false;
+        }
+    }
+    if let Some(scene) = &effects.ground_scene {
+        return super::scene::valid_ground_scene(callback, scene);
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;

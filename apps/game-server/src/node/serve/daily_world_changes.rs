@@ -32,11 +32,15 @@ pub(super) fn bind_layers(
     if changes.reset_epoch == 0 {
         return Ok(checked);
     }
-    checked.compose_epoch_admitted_layers(
-        changes.reset_epoch,
-        &changes.layers(),
-        &changes.exit_layers(),
-    )
+    let mut layers = changes.layers();
+    if changes.spirit_grounds.is_none()
+        && let Some(passage) = oteryn_gameplay_world_change::rotating_passage::passage(
+            oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS,
+        )
+    {
+        layers.push(&passage.closed_layer);
+    }
+    checked.compose_epoch_admitted_layers(changes.reset_epoch, &layers, &changes.exit_layers())
 }
 
 /// The physical draws bind World and committed epoch, never Channel or process lifetime.
@@ -63,6 +67,16 @@ fn map_changes(
             })
             .collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),
+        rotating_spawns: changes
+            .spirit_grounds_binding()
+            .map(
+                |(passage, gate, creature)| crate::map::daily::RotatingSpawns {
+                    layer: &gate.layer,
+                    creature,
+                    homes: &passage.homes,
+                    respawn_ms: passage.respawn_ms,
+                },
+            ),
         variants: Some(
             oteryn_gameplay_world_change::variants::nomads(changes.nomads).map_err(|reason| {
                 crate::map::boot::BootRefusal::Load(crate::map::LoadError::Bundle(

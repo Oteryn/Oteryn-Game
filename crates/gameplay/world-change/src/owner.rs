@@ -67,6 +67,13 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some((key, creature)) = key.split_once("_population_") {
+        return day
+            .spirit_grounds_binding()
+            .is_some_and(|(passage, _, active)| {
+                passage.key == key && active.strip_prefix("oteryn:creature.") == Some(creature)
+            });
+    }
     if let Some(camp) = key.strip_prefix("nomads/") {
         return day.nomads.is_some_and(|selected| selected.key() == camp);
     }
@@ -98,6 +105,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         };
     }
     match key {
+        "spirit_grounds" => day.spirit_grounds_binding().is_some(),
         "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,

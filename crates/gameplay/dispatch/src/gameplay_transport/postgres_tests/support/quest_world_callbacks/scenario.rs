@@ -80,6 +80,7 @@ fn scenario_case(
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let classic_native = name.strip_prefix("classic-native-");
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let tinder_ice = name == "tinder-box/ice-3-20358-crack";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -147,6 +148,8 @@ fn scenario_case(
     );
     let m07_lion = name.starts_with("m07/lion-");
     let dread_lord = name == "dreamer-dread-lord-scroll";
+    use super::super::m07_dreamer_riddle_fixtures;
+    let dreamer_riddle = m07_dreamer_riddle_fixtures::matches(name);
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
@@ -173,6 +176,7 @@ fn scenario_case(
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
     let qm50 = matches!(name, "goblin-merchant-elevator-upper" | "goblin-merchant-elevator-upper-busy");
+    let q115_pits = name == super::super::qengine_m03_pits_fixtures::TRAP;
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
     let m01b_explore = name.starts_with("m01b/");
@@ -277,12 +281,14 @@ fn scenario_case(
         || m07_lion
         || lion_trial
         || m07_dreamer
+        || dreamer_riddle
         || dread_lord
         || qready_workbench
         || qready_craft
         || iglues
         || source_reward
         || m03_pits
+        || q115_pits
         || nomads_window
         || qm48
         || barbarian_horn
@@ -305,7 +311,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if spike_pad {
+    let start = if tinder_ice {
+        Position { x: trigger.x + 1, ..trigger }
+    } else if spike_pad {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -403,6 +411,8 @@ fn scenario_case(
         super::super::m07_lion_offerings_fixtures::start(name)
     } else if dread_lord {
         super::super::m07_dreamer_levers_fixtures::DREAD_LORD_START
+    } else if dreamer_riddle {
+        m07_dreamer_riddle_fixtures::start(name, trigger)
     } else if m07_dreamer {
         Position {
             x: 32762,
@@ -414,7 +424,7 @@ fn scenario_case(
             x: trigger.x + 1,
             ..trigger
         }
-    } else if m44_amphora {
+    } else if m44_amphora || q115_pits {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -528,6 +538,7 @@ fn scenario_case(
             ..trigger
         }
     };
+    let firewater = name == super::super::q115_firewater_fixtures::SCENARIO;
     let reward_fluids = name == "l6-reward-fluids";
     let ancient_instruments = name == "l6-ancient-instruments";
     let floor_profiles = name.starts_with("l6-treasure-reward-")
@@ -736,7 +747,7 @@ fn scenario_case(
             "triangle-tower-lever"
         } else if ancient_instruments {
             "ancient-tombs-diprath-sign-1"
-        } else if classic_npc || small_ruby || reward_fluids || sewer {
+        } else if classic_npc || small_ruby || firewater || reward_fluids || sewer {
             "behemoth"
         } else if failure_landing {
             "liquid-black-shortcut"
@@ -1357,7 +1368,14 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if tinder_ice {
+            use crate::map::overlay::TilePos;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: trigger.x - 1, y: trigger.y - 1, floor: trigger.floor },
+                TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Chyllfroest native content")?,
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -1475,6 +1493,12 @@ fn scenario_case(
             super::super::engenc_asura_dispatch_fixtures::world(
                 generation.native_gameplay().ok_or("native Asura")?,
                 name,
+            )?
+        } else if q115_pits {
+            super::super::qengine_m03_pits_fixtures::trap_world(
+                generation.native_gameplay().ok_or("Pits native policies")?,
+                &callback,
+                start,
             )?
         } else if m03_pits {
             super::super::qengine_m03_pits_fixtures::world(
@@ -1727,6 +1751,12 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("native Dreamer policies")?,
                 &callback,
+            )?
+        } else if dreamer_riddle {
+            m07_dreamer_riddle_fixtures::world(
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                &callback,
+                variant == "solved",
             )?
         } else if m07_dreamer {
             super::super::m07_dreamer_levers_fixtures::world(
@@ -2667,6 +2697,13 @@ fn scenario_case(
                 name,
             ))
             .await?;
+        } else if q115_pits {
+            Box::pin(super::super::qengine_m03_pits_fixtures::exercise_trap(
+                &mut owner,
+                &mut admitted,
+                &callback,
+            ))
+            .await?;
         } else if m03_pits {
             pin_scenario_future!(super::super::qengine_m03_pits_fixtures::exercise(
                 &mut owner,
@@ -2870,6 +2907,8 @@ fn scenario_case(
                 ),
             )
             .await?;
+        } else if dreamer_riddle {
+            Box::pin(m07_dreamer_riddle_fixtures::exercise(&mut owner, &mut admitted, &callback, variant == "solved")).await?;
         } else if m07_dreamer {
             pin_scenario_future!(super::super::m07_dreamer_levers_fixtures::exercise(
                 &mut owner,
@@ -2938,6 +2977,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if firewater {
+            Box::pin(super::super::q115_firewater_fixtures::exercise(
+                &owner, &admitted, &h, &authority,
+            )).await?;
         } else if reward_fluids {
             pin_scenario_future!(super::super::l6_reward_fluids_fixtures::exercise(
                 &owner, admitted, &h, &authority,
@@ -3965,12 +4008,18 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if tinder_ice {
+            Box::pin(super::super::questpc8_authored_programmes_fixtures::exercise_tinder_ice(
+                &mut owner, &mut admitted, &h, &callback,
+            ))
+            .await?;
         } else if name == "authored-tinder-box" {
             pin_scenario_future!(
                 super::super::questpc8_authored_programmes_fixtures::exercise_tinder_box(
                     &mut owner,
                     &mut admitted,
                     &h,
+                    variant == "repeat",
                 ),
             )
             .await?;
