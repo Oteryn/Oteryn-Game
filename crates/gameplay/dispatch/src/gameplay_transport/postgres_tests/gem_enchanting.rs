@@ -545,7 +545,7 @@ async fn fiery_shield(harness: &Harness) -> TestResult<Vec<u8>> {
 async fn restore_legacy_shield_shape(harness: &Harness) -> TestResult {
     let shield = fiery_shield(harness).await?;
     // Restore the 0660 shape using the craft just driven through the real USE route.
-    // Historical receipts lacked both the schedule and the decay field.
+    // Historical receipts lacked the schedule, the decay field and the content digest.
     let mut fixture = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *fixture)
@@ -557,7 +557,8 @@ async fn restore_legacy_shield_shape(harness: &Harness) -> TestResult {
     .execute(&mut *fixture)
     .await?;
     sqlx::query(
-        "UPDATE game_item_craft_records SET outputs=jsonb_build_array((outputs->0)-'decay')
+        "UPDATE game_item_craft_records SET outputs=jsonb_build_array((outputs->0)-'decay'),
+          enchanting=enchanting-'content_digest'
          WHERE transaction_id=(SELECT minted_transaction_id FROM game_item_instances WHERE uuid_send(item_instance_id)=$1)",
     ).bind(&shield).execute(&mut *fixture).await?;
     fixture.commit().await?;
@@ -572,6 +573,19 @@ async fn restore_legacy_shield_shape(harness: &Harness) -> TestResult {
         sqlx::query("SELECT game_rainbow_shield_backfill()")
             .execute(&harness.pool)
             .await?;
+        // A pre-PR receipt carries no content digest, yet still gains its deadline.
+        let legacy: (bool, bool) = sqlx::query_as(
+            "SELECT c.enchanting->'content_digest' IS NULL,
+                    EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules s
+                     WHERE s.item_instance_id=i.item_instance_id)
+             FROM game_item_instances i
+             JOIN game_item_craft_records c ON c.transaction_id=i.minted_transaction_id
+             WHERE uuid_send(i.item_instance_id)=$1",
+        )
+        .bind(&shield)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(legacy, (true, true), "digest-less legacy shield backfill");
     }
     Ok(())
 }

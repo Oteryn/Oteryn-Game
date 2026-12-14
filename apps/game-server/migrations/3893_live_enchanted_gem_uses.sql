@@ -107,14 +107,18 @@ BEGIN
       AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)
         =(NEW.definition_family,NEW.definition_production_key,NEW.definition_revision)
       AND (c.outputs->0->>'key',c.outputs->0->>'revision')=(NEW.definition_production_key,NEW.definition_revision)
-      AND c.enchanting->>'content_digest'=encode(NEW.content_digest,'hex')
       AND NEW.expires_at_unix_ms=c.occurred_at+NEW.duration_millis
       AND (
-       (c.created_xact_id=NEW.created_xact_id AND
+       (c.created_xact_id=NEW.created_xact_id
+        AND c.enchanting->>'content_digest'=encode(NEW.content_digest,'hex') AND
         c.outputs->0->'decay'=jsonb_build_object('duration_millis',NEW.duration_millis,
          'target',jsonb_build_object('family',NEW.target_family,'key',NEW.target_production_key,'revision',NEW.target_revision)))
        OR (c.created_xact_id<>NEW.created_xact_id
         AND c.outputs->0->>'decay' IS NULL
+        -- Pre-3893 receipts stored no content digest; the backfill then uses the
+        -- deterministic definition digest, as the temple scroll schedule does.
+        AND NEW.content_digest=coalesce(decode(nullif(c.enchanting->>'content_digest',''),'hex'),
+         sha256(convert_to(NEW.definition_production_key||'|'||NEW.definition_revision,'UTF8')))
         AND NEW.duration_millis=game_rainbow_shield_duration(NEW.definition_production_key,NEW.definition_revision)
         AND (NEW.target_family,NEW.target_production_key,NEW.target_revision)
          =('Item','oteryn:item.tibia.i8077',c.enchanting->'debits'->1->'before'->>'definition_revision_ref'))))
@@ -145,14 +149,15 @@ CREATE FUNCTION game_rainbow_shield_backfill() RETURNS VOID LANGUAGE sql AS $$
  SELECT i.item_instance_id,c.transaction_id,1,d.duration,c.occurred_at+d.duration,
   i.definition_family,i.definition_production_key,i.definition_revision_ref,
   'Item','oteryn:item.tibia.i8077',c.enchanting->'debits'->1->'before'->>'definition_revision_ref',
-  decode(c.enchanting->>'content_digest','hex')
+  coalesce(decode(c.enchanting->>'content_digest','hex'),
+   sha256(convert_to(i.definition_production_key||'|'||i.definition_revision_ref,'UTF8')))
  FROM game_item_craft_records c
  JOIN game_item_instances i ON i.minted_transaction_id=c.transaction_id
  CROSS JOIN LATERAL (SELECT game_rainbow_shield_duration(i.definition_production_key,i.definition_revision_ref) duration) d
  WHERE c.recipe='oteryn:enchanting.weapon' AND c.outputs->0->>'decay' IS NULL
   AND d.duration IS NOT NULL
   AND c.enchanting->'debits'->1->'before'->>'definition_production_key'='oteryn:item.tibia.i8077'
-  AND c.enchanting->>'content_digest' ~ '^[0-9a-f]{64}$'
+  AND (c.enchanting->>'content_digest' IS NULL OR c.enchanting->>'content_digest' ~ '^[0-9a-f]{64}$')
   AND i.item_instance_id=(c.outputs->0->>'item')::uuid AND i.world_id=c.world_id
   AND (i.definition_production_key,i.definition_revision_ref)=(c.outputs->0->>'key',c.outputs->0->>'revision')
   AND i.definition_family='Item' AND i.lifecycle=1 AND i.quantity=1
