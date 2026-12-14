@@ -123,3 +123,148 @@ pub(super) async fn incoming_transfer(
     assert_eq!(receipts, 2);
     Ok(())
 }
+
+#[test]
+fn wheel_capacity_grant_applies_on_admission() -> TestResult {
+    run_wheel_case(Some(WheelExtensionCase::CapacityPublication { on_admission: true }))
+}
+
+#[test]
+fn wheel_commit_publishes_updated_capacity() -> TestResult {
+    run_wheel_case(Some(WheelExtensionCase::CapacityPublication { on_admission: false }))
+}
+
+#[test]
+fn promotion_commit_publishes_updated_capacity() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            super::super::promotion_npc_fixtures::run_capacity_promotion_scenario()
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "promotion capacity PostgreSQL thread panicked")??;
+    Ok(())
+}
+
+pub(super) async fn publication<'a>(
+    owner: &mut ComposedFreshAdmission<'a, '_, '_>,
+    mut admitted: AdmittedSession,
+    cold_gate: &'a SpellPremiumCoordinator,
+    on_admission: bool,
+) -> TestResult {
+    use super::super::capacity_publication;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    use std::time::Duration;
+
+    // The Sorcerer gets 2 oz per point in slots 10 and 15. The other 450
+    // points in this connected build give health, mana and mitigation.
+    let mut points = [0; 36];
+    for (slot, points_spent) in [(1, 125), (2, 150), (3, 100), (9, 75), (10, 75), (15, 50)] {
+        points[slot - 1] = points_spent;
+    }
+    let save = wire::encode_wheel_request(&wire::WheelAllocationRequest {
+        action: 1,
+        occurrence: id(189),
+        expected_revision: 0,
+        points,
+        vessels: None,
+    })
+    .map_err(debug)?;
+    let selected = capacity_publication::select(wire::CAPABILITY_WHEEL_ALLOCATION_V1)?;
+    admitted.continuity.selected_capabilities = selected;
+    let base = owner
+        .observe_inventory_capacity(admitted)
+        .await
+        .ok_or("unallocated capacity")?;
+    assert_eq!(
+        u64::from(base.capacity),
+        oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(2000, "sorcerer")
+            .map_err(debug)?
+    );
+    assert!(
+        base.free < base.capacity,
+        "the character carries a backpack"
+    );
+    let expected = InventoryCapacity {
+        capacity: base.capacity + 25_000,
+        free: base.free + 25_000,
+    };
+    if on_admission {
+        // Commit before the first connection publication, then use a fresh
+        // Premium coordinator that has yet to read the durable delivery latch.
+        let result = owner
+            .wheel_allocation_command(admitted, wire::COMMAND_TYPE_WHEEL_ALLOCATION, &save)
+            .await;
+        assert!(matches!(
+            result,
+            crate::gameplay_transport::wheel_allocation::WheelAllocationReply::Payload(payload)
+                if payload == reply(false, 1, points)?.1
+        ));
+        owner.premium_coordinator = Some(cold_gate);
+        // Admission can defer its volatile Wheel projection while the durable
+        // allocation is current. Vitals then has no reason to read Premium.
+        owner
+            .states
+            .wheel_sessions
+            .lock()
+            .map_err(|_| "Wheel cache")?
+            .insert(admitted.game_session_id, None);
+    }
+    let (mut server, mut client) = tokio::io::duplex(256 * 1024);
+    let command_id = admitted.continuity.next_command_id;
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async move {
+        let mut committed = None;
+        loop {
+            let frame = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client))
+                .await
+                .map_err(|_| {
+                    format!(
+                        "capacity frame missing (Wheel commit acknowledged: {:?})",
+                        committed
+                    )
+                })??;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(
+                    (result.status, result.payload.to_vec()),
+                    reply(false, 1, points)?
+                );
+                committed = Some(envelope.server_sequence());
+            }
+            let Some(received) = capacity_publication::capacity(envelope, selected)? else {
+                continue;
+            };
+            if let Some(sequence) = committed {
+                assert_eq!(envelope.server_sequence(), sequence + 1);
+            }
+            if on_admission || committed.is_some() {
+                assert_eq!(received, expected);
+                client.shutdown().await?;
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            assert_eq!(received, base, "first capacity before the Wheel save");
+            let command = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: wire::COMMAND_TYPE_WHEEL_ALLOCATION,
+                    payload: &save,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &command).await?;
+        }
+    };
+    let (end, result) = tokio::join!(serving, driving);
+    result?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    Ok(())
+}

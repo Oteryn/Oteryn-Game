@@ -3,8 +3,9 @@ use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, rotate_placement
 
 const DAY_MS: i64 = 86_400_000;
 // Crystal 201189f8, data-global/scripts/globalevents/spawn/rashid.lua:2-8.
-// Ordered from Unix day zero (Thursday). Oteryn uses UTC midnight for the donor's
-// local-calendar switch at 00:01 (lines 41 and 59).
+// Ordered from Unix day zero (Thursday). Oteryn follows Global and switches at the
+// 10:00 CET server save, 09:00 UTC in the January 1970 days checked here.
+const SERVER_SAVE_MS: i64 = 9 * 3_600_000;
 const ANCHORS: [(u16, u16, i8); 7] = [
     (33_066, 32_879, 6),
     (33_235, 32_483, 7),
@@ -16,7 +17,7 @@ const ANCHORS: [(u16, u16, i8); 7] = [
 ];
 
 #[test]
-fn f_w05c_rashid_placement_switches_crystal_anchors_at_utc_midnight() {
+fn f_w05c_rashid_placement_switches_crystal_anchors_at_server_save() {
     let anchors = ANCHORS.map(|(x, y, z)| NpcPlacement {
         x,
         y,
@@ -34,8 +35,8 @@ fn f_w05c_rashid_placement_switches_crystal_anchors_at_utc_midnight() {
     for (day, (&before, &after)) in
         (1_i64..).zip(anchors.iter().zip(anchors.iter().cycle().skip(1)))
     {
-        let midnight = day * DAY_MS;
-        for (now, expected) in [(midnight - 1, before), (midnight, after)] {
+        let save = day * DAY_MS + SERVER_SAVE_MS;
+        for (now, expected) in [(save - 1, before), (save, after)] {
             let mut table = source.clone();
             rotate_placements(&mut table, now);
             assert_eq!(

@@ -23,7 +23,7 @@ themselves are world placements in `content/world/placements/`.
 | `name` | client staticdata f2 | whitespace-normalized; verbatim in `provenance.source_name` |
 | `kind` | client f8 / f10 | `private_house` \| `guildhall` \| `shop`; exclusive in all 995 houses |
 | `town` | client f9 | `Area` ref `oteryn:content.area.city.<slug>`; every town is a city Area in `content/world/areas/cities/` (`../area-authoring/`) |
-| `entrance` | CrystalServer `entryx/y/z` | engine entry tile, final (owner 1a, 2026-09-30): in front of an outer door for 949 houses, the other 46 go to the base-map walkability check; the client does not ship it |
+| `entrance` | CrystalServer `entryx/y/z` | engine entry tile, final (owner 1a, 2026-09-30): in front of an outer door for 953 houses, the other 42 go to the base-map walkability check; the client does not ship it |
 | `map_marker` | client f6 | staged as `entrance` by HOUSES-1, but it sits at or next to the footprint centre (328 exact, rest ±1 tile), so it is not the door |
 | `size_sqm`, `beds`, `rent_gold` | client f7, f5, f4 | official values win over the engine |
 | `entry_restriction` | client f3 | structured form of the only observed text, "Only Sorcerers can enter." (3 houses) |
@@ -38,8 +38,16 @@ Joined 1:1 on engine `clientid` == client house id: 995/995, none unmatched.
 `rent`, `beds`, `guildhall` agree for every house. `samples/conversion-report.json`
 records the divergences: `size` differs for 812 houses (the engine counts tiles
 differently; the official value is kept), one name (`Harbour Street 4` official vs
-`Harbour Place 4`), and 10 engine entries outside the client footprint. Engine
+`Harbour Place 4`), and 2 engine entries outside the client footprint. Engine
 `townid`s map 1:1 to client town names.
+
+Four pairs carry each other's `clientid` in `world-house.xml`: Quay 1/2, Lower Barracks
+4/7 and 5/6, Theater Avenue 8a/8b. The engine map tiles and the entry of the other house
+id stand on the client layout, so `ENGINE_HOUSE_BY_MAP` in `convert_houses.py` takes the
+engine House id and `entrance` from the map; the field comparison above stays with the
+`clientid` row. `test_engine_join.py` checks every record against the House ids of the
+committed base map (`content/world/placements`): the majority id of its tiles and doors is
+its engine House id.
 
 ## House tiles and the staticmapdata cell order
 
