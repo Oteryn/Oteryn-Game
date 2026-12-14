@@ -163,6 +163,7 @@ fn arena_receipts_update_the_source_journal_through_dispatch() {
         experience_deferred: false,
         version: 0,
         retry_at: None,
+        seasons: Default::default(),
     };
     let observation = |session: &QuestSession| {
         QuestLogObservation::Changed(QuestLogSource {

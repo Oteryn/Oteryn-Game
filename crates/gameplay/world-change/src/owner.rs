@@ -1,6 +1,7 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
 pub mod creature_cycle;
+pub mod seasonal;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -183,3 +184,5 @@ mod creature_cycle_tests {
         assert_eq!(restored.stable_entry(rule, start, 0), restored);
     }
 }
+#[path = "owner/seasonal_tests.rs"]
+mod seasonal_tests;
