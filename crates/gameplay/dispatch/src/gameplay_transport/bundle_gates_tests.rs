@@ -89,6 +89,10 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            (
+                "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
+                1,
+            ),
             ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
         ],
     },
