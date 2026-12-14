@@ -676,7 +676,7 @@ impl PlayerBatchPreflight {
                     .map_err(|_| SpellCastDisposition::Rejected)?;
                 // Species reflection answers a player's typed spell damage.
                 let species_percent = if player_caster && observed.is_some() {
-                    super::monster_reflection::percent(definition, element)
+                    crate::gameplay_transport::monster_reflection::percent(definition, element)
                 } else {
                     0
                 };
@@ -696,9 +696,12 @@ impl PlayerBatchPreflight {
                         self.batch.command.game_session_id(),
                     )
                     .ok_or(SpellCastDisposition::Rejected)?;
-                let amount =
-                    super::monster_reflection::damage(amount, percent, caster.vitals().max_health)
-                        .ok_or(SpellCastDisposition::Rejected)?;
+                let amount = crate::gameplay_transport::monster_reflection::damage(
+                    amount,
+                    percent,
+                    caster.vitals().max_health,
+                )
+                .ok_or(SpellCastDisposition::Rejected)?;
                 if amount == 0 {
                     continue;
                 }
