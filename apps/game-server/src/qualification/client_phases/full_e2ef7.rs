@@ -561,6 +561,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordinary_hunt_reads_native_corpse_handles() -> TestResult {
+        let handle = ItemHandle::new(42).ok_or("corpse handle fixture")?;
+        let appearance_id = std::num::NonZeroU16::new(600).ok_or("corpse appearance fixture")?;
+        let position = ActorPosition { x: 10, y: 10, floor: 7 };
+        let snapshot = spatial::WorldSpatialEntitiesSnapshot {
+            content_generation: [1; 32],
+            actor_position: position,
+            own_identity: [1; 16],
+            entities: vec![
+                spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Player,
+                    entity: spatial::EntityRef { identity: [1; 16], generation: 1 },
+                    position,
+                    detail: spatial::EntityDetail::Actor {
+                        direction: StepDirection::North,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                },
+                spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Corpse,
+                    entity: spatial::EntityRef { identity: [2; 16], generation: 0 },
+                    position,
+                    detail: spatial::EntityDetail::ObjectWithAppearance {
+                        item_definition_ref: 1,
+                        quantity: 1,
+                        item_handle: Some(handle),
+                        appearance_id,
+                    },
+                },
+            ],
+        };
+        let fields = spatial::EntityFields::selected(&[
+            native::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            spatial::CAPABILITY_NATIVE_OBJECT_APPEARANCE_V1,
+        ]);
+        let payload = spatial::encode_world_spatial_entities_snapshot_with_fields(
+            &snapshot,
+            fields,
+            &spatial::EntityLights::new(),
+        )
+        .map_err(|error| format!("corpse snapshot encoder: {error:?}"))?;
+        let (decoded, _) = spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
+            .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
+        let corpse = decoded.entities.iter().find(|entity| entity.kind == spatial::EntityKind::Corpse)
+            .ok_or("decoded corpse")?;
+        assert!(matches!(corpse.detail, spatial::EntityDetail::ObjectWithAppearance { .. }));
+        assert_eq!(hunt_corpse_handle(corpse.detail), Some(handle));
+        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
+            item_definition_ref: 1,
+            quantity: 1,
+            item_handle: Some(handle),
+        }), Some(handle));
+        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
+            item_definition_ref: 1,
+            quantity: 1,
+            item_handle: None,
+        }), None);
+        Ok(())
+    }
+
+    #[test]
     fn ordinary_hunt_one_hit_removal_with_corpse_proves_kill() {
         assert!(hunt_kill_proven(false, true));
     }
@@ -3848,6 +3914,14 @@ pub(super) async fn earn_player_level(
         })?;
     }
 }
+fn hunt_corpse_handle(detail: spatial::EntityDetail) -> Option<ItemHandle> {
+    match detail {
+        spatial::EntityDetail::Object { item_handle, .. }
+        | spatial::EntityDetail::ObjectWithAppearance { item_handle, .. } => item_handle,
+        _ => None,
+    }
+}
+
 fn hunt_kill_proven(alive: bool, corpse_proof: bool) -> bool {
     !alive && corpse_proof
 }
@@ -4387,11 +4461,7 @@ async fn hunt_rat(
         }
     }
     // Loot only a real nearby corpse; custody comes from native MOVE results.
-    let oteryn_dev_client::EntityDetail::Object {
-        item_handle: Some(handle),
-        ..
-    } = corpse.detail
-    else {
+    let Some(handle) = hunt_corpse_handle(corpse.detail) else {
         return Err("killed creature corpse has no server-issued item handle".into());
     };
     let used = client.use_item(handle).await?;
@@ -7043,10 +7113,7 @@ async fn forge_attack_corpse(
                     .hunt
                     .as_ref()
                     .and_then(|hunt| hunt.corpse(client.entities.iter(), true))
-                && let spatial::EntityDetail::Object {
-                    item_handle: Some(handle),
-                    ..
-                } = corpse.detail
+                && let Some(handle) = hunt_corpse_handle(corpse.detail)
             {
                 break (handle, tile(corpse.position)?);
             }
