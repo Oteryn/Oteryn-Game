@@ -844,10 +844,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     && let Some(outcome) = authority.use_imbuing_shrine(*admitted, &target).await
                 {
                     if outcome.disposition != UseDisposition::Committed {
-                        return Some(Dispatch::Use(outcome));
+                        return Ok(Dispatch::Use(outcome));
                     }
-                    let payload = transport::imbuement::shrine_picker_reply(*admitted)?;
-                    return Some(Dispatch::Reply(
+                    let Some(payload) = transport::imbuement::shrine_picker_reply(*admitted) else {
+                        return Ok(Dispatch::Use(UseOutcome::rejected()));
+                    };
+                    return Ok(Dispatch::Reply(
                         crate::foundation::CommandStatus::Accepted,
                         payload,
                     ));
