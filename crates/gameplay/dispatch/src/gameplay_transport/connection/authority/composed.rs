@@ -1987,6 +1987,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         target: Option<item_view::ItemKey>,
         views: Option<&item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_carried_demand(actor, command, &intent, source, target)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
