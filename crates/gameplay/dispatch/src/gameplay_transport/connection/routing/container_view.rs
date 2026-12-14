@@ -1,7 +1,7 @@
 //! Container view command body; predicate and connection control flow stay in `connection.rs`.
 
 use super::super::{
-    AdmittedSession, ContainerPlan, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
+    AdmittedSession, ContainerPlan, ContainerViewOutcome, ContainerViewState, ExactActorRef, FreshAdmissionAuthority,
     SessionItemView, decode_container_view_intent,
 };
 use super::Dispatch;
@@ -43,6 +43,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             decode_container_view_intent(command.payload),
         ) {
             (Some(views), Some(view), Ok(intent)) => {
+                let closing = match intent {
+                    wire::ContainerViewIntent::Close { view_id } => views.container_for_view(view_id),
+                    _ => None,
+                };
                 let decided = match views.plan(view, intent) {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
@@ -57,6 +61,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let Ok((outcome, delta)) = decided else {
                     return None;
                 };
+                if outcome == ContainerViewOutcome::Closed
+                    && let Some(source) = closing
+                {
+                    authority.player_trade_source_closed(*admitted, source).await?;
+                }
                 Dispatch::ContainerView(outcome, delta)
             }
             _ => Dispatch::Unregistered,

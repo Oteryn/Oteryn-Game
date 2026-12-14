@@ -1500,8 +1500,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
         if contents {
             let bag = std::num::NonZeroU64::new(handle_a).ok_or("offered bag")?;
-            let nested = a.open_container(bag).await?;
-            let leaf = a.open_container(nested).await?;
+            let (offered_view, nested) = a.open_container(bag).await?;
+            let (_, leaf) = a.open_container(nested).await?;
             let mut payload = item_view::encode_item_move_intent(&item_view::ItemMoveIntent {
                 source: leaf,
                 destination: item_view::ItemMoveDestination::MainBackpack,
@@ -1517,6 +1517,21 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(153).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(quantity, 3, "offered descendant stack cannot be split");
+            assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
+            let backpack = a.last_inventory.as_ref().and_then(|inventory| inventory.main_backpack)
+                .ok_or("trade source backpack")?.handle;
+            let (source_view, _) = a.open_container(backpack).await?;
+            a.close_container(offered_view).await?;
+            let (_, open, _) = owner.trade_observation(admitted[0].game_session_id)
+                .await.ok_or("trade after closing the offered bag's view")?;
+            assert_eq!(open.phase, 1);
+            a.close_container(source_view).await?;
+            for (peer, session) in [(&mut a, admitted[0]), (&mut b, admitted[1])] {
+                let (_, closed, _) = owner.trade_observation(session.game_session_id)
+                    .await.ok_or("trade after closing the source backpack")?;
+                assert_eq!((closed.phase, closed.reason), (4, 2));
+                peer.trade_state(&closed).await?;
+            }
             assert_eq!(a.trade(offer_a).await?, ResultCode::Offered.payload());
         }
         let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
@@ -2272,7 +2287,7 @@ impl Peer {
     async fn open_container(
         &mut self,
         handle: item_view::ItemHandle,
-    ) -> TestResult<item_view::ItemHandle> {
+    ) -> TestResult<(u8, item_view::ItemHandle)> {
         use oteryn_protocol_oteryn::container_tree as tree;
         let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
             handle,
@@ -2298,13 +2313,25 @@ impl Peer {
                         .iter()
                         .find(|view| view.container_handle == handle)
                     {
-                        return Ok(view.entries.first().ok_or("container child")?.handle);
+                        return Ok((
+                            view.view_id,
+                            view.entries.first().ok_or("container child")?.handle,
+                        ));
                     }
                 }
             }
             self.capture(&frame)?;
         }
     }
+    async fn close_container(&mut self, view_id: u8) -> TestResult {
+        use oteryn_protocol_oteryn::container_tree as tree;
+        let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id })
+            .map_err(debug)?;
+        let reply = self.command(tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload).await?;
+        assert_eq!(tree::decode_container_view_result(&reply).map_err(debug)?, tree::ContainerViewOutcome::Closed);
+        Ok(())
+    }
+
     async fn trade(&mut self, intent: Intent) -> TestResult<Vec<u8>> {
         let r = self
             .command(78, &wire::encode_intent(intent).map_err(debug)?)
