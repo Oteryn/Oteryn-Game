@@ -25,9 +25,25 @@ struct PriceRow<'a> {
 
 /// Game-authored canonical S-5 pair. The v1 artifact is the active v1 feed.
 pub fn price_list_pair(purchasable: bool) -> Option<(&'static [u8], Vec<u8>)> {
+    #[derive(Deserialize)]
+    struct Feed<'a> {
+        #[serde(borrow)]
+        offers: Vec<&'a serde_json::value::RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct Key<'a> {
+        offer_key: &'a str,
+    }
     let v1 = std::str::from_utf8(PLATFORM_CATALOGUE_JSON).ok()?;
-    let offers = v1.strip_prefix(r#"{"contract_version":1,"offers":["#)?.strip_suffix("]}")?;
-    let mut v2 = format!(r#"{{"contract_version":2,"offers":[{offers}"#);
+    v1.strip_prefix(r#"{"contract_version":1,"offers":["#)?;
+    // A v2 Prey row replaces any v1 row with the same offer key.
+    let mut offers = Vec::new();
+    for row in serde_json::from_str::<Feed<'_>>(v1).ok()?.offers {
+        let key = serde_json::from_str::<Key<'_>>(row.get()).ok()?.offer_key;
+        if !rules::PREY_OFFERS.iter().any(|offer| offer.key == key) {
+            offers.push(row.get().to_owned());
+        }
+    }
     for offer in rules::PREY_OFFERS {
         let row = PriceRow {
             offer_key: offer.key,
@@ -44,10 +60,9 @@ pub fn price_list_pair(purchasable: bool) -> Option<(&'static [u8], Vec<u8>)> {
                 quantity: offer.quantity,
             }],
         };
-        v2.push(',');
-        v2.push_str(&serde_json::to_string(&row).ok()?);
+        offers.push(serde_json::to_string(&row).ok()?);
     }
-    v2.push_str("]}");
+    let v2 = format!(r#"{{"contract_version":2,"offers":[{}]}}"#, offers.join(","));
     Some((PLATFORM_CATALOGUE_JSON, v2.into_bytes()))
 }
 

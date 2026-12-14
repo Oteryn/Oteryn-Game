@@ -494,6 +494,8 @@ fn forge_result_cancels_timeout() -> Result<(), Error> {
     );
     app.update();
     assert!(!current(&app)?.pending);
+    // The settled result may refresh the preview balances; only the timeout must stay silent.
+    while commands.try_recv().is_ok() {}
     app.world_mut()
         .resource_mut::<Time<Real>>()
         .advance_by(Duration::from_secs(5));

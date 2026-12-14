@@ -803,7 +803,7 @@ fn browse_aliases_reuse_previous_order_when_an_observation_has_no_cache_lease() 
             view_id: 0,
             index: 0,
         },
-        Some(observation([4, 3, 2, 1])),
+        Some(observation([3, 4, 2, 1])),
     )?;
     assert_eq!(outcome, ContainerViewOutcome::Opened);
     let shown = decode_container_views_for(&delta.ok_or("aliases delta")?.payload, true)
