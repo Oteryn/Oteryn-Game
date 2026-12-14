@@ -1005,6 +1005,45 @@ fn every_registered_command_is_refused_by_both_guards() -> Result<(), Box<dyn Er
                     .into_iter()
                     .chain(super::super::serve::REGISTERED_ROUTES.iter().map(|&(kind, _)| kind));
                 let mut mismatches = Vec::new();
+                use oteryn_protocol_oteryn::{quick_loot, store};
+                // Commands whose unavailable refusal carries no payload, outside and inside a House.
+                let empty_refusal = [
+                    oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    oteryn_protocol_oteryn::cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_QUERY,
+                    oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY,
+                    oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE,
+                    oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION,
+                    oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION,
+                    oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+                    quick_loot::COMMAND_TYPE_QUICK_LOOT,
+                    quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
+                    quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE,
+                    store::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
+                    store::COMMAND_TYPE_STORE_HISTORY_PAGE,
+                    store::COMMAND_TYPE_STORE_INBOX_CLAIM,
+                    store::COMMAND_TYPE_STORE_PURCHASE,
+                    store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE,
+                    store::browse::COMMAND_TYPE,
+                    store::browse::COMMAND_TYPE_BANNERS,
+                    store::browse::COMMAND_TYPE_RECENT,
+                    store::cosmetic_tokens::BALANCE,
+                    store::cosmetic_tokens::PURCHASE,
+                    store::COMMAND_TYPE_NAME_INPUT,
+                ];
+                let empty_house_refusal = [
+                    oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT,
+                    oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY,
+                    oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE,
+                    oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY,
+                ];
+                let house_deferred = [
+                    oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_QUERY,
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                ];
+                let forge_busy = oteryn_protocol_oteryn::forge_world_open::Status::Busy.encode();
                 for command_type in command_types {
                     // Select the owners of this command without enabling unrelated snapshot domains.
                     let mut supported: Vec<_> = GATED.iter()
@@ -1061,7 +1100,7 @@ fn every_registered_command_is_refused_by_both_guards() -> Result<(), Box<dyn Er
                                 training_unavailable: Cell::new(false),
                                 commands: Default::default(),
                             };
-                            let (_, frames) = drive_session(&authority, admitted, std::slice::from_ref(&bytes)).await?;
+                            let (end, frames) = drive_session(&authority, admitted, std::slice::from_ref(&bytes)).await?;
                             let mut results = Vec::new();
                             for frame in &frames {
                                 let envelope = decode_wire_envelope(frame)?;
@@ -1073,12 +1112,45 @@ fn every_registered_command_is_refused_by_both_guards() -> Result<(), Box<dyn Er
                             assert!(authority.failure.get().is_none(), "guard not reached for {command_type}, House={house}, activity guard={activity}");
                             assert_eq!(authority.training_calls.get(), 0);
                             assert!(authority.movement.steps.borrow().is_empty());
-                            // Each command keeps its own typed refusal for an unavailable guard
-                            // (some answer Accepted with a typed refusal disposition); none executes.
-                            let refused = results.len() <= 1 && results.iter().all(|(id, _, _)| *id == 1);
+                            // Each command answers exactly once with its own typed refusal for
+                            // an unavailable guard; none executes.
+                            let refused = if house_deferred.contains(&command_type) && house {
+                                // A House item move or podium read is left undispatched and the
+                                // connection ends, so the client replays it.
+                                // The empty podium query payload is malformed once it is inspected.
+                                results.is_empty()
+                                    && if command_type == oteryn_protocol_oteryn::house_podium::COMMAND_QUERY {
+                                        matches!(
+                                            end,
+                                            ConnectionEnd::AdmittedThenClosed(
+                                                _,
+                                                crate::foundation::FoundationProtocolError::MalformedEnvelope
+                                            )
+                                        )
+                                    } else {
+                                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_))
+                                    }
+                            } else {
+                                let expected_accepted = match command_type {
+                                    kind if kind == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL) && !house => Some(&[11][..]),
+                                    oteryn_protocol_oteryn::house_rotation::COMMAND if !house => Some(&[1, 8, 6][..]),
+                                    oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN => Some(&forge_busy[..]),
+                                    _ => None,
+                                };
+                                matches!(
+                                    results.as_slice(),
+                                    [(1, status, payload)] if match expected_accepted {
+                                        Some(expected) => *status == CommandStatus::Accepted && *payload == expected,
+                                        None => *status == CommandStatus::Rejected
+                                            && payload.is_empty()
+                                                == if house { &empty_house_refusal[..] } else { &empty_refusal[..] }
+                                                    .contains(&command_type),
+                                    }
+                                )
+                            };
                             if !refused {
                                 mismatches.push(format!(
-                                    "command {command_type}, House={house}, activity guard={activity}: {results:?}"
+                                    "command {command_type}, House={house}, activity guard={activity}: {results:?} {end:?}"
                                 ));
                             }
                         }
