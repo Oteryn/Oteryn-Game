@@ -952,15 +952,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn take_party_membership_notices(
         &self,
         admitted: AdmittedSession,
-    ) -> Vec<crate::durability::world_party::MembershipNotice> {
+    ) -> Option<Vec<crate::durability::world_party::MembershipNotice>> {
         let fence = {
             let Ok(runtime) = self.runtime.try_lock() else {
-                return Vec::new();
+                return None;
             };
             party_command::party_notice_fence(&admitted, &runtime)
         };
         let Some((fence, house)) = fence else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         self.root
             .with_periodic_lock_budget(self.root.take_party_membership_notices(
@@ -970,7 +970,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 house,
             ))
             .await
-            .unwrap_or_default()
+            .ok()
     }
 
     fn server_save_countdown(
@@ -2231,6 +2231,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn legacy_gem_use_is_unusable(
+        &self,
+        actor: ExactActorRef,
+        source_definition: std::num::NonZeroU32,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        target: Option<item_view::ItemKey>,
+    ) -> bool {
+        self.is_legacy_gem_use(actor, source_definition, intent, target)
+            .await
+    }
+
     async fn use_craft(
         &self,
         actor: ExactActorRef,
@@ -2732,6 +2743,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         self.observe_actor_combat_state(actor, game_session_id)
             .await
+    }
+
+    async fn combat_unlock_deadline(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<tokio::time::Instant> {
+        let states = self.states.spell_states.lock().await;
+        let attack = self.states.attack.lock().await;
+        let now = self.owner_now();
+        let deadline = attack
+            .in_fight_until(actor, session, now)
+            .max(pvp_live::logout_deadline(&states, actor, session));
+        let remaining = deadline.map_or(0, |until| until.get().saturating_sub(now.get()));
+        tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
     }
 
     /// ATTACK-1b: every 250 ms while a session has domain 10, so a 2000 ms swing is late by at

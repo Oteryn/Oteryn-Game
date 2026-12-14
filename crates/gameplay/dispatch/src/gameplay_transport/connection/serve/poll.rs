@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 7;
+const PERIODIC_REFRESHES: u8 = 8;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -11,12 +11,14 @@ pub(super) enum Next {
     StepDue(ParkWake),
     Probe,
     ServerMessage,
+    PartyNotice,
     PartyIcons,
     Serene,
     QuestLog,
     Chat,
     Visibility,
     Combat,
+    CombatUnlock,
     Chase,
     TargetMove,
     Npc,
@@ -32,12 +34,14 @@ impl Next {
             Self::StepDue(_) => "step_due",
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
+            Self::PartyNotice => "party_notice",
             Self::PartyIcons => "party_icons",
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
             Self::Visibility => "visibility",
             Self::Combat => "combat",
+            Self::CombatUnlock => "combat_unlock",
             Self::Chase => "chase",
             Self::TargetMove => "target_move",
             Self::Npc => "npc",
@@ -50,6 +54,27 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
+    if session
+        .admitted
+        .continuity
+        .combat
+        .sent
+        .is_some_and(|state| state.in_fight)
+    {
+        if session.combat_unlock_due.is_none() {
+            session.combat_unlock_due = authority
+                .combat_unlock_deadline(session.actor, session.admitted.game_session_id)
+                .await;
+        }
+    } else {
+        session.combat_unlock_due = None;
+    }
+    if session
+        .combat_unlock_due
+        .is_some_and(|due| due <= tokio::time::Instant::now())
+    {
+        return Next::CombatUnlock;
+    }
     next_with_held(stream, authority, session, 0).await
 }
 
@@ -62,6 +87,7 @@ pub(super) async fn next_with_held<
     session: &mut ServeState,
     held_offset: usize,
 ) -> Next {
+    let combat_unlock_due = session.combat_unlock_due;
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
@@ -126,9 +152,21 @@ pub(super) async fn next_with_held<
                 None => std::future::pending().await,
             }
         });
+        let mut party_notice_tick = std::pin::pin!(async {
+            match session.party_notice_refresh.as_mut() {
+                Some(refresh) => refresh.tick().await,
+                None => std::future::pending().await,
+            }
+        });
         let mut npc_tick = std::pin::pin!(async {
             match session.npc_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
+                None => std::future::pending().await,
+            }
+        });
+        let mut combat_unlock = std::pin::pin!(async {
+            match combat_unlock_due {
+                Some(due) => tokio::time::sleep_until(due).await,
                 None => std::future::pending().await,
             }
         });
@@ -179,6 +217,9 @@ pub(super) async fn next_with_held<
             None
         };
         let next = std::future::poll_fn(|context| {
+            if combat_unlock.as_mut().poll(context).is_ready() {
+                return std::task::Poll::Ready(Next::CombatUnlock);
+            }
             if input_after_refresh && let Some(next) = input(context) {
                 return std::task::Poll::Ready(next);
             }
@@ -190,7 +231,7 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within seven refresh selections, even when Serene is always overdue.
+            // a turn within eight refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
@@ -207,10 +248,14 @@ pub(super) async fn next_with_held<
                     ),
                     4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
                     5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
-                    _ => (
+                    6 => (
                         Next::PartyIcons,
                         party_icons_changed.as_mut().poll(context).is_ready()
                             || party_icons_retry.as_mut().poll(context).is_ready(),
+                    ),
+                    _ => (
+                        Next::PartyNotice,
+                        party_notice_tick.as_mut().poll(context).is_ready(),
                     ),
                 };
                 if ready {
@@ -228,12 +273,14 @@ pub(super) async fn next_with_held<
             next,
             Next::Probe
                 | Next::ServerMessage
+                | Next::PartyNotice
                 | Next::PartyIcons
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
                 | Next::Visibility
                 | Next::Combat
+                | Next::CombatUnlock
                 | Next::Npc
         );
         next

@@ -38,7 +38,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
-        "explorer" => Some(("knight", 100, false)),
+        "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
@@ -1003,6 +1003,8 @@ async fn prepare_build(
     } else if profile == "g23" {
         funded_gear = g23_gear()?;
         &funded_gear
+    } else if profile == "gem-use" {
+        &GEM_USE_GEAR
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {
@@ -1022,6 +1024,16 @@ async fn prepare_build(
 }
 
 const STANDARD_GEAR: [(u32, u32); 3] = [(3276, 1), (3003, 1), (3457, 1)];
+
+/// Both live gem recipes' inputs after the standard gear; USE needs them in the carried backpack.
+const GEM_USE_GEAR: [(u32, u32); 6] = [
+    (3276, 1),
+    (3003, 1),
+    (3457, 1),
+    (676, 2),
+    (8077, 1),
+    (9020, 1),
+];
 
 fn g23_gear() -> Result<[(u32, u32); 4], Box<dyn std::error::Error>> {
     let coin = crate::domain::currency::Coin::Crystal;
@@ -1157,10 +1169,16 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
+        // A gem recipe input counts only as a direct entry of the carried backpack.
+        if bag
+            .entries
             .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
+            .map(|entry| &entry.item)
+            .chain(inventory.equipment.iter().filter(|_| {
+                !GEM_USE_GEAR[STANDARD_GEAR.len()..]
+                    .iter()
+                    .any(|&(input, _)| input == id)
+            }))
             .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;

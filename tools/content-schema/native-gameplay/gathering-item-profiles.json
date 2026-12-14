@@ -63,7 +63,7 @@
       "inputs": [
         {
           "path": "content/items/definitions/items-33000-33499.json",
-          "sha256": "f637ed128df792197eec9de1ffca7985ed2021865ba74784a8ed816575cb8e3d"
+          "sha256": "04dc3e7e60c56449debe16f950416179b1d787f016368cbd1135e31f59808e20"
         },
         {
           "path": "imports/tibiawiki/facts/items-stats.json",

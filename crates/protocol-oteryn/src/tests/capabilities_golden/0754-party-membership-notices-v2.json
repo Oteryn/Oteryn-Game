@@ -1,0 +1,17 @@
+{
+  "id": 754,
+  "name": "PARTY_MEMBERSHIP_NOTICES_V2",
+  "constant": "party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2",
+  "requires": [
+    576
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": true,
+    "item_view": true,
+    "bundle_world": true
+  }
+}

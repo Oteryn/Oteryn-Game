@@ -1,0 +1,13 @@
+{
+  "id": 754,
+  "name": "PARTY_MEMBERSHIP_NOTICES_V2",
+  "owner_decision": "Coordinator 2026-12-14: PR #4040 review, invitation and disband notices",
+  "owner": "Game party transport",
+  "requires": [
+    576
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Adds changes 3 and 4 to domain 57 type 2 deltas."
+}

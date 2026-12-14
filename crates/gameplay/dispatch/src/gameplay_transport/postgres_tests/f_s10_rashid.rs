@@ -43,9 +43,10 @@ fn rashid_rolls_over_into_each_donor_trade_location_with_the_same_actor() -> Tes
         .map_err(debug)?
         .actors[0];
     const DAY_MS: i64 = 86_400_000;
-    const FIRST_MONDAY_MS: i64 = 4 * DAY_MS;
+    // The Tibia day starts at the 10:00 CET server save, 09:00 UTC in January 1970.
+    const FIRST_MONDAY_SAVE_MS: i64 = 4 * DAY_MS + 9 * 3_600_000;
     for (day, (x, y, floor)) in WEEK.into_iter().enumerate() {
-        let now = FIRST_MONDAY_MS + i64::try_from(day)? * DAY_MS;
+        let now = FIRST_MONDAY_SAVE_MS + i64::try_from(day)? * DAY_MS;
         let previous = runtime.visible_entities().npcs[0].position;
         assert!(!trade_available(RASHID_NPC_KEY, previous, now));
         assert!(runtime.rotate_rashid_at(now).map_err(debug)?);

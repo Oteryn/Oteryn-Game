@@ -28,7 +28,7 @@ pub(in crate::qualification) async fn provision_profile(
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
     let vocation = match profile {
-        "explorer" => "knight",
+        "explorer" | "gem-use" => "knight",
         "c16c-sorcerer" | "g23" => "sorcerer",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,

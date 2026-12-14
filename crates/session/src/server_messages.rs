@@ -1,5 +1,6 @@
 //! Selected domain-57 messages; transient raid announcements are never replayed on join.
-//! Capability 576 adds type 2 Party join and leave notices on the same domain revision.
+//! Capability 576 adds type 2 Party join and leave notices on the same domain revision; 754 adds
+//! invitation and disband notices to them.
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
@@ -70,7 +71,13 @@ pub(super) fn apply<S: SessionStream>(
             party::DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1,
             entry.1,
         )?;
-        let value = party::decode_party_membership_notice(delta.payload)
+        let decode =
+            if selected_capabilities.contains(&party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2) {
+                party::decode_party_membership_notice_v2
+            } else {
+                party::decode_party_membership_notice
+            };
+        let value = decode(delta.payload)
             .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
         entry.1 = delta.new_revision;
         return Ok(SessionEvent::PartyMembershipNotice(AppliedDelta {

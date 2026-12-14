@@ -1,4 +1,4 @@
-//! Canary-compatible weekday placement and availability for the travelling trader Rashid.
+//! Server-save weekday placement and availability for the travelling trader Rashid.
 
 use jiff::{Timestamp, tz::TimeZone};
 use std::sync::LazyLock;
@@ -8,7 +8,7 @@ use crate::{MovementFacing, MovementLocalPosition, NpcPlacement, NpcPlacementTab
 /// The catalogue identity whose placement rotates each weekday.
 pub const RASHID_NPC_KEY: &str = "oteryn:npc.rashid";
 
-/// Rashid's Canary weekday destination.
+/// Rashid's destination for a Tibia weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RashidDestination {
     pub city: &'static str,
@@ -59,7 +59,7 @@ pub fn destination_at(unix_ms: i64) -> RashidDestination {
     RASHID_DESTINATIONS[server_save_weekday_index(unix_ms) % 7]
 }
 
-/// Retain only today's Canary placement for Rashid. Other NPCs and their ordering are unchanged.
+/// Retain only today's placement for Rashid. Other NPCs and their ordering are unchanged.
 pub fn rotate_placements(table: &mut NpcPlacementTable, unix_ms: i64) {
     let expected = destination_at(unix_ms).placement;
     if let Some(rashid) = table.npcs.iter_mut().find(|npc| npc.key == RASHID_NPC_KEY) {
@@ -144,16 +144,50 @@ mod tests {
             position(33_235, 32_483, 7),
             thursday + 86_400_000
         ));
+    }
+
+    #[test]
+    fn rashid_placement_and_trade_switch_at_server_save_in_winter_and_summer() {
+        let friday = destination("Friday", 33_235, 32_483, 7);
+        let saturday = destination("Saturday", 33_166, 31_810, 6);
+        let position = |day: RashidDestination| MovementLocalPosition {
+            x: i32::from(day.placement.x),
+            y: i32::from(day.placement.y),
+            floor: -i16::from(day.placement.floor),
+        };
+        const WINTER_SAVE: i64 = 1_795_856_400_000; // Saturday 2026-11-28, 09:00 UTC
+        const SUMMER_SAVE: i64 = 1_785_571_200_000; // Saturday 2026-08-01, 08:00 UTC
+        for save in [WINTER_SAVE, SUMMER_SAVE] {
+            for (now, active, inactive) in [(save - 1, friday, saturday), (save, saturday, friday)]
+            {
+                let mut table = NpcPlacementTable {
+                    npcs: vec![NpcPlacements {
+                        key: RASHID_NPC_KEY.into(),
+                        placements: vec![friday.placement, saturday.placement],
+                    }],
+                };
+                rotate_placements(&mut table, now);
+                assert_eq!(
+                    table.npcs[0].placements,
+                    [active.placement],
+                    "placement at {now}"
+                );
+                assert!(
+                    trade_available(RASHID_NPC_KEY, position(active), now),
+                    "trade at {now}"
+                );
+                assert!(!trade_available(RASHID_NPC_KEY, position(inactive), now));
+            }
+        }
         assert!(!trade_available(
             RASHID_NPC_KEY,
-            position(33_066, 32_879, 7),
-            thursday
+            MovementLocalPosition {
+                floor: 6,
+                ..position(friday)
+            },
+            WINTER_SAVE - 1
         ));
-        assert!(trade_available(
-            "oteryn:npc.alice",
-            position(0, 0, 0),
-            thursday
-        ));
+        assert!(trade_available("oteryn:npc.alice", position(friday), 0));
     }
 
     // Both pinned donors configure Rashid with walkRadius = 3 (npc/rashid.lua:11).

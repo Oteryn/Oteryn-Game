@@ -230,8 +230,12 @@ impl ChatRuntime {
         }
     }
 
-    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
     pub(super) fn push_party_spell_feedback(&self, session: GameSessionId, text: &str) {
+        self.push_system_feedback(session, text);
+    }
+
+    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
+    pub(super) fn push_system_feedback(&self, session: GameSessionId, text: &str) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {
@@ -605,7 +609,7 @@ impl ChatRuntime {
         match sessions.get_mut(&session) {
             Some(entry) if entry.engaged == Some(npc) => {
                 entry.engaged = None;
-                if let Some(line) = line {
+                if let Some(line) = line.filter(|line| !line.is_empty()) {
                     let rendered = oteryn_gameplay_npc::quest_greetings::render_player_name(
                         &line,
                         &entry.name,

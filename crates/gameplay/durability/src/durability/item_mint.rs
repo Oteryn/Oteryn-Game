@@ -2331,28 +2331,6 @@ pub(super) async fn lock_corpse_cap(
     Ok(())
 }
 
-/// Take the corpse-cap lock and recount live corpses on Ground for the death's scope.
-pub(super) async fn corpse_cap_recount(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    death: &CreatureDeathKey,
-) -> std::result::Result<i64, DurabilityError> {
-    lock_corpse_cap(tx, death.runtime_scope).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM game_item_ground_locations g \
-           JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
-           JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
-          WHERE g.world_id = encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
-            AND g.instance_id IS NOT DISTINCT FROM encode($4,'hex')::uuid \
-            AND r.loot_purpose_key = $3 AND i.lifecycle = 1",
-    )
-    .bind(death.world_id.as_bytes().as_slice())
-    .bind(death.channel_bytes())
-    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-    .bind(death.instance_bytes())
-    .fetch_one(&mut **tx)
-    .await?)
-}
-
 /// A freeze-time count is advisory. Read after the lock in the MINT transaction.
 async fn corpse_ground_admits(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
