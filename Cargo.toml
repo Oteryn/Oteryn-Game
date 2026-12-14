@@ -113,7 +113,7 @@ toml = { version = "=1.2.3", default-features = false, features = ["parse", "ser
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
 rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "aws_lc_rs"] }
-wgpu = { version = "=30.0.2", default-features = false, features = ["std", "dx12", "wgsl"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
 zstd = { version = "=0.14.4", default-features = false }
 
