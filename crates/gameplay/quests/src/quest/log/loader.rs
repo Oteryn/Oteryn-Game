@@ -220,6 +220,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    super::civic::append(&mut entries)?;
     if let Some(journal) = royal_bounacean_journal(lowered) {
         entries.push(journal);
     }

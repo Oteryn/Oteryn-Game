@@ -14,6 +14,7 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
+pub mod civic;
 pub mod counters;
 pub mod escort;
 pub mod encounters;
