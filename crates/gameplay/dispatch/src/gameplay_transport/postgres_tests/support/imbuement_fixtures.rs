@@ -172,7 +172,7 @@ fn scenario_with_targeted_use_lost_ack(source: &'static str) -> TestResult {
 }
 
 fn lost_ack_variant(action: ImbuementAction) -> TestResult {
-    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)), None)
+    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)))
 }
 
 pub(super) fn scenario(
@@ -182,14 +182,24 @@ pub(super) fn scenario(
     catalogue: bool,
     lost_ack: bool,
 ) -> TestResult {
-    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)), None)
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
 }
 
 pub(super) fn world_object_use(shrine: bool, success_chance: bool) -> TestResult {
-    scenario_with_lost_ack_action(shrine, None, false, false, None, Some(success_chance))
+    scenario_with_world_object_use(shrine, None, false, false, None, Some(success_chance))
 }
 
 fn scenario_with_lost_ack_action(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+    lost_ack: Option<(ImbuementAction, ImbuementFault)>,
+) -> TestResult {
+    scenario_with_world_object_use(shrine, elapsed, details, catalogue, lost_ack, None)
+}
+
+fn scenario_with_world_object_use(
     shrine: bool,
     elapsed: Option<elapsed::Case>,
     details: bool,
