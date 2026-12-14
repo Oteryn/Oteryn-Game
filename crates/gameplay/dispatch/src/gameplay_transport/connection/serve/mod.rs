@@ -27,6 +27,8 @@ mod inventory_capacity;
 #[cfg(test)]
 mod inventory_capacity_tests;
 #[cfg(test)]
+pub(in crate::gameplay_transport) mod melee_tick_test;
+#[cfg(test)]
 pub(in crate::gameplay_transport) use inventory_capacity_tests::regression_grizzly_step_capacity;
 mod party_membership;
 mod party_skull;
@@ -736,6 +738,11 @@ where
             if server_messages.is_none() {
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
+        }
+        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+            authority.player_trade_disconnected(session.admitted.game_session_id);
+            return end.finish(authority.current_activity_connection(session.admitted));
         }
         let mut live_started = false;
         let mut deferred_timer = None;

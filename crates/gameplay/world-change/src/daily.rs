@@ -157,6 +157,7 @@ pub struct DailyCandidates {
     pub stampede_permille: u16,
     pub noodles_permille: u16,
     pub fire_earth_permille: u16,
+    pub fury_gate_permille: u16,
     pub river_permille: u16,
     pub down_the_drain_permille: u16,
 }
@@ -236,6 +237,7 @@ impl DailyWorldChanges {
                 stampede_permille: 125,
                 noodles_permille: crate::escort::NOODLES_PERMILLE,
                 fire_earth_permille: 199,
+                fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
                 river_permille: 269,
                 down_the_drain_permille: 307,
             },
@@ -276,9 +278,9 @@ impl DailyWorldChanges {
             (u128::from(draw(stampede)) * 1000) >> 64 < u128::from(candidates.stampede_permille);
         let fire_from_the_earth =
             (u128::from(draw(fire)) * 1000) >> 64 < u128::from(candidates.fire_earth_permille);
-        // EVENTS-WORLD-1 W10/W15 intentionally replaces donor unconditional availability.
-        let fury_active = (u128::from(draw(fury)) * 1000) >> 64 < 343;
-        let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
+        let fury_active =
+            (u128::from(draw(fury)) * 1000) >> 64 < u128::from(candidates.fury_gate_permille);
+        let fury_exit = FURY_LAYERS[choice(draw(fury_town), FURY_LAYERS.len() as u64) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
         let river_flowing = choice(draw(river), 1000) < u64::from(candidates.river_permille);
@@ -348,7 +350,7 @@ impl DailyWorldChanges {
         layers
     }
 
-    /// Return choice stays available when the entrance is inactive (W10's343permille).
+    /// Return choice stays available when the entrance is inactive.
     pub fn exit_layers(&self) -> [&'static str; 1] {
         [self.fury_exit]
     }
