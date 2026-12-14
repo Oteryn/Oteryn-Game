@@ -2,7 +2,7 @@
 use super::TestResult;
 use super::fixture::debug;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
-use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub(super) async fn use_lever(
