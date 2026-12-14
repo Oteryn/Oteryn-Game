@@ -2210,6 +2210,12 @@ def _outputs(
         ]
     }
     forge_item_profiles.project(forge_items, forge_item_profiles.owners(root))
+    import verified_loot_corpses
+
+    new_corpses = verified_loot_corpses.admit_native(
+        root, items, json.loads(generated[creature_path]), provider_order
+    )
+    house_decoration_actions.apply_top_order(new_corpses, house_top_order)
     task_board_item_profiles.validate_global_delivery_profiles(root, items)
     import equipped_combat_forge_profiles
 

@@ -439,6 +439,55 @@ def apply_encounter_corpse_admissions(definitions, root=ROOT):
     )
 
     apply_outfit_item_admissions(definitions, root)
+    apply_verified_loot_corpses(definitions, root)
+
+
+def apply_verified_loot_corpses(definitions, root):
+    from primal_corpse_items import corpse_definition
+    from quest_corpse_profiles import XML, XML_SHA, grizzly, item_id, world_objects
+
+    # Pinned Canary items.xml, independently corroborated by Crystal 201189f8.
+    roots = {
+        286: (5, 10, 287),
+        5974: (5, 10, 4029),
+        5990: (10, 10, 4083),
+        5994: (5, 10, 4095),
+        6045: (7, 10, 4339),
+        19103: (10, 10, 19104),
+    }
+    raw = (root / XML).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != XML_SHA:
+        raise ValueError("VERIFIED_LOOT_CORPSE_XML_PIN")
+    nodes = grizzly.source.xml_index(raw)
+    worlds = world_objects(root, set(roots))
+    by_key = {row["identity"]["key"]: row for row in definitions}
+    for number, expected in roots.items():
+        definition = by_key[f"oteryn:item.tibia.i{number}"]
+        attributes = grizzly.source.attrs(nodes[number])
+        if tuple(attributes[field] for field in ("containersize", "duration", "decayto")) != tuple(
+            map(str, expected)
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_DONOR_MISMATCH:{number}")
+        world = worlds[number]
+        if (
+            item_id(definition["identity"]) != number
+            or world["provenance"]["item_pointer"] != definition["identity"]
+            or world["kind"] != {"state": "KNOWN", "value": "corpse"}
+            or world["movable"] != {"state": "KNOWN", "value": False}
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_WORLD_OBJECT:{number}")
+        capacity, duration, decay_to = expected
+        observed = corpse_definition(definition, capacity, duration * 1000, decay_to, False)
+        groups = ("physical", "stack", "container", "temporal")
+        semantics = definition.setdefault("semantics", observed["semantics"])
+        if definition["stack_class"] not in ("Unknown", "NonStackable") or any(
+            grizzly.known_conflict(semantics.get(group, grizzly.source.U), observed["semantics"][group])
+            for group in groups
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_KNOWN_FACT_CONFLICT:{number}")
+        for group in groups:
+            semantics[group] = observed["semantics"][group]
+        definition.update(materializable=True, stack_class="NonStackable")
 
 
 def item_projection_tables(item_records, authoring):
