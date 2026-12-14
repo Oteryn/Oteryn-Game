@@ -287,6 +287,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     // Typed title-selection refusal on command 113 (756, requires 97).
     property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    // Committed corpse count on the quick-loot result (757, requires 98).
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

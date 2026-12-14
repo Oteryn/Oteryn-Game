@@ -185,6 +185,8 @@ pub struct QuickLootCommand<'a> {
     pub input: QuickLootInput<'a>,
     /// A click target may identify the corpse root or one item inside it.
     pub selected_corpse: Option<[u8; 16]>,
+    /// Capability 757: report how many corpses the run committed a transfer from.
+    pub include_committed_corpse_count: bool,
 }
 
 pub(in crate::durability) async fn read_quick_loot_receipt(
@@ -280,6 +282,7 @@ impl DurabilityRoot {
             premium,
             input,
             selected_corpse,
+            include_committed_corpse_count,
         } = input;
         if command.game_session_id() != fence.game_session_id {
             return Ok(Err(wire::QuickLootRefusal::Rejected));
@@ -449,7 +452,11 @@ impl DurabilityRoot {
                         QuickLootAction::Distribute => {
                             let source = request.corpse.ok_or(LoopError::Refused(LoopMoveRefusal::Stale))?;
                             let mut context = (&mut tx, permit, &record, &node, &fence, command, content);
-                            let result = distribute(&mut context, source).await?;
+                            let items = distribute(&mut context, source).await?;
+                            let result = QuickLootResult {
+                                items,
+                                committed_corpse_count: include_committed_corpse_count.then_some(0),
+                            };
                             return wire::encode_quick_loot_result(&result)
                                 .map_err(|_| DurabilityError::InvalidStoredState.into());
                         }
@@ -514,7 +521,7 @@ impl DurabilityRoot {
                     .bind(world.as_slice()).bind(channel.as_ref().map(<[u8;16]>::as_slice)).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
                     .bind(selected_corpse.as_ref().map(<[u8;16]>::as_slice)).bind(MAX_NEARBY_CORPSES as i64).bind(fence.character_id.as_bytes().as_slice()).bind(loop_cells).bind(loop_map_revision).bind(item_click)
                     .bind(instance.as_ref().map(<[u8;16]>::as_slice)).fetch_all(&mut *tx).await?;
-                let mut result=QuickLootResult { items: Vec::new() };
+                let mut result=QuickLootResult { items: Vec::new(), committed_corpse_count: include_committed_corpse_count.then_some(0) };
                 for corpse in corpses {
                     let corpse_id=uuid_text(corpse.try_get("item_instance_id")?)?;
                     let stack_ordinal: i64 = corpse.try_get("stack_ordinal")?;
@@ -539,6 +546,9 @@ impl DurabilityRoot {
                         let accepted=attempt_move(tx, permit, record, node, fence, *command, *content, context, move_.item, definition, move_.recipient, settings.fallback_to_main).await?;
                         Ok::<_,LoopError>(if accepted { TransferCommit::Committed } else { TransferCommit::Refused })
                     })).await?;
+                    if !execution.accepted.is_empty() && let Some(count) = &mut result.committed_corpse_count {
+                        *count = count.saturating_add(1);
+                    }
                     for (item,_) in entries {
                         result.items.push(QuickLootItemResult { item, accepted: execution.accepted.iter().any(|m| m.item==item) });
                     }
@@ -660,7 +670,7 @@ type BatchContext<'a, 'tx, C> = (
 async fn distribute<C: ItemLoopContent>(
     context: &mut BatchContext<'_, '_, C>,
     source: [u8; 16],
-) -> LoopResult<QuickLootResult> {
+) -> LoopResult<Vec<QuickLootItemResult>> {
     let (tx, permit, record, node, fence, command, content) = context;
     let world = *fence.runtime_scope.world_id().as_bytes();
     recipient(tx, fence.character_id, world, *content, Recipient::Container(source)).await?;
@@ -698,7 +708,7 @@ async fn distribute<C: ItemLoopContent>(
         };
         items.push(QuickLootItemResult { item, accepted });
     }
-    Ok(QuickLootResult { items })
+    Ok(items)
 }
 
 #[allow(clippy::too_many_arguments)]

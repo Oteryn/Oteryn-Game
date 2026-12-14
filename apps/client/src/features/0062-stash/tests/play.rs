@@ -198,7 +198,7 @@ impl Stepper for Peer {
                 command_id: 1,
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
-                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
+                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new(), committed_corpse_count: None })
                     .map_err(|_| SessionError::SessionUnusable)?,
             },
         )
