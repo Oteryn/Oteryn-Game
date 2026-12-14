@@ -564,7 +564,7 @@ impl NpcTalkBook {
         &self.source_voices
     }
 
-    /// Entries for NPCs with generated replies or a supported native dialogue binding.
+    /// Entries for generated replies, authored merchants and explicitly supported dialogues.
     pub fn from_model(model: &NpcServiceModel) -> Self {
         Self::from_model_with_native_quests(model, &[])
     }
@@ -589,7 +589,7 @@ impl NpcTalkBook {
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
-                "npc-trade-3:v1|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                "npc-trade-3:v2|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                 crate::content::npc_catalogue::quest_access::book_digest(
                     &crate::content::npc_catalogue::quest_shops::book_digest(
                         &crate::content::npc_catalogue::grizzly_shop::book_digest(
@@ -766,6 +766,7 @@ impl NpcTalkBook {
                     | "oteryn:npc.zethra"
             );
             let mut journal_fallback = false;
+            let mut merchant_dialogue = None;
             let mut regional_source = false;
             let mut regional_walkaway = None;
             let messages = if native_quest
@@ -1237,7 +1238,25 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else {
-                continue;
+                let Some(dialogue) = npc.bank_dialogue.as_ref().filter(|_| {
+                    npc.services
+                        .iter()
+                        .filter_map(|reference| model.services().get(reference))
+                        .any(|service| {
+                            !service.offers.is_empty() || !service.held_offers.is_empty()
+                        })
+                }) else {
+                    continue;
+                };
+                // Catalogue merchants can open focus and use their existing offers.
+                // Stateful keywords still need their native callers.
+                merchant_dialogue = Some(dialogue);
+                (
+                    dialogue.greet.first().cloned().unwrap_or_default(),
+                    dialogue.farewell.first().cloned().unwrap_or_default(),
+                    None,
+                    Vec::new(),
+                )
             };
             let (mut greeting_reply, mut farewell_reply, topic_reply, mut dialogue_keywords) =
                 messages;
@@ -1315,35 +1334,43 @@ impl NpcTalkBook {
                         .iter()
                         .filter_map(|reference| model.services().get(reference))
                         .any(|service| service.bank),
-                    greetings: source_dialogue
-                        .and_then(|source| source.greetings.clone())
-                        .or_else(|| {
-                            reward_messages
-                                .filter(|messages| !messages.greeting_words.is_empty())
-                                .map(|messages| messages.greeting_words.clone())
-                        })
-                        .unwrap_or_else(|| {
-                            match reference.key.as_str() {
-                                "oteryn:npc.alesar" => &["hi", "hello", "hail", "djanni'hah"][..],
-                                "oteryn:npc.baa_leal"
-                                | "oteryn:npc.bo_ques"
-                                | "oteryn:npc.gabel"
-                                | "oteryn:npc.malor"
-                                | "oteryn:npc.ubaid"
-                                | "oteryn:npc.umar" => &["djanni'hah"][..],
-                                "oteryn:npc.maryza" => &["hi maryza"],
-                                "oteryn:npc.rata_mari" => &["piedpiper", "hi", "hello", "hail"],
-                                _ => &GREETINGS[..],
-                            }
-                            .iter()
-                            .map(|word| (*word).to_owned())
-                            .chain(
-                                regional
-                                    .into_iter()
-                                    .flat_map(|contact| contact.greet_aliases.iter().cloned()),
-                            )
-                            .collect()
-                        }),
+                    greetings: if reference.key == "oteryn:npc.blind_orc"
+                        && merchant_dialogue.is_some()
+                    {
+                        Vec::new()
+                    } else {
+                        source_dialogue
+                            .and_then(|source| source.greetings.clone())
+                            .or_else(|| {
+                                reward_messages
+                                    .filter(|messages| !messages.greeting_words.is_empty())
+                                    .map(|messages| messages.greeting_words.clone())
+                            })
+                            .unwrap_or_else(|| {
+                                match reference.key.as_str() {
+                                    "oteryn:npc.alesar" => {
+                                        &["hi", "hello", "hail", "djanni'hah"][..]
+                                    }
+                                    "oteryn:npc.baa_leal"
+                                    | "oteryn:npc.bo_ques"
+                                    | "oteryn:npc.gabel"
+                                    | "oteryn:npc.malor"
+                                    | "oteryn:npc.ubaid"
+                                    | "oteryn:npc.umar" => &["djanni'hah"][..],
+                                    "oteryn:npc.maryza" => &["hi maryza"],
+                                    "oteryn:npc.rata_mari" => &["piedpiper", "hi", "hello", "hail"],
+                                    _ => &GREETINGS[..],
+                                }
+                                .iter()
+                                .map(|word| (*word).to_owned())
+                                .chain(
+                                    regional
+                                        .into_iter()
+                                        .flat_map(|contact| contact.greet_aliases.iter().cloned()),
+                                )
+                                .collect()
+                            })
+                    },
                     farewells: source_dialogue
                         .and_then(|source| source.farewells.clone())
                         .unwrap_or_else(|| {
@@ -1360,6 +1387,7 @@ impl NpcTalkBook {
                         || regional_dialogue.is_some()
                         || regional.is_some()
                         || regional_source
+                        || merchant_dialogue.is_some()
                         || literal_contacts::greeting(&reference.key).is_some()
                         || reference.key == "oteryn:npc.lynda"
                         || matches!(reference.key.as_str(), YASIR | OROCKLE | DEEP_SEAS_GUARDIAN)
@@ -1392,6 +1420,12 @@ impl NpcTalkBook {
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())
                     } else {
                         regional_walkaway
+                            // An authored merchant without a walkaway line closes silently.
+                            .or_else(|| {
+                                merchant_dialogue.map(|dialogue| {
+                                    dialogue.walkaway.first().cloned().unwrap_or_default()
+                                })
+                            })
                             .or_else(|| isle_messages.map(|messages| messages.walkaway))
                             .or_else(|| reward_messages.map(|messages| messages.walkaway.clone()))
                             .or_else(|| {
