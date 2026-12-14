@@ -913,7 +913,8 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
                 })
         })
         || rule.achievement.as_ref().is_some_and(|key| {
-            rule.encounter_source.is_none()
+            // An exact encounter callback (Feaster) or an encounter-only death (New Frontier).
+            (rule.encounter_source.is_none() && !rule.encounter_only)
                 || !key.starts_with("oteryn:achievement/")
                 || !super::valid_quest_key(key)
         })

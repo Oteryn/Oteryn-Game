@@ -2165,7 +2165,12 @@ fn validate_document_with_capacity(
             || inputs.len() != c.take.len()
             || c.take.iter().any(|s| {
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
-                    || (s.count == 0 || s.fluid_subtype == Some(0))
+                    || s.count == 0
+                    // An NPC fluid hand-in (Foolish 18 vials, Firewater one) never claims a
+                    // world item or a carried vessel.
+                    || s.fluid_subtype.is_some_and(|subtype| {
+                        subtype == 0 || c.world_claim.is_some() || c.carried_item.is_some()
+                    })
             })
             || c.give
                 .as_ref()

@@ -480,7 +480,13 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         | "oteryn:item.tibia.i30363"
         | "oteryn:item.tibia.i30364"
         // The Hunt for the Sea Serpent bait is a tool, not equipment, and carries no speed.
-        | "oteryn:item.tibia.i939" => None,
+        | "oteryn:item.tibia.i939"
+        // Dream Warden quest items (ancient dream, tea cup, tea spoon, bowl of tea leaves)
+        // are not equipment and carry no speed.
+        | "oteryn:item.tibia.i20047"
+        | "oteryn:item.tibia.i20094"
+        | "oteryn:item.tibia.i20189"
+        | "oteryn:item.tibia.i20190" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),

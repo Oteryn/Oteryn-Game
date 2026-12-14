@@ -127,13 +127,28 @@ def callbacks():
     return dict(schema=1, callbacks=sorted(rows, key=lambda row: row["key"]))
 
 
+# CounterKind::ALL order; credited-kills definitions are indexed by kind. Thornfire credits
+# come from thornfire-membership.json, so its definition has no kill sources.
+COUNTER_ORDER = (
+    "deeplings", "demon_wars", "fire_from_the_earth", "hive_born", "overhunting",
+    "the_fire_feathered_serpent", "the_mage_s_tower", "their_masters_voice", "poacher_caves",
+    "thornfire", "roshamuul",
+)
+
+
+def ordered_definitions(definitions):
+    if not any(d["key"] == "thornfire" for d in definitions):
+        definitions = definitions + [{"key": "thornfire", "kind": "thornfire", "sources": []}]
+    return sorted(definitions, key=lambda d: COUNTER_ORDER.index(d["key"]))
+
+
 def generated():
     yield CALLBACKS, callbacks()
     path = CHANGES / "credited-kills.json"
     data = json.loads(path.read_bytes())
-    data["definitions"] = [d for d in data["definitions"] if d["key"] != "roshamuul"] + [
+    data["definitions"] = ordered_definitions([d for d in data["definitions"] if d["key"] != "roshamuul"] + [
         dict(key="roshamuul", kind="roshamuul", sources=[]),
-    ]
+    ])
     yield path, data
     path = CHANGES / "owner-catalogue.json"
     data = json.loads(path.read_bytes())

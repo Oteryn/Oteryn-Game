@@ -121,7 +121,9 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (2, 16));
+    // Base 12 plus one each from the q115 wagons: poacher_caves, roshamuul, spirit_grounds,
+    // spring_into_life, thornfire and twisted_waters; nomads and the mummy's curse are READY.
+    assert_eq!((ready, qualified), (2, 18));
     assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",

@@ -1535,18 +1535,42 @@
       "binding": {
         "kind": "timed_hatch",
         "timed_hatch": {
-          "start": [4, 16],
-          "end": [4, 23],
+          "start": [
+            4,
+            16
+          ],
+          "end": [
+            4,
+            23
+          ],
           "delay_ms": 3600000,
           "lifetime_ms": 3600000,
           "appearance": 14098,
           "creature": "oteryn:creature.dragon_hatchling",
           "npc": "oteryn:npc.rosemarie",
-          "npc_at": [32534, 32827, 7],
+          "npc_at": [
+            32534,
+            32827,
+            7
+          ],
           "reward_item": "oteryn:item.tibia.i14759",
           "nests": [
-            {"position": [32344, 31604, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_1"},
-            {"position": [33977, 32646, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_2"}
+            {
+              "position": [
+                32344,
+                31604,
+                6
+              ],
+              "raid": "oteryn:raid.timed_hatch.spring_nest_1"
+            },
+            {
+              "position": [
+                33977,
+                32646,
+                6
+              ],
+              "raid": "oteryn:raid.timed_hatch.spring_nest_2"
+            }
           ]
         }
       }

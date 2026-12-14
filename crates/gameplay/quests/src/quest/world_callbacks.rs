@@ -24,8 +24,8 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-// Four 512-callback documents: the q115 quest cars outgrew the three-document bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2048;
+// Five 512-callback documents: the merged q115 train outgrew the four-document bound.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 2560;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;

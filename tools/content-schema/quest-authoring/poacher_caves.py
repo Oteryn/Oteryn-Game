@@ -31,6 +31,21 @@ GAME_LANDING = (32769, 31933, 8)
 GROUND = 103
 
 
+# CounterKind::ALL order; credited-kills definitions are indexed by kind. Thornfire credits
+# come from thornfire-membership.json, so its definition has no kill sources.
+COUNTER_ORDER = (
+    "deeplings", "demon_wars", "fire_from_the_earth", "hive_born", "overhunting",
+    "the_fire_feathered_serpent", "the_mage_s_tower", "their_masters_voice", "poacher_caves",
+    "thornfire", "roshamuul",
+)
+
+
+def ordered_definitions(definitions):
+    if not any(d["key"] == "thornfire" for d in definitions):
+        definitions = definitions + [{"key": "thornfire", "kind": "thornfire", "sources": []}]
+    return sorted(definitions, key=lambda d: COUNTER_ORDER.index(d["key"]))
+
+
 def key(name):
     return f"oteryn:creature.{name}"
 
@@ -79,7 +94,9 @@ def generate(root, goal, *, check):
         "key": KEY, "kind": KEY, "requires_spawn_cohort": True,
         "sources": [], "source_refs": row["source_refs"],
     }
-    data["definitions"] = [d for d in data["definitions"] if d["key"] != KEY] + [definition]
+    data["definitions"] = ordered_definitions(
+        [d for d in data["definitions"] if d["key"] != KEY] + [definition]
+    )
     data["spawn_rules"] = [rule for rule in data["spawn_rules"] if rule["kind"] != KEY]
     for index, (line, x, y, z, creature) in enumerate(HOMES):
         base = key(creature)
