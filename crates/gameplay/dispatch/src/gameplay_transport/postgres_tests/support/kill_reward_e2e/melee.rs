@@ -198,8 +198,17 @@ pub(super) async fn qualify(
         );
         // Death is physical. Its durable settlement can retry once the overlapping bounty
         // transaction clears, without rolling another swing or losing the original damage.
-        let second = Published::decode(&connection.tick().await?, target)?;
-        let second_seen = Published::decode(&spectator.visibility().await?, target)?;
+        // The queued settlement publishes on a later owner pass; tick until it has.
+        let mut second = Published::default();
+        let mut second_seen = Published::default();
+        let settle_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while first.corpses + second.corpses == 0 || first.loot.len() + second.loot.len() == 0 {
+            if tokio::time::Instant::now() >= settle_deadline {
+                break;
+            }
+            second.absorb(Published::decode(&connection.tick().await?, target)?);
+            second_seen.absorb(Published::decode(&spectator.visibility().await?, target)?);
+        }
         assert!(
             first_seen.left || second_seen.left,
             "spectator saw the death removal"
@@ -298,6 +307,15 @@ struct Published {
 }
 
 impl Published {
+    fn absorb(&mut self, later: Self) {
+        self.damage += later.damage;
+        self.health = later.health.or(self.health);
+        self.kills += later.kills;
+        self.corpses += later.corpses;
+        self.loot.extend(later.loot);
+        self.left |= later.left;
+    }
+
     fn decode(frames: &[Vec<u8>], target: EntityRef) -> TestResult<Self> {
         let mut result = Self::default();
         for bytes in frames {

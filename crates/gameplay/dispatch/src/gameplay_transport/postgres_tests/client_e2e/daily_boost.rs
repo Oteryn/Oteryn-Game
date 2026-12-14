@@ -74,10 +74,23 @@ pub(super) async fn exercise_relog(
         read_message(&mut client, MessageType::SnapshotCommit).await?;
         // Exhaust any holder retry in the input guards. Return the holder for
         // the separate resume reconciliation and Daily Boost epoch read.
-        let crate::durability::CheckoutOutcome::Acquired(held) =
-            owner.root.checkout_semantic_pass().checkout_outcome()
-        else {
-            return Err("idle holder before the busy-holder window".into());
+        // Background resume work can still hold the root briefly; take it once it is idle.
+        let held_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let held = loop {
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(held) => break held,
+                crate::durability::CheckoutOutcome::Busy(_)
+                    if tokio::time::Instant::now() < held_deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                crate::durability::CheckoutOutcome::Busy(_) => {
+                    return Err("holder stayed busy before the busy-holder window".into());
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    return Err(format!("{error:?}").into());
+                }
+            }
         };
         let id = resumed.continuity.next_command_id;
         let frame = encode_client_command(
