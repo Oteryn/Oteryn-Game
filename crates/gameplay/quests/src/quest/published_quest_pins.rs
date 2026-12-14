@@ -1230,6 +1230,12 @@ const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
+    // q115 Feaster of Souls rooms, levers and room-death credits.
+    (
+        "oteryn:quest.feaster_of_souls_quest",
+        hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
+        hash(b"522d59374b1591140aefe1800fe65ea0de74a5395f9ce1be29cffeddfa96fa31"),
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),

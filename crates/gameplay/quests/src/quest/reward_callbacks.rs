@@ -4996,7 +4996,7 @@ mod tests {
         }
         assert_eq!(
             programmes.len() - actual_wayland_exchanges.len() - actual_friends_exchanges.len(),
-            172
+            173
         );
         let published = published_markers::keys()?;
         for callback in &programmes {
