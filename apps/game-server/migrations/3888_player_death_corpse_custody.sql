@@ -194,17 +194,30 @@ END
 $migration$;
 
 -- Player corpses can contain a full carried inventory. Ordinary corpse
--- admission still enforces its own 48-entry limit above.
-ALTER TABLE game_item_decay_retire_reservations
- DROP CONSTRAINT game_retire_placement_ordinal,
- ADD CONSTRAINT game_retire_placement_ordinal CHECK (
-  placement_ordinal BETWEEN 1 AND 18446744073709551615
-  AND (cause_kind<>'CORPSE_DECAY' OR placement_ordinal<=550));
-ALTER TABLE game_item_decay_retire_receipts
- DROP CONSTRAINT game_retire_placement_ordinal,
- ADD CONSTRAINT game_retire_placement_ordinal CHECK (
-  placement_ordinal BETWEEN 1 AND 18446744073709551615
-  AND (cause_kind<>'CORPSE_DECAY' OR placement_ordinal<=550));
+-- admission still enforces its own 48-entry limit above. Migration 3355
+-- already widened the retire ordinal columns for nested decay edges, so only
+-- the direct-entry decay proof needs the larger player bound. Player bodies
+-- also stay outside the per-scope corpse projection cap.
+DO $migration$
+DECLARE body TEXT; amended TEXT; anchor TEXT;
+BEGIN
+ body:=pg_get_functiondef('game_item_decay_retire_consistency_guard()'::regprocedure);
+ amended:=replace(body,'AND cre.placement_ordinal<=48)',$arm$AND cre.placement_ordinal<=CASE WHEN EXISTS (
+                  SELECT 1 FROM game_item_mint_receipts pm
+                   WHERE pm.item_instance_id=NEW.corpse_item_instance_id
+                     AND pm.loot_table_family='PlayerDeath' AND pm.loot_purpose_key='CORPSE_MATERIALIZATION'
+                 ) THEN 550 ELSE 48 END)$arm$);
+ IF body=amended THEN RAISE EXCEPTION 'corpse decay entry bound changed'; END IF;
+ EXECUTE amended;
+
+ body:=pg_get_functiondef('game_corpse_ground_cap_recount(uuid,uuid,uuid)'::regprocedure);
+ anchor:=$arm$AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0$arm$;
+ amended:=replace(body,anchor,anchor||$arm$
+      AND m.loot_table_family IS DISTINCT FROM 'PlayerDeath'$arm$);
+ IF body=amended THEN RAISE EXCEPTION 'corpse cap recount changed'; END IF;
+ EXECUTE amended;
+END
+$migration$;
 
 -- A previously looted ItemInstance can become a death loss again. The proof
 -- is unique in its physical transaction, the key all existing consumers use.
@@ -226,20 +239,14 @@ BEGIN
     ) THEN
         SELECT r.corpse_top_damage_character_id$arm$);
  IF body=amended THEN RAISE EXCEPTION 'corpse transfer exclusivity guard changed'; END IF;
- body:=amended;
- amended:=replace(body,'corpse_ev.channel_id = v.channel_id',
-  '(corpse_ev.scope_kind,corpse_ev.channel_id,corpse_ev.instance_id) IS NOT DISTINCT FROM (v.scope_kind,v.channel_id,v.instance_id)');
- IF body=amended THEN RAISE EXCEPTION 'corpse transfer removal scope proof changed'; END IF;
  EXECUTE amended;
 
+ -- The Quick Loot source is already scoped to its Channel or Instance.
  body:=pg_get_functiondef('game_item_loop_line_admit()'::regprocedure);
- amended:=replace(body,'OR cr.corpse_top_damage_character_id=r.character_id',
-  'OR cr.loot_table_family=''PlayerDeath'' OR cr.corpse_top_damage_character_id=r.character_id');
+ amended:=replace(body,'AND (CASE WHEN cr.corpse_top_damage_character_id IS NULL THEN',
+  $arm$AND (CASE WHEN cr.loot_table_family='PlayerDeath' THEN TRUE
+                WHEN cr.corpse_top_damage_character_id IS NULL THEN$arm$);
  IF body=amended THEN RAISE EXCEPTION 'quick loot exclusivity guard changed'; END IF;
- body:=amended;
- amended:=replace(body,'cg.channel_id=r.channel_id',
-  '(cg.scope_kind,cg.channel_id,cg.instance_id) IS NOT DISTINCT FROM (r.scope_kind,r.channel_id,r.instance_id)');
- IF body=amended THEN RAISE EXCEPTION 'quick loot source scope proof changed'; END IF;
  EXECUTE amended;
 END
 $migration$;
