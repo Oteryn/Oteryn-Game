@@ -290,6 +290,8 @@ pub(super) fn lower_embedded_quest_state(
     lowered.catalogue =
         super::world_change_journals::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
+        super::carried_demand::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
         super::last_creep_native::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::elvenbane::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
@@ -411,6 +413,8 @@ pub(super) fn lower_embedded_quest_state(
     // The additive death callback owns this predecessor independently of
     // whether native bindings are imported by the caller.
     super::source_deaths::retain_overlord_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
@@ -1370,6 +1374,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-finale.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),
@@ -1577,6 +1582,20 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        let before_secret_library = expected.len();
+        for suffix in [
+            "falcon-anteroom-entry",
+            "finale",
+            "ghulosh",
+            "gorzindel",
+            "lokathmor",
+            "mazzinor",
+            "oberon",
+            "scythe-entry",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/secret-library/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_secret_library, 8);
         let before_roshamuul = expected.len();
         for suffix in [
             "roshamuul-cross-traverse",

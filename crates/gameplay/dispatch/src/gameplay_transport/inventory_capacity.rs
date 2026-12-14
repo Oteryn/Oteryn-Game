@@ -1,7 +1,7 @@
 //! INVCAP-1: the own character's `Cap`, read through the session's current item fence with the
 //! capacity and weights item moves check against.
 use super::item_ref_admission::NativeItemWeights;
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
@@ -34,6 +34,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<InventoryCapacity> {
+        let (capacity, carried) = self.observe_own_carried(admitted).await?;
+        InventoryCapacity::from_carried(capacity, carried)
+    }
+
+    /// The derived capacity and the carried weight before the wire saturates `free` at zero.
+    pub(super) async fn observe_own_carried(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, u64)> {
         if !admitted
             .continuity
             .selected_capabilities
@@ -60,9 +69,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
-        let (capacity, carried) = self
-            .root
-            .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
+        let (capacity, carried) = AdmissionRetryBudget::for_command(self.root)
+            .retry_command_guard(async || {
+                self.root
+                    .read_inventory_capacity(
+                        self.character,
+                        self.holder,
+                        fence,
+                        house_origin,
+                        &weights,
+                    )
+                    .await
+            })
             .await
             .ok()??;
         let (runtime, states) = self.runtime_with_spell_states().await;
@@ -77,6 +95,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        InventoryCapacity::from_carried(capacity, carried)
+        Some((capacity, carried))
     }
 }

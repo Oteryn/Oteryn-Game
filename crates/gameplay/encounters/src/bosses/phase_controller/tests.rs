@@ -587,6 +587,51 @@ fn arbaziloth_replacement_retries_refused_placement() {
 }
 
 #[test]
+fn health_phase_floor_prevents_overshoot_and_releases_damage() {
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let key = "oteryn:creature.rat";
+    let first = ExactActorRef(
+        runtime
+            .admit_encounter_fixture_actor(
+                oteryn_gameplay_entities::carrier::ActorState(0),
+                key,
+                100,
+                None,
+            )
+            .unwrap(),
+    );
+    let hit = |runtime: &mut ChannelRuntimeV1, occurrence: &'static [u8]| {
+        runtime.borrow_exact_actor_commit().commit_damage(
+            first,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence,
+                binding: &[occurrence, b"\0phase-floor"].concat(),
+                damage: 100,
+            },
+        )
+    };
+    runtime.set_encounter_damage_floor(first, Some(25)).unwrap();
+    assert_eq!(hit(&mut runtime, b"first").unwrap().health_after, 25);
+    runtime.set_encounter_damage_floor(first, None).unwrap();
+    assert_eq!(hit(&mut runtime, b"first").unwrap().health_after, 25);
+    assert_eq!(hit(&mut runtime, b"second").unwrap().health_after, 0);
+}
+
+#[test]
 fn q115_curse_transfer_restarts_clock_and_cannot_bounce_or_rescue_expired_holder() {
     use super::timed::{CurseStage, TransferableCurse};
     use oteryn_gameplay_entities::*;

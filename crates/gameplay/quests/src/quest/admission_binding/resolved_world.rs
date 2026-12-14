@@ -194,7 +194,7 @@ mod tests {
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach, plus the
         // Q115 Tinder Box Chyllfroest and Pits of Inferno and Dreamer riddle and Spirit Grounds callbacks.
-        assert_eq!(base.len(), 1_822);
+        assert_eq!(base.len(), 1_906);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -206,7 +206,7 @@ mod tests {
         // The authored bindings also admit train 9's two Temporal Tides lion statues.
         assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_959);
+        assert_eq!(callbacks.len(), 2_043);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

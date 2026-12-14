@@ -222,9 +222,10 @@ impl ChannelRuntimeV1 {
         if !self.accepts_source_derived_companion_policy(&before)? {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
-        if self
-            .encounter_hooks()
-            .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
+        if self.carrier.linked_encounter_roster(actor).is_some()
+            || self
+                .encounter_hooks()
+                .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
         {
             return Err(
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,

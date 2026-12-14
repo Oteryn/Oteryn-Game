@@ -1375,6 +1375,7 @@ fn scenario_case(
                 TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("Chyllfroest native content")?,
+            )?
         } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation

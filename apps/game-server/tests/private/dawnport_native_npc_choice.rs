@@ -202,3 +202,30 @@ fn asking_about_monk_cannot_confirm_an_older_four_vocation_quote() {
     );
     assert!(f.5.dawnport_choice(f.2).is_none());
 }
+
+/// Every refusal before the build request is retained releases the confirmed choice, so the
+/// conversation continues and no later line commits it without a new `yes`. Only the
+/// retained request, whose commit may still be in flight, keeps it for its retry.
+#[test]
+fn every_refusal_before_retention_releases_the_confirmed_choice() {
+    let source = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/gameplay_transport/vocation_choice.rs"
+    ));
+    let start = source
+        .find("pub async fn finish_npc_vocation_choice")
+        .expect("finish operation");
+    let retain = start
+        + source[start..]
+            .find(".retain_dawnport_choice(")
+            .expect("retention");
+    let kept: Vec<&str> = source[start..retain]
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("return reject("))
+        .collect();
+    assert_eq!(
+        kept,
+        ["return reject(\"The choice is still being checked. Please try again.\");"]
+    );
+}

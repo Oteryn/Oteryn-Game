@@ -98,7 +98,7 @@ pub(super) fn project(
                     &format!("options.page.{page:?}"),
                 );
                 if *page == state.page {
-                    commands.entity(button).insert(Checked);
+                    commands.entity(button).try_insert(Checked);
                 }
                 commands.entity(parent).add_child(button);
             }
@@ -147,7 +147,7 @@ pub(super) fn project(
         };
         match value {
             Some(Value::Check(true)) => {
-                commands.entity(entity).insert(Checked);
+                commands.entity(entity).try_insert(Checked);
             }
             Some(Value::Check(false)) => {
                 commands.entity(entity).remove::<Checked>();
@@ -155,14 +155,14 @@ pub(super) fn project(
             Some(Value::Number(value)) if slider.is_some_and(|old| old.0 != f32::from(value)) => {
                 commands
                     .entity(entity)
-                    .insert(SliderValue(f32::from(value)));
+                    .try_insert(SliderValue(f32::from(value)));
             }
             _ => {}
         }
         if blocked
             || matches!(*control, Control::Check(id) if metadata::find(state.page,id).is_some_and(|row| !row.enabled(draft)))
         {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else {
             commands.entity(entity).remove::<InteractionDisabled>();
         }

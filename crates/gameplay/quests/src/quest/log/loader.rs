@@ -213,6 +213,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     entries.extend(windward_survey_journal(lowered));
+    let carried = super::super::carried_demand::journal();
+    entries.retain(|entry| entry.key != carried.key);
+    entries.push(carried);
     if let Some(journal) = nomads_camp_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);

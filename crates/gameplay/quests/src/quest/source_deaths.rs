@@ -70,6 +70,8 @@ pub struct Rule {
     pub transition: String,
     pub effects: Vec<Effect>,
     pub room: Option<[i32; 5]>,
+    #[serde(default)]
+    pub reward_destination: Option<super::world_callbacks::Position>,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -185,7 +187,10 @@ const ROOKIE_GUARD_RAT_COUNT: &str = "oteryn:quest-progress/quest/u9_1/the_rooki
 const ROOKIE_GUARD_RAT_DEATH: &str =
     "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
+const LIBRARY_DEATHS: &[u8] =
+    include_bytes!("../../../../../content/quests/native-death-bindings/q115-secret-library.json");
 const DOCUMENTS: &[&[u8]] = &[
+    LIBRARY_DEATHS,
     include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
@@ -210,6 +215,7 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/the-first-dragon.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
     ),
@@ -269,6 +275,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -309,6 +316,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 raise_to: None,
             }],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
@@ -359,6 +367,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 },
             ],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
@@ -416,6 +425,7 @@ fn dark_trails_deaths() -> Document {
                 raise_to: None,
             }],
             room: None,
+            reward_destination: None,
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
@@ -467,6 +477,7 @@ fn feaster_of_souls_deaths() -> Document {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -520,6 +531,7 @@ fn kilmaresh_demon_deaths() -> Document {
                     raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
@@ -577,6 +589,7 @@ fn liquid_black_deaths() -> Document {
                         },
                     ],
                     room: None,
+                    reward_destination: None,
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
@@ -653,6 +666,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         transition: String::from(name),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -709,6 +723,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         transition: format!("oteryn:quest-transition/native/no_rest_for_the_wicked/{suffix}"),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -847,6 +862,7 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
         return Err("invalid source death mission guards".into());
     }
     if rule.effects.is_empty()
+        || (rule.reward_destination.is_some() && rule.room.is_none())
         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
     {
         return Err(format!("invalid source death rule: {}", rule.transition));
@@ -907,13 +923,65 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
             rules
                 .iter()
                 .filter(|r| {
-                    !r.encounter_only && r.creature != ARBAZILOTH_ENRAGED && r.active(tracks)
+                    !r.encounter_only
+                        && r.reward_destination.is_none()
+                        && r.creature != ARBAZILOTH_ENRAGED
+                        && r.active(tracks)
                 })
                 .map(|r| r.transition.as_str())
                 .collect()
         },
     )
 }
+/// Preserve the selected-route definition while adding the Library encounter and report tracks.
+pub(super) fn retain_secret_library_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.the_secret_library_quest";
+    let library: Document =
+        serde_json::from_slice(LIBRARY_DEATHS).map_err(|error| error.to_string())?;
+    let tracks: BTreeMap<_, _> = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| {
+            track.quest == QUEST && !library.tracks.iter().any(|new| &new.key == *key)
+        })
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let rewards = super::reward_callbacks::load()?;
+    let new_reward_keys: Vec<_> = rewards
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:quest-reward/secret-library/"))
+        .map(super::reward_callbacks::reward_rule_key)
+        .collect::<Result<_, _>>()?;
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, value)| {
+            value.quest == QUEST
+                && value
+                    .effects
+                    .iter()
+                    .all(|effect| tracks.contains_key(&effect.track))
+                && !key.starts_with("oteryn:quest-reward/secret-library/")
+                && !key.starts_with("oteryn:quest-transition/secret-library/")
+                && !new_reward_keys.contains(key)
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    let defaults = tracks
+        .values()
+        .map(|track| (track.key.clone(), track.initial))
+        .collect();
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
+    Ok(())
+}
+
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     extend_catalogue(catalogue, registry().map_err(str::to_owned)?)
 }

@@ -139,6 +139,9 @@ impl Drop for RecoverySource {
     }
 }
 
+/// Notifies when a source exchange arrives, then waits to answer it.
+type ExchangeGate = Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>;
+
 impl RecoverySource {
     pub(super) fn stop_peer(&self) {
         self.task.abort();
@@ -147,7 +150,15 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
-        Self::start_on(&h.root, &h.node, fixed_now).await
+        Self::start_with_exchange_gate(h, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_exchange_gate(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        gate: ExchangeGate,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, None, gate).await
     }
 
     pub(super) async fn start_on(
@@ -155,7 +166,7 @@ impl RecoverySource {
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         fixed_now: Option<u64>,
     ) -> TestResult<Self> {
-        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None).await
+        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None, None).await
     }
 
     pub(super) async fn start_with_recovery_account_pause(
@@ -163,7 +174,8 @@ impl RecoverySource {
         fixed_now: Option<u64>,
         pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     ) -> TestResult<Self> {
-        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause).await
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause, None)
+            .await
     }
 
     async fn start_on_with_recovery_account_pause(
@@ -171,6 +183,7 @@ impl RecoverySource {
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         fixed_now: Option<u64>,
         pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+        gate: ExchangeGate,
     ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
@@ -219,6 +232,7 @@ impl RecoverySource {
         let task = tokio::spawn(async move {
             let mut pause = pause;
             let mut revision = 1_u64;
+            let mut gate = gate;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
@@ -252,6 +266,10 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if let Some((entered, proceed)) = gate.take() {
+                    let _ = entered.send(());
+                    let _ = proceed.await;
+                }
                 if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
                     && let Some(pause) = pause.take()
                 {

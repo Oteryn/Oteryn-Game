@@ -6,8 +6,9 @@
 use super::ProductionProficiencyCatalogue;
 use crate::durability::character_proficiency_modification::ProficiencyShapingSource;
 use oteryn_gameplay_content::content::{
-    ImportedProficiencyShaping, ImportedShapingUnit, ProjectV2ExactRatio,
-    import_committed_proficiency_shaping, proficiency_perk_identity,
+    ImportedProficiencyShaping, ImportedShapingEntry, ImportedShapingUnit, ProjectV2ExactRatio,
+    import_committed_proficiency_shaping, import_retired_proficiency_shaping_r1,
+    proficiency_perk_identity,
 };
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
     ProficiencyModifiedPerk, ProficiencyShapingEntry, ProficiencyShapingRevision,
@@ -22,22 +23,17 @@ pub struct ProductionProficiencyShaping {
 }
 
 /// The committed shaping values, imported once per process.
-fn committed() -> Option<&'static Arc<ImportedProficiencyShaping>> {
+pub(crate) fn committed() -> Option<&'static Arc<ImportedProficiencyShaping>> {
     static SHAPING: OnceLock<Option<Arc<ImportedProficiencyShaping>>> = OnceLock::new();
     SHAPING
         .get_or_init(|| import_committed_proficiency_shaping().ok().map(Arc::new))
         .as_ref()
 }
 
-#[cfg(test)]
 fn retired_r1() -> Option<&'static Arc<ImportedProficiencyShaping>> {
     static SHAPING: OnceLock<Option<Arc<ImportedProficiencyShaping>>> = OnceLock::new();
     SHAPING
-        .get_or_init(|| {
-            oteryn_gameplay_content::content::import_retired_proficiency_shaping_r1()
-                .ok()
-                .map(Arc::new)
-        })
+        .get_or_init(|| import_retired_proficiency_shaping_r1().ok().map(Arc::new))
         .as_ref()
 }
 
@@ -88,23 +84,33 @@ impl ProductionProficiencyShaping {
     }
 }
 
-/// PROF-EFFECT-0 value of a stored modification row. The row must name `definition_key`'s shaping
-/// key and the committed revision; any other row has no known value.
-pub(super) fn modified_value(
+/// Resolve the retained pool pinned by a stored modification.
+pub(crate) fn stored_pool(
     row: &ProficiencyModifiedPerk,
     definition_key: &str,
-) -> Option<(&'static str, ImportedShapingUnit, ProjectV2ExactRatio)> {
-    let shaping = committed()?;
+) -> Option<&'static [ImportedShapingEntry]> {
+    let shaping = match row.shaping_revision.as_str() {
+        "shaping-r1" => retired_r1()?,
+        _ => committed()?,
+    };
     let rest = definition_key.strip_prefix("oteryn:proficiency.")?;
     if row.shaping_key != format!("oteryn:proficiency-shaping.{rest}")
         || row.shaping_revision != shaping.revision
     {
         return None;
     }
-    let entry = shaping
+    shaping
         .pools
-        .get(shaping.definition_vocations.get(definition_key)?)?
-        .get(usize::from(row.entry_index))?;
+        .get(shaping.definition_vocations.get(definition_key)?)
+        .map(Vec::as_slice)
+}
+
+/// PROF-EFFECT-0 value of a stored modification row.
+pub(crate) fn modified_value(
+    row: &ProficiencyModifiedPerk,
+    definition_key: &str,
+) -> Option<(&'static str, ImportedShapingUnit, ProjectV2ExactRatio)> {
+    let entry = stored_pool(row, definition_key)?.get(usize::from(row.entry_index))?;
     let value = *entry.rank_values.get(usize::from(row.rank))?;
     Some((entry.identity.as_str(), entry.unit, value))
 }
@@ -226,15 +232,23 @@ mod tests {
     }
 
     #[test]
-    fn migration_0915_activates_exactly_the_shaped_definitions() {
-        const MIGRATION: &str = include_str!(
-            "../../../../../apps/game-server/migrations/0915_proficiency_shaping_r2.sql"
-        );
+    fn migrations_activate_exactly_the_shaped_definitions() {
+        const MIGRATIONS: [&str; 2] = [
+            include_str!(
+                "../../../../../apps/game-server/migrations/0915_proficiency_shaping_r2.sql"
+            ),
+            include_str!(
+                "../../../../../apps/game-server/migrations/3868_ink_sword_proficiency_shaping.sql"
+            ),
+        ];
         let shaping = import_committed_proficiency_shaping().expect("shaping");
-        let list = &MIGRATION[MIGRATION.find("unnest(ARRAY[").expect("activation list")..];
-        let list = &list[..list.find("]::TEXT[]").expect("list end")];
-        let activated: std::collections::BTreeSet<_> =
-            list.split('\'').skip(1).step_by(2).collect();
+        let mut activated = std::collections::BTreeSet::new();
+        for migration in MIGRATIONS {
+            let list = &migration[migration.find("unnest(ARRAY[").expect("activation list")..];
+            let list = &list[..list.find("]::TEXT[]").expect("list end")];
+            activated.extend(list.split('\'').skip(1).step_by(2));
+            assert!(migration.contains(&format!("'{}', ARRAY['shaping-r1']", shaping.revision)));
+        }
         let shaped: std::collections::BTreeSet<_> = shaping
             .definition_vocations
             .keys()
@@ -246,7 +260,6 @@ mod tests {
             shaped.iter().map(String::as_str).collect(),
             "a shaping.json definition change needs a forward activation migration"
         );
-        assert!(MIGRATION.contains(&format!("'{}', ARRAY['shaping-r1']", shaping.revision)));
     }
 
     #[test]

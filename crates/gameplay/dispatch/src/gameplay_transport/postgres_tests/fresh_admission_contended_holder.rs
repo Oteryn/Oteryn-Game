@@ -6,11 +6,20 @@ use std::time::Duration;
 
 #[test]
 fn fresh_admission_completes_while_other_owners_share_the_holder_postgres() -> TestResult {
+    fresh_admission_under_contention(false)
+}
+
+#[test]
+fn admission_transient_unavailable_is_retried() -> TestResult {
+    fresh_admission_under_contention(true)
+}
+
+fn fresh_admission_under_contention(transient_hazard: bool) -> TestResult {
     use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, GameSessionId};
     use crate::gameplay_transport::FreshAdmissionAttempt;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
-    run(async |admin| {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "fresh_holder_contended", true, false)
             .await?;
         let result: TestResult = async {
@@ -53,6 +62,34 @@ fn fresh_admission_completes_while_other_owners_share_the_holder_postgres() -> T
                 transport: AuthenticatedTransportRefV1::decode(&[91; 16]).map_err(debug)?,
                 supported_capabilities: &[],
             };
+
+            if transient_hazard {
+                sqlx::raw_sql(
+                    "CREATE SEQUENCE b50_hazard_attempts;
+                     CREATE FUNCTION b50_hazard_lock_timeout() RETURNS trigger
+                     LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+                     BEGIN
+                       IF nextval('public.b50_hazard_attempts') = 1 THEN
+                         RAISE lock_not_available;
+                       END IF;
+                       RETURN NEW;
+                     END $$;
+                     CREATE TRIGGER b50_hazard_lock_timeout BEFORE INSERT ON game_character_hazard
+                       FOR EACH ROW EXECUTE FUNCTION b50_hazard_lock_timeout();",
+                ).execute(&h.pool).await?;
+                eprintln!("PG_EXECUTED admission_transient_unavailable_is_retried");
+                let admitted = owner.admit(attempt).await.map_err(debug)?;
+                assert_eq!(admitted.game_session_id, session);
+                assert!(matches!(
+                    admitted.first_entry,
+                    crate::gameplay_transport::connection::FirstEntryOutcome::Positioned
+                        | crate::gameplay_transport::connection::FirstEntryOutcome::Reconciled
+                ), "transient Hazard SQL lock timeout refused a committed session: {:?}", admitted.first_entry);
+                let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM b50_hazard_attempts")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(attempts, 2);
+                return Ok(());
+            }
 
             // Other owners keep the single holder about three quarters busy with short passes and
             // retry it through the ordinary command budget whenever they find it busy, as a served

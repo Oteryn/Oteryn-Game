@@ -918,6 +918,7 @@ pub enum Slot {
     NpcOccupied {
         generation: u64,
         key: Arc<str>,
+        placement_cell: LocalPosition,
         /// Authored placement, retained when cadence moves the live NPC.
         placement: LocalPosition,
         position: VersionedPosition,
@@ -1023,6 +1024,7 @@ pub struct ChannelActorCarrier {
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
     native_summon_death_cursor: usize,
     encounter_hooks: Option<Box<dyn encounter_access::EncounterHooks>>,
+    linked_encounter_health: Vec<Vec<ExactActorRef>>,
     arbaziloth_victory: Option<CreatureDeathOccurrenceKey>,
     soulpit: Option<Box<soulpit::SoulpitPhysicalState>>,
     /// The last write-fence transition id this carrier minted (CHARM-DESC-FENCE-LEASE §3 item 2).
@@ -1649,6 +1651,7 @@ impl ChannelRuntimeV1 {
             }
             let timing = self.spawn_timing(point)?;
             let cell = self.spawn_cell(point)?;
+            let mut admitted = None;
             let outcome = match pending.step {
                 // Crystal spawn_monster.cpp:363–386 checks the period before staging.
                 RespawnStep::Due | RespawnStep::Retry
@@ -1710,6 +1713,7 @@ impl ChannelRuntimeV1 {
                         self.bind_spawned_creature_policy(actor);
                         self.stamp_soul_war_xml_birth(point, actor, now_micros)?;
                         report.admitted.push(actor);
+                        admitted = Some(actor);
                     }
                     self.spawn_schedule
                         .run_admit_step(point, timing, occupied, now_micros)
@@ -1724,6 +1728,15 @@ impl ChannelRuntimeV1 {
             self.spawn_deadlines.remove(&(due_micros, point));
             if let Some(next) = self.spawn_schedule.pending(point) {
                 self.spawn_deadlines.insert((next.due_micros, point));
+            }
+            if let Some(actor) = admitted {
+                spawn_realization::log_spawn_event(
+                    spawn_realization::SpawnLogEvent::Respawn,
+                    actor,
+                    SpawnSourceId(point.source),
+                    usize::from(point.ordinal),
+                    now_micros / 1_000,
+                );
             }
             match outcome {
                 RespawnOutcome::Warned { .. } => report.warnings.push(cell),
@@ -1846,6 +1859,7 @@ impl ChannelActorCarrier {
             native_summon_deaths: [None; 64],
             native_summon_death_cursor: 0,
             encounter_hooks: None,
+            linked_encounter_health: Vec::new(),
             arbaziloth_victory: None,
             fence_transitions: 0,
             attackers: Vec::new(),

@@ -1,7 +1,8 @@
 //! Production delegation to the existing mechanic owners.
 
 use crate::gameplay_transport::connection::{
-    AchievementNoticeObservation, LookReply, SelectedCapabilities, UseCommand,
+    AchievementNoticeObservation, ActivityScopeProjection, LookReply, SelectedCapabilities,
+    UseCommand,
 };
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
@@ -421,6 +422,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        profile: bool,
         badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, crate::durability::DurabilityError> {
         use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
@@ -443,7 +445,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         match self
             .root
-            .authorize_retained_reply(self.character, self.holder, fence, target, badges)
+            .authorize_retained_reply(self.character, self.holder, fence, target, profile, badges)
             .await
         {
             Ok(allowed) => Ok(allowed),
@@ -454,7 +456,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn activity_scope_snapshot(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+    ) -> Result<ActivityScopeProjection, ()> {
         self.project_activity_scope(admitted).await
     }
 
@@ -509,7 +511,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
         crate::durability::DurabilityError,
     > {
-        self.observe_party_skull(admitted).await
+        self.query_party_skull(admitted).await
     }
 
     fn party_icon_updates(
@@ -941,7 +943,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             && let Some(conversation) = &mut outcome.conversation
         {
             for line in &mut conversation.lines {
-                *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+                *line = npc_talk::render_dialogue(line, &name);
             }
         }
         outcome
@@ -1987,6 +1989,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         target: Option<item_view::ItemKey>,
         views: Option<&item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_carried_demand(actor, command, &intent, source, target)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
@@ -2233,6 +2241,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<UseOutcome> {
         self.use_cooking_conversion(actor, command, intent, source, target)
             .await
+    }
+
+    async fn is_rune_use_source(&self, definition: std::num::NonZeroU32) -> bool {
+        let runtime = self.runtime.lock().await;
+        item_ref_admission::pinned_index(&runtime, self.active_generation)
+            .and_then(|index| index.definition_at(definition))
+            .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+            .and_then(|id| id.parse().ok())
+            .is_some_and(|id| self.spells.rune(id).is_some())
     }
 
     async fn use_rune(

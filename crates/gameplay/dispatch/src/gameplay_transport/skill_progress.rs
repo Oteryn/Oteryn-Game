@@ -71,7 +71,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[family - 1]
             };
-            project_skill(formula, build.vocation(), family, level, progress)
+            project_skill(formula, build.vocation(), family, level, progress, build.legacy_mana())
         });
         SkillProgressSnapshot { skills }.encode()
     }
@@ -85,10 +85,11 @@ pub(super) fn project_skill(
     family: usize,
     level: u16,
     progress: u64,
+    legacy_mana: bool,
 ) -> SkillProgress {
     let required = level
         .checked_add(1)
-        .and_then(|next| formula.required(vocation, family, next))
+        .and_then(|next| formula.stored_required(legacy_mana, vocation, family, next))
         .unwrap_or(0);
     SkillProgress {
         level,
@@ -164,15 +165,15 @@ mod tests {
 
     #[test]
     fn skill_progress_matches_donor_rounding_unreachable_and_overflow_edges() {
-        assert_eq!(project_skill(&Formula, "paladin", 0, 30, 1).percent, 1);
-        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 5).percent, 6250);
-        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 8).percent, 10000);
-        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 9).percent, 0);
+        assert_eq!(project_skill(&Formula, "paladin", 0, 30, 1, false).percent, 1);
+        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 5, false).percent, 6250);
+        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 8, false).percent, 10000);
+        assert_eq!(project_skill(&Formula, "paladin", 3, 100, 9, false).percent, 0);
         assert_eq!(
-            project_skill(&Formula, "paladin", 3, 100, i64::MAX.unsigned_abs()).percent,
+            project_skill(&Formula, "paladin", 3, 100, i64::MAX.unsigned_abs(), false).percent,
             0
         );
-        let capped = project_skill(&Formula, "paladin", 0, 1000, 123);
+        let capped = project_skill(&Formula, "paladin", 0, 1000, 123, false);
         assert_eq!((capped.required, capped.percent), (0, 0));
     }
 }

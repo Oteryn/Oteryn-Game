@@ -13,8 +13,8 @@ readonly TARGET="${OTERYN_CODEX_TARGET:-x86_64-unknown-linux-gnu}"
 manifests=(
   "vendor/tokio-1.53.1/Cargo.toml"
   "vendor/rustls-0.23.43/Cargo.toml"
-  "vendor/sqlx-core-0.9.0/Cargo.toml"
-  "vendor/sqlx-postgres-0.9.0/Cargo.toml"
+  "vendor/sqlx-core-0.9.1/Cargo.toml"
+  "vendor/sqlx-postgres-0.9.1/Cargo.toml"
 )
 
 missing_manifests=()

@@ -317,6 +317,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let lullaby_bonus = super::consume_transform::carried_demand::experience_bonus(
+        tx,
+        scope.runtime_scope().world_id(),
+        input.died_at_unix_ms,
+    )
+    .await?;
     let lightbearer_bonus = input.shared
         && super::world_event::timed_objects::status(
             tx,
@@ -422,7 +428,9 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             .checked_mul(colours_percent)
             .ok_or(CharacterProgressionError::InvalidInput)?
             / 100;
-        let cake_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let cake_bonus = (neutral / 2)
+            .checked_mul(i64::from(cake_applied) + i64::from(lullaby_bonus))
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         let lightbearer = if lightbearer_bonus && member.shared {
             neutral / 10
         } else {
@@ -470,7 +478,13 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    (cake_applied, event_xp_rate, neutral, colours_percent),
+                    (
+                        cake_applied,
+                        lullaby_bonus,
+                        event_xp_rate,
+                        neutral,
+                        colours_percent,
+                    ),
                 )),
             )
             .await??;
@@ -503,7 +517,13 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share, colours_percent): (bool, u32, i64, i64),
+    (cake_applied, lullaby_applied, event_xp_rate, event_neutral_share, colours_percent): (
+        bool,
+        bool,
+        u32,
+        i64,
+        i64,
+    ),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -523,6 +543,9 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if lullaby_applied {
+        binding.extend_from_slice(b"lullaby-world-bonus");
     }
     if event_xp_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
         binding.extend_from_slice(b"scheduled-xp-rate");

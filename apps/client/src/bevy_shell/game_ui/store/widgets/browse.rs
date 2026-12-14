@@ -78,7 +78,7 @@ pub(super) fn products(
     controls(commands, skin, root, key, panel, fields);
     let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
     let content = row(commands, root);
-    commands.entity(content).insert(Node {
+    commands.entity(content).try_insert(Node {
         flex_grow: 1.,
         min_height: px(0.),
         column_gap: px(8.),

@@ -89,6 +89,10 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            (
+                "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
+                1,
+            ),
             ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
         ],
     },
@@ -1332,6 +1336,59 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
     ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
     ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+    // q115 secret-library PostgreSQL case binds its test room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/q115_secret_library.rs",
+        1,
+    ),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_cake_windows.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_lever_refusals.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_live_fights/f_w11_campaign.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_soul_reward_replay.rs",
+        2,
+    ),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    ("gameplay_transport/postgres_tests/f_i10_spill.rs", 1),
+    ("gameplay_transport/postgres_tests/f_i13_ground.rs", 1),
+    ("gameplay_transport/postgres_tests/f_i16_refusals.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/f_i18b_browse_pickup.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_m07_rope_refusals.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_m11b_magic_rope.rs", 2),
+    // f-s13b, f-s13c and f-s16c coverage owners bind their PostgreSQL test rooms; they never
+    // build a bundle World.
+    ("gameplay_transport/postgres_tests/f_s13b_party_mana.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s13c_dispatch.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s16c_trial.rs", 1),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_fiendish_connection.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_stale_generation.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
+        2,
+    ),
     // q115 integration 2 PostgreSQL cases bind their test room; they never build a bundle World.
     ("gameplay_transport/postgres_tests/lion_drume.rs", 1),
     (

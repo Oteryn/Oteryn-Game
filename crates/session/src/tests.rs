@@ -353,6 +353,8 @@ include!("session_tests_browse_field.rs");
 
 include!("session_tests_player_trade.rs");
 
+#[path = "tests/gated_busy_body.rs"]
+mod gated_busy_body;
 #[path = "tests/gem_presentation_gated.rs"]
 mod gem_presentation_gated;
 #[path = "tests/spell_aim_mode.rs"]

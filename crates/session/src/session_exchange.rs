@@ -321,12 +321,25 @@ impl<S: SessionStream> Session<S> {
             }
             None => self.send_and_read_result(command, payload).await?,
         };
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
-        let step_result = world_spatial::decode_step_result_profile(
-            payload,
-            self.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
-            self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1),
-        )?;
+        let (step_result, detail) = if result.is_busy() {
+            (
+                world_spatial::StepResult {
+                    disposition: StepDisposition::Rejected,
+                    step_wait_ms: 0,
+                },
+                None,
+            )
+        } else {
+            let (payload, detail) = self.item_result_payload(&result.payload)?;
+            (
+                world_spatial::decode_step_result_profile(
+                    payload,
+                    self.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
+                    self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1),
+                )?,
+                detail,
+            )
+        };
         let disposition = step_result.disposition;
         check_status_pairing(
             result.command_id,
@@ -394,12 +407,17 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await?;
-        let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
-        let UseReceipt {
-            disposition,
-            gate_message_id,
-            ..
-        } = receipt;
+        let (disposition, gate_message_id, detail) = if result.is_busy() {
+            (UseDisposition::Rejected, None, None)
+        } else {
+            let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
+            let UseReceipt {
+                disposition,
+                gate_message_id,
+                ..
+            } = receipt;
+            (disposition, gate_message_id, detail)
+        };
         // Dispositions 11 to 17 and the gate message id exist only under capability 11, and
         // dispositions 18 and 19 only under capability 22.
         check_use_result_negotiated(
@@ -437,8 +455,8 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let (disposition, refusal_detail) = if result.status == CommandStatus::Rejected
-            && result.payload.is_empty()
+        let (disposition, refusal_detail) = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && result.payload.is_empty())
         {
             (SpellCastDisposition::Rejected, None)
         } else if self.is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)

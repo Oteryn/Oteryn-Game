@@ -453,6 +453,7 @@ struct ReleasingMark {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceDropRefusalReason {
+    InvalidBossRewardPlan,
     QueueFull,
     PrincipalGone,
 }
@@ -520,7 +521,7 @@ impl KillQueueState {
         entry: &PendingKillSettlement,
         reason: SourceDropRefusalReason,
     ) {
-        if entry.source_death_pending
+        if (entry.source_death_pending || reason == SourceDropRefusalReason::InvalidBossRewardPlan)
             && !self
                 .source_refusals
                 .iter()
@@ -730,8 +731,12 @@ impl KillSettlementQueue {
         if !begin.current_for(runtime) || native.source_digest() != begin.content_digest() {
             return Err(());
         }
-        let row = native.reward_table().row(begin.definition_key()).ok();
         let creature = begin.definition_key().to_owned();
+        let rewards = native.reward_table();
+        let row = rewards.row(&creature).ok();
+        let progression = row
+            .clone()
+            .or_else(|| rewards.corpse_free_progression(&creature));
         let mut state = self.state();
         if state
             .in_flight
@@ -769,7 +774,7 @@ impl KillSettlementQueue {
                 return;
             }
             entry.creature.clone_from(&creature);
-            entry.row = row.clone();
+            entry.row = progression.clone();
             if let (Some(boss), Some(reward)) = (&mut entry.boss_reward, &row) {
                 boss.reward = Arc::clone(reward);
                 // A later source form still has only the private reward route.
@@ -905,8 +910,8 @@ impl KillSettlementQueue {
             .any(|entry| entry.target == begin.actor() && entry.facts.death == begin.death_key())
     }
 
-    /// Missing work alone proves nothing. Only an original capacity or lifecycle refusal
-    /// may finish a copied death without invoking an uncredited physical writer.
+    /// Missing work alone proves nothing. A retained terminal refusal can finish a copied
+    /// death without invoking an uncredited physical writer.
     pub(super) fn source_drop_refusal(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -1700,6 +1705,9 @@ impl KillSettlementQueue {
             .source_drop_rates
             .unwrap_or_else(oteryn_gameplay_foundation::scheduled_events::current_rates);
         let loot_mints = entry.row.as_ref().map_or(0, |row| {
+            if row.corpse_item.is_none() {
+                return 0;
+            }
             loot_table_mint_ceiling(
                 entry.facts.death,
                 &entry.creature,
@@ -2223,8 +2231,13 @@ pub fn record_creature_kill(
     let personal_reward_row = personal_rewards
         .then(|| full_reward.as_ref().ok().cloned())
         .flatten();
-    let reward =
-        full_reward.or_else(|reason| sink.rewards.reward_boss_corpse(&creature).ok_or(reason));
+    // Crystal 201189f8 Creature::onDeath awards XP and monster credit before dropCorpse.
+    let reward = full_reward.or_else(|reason| {
+        sink.rewards
+            .reward_boss_corpse(&creature)
+            .or_else(|| sink.rewards.corpse_free_progression(&creature))
+            .ok_or(reason)
+    });
     let Ok(mut facts) =
         capture_projected_death_facts(&mut owner, target, principal, last_damage_at_ms, now_ms)
     else {
@@ -2782,7 +2795,7 @@ pub fn record_creature_kill(
     }
     let mut callback_loot = Vec::new();
     let mut corpse_gems = Vec::new();
-    if !top.is_gone() {
+    if row.corpse_item.is_some() && !top.is_gone() {
         if echo.is_some() {
             if let Some(scroll) =
                 super::echo_warden::drops::warden_scroll(runtime, sink.rewards, facts.occurrence)
@@ -3013,6 +3026,25 @@ fn accept_encounter_kill(
     if entry.soulpit_experience.is_none() {
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+    }
+    if matches!(
+        entry.creature.as_str(),
+        "oteryn:creature.ghulosh"
+            | "oteryn:creature.gorzindel"
+            | "oteryn:creature.lokathmor"
+            | "oteryn:creature.mazzinor"
+            | "oteryn:creature.the_scourge_of_oblivion"
+            | "oteryn:creature.grand_master_oberon"
+    ) {
+        let roster = states.and_then(|states| {
+            states
+                .encounter_phases
+                .library_terminal_roster(runtime, entry.target)
+        });
+        super::grizzly_kills::retain_library_room_credit(
+            &mut entry,
+            roster.as_deref().unwrap_or_default(),
+        );
     }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {
@@ -3913,7 +3945,7 @@ fn capture_boss_achievements(
 pub(super) async fn prepare_source_boss_victory(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
-) -> Result<(), DurabilityError> {
+) -> Result<bool, DurabilityError> {
     admission.settle_activity_boss_defeat(entry).await?;
     admission.prepare_boss_rewards(entry).await
 }
@@ -4330,6 +4362,17 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // A missing reward row admits no additional progression, Task Board,
         // equipment, proficiency or loot descendant.
         if entry.row.is_none() {
+            if entry.prey_checkpoint.is_some() {
+                let _permit = admission.spell_lane_permit().await?;
+                let mut slot = admission
+                    .revision_sequencer
+                    .acquire(self.fence.character_id)
+                    .await;
+                admission
+                    .credit_prey_kill(entry, None, &mut slot, self.fence)
+                    .await
+                    .map_err(progression_failure)?;
+            }
             let report = SettleReport {
                 verdict: SettleVerdict::Final,
                 no_progression: false,
@@ -4354,7 +4397,20 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .await
                 .map_err(progression_failure)?;
         }
-        admission.prepare_boss_rewards(entry).await?;
+        if !admission.prepare_boss_rewards(entry).await? {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .kills()
+                .state()
+                .refuse_source_drop(entry, SourceDropRefusalReason::InvalidBossRewardPlan);
+            return Ok(SettleReport {
+                verdict: SettleVerdict::Final,
+                no_progression: false,
+            });
+        }
         let proficiency_only = admission
             .states
             .attack
@@ -4446,22 +4502,6 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             let _ = entry.talisman.set(snapshot);
         }
         let mut entry = entry.clone();
-        let Some(_) = entry.row.as_ref() else {
-            if entry.prey_checkpoint.is_some() {
-                let mut slot = admission
-                    .revision_sequencer
-                    .acquire(self.fence.character_id)
-                    .await;
-                admission
-                    .credit_prey_kill(&entry, None, &mut slot, self.fence)
-                    .await
-                    .map_err(progression_failure)?;
-            }
-            return Ok(SettleReport {
-                verdict: SettleVerdict::Final,
-                no_progression: false,
-            });
-        };
         let event_rates = self.event_rates;
         let row = prepare_experience(admission, &mut entry, event_rates)
             .await
@@ -4633,7 +4673,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     loot.details.rated_probability_ppm = None;
                 }
             }
-            super::quest_death_loot::append(&mut loot_table, &entry);
+            if row.corpse_item.is_some() {
+                super::quest_death_loot::append(&mut loot_table, &entry);
+            }
             if row.corpse_item.is_some()
                 && let Some(bonus) = &entry.corpse_bonus_loot
             {
