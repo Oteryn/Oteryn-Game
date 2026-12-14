@@ -78,7 +78,7 @@ serde.workspace = true
 sha2.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rustls.workspace = true
-webpki = { package = "rustls-webpki", version = "=0.103.16", default-features = false, features = ["alloc"] }
+webpki = { package = "rustls-webpki", version = "=0.103.17", default-features = false, features = ["alloc"] }
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing"] }
 tokio = { workspace = true, features = ["macros", "signal"] }
