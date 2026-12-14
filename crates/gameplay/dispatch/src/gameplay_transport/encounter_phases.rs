@@ -354,6 +354,7 @@ pub(super) fn bind(
             cells,
             fire: None,
             arbaziloth_deadline: None,
+            library_deadline: None,
         });
     }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {

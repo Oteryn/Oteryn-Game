@@ -44,10 +44,19 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     // 7b refreshed the canonical definition shards in unchanged World and death plans.
     (
         "oteryn:quest.ferumbras_ascension_quest",
-        &[hash(
-            b"cfbe0f34f479cd65636e04cb2b29c1c9b5d27500ea7a4d9c4100761ae3fbfa18",
-        )],
+        &[
+            hash(b"cfbe0f34f479cd65636e04cb2b29c1c9b5d27500ea7a4d9c4100761ae3fbfa18"),
+            hash(b"272ccd80e302af88d734beafbca9cc7542e8cf3473445e6ea8ded8d38c5f5bac"),
+        ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
+    ),
+    // Q115 integration 4 refreshed the definition-shard citations only.
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        &[hash(
+            b"b1a966f9ae09ca969efbc2da137983d69411225a6db1f279a3c3ee33115ba263",
+        )],
+        hash(b"574ac9da5dbd660644de67c2c22bd2c21e4314612322b3b2c1c4e942878bbd3d"),
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
@@ -58,30 +67,34 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.formogar_mine_hoist",
-        &[hash(
-            b"ff6592b450f3109f26b747d2eb5716504b4e9c7ccc01ebe86a3b219e9f2aecd1",
-        )],
+        &[
+            hash(b"ff6592b450f3109f26b747d2eb5716504b4e9c7ccc01ebe86a3b219e9f2aecd1"),
+            hash(b"355bdcdf426cb8dc590f292aaed1ff131fc3b4067b5d5395b1971a040374fa92"),
+        ],
         hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
-        &[hash(
-            b"e39d95544d44880af493fb7011a1a6f581d157232be7973057dcde3949ef4f97",
-        )],
+        &[
+            hash(b"e39d95544d44880af493fb7011a1a6f581d157232be7973057dcde3949ef4f97"),
+            hash(b"f7c9ead503e7a464821fd981fd0bcb0f0aeb4f9a689294e0ce43897d2603b324"),
+        ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
         "oteryn:quest.goblin_merchant_quest",
-        &[hash(
-            b"87a062b9d364b343b206b5ed38e835aeba5ceb0f0e030576ec61a7cbf639ad6a",
-        )],
+        &[
+            hash(b"87a062b9d364b343b206b5ed38e835aeba5ceb0f0e030576ec61a7cbf639ad6a"),
+            hash(b"51b1253e7cc279db9a89812d74eb806e90146d071afc4644b032a370d40dddd5"),
+        ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
         "oteryn:quest.grave_danger_quest",
-        &[hash(
-            b"784168195dd16ec7cd1007cb17ce8362cfaec1fd0bc37737e3a6c6e2eae6c27d",
-        )],
+        &[
+            hash(b"784168195dd16ec7cd1007cb17ce8362cfaec1fd0bc37737e3a6c6e2eae6c27d"),
+            hash(b"29d5cc7c724d01a636aa289a37c0806398d75789f606317331c11a2a0a8c2d2a"),
+        ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
@@ -93,17 +106,27 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.grimvale_quest",
-        &[hash(
-            b"11eb9d299865b29402a774cf752b6dcadd66db2b04df9539457c9ea55c9c65fa",
-        )],
+        &[
+            hash(b"11eb9d299865b29402a774cf752b6dcadd66db2b04df9539457c9ea55c9c65fa"),
+            hash(b"206370266fb71a337a2229620fc9fd574f63b24b9e858c660902449f6ba798c7"),
+        ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
         "oteryn:quest.heart_of_destruction_quest",
-        &[hash(
-            b"d4edc7d6010986c505e3a5cbe11596ebe3cf60a962abc2bafdcb27508fd3898e",
-        )],
+        &[
+            hash(b"d4edc7d6010986c505e3a5cbe11596ebe3cf60a962abc2bafdcb27508fd3898e"),
+            hash(b"0cce3357a366347805acca38c283ccd99dfe3932f9dfdc80e9920890b7304d18"),
+        ],
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    // Q115 integration 4 refreshed the definition-shard citations only.
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"979ae3d14c0e4c14984d86a5ddebea548422bdf9cb17d52cd0426f0b63157110",
+        )],
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
@@ -121,16 +144,18 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.hidden_threats_quest",
-        &[hash(
-            b"f6ac5ee5cc728e9d470d405b4ff0bb13cddf40105dca8726058804139bd4bc77",
-        )],
+        &[
+            hash(b"f6ac5ee5cc728e9d470d405b4ff0bb13cddf40105dca8726058804139bd4bc77"),
+            hash(b"aea74102c7278131275c952b2e7ed67495f4d83395d9211f752cda7d300d2376"),
+        ],
         hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
     ),
     (
         "oteryn:quest.hydra_egg_quest",
-        &[hash(
-            b"15c20041a1cc64224322050b8af47c6eb623d682897a6fc8c18224bb9da17035",
-        )],
+        &[
+            hash(b"15c20041a1cc64224322050b8af47c6eb623d682897a6fc8c18224bb9da17035"),
+            hash(b"a9a43d36d614eabb51afada546e9969048b0bdee74038f643247f99ea0ae6205"),
+        ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
     (
