@@ -350,13 +350,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: -10,
             floor: -7,
         },
-<<<<<<< ours
-        Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => crate::content::NativeEntryStart {
-||||||| base
-        Case::GrenadeHeld { .. } => crate::content::NativeEntryStart {
-=======
-        Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } => crate::content::NativeEntryStart {
->>>>>>> incoming
+        Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => crate::content::NativeEntryStart {
             // Thalom has clear ground six cells east.
             x: -10,
             y: -9,
@@ -490,23 +484,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         .map_err(debug)?;
     if matches!(
         plan.case,
-<<<<<<< ours
-        Case::Grenade
-            | Case::GrenadeBlocked
-            | Case::GrenadeHeld { .. }
-            | Case::GrenadeSelfOrigin
-            | Case::Pz
-            | Case::Outburst(_)
-||||||| base
-        Case::Grenade | Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::Pz | Case::Outburst(_)
-=======
         Case::Grenade
             | Case::GrenadeBlocked
             | Case::GrenadeFacing { .. }
             | Case::GrenadeHeld { .. }
+            | Case::GrenadeSelfOrigin
             | Case::Pz
             | Case::Outburst(_)
->>>>>>> incoming
     ) {
         let mut purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
         if plan.vocation == "monk" {
@@ -616,14 +600,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .map_err(debug)?
             .position();
         let offset_x = match plan.case {
-<<<<<<< ours
             Case::EchoCorners | Case::EchoHeldTarget | Case::EchoSelfOrigin => -1,
-||||||| base
-            Case::EchoCorners | Case::EchoHeldTarget => -1,
-=======
-            Case::EchoCorners | Case::EchoHeldTarget => -1,
             Case::GrenadeFacing { .. } => 4,
->>>>>>> incoming
             Case::GrenadeHeld { distance, .. } => distance,
             Case::GrenadeSelfOrigin => 6,
             _ => match plan.tag {
@@ -821,64 +799,39 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("before vitals")?
             .1
             .mana;
-<<<<<<< ours
-        if matches!(
-            plan.case,
-            Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin
-        ) {
-||||||| base
-        if matches!(plan.case, Case::GrenadeBlocked | Case::GrenadeHeld { .. }) {
-=======
         let hold_target = matches!(
             plan.case,
-            Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. }
+            Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin
         );
         if plan.case == Case::GrenadeBlocked || hold_target {
->>>>>>> incoming
             let caster = crate::foundation::MovementLocalPosition {
                 x: start.x,
                 y: start.y,
                 floor: start.floor,
             };
             let mut commands = Vec::new();
-<<<<<<< ours
-            if matches!(plan.case, Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin) {
-||||||| base
-            if matches!(plan.case, Case::GrenadeHeld { .. }) {
-=======
             let negotiated = plan.case == (Case::GrenadeFacing { negotiated: true });
             if hold_target {
->>>>>>> incoming
                 commands.push((
                     attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     attack::encode_attack_target_intent(Some(&target_ref)).map_err(debug)?,
                 ));
-<<<<<<< ours
                 if plan.case != Case::GrenadeSelfOrigin {
-                    admitted.continuity.selected_capabilities =
+                    admitted.continuity.selected_capabilities = if negotiated {
+                        SelectedCapabilities::select(
+                            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                            &[6, 7, 17, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
+                        )
+                    } else {
                         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                            .ok_or("attack capabilities")?;
+                    }
+                    .ok_or("attack and aim capabilities")?;
+                    assert_eq!(
+                        admitted.continuity.selected_capabilities
+                            .contains(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1),
+                        negotiated,
+                    );
                 }
-||||||| base
-                admitted.continuity.selected_capabilities =
-                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                        .ok_or("attack capabilities")?;
-=======
-                admitted.continuity.selected_capabilities = if negotiated {
-                    SelectedCapabilities::select(
-                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                        &[6, 7, 17, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
-                    )
-                } else {
-                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                }
-                .ok_or("attack and aim capabilities")?;
-                assert_eq!(
-                    admitted.continuity.selected_capabilities
-                        .contains(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1),
-                    negotiated,
-                );
->>>>>>> incoming
             }
             let blocked = crate::foundation::MovementLocalPosition {
                 x: caster.x + 5,
