@@ -1391,7 +1391,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         && !callback.has_state()
         && callback.selector.position.is_some()
         && matches!(
-            effects.encounter.as_ref().and_then(|room| room.phase.as_ref()),
+            effects
+                .encounter
+                .as_ref()
+                .and_then(|room| room.phase.as_ref()),
             Some(EncounterPhase::RoomDeaths { .. })
         );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
@@ -1501,50 +1504,52 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 encounter.monsters.len() != 2 || !(1..=60_000).contains(&delay)
             }))
             || encounter.return_after_ms.is_some_and(|delay| {
-            !(1..=3_600_000).contains(&delay)
-                || source_party
-                || callback.personal_room_entry().is_none()
-        }) || encounter.phase.as_ref().is_some_and(|phase| {
-            let EncounterPhase::WaveSequence(sequence) = phase else {
-                return false;
-            };
-            !(1..=3600).contains(&sequence.timeout_seconds)
-                || !pos(sequence.exit)
-                || in_room(sequence.exit)
-                || sequence.waves.len() > 8
-                || (sequence.waves.is_empty() && encounter.monsters.len() != 1)
-                || sequence
-                    .waves
-                    .last()
-                    .is_some_and(|wave| wave.monsters.len() != 1 || wave.morph.is_some())
-                || sequence.waves.iter().any(|wave| {
-                    !(if wave.linked_health { 2 } else { 1 }..=8).contains(&wave.monsters.len())
-                        || (wave.linked_health
-                            && wave
+                !(1..=3_600_000).contains(&delay)
+                    || source_party
+                    || callback.personal_room_entry().is_none()
+            })
+            || encounter.phase.as_ref().is_some_and(|phase| {
+                let EncounterPhase::WaveSequence(sequence) = phase else {
+                    return false;
+                };
+                !(1..=3600).contains(&sequence.timeout_seconds)
+                    || !pos(sequence.exit)
+                    || in_room(sequence.exit)
+                    || sequence.waves.len() > 8
+                    || (sequence.waves.is_empty() && encounter.monsters.len() != 1)
+                    || sequence
+                        .waves
+                        .last()
+                        .is_some_and(|wave| wave.monsters.len() != 1 || wave.morph.is_some())
+                    || sequence.waves.iter().any(|wave| {
+                        !(if wave.linked_health { 2 } else { 1 }..=8).contains(&wave.monsters.len())
+                            || (wave.linked_health
+                                && wave
+                                    .monsters
+                                    .windows(2)
+                                    .any(|pair| pair[0].creature != pair[1].creature))
+                            || wave.morph.as_ref().is_some_and(|morph| {
+                                !pos(morph.tile)
+                                    || !in_room(morph.tile)
+                                    || morph.appearance == 0
+                                    || !super::super::valid_quest_key(&morph.creature)
+                                    || wave.monsters.len() != 1
+                            })
+                            || wave.monsters.iter().any(|monster| {
+                                !pos(monster.position)
+                                    || !in_room(monster.position)
+                                    || !super::super::valid_quest_key(&monster.creature)
+                            })
+                            || wave
                                 .monsters
-                                .windows(2)
-                                .any(|pair| pair[0].creature != pair[1].creature))
-                        || wave.morph.as_ref().is_some_and(|morph| {
-                            !pos(morph.tile)
-                                || !in_room(morph.tile)
-                                || morph.appearance == 0
-                                || !super::super::valid_quest_key(&morph.creature)
-                                || wave.monsters.len() != 1
-                        })
-                        || wave.monsters.iter().any(|monster| {
-                            !pos(monster.position)
-                                || !in_room(monster.position)
-                                || !super::super::valid_quest_key(&monster.creature)
-                        })
-                        || wave
-                            .monsters
-                            .iter()
-                            .map(|monster| monster.position)
-                            .collect::<BTreeSet<_>>()
-                            .len()
-                            != wave.monsters.len()
-                })
-        }) || (court && !super::court_warlock::exact(callback))
+                                .iter()
+                                .map(|monster| monster.position)
+                                .collect::<BTreeSet<_>>()
+                                .len()
+                                != wave.monsters.len()
+                    })
+            })
+            || (court && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::SecretLibrary) && !exact_library)
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
