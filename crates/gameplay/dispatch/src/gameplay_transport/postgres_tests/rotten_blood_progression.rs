@@ -21,6 +21,16 @@ use oteryn_gameplay_quests::quest::rotten_blood::{
 use std::time::Duration;
 
 #[test]
+fn cleansing_conqueror_uses_allocated_migration() {
+    let versions: Vec<_> = oteryn_gameplay_durability::GAME_MIGRATOR
+        .iter()
+        .filter(|migration| migration.description == "cleansing conqueror title")
+        .map(|migration| migration.version)
+        .collect();
+    assert_eq!(versions, [3833]);
+}
+
+#[test]
 fn rotten_blood_postgres_native_chain_final_reward_replay_and_cleanse() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -338,6 +348,7 @@ fn scenario_with_outfit(qualify_outfit: bool) -> TestResult {
             drop(seal);
             return h.cleanup().await;
         }
+        check_character_info(&owner, admitted, &h).await?;
 
         // A later failed final attempt is decided once by the shared owner.
         // Earn a fresh chain through real native kills so the reset must retain
@@ -538,6 +549,87 @@ fn scenario_with_outfit(qualify_outfit: bool) -> TestResult {
         h.cleanup().await?;
         Ok(())
     })
+}
+
+async fn check_character_info(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities, connection::FirstEntryOutcome,
+    };
+    use oteryn_protocol_oteryn::CommandStatus;
+    use oteryn_session::property_services::character_info::{
+        CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation as Op,
+        CharacterTitle, PageRequest, encode_operation, result_text,
+    };
+
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(admitted.game_session_id)
+        .await?
+        .0;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    let offers = crate::gameplay_transport::character_info::offered(&[], true);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offers, &[CAPABILITY_CHARACTER_INFO_V1])
+            .ok_or("character info capability")?;
+
+    let title = CharacterTitle::CleansingConqueror;
+    let page = PageRequest::new(0, 1).ok_or("character info page")?;
+    let character = id(41);
+    let mut command = 1;
+    for operation in [Op::Unlock(title), Op::Select(Some(title))] {
+        let (status, reply) = exchange(
+            owner,
+            &mut admitted,
+            command,
+            COMMAND_TYPE_CHARACTER_INFO,
+            &encode_operation(operation),
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert!(result_text(operation, &reply).is_some());
+        command += 1;
+
+        for query in [
+            Op::QuerySelf(page),
+            Op::QueryVisible { character, page },
+            Op::LookVisible { character },
+        ] {
+            let (status, reply) = exchange(
+                owner,
+                &mut admitted,
+                command,
+                COMMAND_TYPE_CHARACTER_INFO,
+                &encode_operation(query),
+            )
+            .await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (selected, earned) = reply
+                .get(70..)
+                .and_then(|tail| tail.split_last())
+                .ok_or("character info title fields")?;
+            assert_eq!(*selected, 0, "capability 97 cannot display title 96");
+            assert!(
+                earned.iter().all(|id| *id <= CharacterTitle::BigBoss.id()),
+                "capability 97 includes an unfamiliar earned title: {earned:?}"
+            );
+            assert!(result_text(query, &reply).is_some());
+            command += 1;
+        }
+    }
+    let selected: i16 = sqlx::query_scalar(
+        "SELECT title FROM game_character_title_selection WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(selected, i16::from(title.id()));
+    Ok(())
 }
 
 async fn failed_final(

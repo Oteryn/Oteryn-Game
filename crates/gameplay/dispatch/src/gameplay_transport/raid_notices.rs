@@ -231,7 +231,13 @@ impl ServerMessageHub {
             }
             _ => true,
         };
-        if !selected || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
+        // Keep bounded headroom for boss captures when ordinary notices fill the FIFO.
+        let capacity = if matches!(message, ServerMessage::BossDefeated(_)) {
+            2 * MAX_ANNOUNCEMENTS
+        } else {
+            MAX_ANNOUNCEMENTS
+        };
+        if !selected || recipient.queue.len() >= capacity {
             return false;
         }
         recipient.queue.push_back(Arc::new(message.into()));

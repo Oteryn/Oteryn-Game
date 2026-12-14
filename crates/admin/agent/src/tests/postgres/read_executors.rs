@@ -73,6 +73,21 @@ async fn read_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     )
     .await?;
     assert_eq!(result["migrations"][0]["version"], "2");
+    let result = run(
+        DbMigrationsList,
+        json!({}),
+        json!({"limit":1,"cursor":"3832"}),
+    )
+    .await?;
+    assert_eq!(
+        result["migrations"][0],
+        json!({
+            "version":"3833",
+            "description":"cleansing conqueror title",
+            "applied":true,
+            "checksum_drift":false
+        })
+    );
 
     let result = run(
         PlayerSearch,

@@ -46,6 +46,26 @@ pub fn aimed_cardinal(from: TilePosition, to: TilePosition) -> Option<Direction>
         (_, y) => Some((0, if y > 0 { 1 } else { -1 })),
     }
 }
+/// Source players start facing south before a recorded turn or step.
+pub const DEFAULT_PLAYER_SPELL_DIRECTION: Direction = (0, 1);
+
+/// An explicit aim takes precedence over the recorded and initial headings.
+pub fn player_spell_direction(aim: Option<Direction>, facing: Option<Direction>) -> Direction {
+    aim.or(facing).unwrap_or(DEFAULT_PLAYER_SPELL_DIRECTION)
+}
+
+#[cfg(test)]
+mod player_facing_tests {
+    use super::*;
+
+    #[test]
+    fn directional_cast_uses_initial_south_heading_until_the_first_turn() {
+        assert_eq!(player_spell_direction(None, None), (0, 1));
+        assert_eq!(player_spell_direction(None, Some((-1, 0))), (-1, 0));
+        assert_eq!(player_spell_direction(Some((1, 0)), Some((-1, 0))), (1, 0));
+    }
+}
+
 /// SPELL-TARGET-1: the geometry origin and facing of a held-target cast. A directional or aimed
 /// spell keeps the caster as origin (the tile in front of it) and takes only its facing from the
 /// target; a single-target spell is centred on the target tile.
@@ -62,6 +82,43 @@ pub fn attack_target_origin(
         Ok((target, None))
     }
 }
+/// Add the tiles required around a possible chain target.
+pub fn add_chain_search_tiles(
+    tiles: &mut BTreeSet<TilePosition>,
+    actor_position: TilePosition,
+    chaining: bool,
+) -> Result<(), PlanRejected> {
+    if chaining {
+        for dx in -9..=9 {
+            for dy in -9..=9 {
+                tiles.insert(offset(actor_position, dx, dy)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod chain_search_tests {
+    use super::*;
+
+    #[test]
+    fn a_non_chain_cast_does_not_require_spectator_tiles() -> Result<(), PlanRejected> {
+        let caster = (32357, 32196, 7);
+        let target = (32357, 32197, 7);
+        let unrelated = (32356, 32196, 7);
+        let mut cast_tiles = BTreeSet::from([caster, target]);
+
+        add_chain_search_tiles(&mut cast_tiles, unrelated, false)?;
+        assert_eq!(cast_tiles, BTreeSet::from([caster, target]));
+
+        add_chain_search_tiles(&mut cast_tiles, unrelated, true)?;
+        assert!(cast_tiles.contains(&unrelated));
+        assert!(cast_tiles.contains(&(unrelated.0 + 9, unrelated.1, unrelated.2)));
+        Ok(())
+    }
+}
+
 pub fn geometry(
     a: &AbilityProfile,
     origin: TilePosition,

@@ -12,6 +12,8 @@ use crate::gameplay_transport::guild_intent::GuildReply;
 use oteryn_protocol_oteryn::CommandStatus;
 #[path = "cyclopedia/atlas.rs"]
 mod atlas;
+#[path = "cyclopedia/poi_floors.rs"]
+mod poi_floors;
 #[path = "cyclopedia/speed.rs"]
 mod speed;
 
@@ -227,8 +229,9 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
             owner.offered_capabilities(),
             owner.cyclopedia_available(),
         );
+        let offers = crate::gameplay_transport::character_info::offered(&offers, true);
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offers, &[4, 6, 57]).ok_or("capability selection")?;
+            SelectedCapabilities::select(&offers, &[4, 6, 57, 97]).ok_or("capability selection")?;
         if let Some(edge) = boundary {
             speed::seed_shipped_completion(&h, &world, &edge).await?;
             speed::prepare_steps(
@@ -297,7 +300,12 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
                 .bind(crate::domain::cyclopedia::BasicArea::V1_CONTENT_DIGEST.as_slice()).bind(id(99).as_slice())
                 .execute(&mut *tx).await?;
             tx.commit().await?;
-            let (_, credited) = support::exchange(&owner, &mut admitted, 3, 72, &[]).await?;
+            let (_, credited) = support::exchange(&owner, &mut admitted, 3, 73, &request(3, 0)).await?;
+            assert_eq!(
+                revision(&credited),
+                revision(&initial) + 1,
+                "the first legacy Find commits canonical progress"
+            );
             assert_eq!(
                 credited[9], 1,
                 "canonical current subarea inherits legacy completion"
@@ -315,6 +323,10 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
                     .map_err(debug)?,
                 195,
                 "T187: one fully discovered area contributes the content maximum"
+            );
+            assert!(
+                owner.states.tutorial_sessions.take(admitted.game_session_id).is_none(),
+                "materializing discovery credit cannot repeat the seventh-POI notice"
             );
             sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,1,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=0").execute(&h.pool).await?;
             sqlx::query("UPDATE game_world_reset_active SET reset_epoch=1")
@@ -441,8 +453,8 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
             );
             assert_eq!(
                 percentage(&reset_points),
-                50,
-                "completed canonical subareas survive changed geometry"
+                0,
+                "completion in the compact subarea does not count toward the meter"
             );
             let (_, restarted) =
                 support::exchange(&owner, &mut admitted, 6, 73, &request(1, 0)).await?;
@@ -656,7 +668,7 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
             assert_eq!(found[0], 0);
             assert_eq!(count(&found), index as u8 + 1);
             assert_eq!(found[9], u8::from(index == 6));
-            assert_eq!(percentage(&found), if index == 6 { 50 } else { 0 });
+            assert_eq!(percentage(&found), if index == 6 { 100 } else { 0 });
             assert_eq!(
                 owner
                     .states
@@ -689,7 +701,7 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
         }
         let (_, discovered) = support::exchange(&owner, &mut admitted, 13, 72, &[]).await?;
         assert_eq!(discovered[9], 1);
-        assert_eq!(percentage(&discovered), 50);
+        assert_eq!(percentage(&discovered), 100);
         assert_eq!(discovered[29], 0);
         assert!(
             owner
