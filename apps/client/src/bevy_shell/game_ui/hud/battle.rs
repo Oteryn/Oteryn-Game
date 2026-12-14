@@ -237,7 +237,7 @@ pub(super) fn project(
             _ => continue,
         };
         if disabled && !was_disabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else if !disabled && was_disabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         }
@@ -402,7 +402,7 @@ pub(super) fn project(
         } else {
             super::super::art::fixed(&mut commands, &skins.font, key, size)
         };
-        commands.entity(slot).insert((
+        commands.entity(slot).try_insert((
             HudAction {
                 generation,
                 command,
@@ -417,7 +417,7 @@ pub(super) fn project(
         if let Some((_, label)) = caption {
             commands
                 .entity(slot)
-                .insert(bevy::input_focus::tab_navigation::TabIndex(0))
+                .try_insert(bevy::input_focus::tab_navigation::TabIndex(0))
                 .entry::<bevy::a11y::AccessibilityNode>()
                 .and_modify(move |mut node| node.set_label(label));
         }
@@ -504,7 +504,7 @@ pub(super) fn project(
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(regions.battle).add_child(label);
     shown.generation = Some(generation);

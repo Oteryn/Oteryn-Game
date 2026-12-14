@@ -44,7 +44,7 @@ fn project(
                 );
                 commands
                     .entity(entity)
-                    .insert(ImageNode::new(images.add(image)));
+                    .try_insert(ImageNode::new(images.add(image)));
             }
             Err(error) => {
                 let caption = commands

@@ -196,11 +196,11 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 control_button(&mut commands, &skins, ActionControl::Slot(slot), SLOT_SIZE);
             commands
                 .entity(entity)
-                .insert((
+                .try_insert((
                     bar_size(Vec2::splat(SLOT_SIZE)),
                     bevy::picking::hover::Hovered::default(),
                 ))
-                .insert(Node {
+                .try_insert(Node {
                     width: px(SLOT_SIZE),
                     min_width: px(SLOT_SIZE),
                     height: px(SLOT_SIZE),
@@ -236,7 +236,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                     source::text("", source::font(skins.font.clone(), true)),
                     bar_font(8.),
                 ))
-                .insert((
+                .try_insert((
                     TextLayout::default(),
                     Node {
                         max_width: px(32.),
@@ -283,8 +283,8 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
         let lock = control_button(&mut commands, &skins, ActionControl::Lock(bar), LOCK_SIZE.x);
         commands
             .entity(lock)
-            .insert(bar_size(LOCK_SIZE))
-            .insert(Node {
+            .try_insert(bar_size(LOCK_SIZE))
+            .try_insert(Node {
                 width: px(LOCK_SIZE.x),
                 min_width: px(LOCK_SIZE.x),
                 height: px(LOCK_SIZE.y),
@@ -303,7 +303,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
         );
         commands
             .entity(icon)
-            .insert(bar_size(LOCK_SIZE - Vec2::splat(2.)));
+            .try_insert(bar_size(LOCK_SIZE - Vec2::splat(2.)));
         commands.entity(lock).add_child(icon);
         commands.entity(row).add_children(&[next, lock]);
         commands.entity(regions.bars).add_child(row);
@@ -358,7 +358,7 @@ fn arrows(commands: &mut Commands, skins: &Skins, bar: usize, step: i8) -> Entit
     let caption = if first { "First" } else { "Last" };
     commands
         .entity(jump)
-        .insert(Name::new(format!("{caption} action button {}", bar + 1)));
+        .try_insert(Name::new(format!("{caption} action button {}", bar + 1)));
     commands
         .spawn((ArrowGroup(bar), Node::default()))
         .add_children(&[single, jump])
@@ -412,7 +412,7 @@ fn primary_press(
 ) {
     event.propagate(false);
     if event.button == PointerButton::Primary && !disabled.contains(event.entity) {
-        commands.entity(event.entity).insert(Pressed);
+        commands.entity(event.entity).try_insert(Pressed);
     }
 }
 

@@ -82,10 +82,10 @@ fn project(
             Some(Some(image)) => {
                 commands
                     .entity(entity)
-                    .insert(ImageNode::new(image.clone()));
+                    .try_insert(ImageNode::new(image.clone()));
             }
             Some(None) => {
-                commands.entity(entity).insert(Visibility::Hidden);
+                commands.entity(entity).try_insert(Visibility::Hidden);
             }
             None => {
                 missing.insert(*portrait);

@@ -160,7 +160,7 @@ pub(super) async fn effect_matches(
     Ok(match &r.action {
         rules::Action::Ban {..} => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM game_staff_bans WHERE environment=$1 AND sanction_id=$2::uuid AND character_id=$3::uuid AND starts_at_ms=$4 AND ends_at_ms-starts_at_ms=$5)")
             .bind(trust.environment()).bind(&r.operation_id).bind(r.action.character_id()).bind(starts).bind(r.action.duration_ms() as i64).fetch_one(&mut *tx).await?,
-        rules::Action::Unban {..} => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM game_staff_bans WHERE environment=$1 AND lift_operation_id=$2::uuid AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$3::uuid) AND lifted_at_ms=$4)")
+        rules::Action::Unban {..} => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM game_staff_bans b JOIN game_staff_operations lift ON lift.environment=b.environment AND lift.operation_id=b.lift_operation_id WHERE b.environment=$1 AND b.lift_operation_id=$2::uuid AND lift.target_character_id=$3::uuid AND b.lifted_at_ms=$4)")
             .bind(trust.environment()).bind(&r.operation_id).bind(r.action.character_id()).bind(starts).fetch_one(&mut *tx).await?,
         action if world_action(action) => sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM game_staff_world_effects WHERE environment=$1 AND operation_id=$2::uuid AND target_character_id=$3::uuid AND action=$4)")
             .bind(trust.environment()).bind(&r.operation_id).bind(r.action.character_id()).bind(serde_json::to_value(action).map_err(|_|DurabilityError::InvalidStoredState)?).fetch_one(&mut *tx).await?,

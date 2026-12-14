@@ -98,6 +98,24 @@ fn seven_days_extension_close_and_time_overflow() {
 }
 
 #[test]
+fn auction_clock_uses_contract_durations_in_microseconds() {
+    const SECOND: i64 = 1_000_000;
+    const MINUTE: i64 = 60 * SECOND;
+    const DAY: i64 = 24 * 60 * MINUTE;
+    let extension = 15 * MINUTE;
+    assert_eq!(FIRST_RENT_US, 30 * DAY);
+    for now in [0, 1, DAY, i64::MAX - 7 * DAY] {
+        assert_eq!(bid_deadline(now, None), Ok(now + 7 * DAY));
+        for remaining in [1, extension - 1, extension, extension + 1] {
+            assert_eq!(
+                bid_deadline(now, Some(now + remaining)),
+                Ok(now + remaining.max(extension))
+            );
+        }
+    }
+}
+
+#[test]
 fn reserve_raise_lower_repeat_and_release_conserve_value() {
     let first = plan_bid_value(1000, 0, 400, 100, 1000).expect("valid auction fixture");
     assert_eq!((first.balance, first.escrow), (500, 500));

@@ -678,8 +678,16 @@ make_leaf db db.node-boot.test db-ca serverAuth DNS:db.node-boot.test
 cp "$WP5_PKI/client.crt" "$WP5_PKI/intent-client.crt"
 cp "$WP5_PKI/client.key" "$WP5_PKI/intent-client.key"
 # An end-entity certificate: TLS rejects a CA certificate used as a server leaf.
+# NODE_BOOT_PUBLIC_HOST (default 127.0.0.1): the host the Platform route advertises to clients;
+# a non-loopback value is added to the gameplay certificate SAN next to localhost.
+public_san=""
+case "${NODE_BOOT_PUBLIC_HOST:-127.0.0.1}" in
+  127.0.0.1|localhost) ;;
+  *[!0-9.]*) public_san=",DNS:$NODE_BOOT_PUBLIC_HOST" ;;
+  *) public_san=",IP:$NODE_BOOT_PUBLIC_HOST" ;;
+esac
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost$public_san" \
   -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=serverAuth" \
   -keyout "$WP5_PKI/gameplay.key" -out "$WP5_PKI/gameplay.crt" >/dev/null 2>&1
@@ -1338,6 +1346,13 @@ stage() { # name prerequisite... -- function
       return 0
     fi
   done
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir="" capture_output="${E2E_ALL_CAPTURE_DIR:-}"
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
+    local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+  fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
   evidence "stage=$name state=start world_bundle=$NODE_BOOT_WORLD spells=$NODE_BOOT_SPELLS"
@@ -1351,12 +1366,26 @@ stage() { # name prerequisite... -- function
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
+  # The separate e2e_all runner also consumes these captures after node boot.
+  if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
+    ! cp -R -- "$capture_dir/." "$capture_output/"; then
+    rc=1
+  fi
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
+    if [[ -n "$capture_dir" ]]; then
+      local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
+      local stage_log="$WORK/stage-$name.log"
+      if ! python3 "$replay" --validate "$stage_log"; then
+        STATUS[$name]="FAIL(row batch)"
+      elif ! python3 "$replay" "$stage_log"; then
+        STATUS[$name]="FAIL(replay)"
+      fi
+    fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
@@ -1375,7 +1404,8 @@ stage() { # name prerequisite... -- function
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
         if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
-          STATUS[$name]="FAIL(rows)"
+          # Keep an earlier row batch or replay failure as the stage's cause.
+          [[ ${STATUS[$name]} != PASS ]] || STATUS[$name]="FAIL(rows)"
           echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
         fi
       done

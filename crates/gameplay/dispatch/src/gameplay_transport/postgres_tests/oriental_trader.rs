@@ -366,6 +366,58 @@ fn scenario() -> TestResult {
             NpcIntentDisposition::Ok
         );
         assert_eq!(achievement(&h).await?, (1, 1));
+        // A Bazaar transfer moves the Character to another account; the next open earns
+        // Si, Ariki! for that account as well, and the first account keeps its award.
+        let mut moved = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *moved)
+            .await?;
+        // The live session follows the root, as after the transferred Character's next login.
+        for sql in [
+            "UPDATE game_character_roots SET account_id=$2::uuid \
+              WHERE character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                   WHERE achievement_key=$1)",
+            "UPDATE game_durability_reconnect_sessions SET account_id=$2::uuid \
+              WHERE character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                   WHERE achievement_key=$1)",
+            // The admission guards follow too: the session fence joins both on its account.
+            "UPDATE game_durability_admission_character_guards SET account_id=$2::uuid \
+              WHERE character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                   WHERE achievement_key=$1)",
+            "UPDATE game_durability_admission_account_guards SET account_id=$2::uuid \
+              WHERE presence_character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                            WHERE achievement_key=$1)",
+        ] {
+            sqlx::query(sql)
+                .bind(ACHIEVEMENT)
+                .bind("019a0000-0000-7000-8000-0000000000a7")
+                .execute(&mut *moved)
+                .await?;
+        }
+        moved.commit().await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("clock")?;
+        let replies = wire(
+            &owner,
+            &mut admitted,
+            &[(9, 7, talk("hi")?), (10, 7, talk("ariki")?)],
+        )
+        .await?;
+        assert!(
+            replies
+                .iter()
+                .all(|reply| reply.0 == CommandStatus::Accepted)
+        );
+        assert_eq!(achievement(&h).await?, (2, 2));
+        let accounts: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT account_id) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(ACHIEVEMENT)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(accounts, 2);
         drop(owner);
         drop(authority);
         drop(seal);
