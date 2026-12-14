@@ -697,7 +697,7 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        assert_eq!(before.tracks.len(), 2_463);
+        assert_eq!(before.tracks.len(), 2_480);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -762,6 +762,8 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        // The loader retains the Dream Warden predecessors before the published pins.
+        crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);

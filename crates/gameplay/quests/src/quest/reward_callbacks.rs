@@ -266,6 +266,19 @@ pub struct NativeClaimBinding {
     pub authority_sha256: String,
 }
 
+/// A World-wide first defeat becomes eligible after a committed reset.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RaidResetRequirement {
+    pub raid_key: String,
+}
+
+impl RaidResetRequirement {
+    pub fn holds(first_defeat_epoch: Option<u64>, current_epoch: u64) -> bool {
+        first_defeat_epoch.is_some_and(|epoch| epoch < current_epoch)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
@@ -348,6 +361,8 @@ pub struct RewardCallback {
     pub maximum_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_completed_quests: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_raid_reset: Option<RaidResetRequirement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_outfits: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -804,6 +819,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qc-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-dream-warden.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
@@ -898,6 +914,61 @@ pub(super) fn retain_cyclops_predecessor(active: &mut QuestStateCatalogue) -> Re
                 .map(|(key, track)| (key, track.initial))
                 .collect(),
         });
+    Ok(())
+}
+
+/// The commission adds tracks and changes the two addon authority markers.
+pub(super) fn retain_dream_warden_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const TRACK: &str = "oteryn:quest-progress/roshamuul/dream-warden/";
+    let mut previous = catalogue.transitions.clone();
+    previous.retain(|_, transition| {
+        !transition
+            .effects
+            .iter()
+            .any(|effect| effect.track.starts_with(TRACK))
+    });
+    for callback in embedded_document(&[], &[])?
+        .callbacks
+        .iter()
+        .filter(|callback| {
+            callback.key.starts_with("oteryn:quest-reward/q115-")
+                || callback
+                    .key
+                    .starts_with("oteryn:quest-reward/l8-dream-warden-")
+        })
+    {
+        let Some(mut marker) = previous.remove(&reward_rule_key(callback)?) else {
+            continue;
+        };
+        if callback
+            .key
+            .starts_with("oteryn:quest-reward/l8-dream-warden-")
+        {
+            let mut prior = callback.clone();
+            prior.addon_only = false;
+            marker.key = reward_rule_key(&prior)?;
+            previous.insert(marker.key.clone(), marker);
+        }
+    }
+    let mut tracks = catalogue.tracks.clone();
+    tracks.retain(|key, _| !key.starts_with(TRACK));
+    for quest in [
+        "oteryn:quest.outfit_and_addon_quests",
+        "oteryn:quest.roshamuul_quest",
+    ] {
+        let hash = super::definition_hash(quest, &tracks, &previous);
+        let hash = super::published_quest_pins::published_hash(quest, hash);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: BTreeMap::new(),
+            });
+    }
     Ok(())
 }
 
@@ -1783,6 +1854,10 @@ fn validate_document_with_capacity(
             || c.magic_effects.len() > 8
             || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
+            || c.requires_raid_reset.as_ref().is_some_and(|requirement| {
+                !slug(&requirement.raid_key, "raid:", b"._/-", 128)
+                    && !slug(&requirement.raid_key, "oteryn:raid.", b"._/-", 128)
+            })
             || c.minimum_level == Some(0)
             || c.maximum_level
                 .is_some_and(|max| c.minimum_level.is_none_or(|min| max < min))
@@ -2115,6 +2190,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
         ))
         .map_err(|error| error.to_string())?
     };
+    let current = if let Some(requirement) = &callback.requires_raid_reset {
+        serde_json::to_vec(&("oteryn:quest-reward-raid-reset-v1", current, requirement))
+            .map_err(|error| error.to_string())?
+    } else {
+        current
+    };
     let current = if callback.weighted_rewards.is_empty() {
         current
     } else {
@@ -2162,7 +2243,7 @@ pub(crate) fn declare_tracks(
     let declarations = load_document()?
         .tracks
         .iter()
-        .filter(|track| track.key != sinatuki::CONTRIBUTION)
+        .filter(|track| track.key != sinatuki::CONTRIBUTION && !later_outfit_track(&track.key))
         .cloned()
         .collect();
     extend_callbacks(catalogue, Vec::new(), declarations)
@@ -2610,6 +2691,26 @@ fn later_outfit_reward(callback: &RewardCallback) -> bool {
                 | "oteryn:quest-reward/shaman-staff-accept"
                 | "oteryn:quest-reward/shaman-staff-hand-in"
         )
+        // The Dream Warden commission is outside the Citizen predecessor.
+        || callback.key.starts_with("oteryn:quest-reward/q115-")
+}
+
+/// The Dream Warden commission tracks are installed with the full callback registry.
+fn later_outfit_track(key: &str) -> bool {
+    key.starts_with("oteryn:quest-progress/roshamuul/dream-warden/")
+}
+
+/// Before the commission, Eruaran's two Dream Warden hand-ins were not addon-only.
+fn citizen_era_outfit_reward(mut callback: RewardCallback) -> RewardCallback {
+    if callback
+        .key
+        .starts_with("oteryn:quest-reward/l8-dream-warden-")
+    {
+        callback.addon_only = false;
+        callback.requires_outfits.clear();
+        callback.failure_reply.clear();
+    }
+    callback
 }
 
 type DefinitionPin = (&'static str, [u8; 32], &'static [(&'static str, i64)]);
@@ -2996,6 +3097,7 @@ pub(super) fn retain_outfit_reward_predecessor(
         .filter(|callback| {
             !later_outfit_reward(callback) && !callback.key.ends_with("-full-outfit")
         })
+        .map(citizen_era_outfit_reward)
         .filter(|callback| {
             callback.quest == QUEST
                 || callback
@@ -3004,7 +3106,12 @@ pub(super) fn retain_outfit_reward_predecessor(
                     .any(|participant| participant.quest == QUEST)
         })
         .collect();
-    let complete = extend_callbacks(before_npc, callbacks, document.tracks)?;
+    let tracks = document
+        .tracks
+        .into_iter()
+        .filter(|track| !later_outfit_track(&track.key))
+        .collect();
+    let complete = extend_callbacks(before_npc, callbacks, tracks)?;
     let complete = (
         complete
             .definition_hash(QUEST)
@@ -5888,12 +5995,18 @@ mod outfit_reward_predecessor_tests {
                 .filter(|callback| callback.quest == QUEST)
                 .count(),
             // 114 retained rows, 31 QB rows, nine Hunter callbacks, 14
-            // later full-outfit branches. Chondur's four commission callbacks are held.
-            168
+            // later full-outfit branches. Chondur's four commission callbacks and the
+            // Dream Warden commission callback are held.
+            169
         );
         document.callbacks.retain(|callback| {
             !later_outfit_reward(callback) && !callback.key.ends_with("-full-outfit")
         });
+        document.callbacks = document
+            .callbacks
+            .into_iter()
+            .map(citizen_era_outfit_reward)
+            .collect();
         let owned = document
             .callbacks
             .iter()
@@ -5935,7 +6048,11 @@ mod outfit_reward_predecessor_tests {
                             .any(|participant| participant.quest == QUEST)
                 })
                 .collect(),
-            document.tracks,
+            document
+                .tracks
+                .into_iter()
+                .filter(|track| !later_outfit_track(&track.key))
+                .collect(),
         )
     }
 
@@ -6312,4 +6429,44 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
     );
     assert!(!report.completes);
     Ok(())
+}
+
+#[cfg(test)]
+mod raid_reset_tests {
+    use super::*;
+
+    #[test]
+    fn q115_base_outfit_requires_defeat_and_a_later_reset() -> Result<(), String> {
+        for (defeat, reset, eligible) in [
+            (None, 7, false),
+            (Some(7), 6, false),
+            (Some(7), 7, false),
+            (Some(7), 8, true),
+            (Some(7), 9, true),
+        ] {
+            assert_eq!(RaidResetRequirement::holds(defeat, reset), eligible);
+        }
+        let lowered = super::super::loader::load_embedded_quest_state("q115-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = offered_for(lowered.catalogue())?;
+        let base = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/q115-dream-warden-base")
+            .ok_or("base outfit callback")?;
+        assert_eq!(base.requires.len(), 4);
+        assert_eq!(
+            base.requires_raid_reset
+                .as_ref()
+                .map(|gate| gate.raid_key.as_str()),
+            Some("raid:roshamuul.gaz_haragoth_opening")
+        );
+        assert_eq!(base.outfit.as_ref().map(|outfit| outfit.addons), Some(0));
+        for part in ["mask", "claw"] {
+            let key = format!("oteryn:quest-reward/l8-dream-warden-{part}");
+            let addon = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+            assert!(addon.addon_only);
+            assert_eq!(addon.requires_outfits, ["oteryn:outfit.dream_warden"]);
+        }
+        Ok(())
+    }
 }
