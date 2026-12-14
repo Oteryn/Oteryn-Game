@@ -150,8 +150,8 @@ async fn exercise_hold(h: &Harness, stage: &super::journal_watchdog::Stage) -> T
     let pending = PendingDeletionCancel {
         account_id: account.clone(),
         character_id: character.clone(),
-        deletion_operation_id: deletion_operation.clone(),
-        expected_character_revision: pending_revision.clone(),
+        deletion_operation_id: deletion_operation,
+        expected_character_revision: pending_revision,
         issued_at: (deadline - 1).try_into()?,
         expires_at: (deadline - 1 + 300).try_into()?,
     };
