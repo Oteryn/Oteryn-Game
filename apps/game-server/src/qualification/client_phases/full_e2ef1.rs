@@ -884,15 +884,18 @@ mod e2ef1 {
         // left there, the live rats kill this core Character, which then respawns
         // at the home temple beyond the core's town route budget.
         let left: TestResult = async {
-            let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-                at == TOWN
-            })
-            .ok_or("push-creature return route")?;
-            walk(client, world, &back).await
+            let from = tile(client.world_spatial().actor_position)?;
+            let back =
+                push_creature_return_route(world, from).ok_or("push-creature return route")?;
+            town_actions::walk_town_actions(client, world, &back).await
         }
         .await;
         player.and(creature).and(left)
     }
+    fn push_creature_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+        town_action_route(world, from, |at| at == TOWN, true)
+    }
+
     async fn player_push(
         client: &mut DevClientSession,
         peer: &mut DevClientSession,
@@ -1618,6 +1621,33 @@ mod e2ef1 {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn qualification_m04_can_leave_the_rat_cellar() -> TestResult {
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn(|| -> Result<(), String> {
+                    let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+                    let cellar = TilePos { x: 32370, y: 32213, floor: -8 };
+                    let actions = push_creature_return_route(&world, cellar)
+                        .ok_or("M04 has no return route from the rat cellar")?;
+                    assert!(actions.iter().any(|action| {
+                        matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor)
+                    }));
+                    let arrival = actions.into_iter().try_fold(cellar, |from, action| match action {
+                        TownAction::Step(direction) => destination(&world, from, direction),
+                        TownAction::OpenDoor { key, .. } => {
+                            crate::map::view::placement_of(key).map(|(at, _)| at)
+                        }
+                        TownAction::ChangeFloor { landing, .. } => Some(landing),
+                    });
+                    assert_eq!(arrival, Some(TOWN));
+                    Ok(())
+                })?
+                .join()
+                .map_err(|_| "M04 cellar return check panicked")??;
+            Ok(())
+        }
+
         #[test]
         fn qualification_m05_door_requires_a_clear_approach_and_threshold() {
             let stand = ActorPosition {
