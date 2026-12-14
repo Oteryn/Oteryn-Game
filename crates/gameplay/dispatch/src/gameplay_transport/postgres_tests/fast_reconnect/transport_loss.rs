@@ -370,6 +370,14 @@ pub(super) async fn reconnect_overlap(
                     .scope((), Box::pin(FAIL_FRAME_WRITE.scope(is_liveness_probe, serve)))
                     .await;
             }
+            // Every other loss overlap also needs the real proof on
+            // ServerAccepted; the unrelated title pass can starve its optional
+            // issuance, so it is omitted for these overlaps too.
+            Overlap::BeforeEnd(_) => {
+                crate::gameplay_transport::connection::OMIT_OPTIONAL_JOIN_ENRICHMENT
+                    .scope((), Box::pin(serve))
+                    .await;
+            }
             _ => serve.await,
         }
     };
@@ -411,6 +419,9 @@ pub(super) async fn reconnect_overlap(
         };
         if let Some(tx) = title_lock {
             tx.rollback().await?;
+        }
+        if matches!(overlap, Overlap::BeforeEnd(_)) {
+            eprintln!("HOLDER_PG before_end_server_accepted_proof {overlap:?}");
         }
         let accepted = decode_server_accepted(accepted.payload())?;
         let required = match overlap {

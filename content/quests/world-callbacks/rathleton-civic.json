@@ -1,0 +1,338 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/rathleton/shortcut/minotaur",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33701,
+          "y": 31948,
+          "floor": -5
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33701,
+            "y": 31948,
+            "floor": -5
+          },
+          "appearance": 15046,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33664,
+        "y": 31878,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/shortcut/catacombs",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33392,
+          "y": 32086,
+          "floor": -10
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33392,
+            "y": 32086,
+            "floor": -10
+          },
+          "appearance": 21046,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33664,
+        "y": 31878,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/shortcut/fungi",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33666,
+          "y": 31948,
+          "floor": -11
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 31948,
+            "floor": -11
+          },
+          "appearance": 15593,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33664,
+        "y": 31878,
+        "floor": -5
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/dungeon/minotaur",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33667,
+          "y": 31878,
+          "floor": -5
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33667,
+            "y": 31878,
+            "floor": -5
+          },
+          "appearance": 409,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31254,
+        "y": 32604,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/dungeon/wrath",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33667,
+          "y": 31878,
+          "floor": -5
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33667,
+            "y": 31878,
+            "floor": -5
+          },
+          "appearance": 409,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33459,
+        "y": 31715,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/dungeon/golem",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33667,
+          "y": 31878,
+          "floor": -5
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33667,
+            "y": 31878,
+            "floor": -5
+          },
+          "appearance": 409,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31061,
+        "y": 32605,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rathleton/factory/citizen",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33651,
+          "y": 31942,
+          "floor": -7
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 33651,
+            "y": 31942,
+            "floor": -7
+          },
+          "appearance": 8290,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33652,
+        "y": 31942,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "effects": {
+        "scripted_teleport": true
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/movements/oramond/voting_oramond.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/rathleton/rank": 0
+      }
+    }
+  ]
+}

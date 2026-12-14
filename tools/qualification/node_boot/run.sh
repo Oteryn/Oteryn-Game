@@ -909,6 +909,7 @@ database = "oteryn_node_boot"
 username = "nb_control"
 password_file = "$BASE/ops/pg-password"
 root_ca_file = "$BASE/ops/db-ca.pem"
+holder_slot = 1
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"
@@ -919,7 +920,18 @@ install_owned root -m 0600 "$WORK/ops.toml" "$BASE/ops/ops.toml"
 # revision are refused at boot, as D3 requires.
 DESCRIPTOR_INSTALLED_AT="$(date +%s)"
 write_node_config() { # launch-file
-  cat > "$WORK/node.toml" <<TOML
+  # Pass the operator's text through the same root TOML key as a deployed node.
+  : > "$WORK/node.toml"
+  if [[ -n "${NODE_BOOT_SERVER_MOTD:-}" ]]; then
+    python3 - "$NODE_BOOT_SERVER_MOTD" >> "$WORK/node.toml" <<'PY_MOTD'
+import json
+import sys
+
+text = json.dumps(sys.argv[1], ensure_ascii=False).replace(chr(127), r"\u007f")
+print(f"server_motd = {text}")
+PY_MOTD
+  fi
+  cat >> "$WORK/node.toml" <<TOML
 qualification_fixture = true
 qualification_taming_account = "$SECOND_PACKET_ACCOUNT_ID"
 [listener]
@@ -942,6 +954,7 @@ database = "oteryn_node_boot"
 username = "nb_runtime"
 password_file = "$BASE/node/secrets/pg-password"
 root_ca_file = "$BASE/node/secrets/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "$BASE/fence-parent/fence"
 authority_scope_id = "character-primary"

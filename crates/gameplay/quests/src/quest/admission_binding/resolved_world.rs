@@ -193,7 +193,7 @@ mod tests {
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
         // and train 5's World callbacks, including the Pocaro approach.
-        assert_eq!(base.len(), 1_792);
+        assert_eq!(base.len(), 1_843);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -206,7 +206,7 @@ mod tests {
         // and the Small Ruby fire field.
         assert_eq!(bindings.world_callbacks().count(), 138);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_930);
+        assert_eq!(callbacks.len(), 1_981);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
