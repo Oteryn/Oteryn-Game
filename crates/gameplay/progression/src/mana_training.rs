@@ -133,8 +133,24 @@ mod tests {
         let formula = formula();
         let start = [(10, 0); 7];
         for vocation in ["knight", "druid", "monk"] {
-            assert!(!level_due(&formula, vocation, (0, 0), 1599, start, [0; 7]));
-            assert!(level_due(&formula, vocation, (0, 0), 1600, start, [0; 7]));
+            assert!(!level_due(
+                &formula,
+                vocation,
+                (0, 0),
+                1599,
+                false,
+                start,
+                [0; 7]
+            ));
+            assert!(level_due(
+                &formula,
+                vocation,
+                (0, 0),
+                1600,
+                false,
+                start,
+                [0; 7]
+            ));
             for family in SkillFamily::ALL {
                 let required = formula.required(vocation, family.index() + 1, 11).unwrap();
                 for (paid, due) in [(required - 1, false), (required, true)] {
@@ -145,7 +161,7 @@ mod tests {
                     let mut pending = [0; 7];
                     pending[family.index()] = paid;
                     assert_eq!(
-                        level_due(&formula, vocation, (0, 0), 0, start, pending),
+                        level_due(&formula, vocation, (0, 0), 0, false, start, pending),
                         due,
                         "{vocation} {family:?}: {paid} tries"
                     );
@@ -156,7 +172,15 @@ mod tests {
             skill_level_due(&formula, "missing", SkillFamily::Fist, (10, 0), 1000),
             Err(TrainingError::UnknownVocation)
         );
-        assert!(!level_due(&formula, "missing", (0, 0), 1600, start, [0; 7]));
+        assert!(!level_due(
+            &formula,
+            "missing",
+            (0, 0),
+            1600,
+            false,
+            start,
+            [0; 7]
+        ));
     }
 
     #[test]
