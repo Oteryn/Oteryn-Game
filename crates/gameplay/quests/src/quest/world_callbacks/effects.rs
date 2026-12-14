@@ -534,6 +534,9 @@ pub struct EncounterCreatureMorph {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    /// Immediate solo admission uses the normal encounter commit and this exit deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eject_to: Option<Position>,
 }
 
 /// A source rite transports the exact players on bounded stations. The initiator
@@ -1335,7 +1338,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || (callback.trigger == Trigger::Use
                     && callback.selector.native.is_some()
                     && matches!(encounter.phase, Some(EncounterPhase::WaveSequence(_)))))
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || super::personal_trial::solo_room(callback))
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
@@ -1460,8 +1463,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
-                !encounter.players.is_empty()
-                    || !callback.offerings.is_empty()
+                (if let Some(exit) = timing.eject_to {
+                    !super::personal_trial::solo_room(callback)
+                        || timing.spawn_after_ms != 0
+                        || !pos(exit)
+                        || in_room(exit)
+                } else {
+                    !encounter.players.is_empty() || !(1..=60_000).contains(&timing.spawn_after_ms)
+                }) || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
                         && super::spike_mound::chances(callback).is_none())
@@ -1471,7 +1480,6 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || callback.item_reward().is_some()
                     || effects.outfit_reward.is_some()
                     || effects.mount_reward.is_some()
-                    || !(1..=60_000).contains(&timing.spawn_after_ms)
                     || timing.reset_after_ms <= timing.spawn_after_ms
                     || timing.reset_after_ms > 3_600_000
                     || (u64::from(encounter.room_max.x.saturating_sub(encounter.room_min.x)) + 1)
