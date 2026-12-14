@@ -491,9 +491,18 @@ def source_speed_pin(source, qengine):
         f"oteryn:item.tibia.i{item}": speed
         for item, speed in {
             3456: None,
+            # Demon's Lullaby reward dolls are not equipment and carry no speed.
+            12178: None,
+            12575: None,
+            12576: None,
+            12577: None,
+            12578: None,
             16110: 15,
             16112: 15,
             19357: 10,
+            30362: None,
+            30363: None,
+            30364: None,
             31266: None,
             31268: None,
         }.items()
