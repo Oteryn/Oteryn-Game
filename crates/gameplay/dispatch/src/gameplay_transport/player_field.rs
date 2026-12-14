@@ -420,7 +420,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 && (tick.provenance.is_self_inflicted()
                     || crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ))
+                    )
+                    || crate::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance))
             {
                 next = stage_hit(&next, amount)
                     .map_err(|_| DurabilityError::Unavailable)?

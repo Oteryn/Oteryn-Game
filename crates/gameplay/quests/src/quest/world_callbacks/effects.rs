@@ -436,6 +436,27 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "room_deaths")]
+    RoomDeaths {
+        #[serde(default)]
+        linked_spawn_after_ms: Option<u32>,
+        timeout_ms: u32,
+        after_kill_ms: u32,
+        exit: Position,
+    },
+}
+
+impl Encounter {
+    /// Linked rooms author the terminal first and the delayed lethal trigger last.
+    pub fn delayed_link_ms(&self) -> Option<u32> {
+        match self.phase {
+            Some(EncounterPhase::RoomDeaths {
+                linked_spawn_after_ms,
+                ..
+            }) => linked_spawn_after_ms,
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1124,6 +1145,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             return false;
         }
     }
+    let room_lever = callback.trigger == Trigger::Use
+        && !callback.has_state()
+        && callback.selector.position.is_some()
+        && matches!(
+            effects.encounter.as_ref().and_then(|room| room.phase),
+            Some(EncounterPhase::RoomDeaths { .. })
+        );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
         callback.has_personal_state()
             && callback.requires_world_admission
@@ -1147,6 +1175,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
+                && !room_lever
                 && !super::personal_trial::admitted(callback)
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
@@ -1214,11 +1243,19 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        if encounter.return_after_ms.is_some_and(|delay| {
-            !(1..=3_600_000).contains(&delay)
-                || source_party
-                || callback.personal_room_entry().is_none()
-        }) || (delayed && !super::court_warlock::exact(callback))
+        if matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
+            timeout_ms, after_kill_ms, exit, ..
+        }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
+            || encounter.delayed_link_ms().is_some_and(|delay| delay >= timeout_ms))
+            || (encounter.delayed_link_ms().is_some_and(|delay| {
+                encounter.monsters.len() != 2 || !(1..=60_000).contains(&delay)
+            }))
+            || encounter.return_after_ms.is_some_and(|delay| {
+                !(1..=3_600_000).contains(&delay)
+                    || source_party
+                    || callback.personal_room_entry().is_none()
+            })
+            || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
                 && !source_party

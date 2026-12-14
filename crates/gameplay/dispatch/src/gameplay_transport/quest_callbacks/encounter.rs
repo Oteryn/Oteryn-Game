@@ -1020,7 +1020,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut monsters = Vec::new();
-        for monster in &encounter.monsters {
+        for (index, monster) in encounter.monsters.iter().enumerate() {
             let at = local(monster.position);
             if self.movement_cells.index().lookup(
                 self.movement_cells.scope(),
@@ -1070,7 +1070,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(policy) = runtime.companion_policy(creature) else {
                 return UseDisposition::Rejected;
             };
-            monsters.push((creature, policy.maximum_health, at));
+            if encounter.delayed_link_ms().is_none() || index == 0 {
+                monsters.push((creature, policy.maximum_health, at));
+            }
         }
         if preflight {
             let result = if encounter.phase.is_some() || native_koshei.is_some() {
@@ -1202,6 +1204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::super::encounter_phases::bind(
                         runtime,
                         encounter,
+                        &callback.key,
                         key,
                         actors,
                         &party,

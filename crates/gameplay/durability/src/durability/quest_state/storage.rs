@@ -139,7 +139,11 @@ impl DurabilityRoot {
                    UNION ALL
                    SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r
                     WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
-                      AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2",
+                      AND r.cause_ordinal=$3::text::numeric
+                   UNION ALL
+                   SELECT t.proof,t.item_instance_id FROM game_quest_corpse_transforms t
+                    WHERE t.character_id=encode($1,'hex')::uuid AND t.cause_id=encode($2,'hex')::uuid
+                      AND t.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2",
             )
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {

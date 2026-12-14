@@ -55,9 +55,11 @@ mod clock;
 mod completed_quests;
 mod condition;
 pub use condition::{ConditionEffect, QuestCondition, QuestConditionKind, SpeedFormula};
+mod corpse_transform;
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
+pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
 mod craft_epoch;
@@ -922,6 +924,9 @@ fn load_callback_documents(
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/questpc7-world-callbacks.json"
     ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/q115-feaster.json"
+    ))?);
     callbacks.extend(super::world_change_journals::callbacks()?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"
@@ -987,6 +992,9 @@ fn load_callback_documents(
     callbacks.extend(quest_contacts);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/shadows-of-yalahar.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
@@ -2046,6 +2054,15 @@ fn extend_callbacks(
     }
     QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|e| format!("{e:?}"))
+}
+
+pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
+    let bytes = serde_json::to_vec(callback).map_err(|err| err.to_string())?;
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("oteryn:quest-world-plan/{digest}"))
 }
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str =

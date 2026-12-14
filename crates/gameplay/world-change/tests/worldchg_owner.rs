@@ -96,6 +96,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
+            if key == "twisted_waters" {
+                assert!(!is_active(&active, key));
+                active.lake_state = oteryn_gameplay_world_change::contribution::LakeState::Dirty;
+            }
             assert!(is_active(&active, key), "{key}");
         } else {
             assert_eq!(entry["status"], "HELD");
