@@ -528,6 +528,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(refusal) => return Err(refusal),
             };
             if let Some(admitted) = restored_house {
+                // Publish the committed session of a fresh admission restored
+                // into a House; the Channel entry below publishes its own.
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
+                    }
+                })
+                .await;
                 self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
                 if admitted.game_session_id != attempt.game_session_id {
                     self.release_premium(*record.account_id.as_bytes(), attempt.game_session_id);
@@ -556,7 +567,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if let Ok(target) =
                         oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
                     {
-                        self.vip_presence_publish_target(target, true).await;
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
                     }
                 })
             );
