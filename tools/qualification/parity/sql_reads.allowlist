@@ -3,10 +3,10 @@ sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintena
 sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintenance.rs:69 admin_g18_maintenance_windows | Maintenance checks use the configured window.
 sql-read-03 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:61 game_adm_g10_staff_enrollment | Staff grants use the recorded enrollment.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:77 game_staff_rosters | Staff tools use the recorded roster.
-sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:881 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
+sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
-sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2297 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
+sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2277 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1137 game_proficiency_shaping_decision_root | Proficiency decisions use the configured decision root.
 sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations | Placement uses the recorded character reservation.
 sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1034 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.
@@ -16,7 +16,7 @@ sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/
 sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_handoff.rs:707 game_control_house_scope_grants | House scope checks use the recorded grants.
 sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:94 game_character_store_xp_boosts | Hunting experience reflects the active boost.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/item_craft/crusher.rs:287 game_atelier_decision_root | Atelier decisions use the configured decision root.
-sql-read-13 C1-STATIC crates/gameplay/durability/src/durability/item_forge_live/storage.rs:280 game_forge_decision_root | Forge decisions use the configured decision root.
+sql-read-13 C1-STATIC crates/gameplay/durability/src/durability/item_forge_live/storage.rs:288 game_forge_decision_root | Forge decisions use the configured decision root.
 sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:537 game_type2_audit_activation | Audit producers use the configured activation.
 sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:124 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:34 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
