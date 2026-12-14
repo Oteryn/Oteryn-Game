@@ -71,7 +71,7 @@ class W4(unittest.TestCase):
         for name, item in dict(
             michael_the_stalwart=44832,
             angry_sugar_fairy=48340,
-            rootthing_amber_shaper=48402,
+            rootthing_amber_shaper=48401,
             rootthing_nutshell=48397,
         ).items():
             with self.subTest(name=name):

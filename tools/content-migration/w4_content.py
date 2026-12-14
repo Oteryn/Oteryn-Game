@@ -89,12 +89,10 @@ def bind_native(root, creatures):
 def admit_rootthings(root, items, order):
     # Crystal's previous bodies are the second stages of the Canary decay chains.
     # Michael's unconfirmed 44832 has ground flags only. Never admit it as a container.
+    # The amber shaper keeps Crystal's 48401 body, which the W01 death witness pins.
     data = read(root)
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
-    expected = {
-        data["corpses"][name]
-        for name in ("rootthing_amber_shaper", "rootthing_nutshell")
-    }
+    expected = {data["corpses"]["rootthing_nutshell"]}
     for capture in data["rootthing_bodies"]:
         record = capture["record"]
         binding = record["production_binding"]
