@@ -753,7 +753,7 @@ fn slow_vitals_refresh_services_ready_chat_before_next_vitals() -> TestResult {
 }
 
 #[test]
-fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestResult {
+fn fed_sorcerer_publishes_mana_every_five_seconds_after_a_late_tick() -> TestResult {
     use crate::spell::actor_conditions::{eat_food, stage_source_owner_cycle};
     use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
     use oteryn_gameplay_foundation::foundation::condition::TickFacts;
@@ -855,7 +855,7 @@ fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestRe
                     let mut published = Vec::new();
                     let mut last_mana = 292;
                     // One refresh reaches the owner late, then sampling returns to its usual phase.
-                    for ms in [1000, 2000, 3000, 4132, 5000, 6000, 7000, 8000, 9000] {
+                    for ms in [1000, 2000, 3000, 4132, 5000, 6000, 7000, 8000, 9000, 10000] {
                         advance(Duration::from_millis(ms) - authority.started.elapsed()).await;
                         let before = session.admitted.continuity.vitals_revision;
                         refresh::serene(&mut server, &authority, &mut session)
@@ -876,7 +876,8 @@ fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestRe
                             }
                         }
                     }
-                    assert_eq!(published, [(3000, 294), (6000, 296), (9000, 298)]);
+                    // Fed mana completes every five owner seconds (soc-069, #3573).
+                    assert_eq!(published, [(5000, 294), (10000, 296)]);
                     Ok(())
                 })
         })?
