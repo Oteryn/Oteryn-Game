@@ -1,7 +1,8 @@
 //! Production delegation to the existing mechanic owners.
 
 use crate::gameplay_transport::connection::{
-    AchievementNoticeObservation, LookReply, SelectedCapabilities, UseCommand,
+    AchievementNoticeObservation, ActivityScopeProjection, LookReply, SelectedCapabilities,
+    UseCommand,
 };
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
@@ -455,7 +456,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn activity_scope_snapshot(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+    ) -> Result<ActivityScopeProjection, ()> {
         self.project_activity_scope(admitted).await
     }
 
@@ -510,7 +511,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
         crate::durability::DurabilityError,
     > {
-        self.observe_party_skull(admitted).await
+        self.query_party_skull(admitted).await
     }
 
     fn party_icon_updates(
@@ -942,7 +943,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             && let Some(conversation) = &mut outcome.conversation
         {
             for line in &mut conversation.lines {
-                *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+                *line = npc_talk::render_dialogue(line, &name);
             }
         }
         outcome

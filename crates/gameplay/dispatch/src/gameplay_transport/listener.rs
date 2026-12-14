@@ -1,4 +1,9 @@
 use super::*;
+use tokio::io::AsyncWriteExt;
+
+async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
+    let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
+}
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
 use std::{cell::RefCell, collections::HashMap};
 use tokio::sync::watch;
@@ -374,7 +379,9 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         }
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::PremiumRequired(_)) => "refused_premium",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Rejected) => "refused_rejected",
-        ConnectionEnd::AdmissionRefused(AdmissionRefusal::Unavailable) => "refused_unavailable",
+        ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::Unavailable | AdmissionRefusal::PostgresHolderUnavailable { .. },
+        ) => "refused_unavailable",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Classified(_)) => "refused_classified",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Queued(_)) => "refused_queued",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::RecoveryCapabilityRequired) => {
@@ -383,6 +390,7 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         ConnectionEnd::ResumeUnavailable => "resume_unavailable",
         ConnectionEnd::AdmittedThenClosed(..) => "admitted_then_closed",
         ConnectionEnd::AdmittedThenDisconnected(_) => "admitted_then_disconnected",
+        ConnectionEnd::AdmittedThenFrameReadFailed(..) => "admitted_then_frame_read_failed",
         ConnectionEnd::AdmittedThenControlLost(_) => "admitted_then_control_lost",
         ConnectionEnd::AdmittedThenLoggedOut(_) => "admitted_then_logged_out",
         ConnectionEnd::TransportFailed => "transport_failed",
@@ -415,9 +423,7 @@ fn report_transport_close(
     let reason = match end {
         connection::ConnectionEnd::ProtocolViolation(error)
         | connection::ConnectionEnd::AdmittedThenClosed(_, error) => Some(*error),
-        connection::ConnectionEnd::AdmissionRefused(connection::AdmissionRefusal::Classified(
-            error,
-        )) => Some(*error),
+        connection::ConnectionEnd::AdmissionRefused(refusal) => refusal.protocol_error(),
         _ => None,
     };
     if let Some(error) = reason {
@@ -432,6 +438,7 @@ fn report_transport_close(
     }
     if let connection::ConnectionEnd::AdmittedThenClosed(session, _)
     | connection::ConnectionEnd::AdmittedThenDisconnected(session)
+    | connection::ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
     | connection::ConnectionEnd::AdmittedThenControlLost(session)
     | connection::ConnectionEnd::AdmittedThenLoggedOut(session) = end
     {
@@ -509,6 +516,7 @@ where
         operator_event_with_trace(&format!("event=connection_entry_slow ms={entry_ms}"), trace);
     }
     if super::world_login_info::route(&mut stream, &frame, authority).await {
+        shutdown_tls(&mut stream).await;
         return None;
     }
     // The owning authority's decision is never cancelled midway.
@@ -553,6 +561,19 @@ where
         };
         drop(unit);
         match &admitted {
+            Err(
+                end @ ConnectionEnd::AdmissionRefused(
+                    connection::AdmissionRefusal::PostgresHolderUnavailable { waited },
+                ),
+            ) => operator_event_with_trace(
+                &format!(
+                    "event=connection_admit_failed end={} resource=postgres_holder wait_ms={} ms={}",
+                    connection_end_kind(end),
+                    waited.as_millis(),
+                    admit_started.elapsed().as_millis(),
+                ),
+                trace,
+            ),
             Err(end) => operator_event_with_trace(
                 &format!(
                     "event=connection_admit_failed end={} ms={}",
@@ -592,7 +613,8 @@ where
                         {
                             connection::with_selected_connection_trace(trace, serving).await
                         }
-                        Some(_) | None => serving.await,
+                        Some(trace) => connection::with_connection_trace(trace, serving).await,
+                        None => serving.await,
                     }
                 },
                 async {
@@ -649,6 +671,18 @@ where
         ..
     } = failure;
     let definite_failure = failure.is_some();
+    // An unserved disconnect here is a listener shutdown without a retiring reset.
+    if matches!(
+        (&end, served),
+        (
+            ConnectionEnd::AdmittedThenLoggedOut(_)
+                | ConnectionEnd::AdmissionRefused(_)
+                | ConnectionEnd::ResumeUnavailable,
+            _
+        ) | (ConnectionEnd::AdmittedThenDisconnected(_), false)
+    ) {
+        shutdown_tls(&mut stream).await;
+    }
     drop(stream);
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if published && let Some(failure) = failure {
@@ -662,6 +696,7 @@ where
     }
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
+    | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
     | ConnectionEnd::AdmittedThenControlLost(session)
     | ConnectionEnd::AdmittedThenLoggedOut(session) = &end
     {
@@ -673,6 +708,7 @@ where
         (ConnectionEnd::AdmittedThenControlLost(session), true) => Some((*session, Duration::ZERO)),
         (
             ConnectionEnd::AdmittedThenDisconnected(session)
+            | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
             | ConnectionEnd::AdmittedThenClosed(session, _),
             true,
         ) => Some((
@@ -695,6 +731,7 @@ where
     if lost.is_none()
         && let ConnectionEnd::AdmittedThenClosed(session, _)
         | ConnectionEnd::AdmittedThenDisconnected(session)
+        | ConnectionEnd::AdmittedThenFrameReadFailed(session, _)
         | ConnectionEnd::AdmittedThenControlLost(session)
         | ConnectionEnd::AdmittedThenLoggedOut(session) = end
     {

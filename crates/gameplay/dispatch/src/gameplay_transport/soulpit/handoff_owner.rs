@@ -279,8 +279,15 @@ impl NativeSoulpitHandoff {
             let (bindings, first_due) = admission
                 .root
                 .with_background_operation(async {
-                    let bindings = owner
-                        .active_soulpits(admission.character, admission.holder, world, after)
+                    // Discovery must yield the holder on SQL contention even when there are no rooms.
+                    let bindings = admission
+                        .root
+                        .with_periodic_lock_budget(owner.active_soulpits(
+                            admission.character,
+                            admission.holder,
+                            world,
+                            after,
+                        ))
                         .await
                         .map_err(|error| {
                             SoulpitOwnerPassFailure::new(

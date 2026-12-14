@@ -358,6 +358,12 @@ cargo fmt --all
 python3 tools/content-migration/regenerate_content.py --resolve   # = tools/merge-driver/regen.sh
 ```
 
+- Pick the smallest regeneration the conflict needs (owner 2026-12-14). A
+  conflict only in world pins (`content/world/pins/*`) needs only
+  `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-refresh .`
+  (a few minutes). The full `regenerate_content.py --resolve` is for conflicts
+  in Quest, Item or Spell data; never run it under a 40-minute limit.
+
 - `oteryn-additive` resolves insert-only hunks (two `mod` lines, two registry
   entries at one place). After it, look for a duplicated import or block: the
   driver has produced duplicates before.

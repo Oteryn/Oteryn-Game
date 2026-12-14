@@ -152,6 +152,7 @@ pub(in super::super) enum Case {
     Integrity,
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
+    TransferFee { carried: i64, bank: i64 },
     Items(Operation),
 }
 
@@ -160,11 +161,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -208,7 +204,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
-        let preview = matches!(case, Case::Preview | Case::Items(Operation::Transfer));
+        let preview = matches!(
+            case,
+            Case::Preview | Case::Items(Operation::Transfer) | Case::TransferFee { .. }
+        );
         deps.runtime
             .lock()
             .await
@@ -227,7 +226,11 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
             Case::Preview => (300, 300),
-            Case::Items(_) | Case::Integrity | Case::CoreRefusal | Case::MixedFee(_) => (1000, 1000),
+            Case::Items(_)
+            | Case::Integrity
+            | Case::CoreRefusal
+            | Case::MixedFee(_)
+            | Case::TransferFee { .. } => (1000, 1000),
             Case::Refusals => (59, 100),
             Case::DustProgression(limit) => (i64::from(limit), limit),
             Case::DustCap => {
@@ -340,6 +343,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::CoreRefusal => {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
+            }
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
@@ -566,6 +572,9 @@ pub(in super::super) fn server_end_summary(end: &ConnectionEnd) -> String {
         }
         ConnectionEnd::AdmittedThenDisconnected(admitted) => {
             ("admitted then disconnected".to_owned(), Some(admitted))
+        }
+        ConnectionEnd::AdmittedThenFrameReadFailed(admitted, error) => {
+            (format!("admitted then frame read failed: {error:?}"), Some(admitted))
         }
         ConnectionEnd::AdmittedThenControlLost(admitted) => {
             ("admitted then control lost".to_owned(), Some(admitted))

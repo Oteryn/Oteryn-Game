@@ -71,6 +71,7 @@ macro_rules! family_columns {
 pub struct DurableBuildState {
     vocation: String,
     magic: (u16, u64),
+    legacy_mana: bool,
     skills: [(u16, u64); 7],
 }
 
@@ -97,6 +98,7 @@ impl Default for DurableBuildState {
         Self {
             vocation: NO_VOCATION.to_owned(),
             magic: (0, 0),
+            legacy_mana: false,
             skills: [(MIN_SKILL_LEVEL, 0); 7],
         }
     }
@@ -122,6 +124,7 @@ impl DurableBuildState {
         Ok(Self {
             vocation,
             magic,
+            legacy_mana: false,
             skills,
         })
     }
@@ -134,6 +137,18 @@ impl DurableBuildState {
     #[must_use]
     pub const fn magic(&self) -> (u16, u64) {
         self.magic
+    }
+
+    #[must_use]
+    pub const fn legacy_mana(&self) -> bool {
+        self.legacy_mana
+    }
+
+    #[must_use]
+    pub const fn with_legacy_mana(mut self, legacy: bool) -> Self {
+        // At the seed there are no historical thresholds or banked mana.
+        self.legacy_mana = legacy && (self.magic.0 != 0 || self.magic.1 != 0);
+        self
     }
 
     /// In the order of [`SKILLS`].
@@ -174,6 +189,13 @@ impl DurableBuildState {
         }
         Self::new(row.try_get::<String, _>(vocation)?, magic, skills)
             .map_err(|_| DurabilityError::InvalidStoredState)
+    }
+
+    /// Read the encoding from the immutable receipt corresponding to the build projection.
+    pub(super) fn stored_with_mana_policy(row: &sqlx::postgres::PgRow) -> std::result::Result<Self, DurabilityError> {
+        let binding: Option<Vec<u8>> = row.try_get("build_binding")?;
+        let legacy = mana_policies(binding.as_deref()).1;
+        Ok(Self::stored(row, "vocation", "")?.with_legacy_mana(legacy))
     }
 
     /// Decode an ARRAY projection in family column order, retaining nullable death seeds.
@@ -246,6 +268,10 @@ impl DurableBuildState {
 }
 
 impl crate::domain::character_build::DeathBuildState for DurableBuildState {
+    fn legacy_mana(&self) -> bool {
+        self.legacy_mana()
+    }
+
     fn vocation(&self) -> &str {
         self.vocation()
     }
@@ -262,8 +288,11 @@ impl crate::domain::character_build::DeathBuildState for DurableBuildState {
         vocation: &str,
         magic: (u16, u64),
         skills: [(u16, u64); 7],
+        legacy_mana: bool,
     ) -> Option<Self> {
-        Self::new(vocation, magic, skills).ok()
+        Self::new(vocation, magic, skills)
+            .ok()
+            .map(|state| state.with_legacy_mana(legacy_mana))
     }
 }
 
@@ -334,6 +363,14 @@ impl BuildCause {
     }
 
     fn admits(self, before: &DurableBuildState, after: &DurableBuildState) -> bool {
+        if before.legacy_mana != after.legacy_mana
+            && (!before.legacy_mana
+                || (!self.converts()
+                    && (!matches!(self, Self::Training | Self::OfflineSettlement)
+                        || before.magic == after.magic)))
+        {
+            return false;
+        }
         let (from, to) = (before.families(), after.families());
         match self {
             Self::Logout => before == after,
@@ -406,7 +443,7 @@ pub fn convert_vocation(
     for (family, (level, progress)) in families.iter_mut().enumerate() {
         let floor = if family == 0 { 0 } else { MIN_SKILL_LEVEL };
         let total = cumulative_progress(*level, *progress, floor, |next| {
-            formula.required(&before.vocation, family, next)
+            formula.stored_required(before.legacy_mana, &before.vocation, family, next)
         });
         (*level, *progress) = relevel(total, floor, |next| {
             formula.required(vocation, family, next)
@@ -415,6 +452,29 @@ pub fn convert_vocation(
     let mut skills = [(0, 0); 7];
     skills.copy_from_slice(&families[1..]);
     DurableBuildState::new(vocation, families[0], skills)
+}
+
+pub(super) async fn load_build_for_update(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character: CharacterId,
+) -> std::result::Result<DurableBuildState, DurabilityError> {
+    sqlx::query(concat!("SELECT b.*, ", durable_build_binding_column!(),
+        " FROM game_character_build_state b WHERE b.character_id=encode($1,'hex')::uuid FOR UPDATE OF b"))
+        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
+        .map(|row| DurableBuildState::stored_with_mana_policy(&row)).transpose().map(|state| state.unwrap_or_default())
+}
+
+// Version 3 wraps the original command binding and
+// records both encodings in its two flag bits; receipt values remain unchanged.
+const MANA_POLICY_BINDING: u8 = 3;
+
+fn mana_policies(binding: Option<&[u8]>) -> (bool, bool) {
+    match binding {
+        Some([MANA_POLICY_BINDING, flags, rest @ ..]) if !rest.is_empty() => {
+            (flags & 1 != 0, flags & 2 != 0)
+        }
+        _ => (true, true),
+    }
 }
 
 include!("character_build/transaction.rs");

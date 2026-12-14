@@ -1,6 +1,6 @@
 //! Selected quest tools retain a live target through the fenced value commit.
 use super::{
-    ComposedFreshAdmission,
+    AdmissionRetryBudget, ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
     item_ref_admission::NativeItemWeights,
     item_view::ItemKey,
@@ -246,6 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         corpse: Option<[u8; 16]>,
         views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
+        use crate::durability::character_progression::CharacterProgressionError;
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -270,17 +271,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        if let Some(matches) = self
-            .root
-            .reconcile_quest_carried_use(
-                self.character,
-                item_fence.character_id,
-                command_ref,
-                encoded.clone(),
-            )
+        // This read also precedes ordinary map tools such as a rope. Give a busy
+        // checkout the normal command budget before deciding whether to dispatch.
+        let receipt = AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("carried_quest_use_receipt", || async {
+                match self
+                    .root
+                    .reconcile_quest_carried_use(
+                        self.character,
+                        item_fence.character_id,
+                        command_ref,
+                        encoded.clone(),
+                    )
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
             .await
             .map_err(|_| ())?
-        {
+            .map_err(|_| ())?;
+        if let Some(matches) = receipt {
             if matches && intent.use_with_map_item.is_some() {
                 self.states.loop_ground.invalidate();
                 self.refresh_quest_session(command.game_session_id, false)

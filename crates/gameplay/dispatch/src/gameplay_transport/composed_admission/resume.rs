@@ -280,6 +280,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The recovery read proved absence. Carry that into the shared
             // input guard while preserving the separate native Instance check.
             admitted.continuity.house_input_pending = Some(false);
+        } else if !recovered_transfer && admitted.continuity.house_input_pending.is_none() {
+            // The admitted identity has no House destination receipt to acknowledge.
+            admitted.continuity.house_input_pending = Some(false);
         }
         let mut finished = admitted;
         let finish = async {
