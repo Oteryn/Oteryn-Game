@@ -1411,6 +1411,35 @@ impl ChannelSpellStates {
         )
     }
 
+    /// The ordinary combat hit with the reflector's frozen historical cause.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "ordinary combat hit inputs plus native historical cause"
+    )]
+    pub(in crate::gameplay_transport) fn apply_creature_damage_kind_from(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        now: crate::foundation::owner_timer::SemanticTimeMicros,
+        analyser_source: impl Into<super::analyser::HitSource>,
+        public_cause: Option<crate::durability::character_death::PublicDeathCause>,
+    ) -> Option<CreatureHit> {
+        self.apply_creature_damage_kind_inner(
+            runtime,
+            target,
+            target_session,
+            magnitude,
+            kind,
+            now,
+            analyser_source,
+            PlayerHitOrigin::Combat,
+            public_cause,
+        )
+    }
+
     /// Incoming bites reach HP after the occurrence-scoped dodge and equipment block.
     #[allow(
         clippy::too_many_arguments,
