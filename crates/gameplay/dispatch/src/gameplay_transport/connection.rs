@@ -599,6 +599,8 @@ pub struct SessionContinuity {
     /// a House handoff. A replacement cannot clear the old transport's flag.
     /// None preserves the admission authority's guard for other owners.
     pub house_input_pending: Option<bool>,
+    /// A join-time durable lookup proved that this exact GameSession has no activity origin.
+    pub non_activity_session: Option<GameSessionId>,
     /// ITEM-VIEW-1b: the item handle counter, the domain 9 and 11 high-water revisions and the
     /// open corpse. Used only with capability 4; a resume or channel transfer carries it.
     pub item_view: ItemViewContinuity,
@@ -657,6 +659,7 @@ impl SessionContinuity {
         achievement_notice_revision: None,
         selected_capabilities: SelectedCapabilities::NONE,
         house_input_pending: None,
+        non_activity_session: None,
         item_view: ItemViewContinuity {
             handle_counter: 0,
             inventory_revision: 0,
@@ -1220,7 +1223,7 @@ where
             {
                 return Err(join_unavailable(stream, committed, 0).await);
             }
-            let resumed = match resumed {
+            let mut resumed = match resumed {
                 Ok(resumed) => resumed,
                 Err(refusal) => {
                     let code = match refusal {
@@ -1256,7 +1259,7 @@ where
             // no House acknowledgement or unsolicited command result is used.
             let Ok(activity_scope) = crate::durability::with_holder_deadline(
                 deadline,
-                authority.activity_scope_snapshot(resumed),
+                authority.activity_scope_snapshot(&mut resumed),
             )
             .await
             else {
@@ -1326,7 +1329,6 @@ where
                     return Err(join_unavailable(stream, resumed, generation).await);
                 };
                 write_join_frame(stream, &ack, resumed, generation).await?;
-                let mut resumed = resumed;
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
             }

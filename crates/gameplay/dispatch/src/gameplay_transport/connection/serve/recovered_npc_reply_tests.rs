@@ -29,7 +29,10 @@ impl FreshAdmissionAuthority for ReplyAuthority {
         Some(observation())
     }
 
-    async fn activity_scope_snapshot(&self, _: AdmittedSession) -> Result<Option<Vec<u8>>, ()> {
+    async fn activity_scope_snapshot(
+        &self,
+        _: &mut AdmittedSession,
+    ) -> Result<Option<Vec<u8>>, ()> {
         tokio::time::sleep(Duration::from_secs(4)).await;
         Ok(None)
     }
