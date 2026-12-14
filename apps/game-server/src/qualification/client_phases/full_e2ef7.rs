@@ -2,8 +2,9 @@
 //! First prove the served job's snapshots, then prepare a cut through the existing fixture
 //! publisher so the ordinary newly admitted character can exercise own rank and retention.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_dev_client::client_runtime::highscores::{self, wire};
+use oteryn_protocol_oteryn::FoundationProtocolError;
 use std::collections::BTreeSet;
 
 const RANKING_ACTIONS: &[&str] = &[
@@ -152,15 +153,16 @@ async fn exchange(
     Ok(client
         .session_mut()
         .gated_command(command.capability, command.command_type, &command.payload)
-        .await
-        .map_err(|error| format!("ranking query {query:?}: {error}"))?)
+        .await?)
 }
 
 async fn query(
     client: &mut DevClientSession,
     query: wire::HighscoresQuery,
 ) -> TestResult<wire::HighscoresResult> {
-    let reply = exchange(client, query).await?;
+    let reply = exchange(client, query)
+        .await
+        .map_err(|error| format!("ranking query {query:?}: {error}"))?;
     super::require_mechanic_acceptance(reply.status, "ranking-query")?;
     let page = wire::decode_highscores_result(&reply.payload)
         .map_err(|error| format!("ranking result: {error:?}"))?;
@@ -271,21 +273,22 @@ async fn list(
 async fn refused(
     client: &mut DevClientSession,
     query: wire::HighscoresQuery,
+    reason: FoundationProtocolError,
     progress: &mut RankingProgress,
 ) -> TestResult {
     progress.begin_query(query);
-    let result = async {
-        let reply = exchange(client, query).await?;
-        // The generic session adapter exposes status/payload, not the terminal code.
-        // Do not claim to have checked NOT_SUPPORTED/SNAPSHOT_EXPIRED codes here.
-        if reply.status != CommandStatus::Rejected || !reply.payload.is_empty() {
-            return Err(
-                format!("invalid ranking query not refused without rows: {reply:?}").into(),
-            );
+    let reply = exchange(client, query).await;
+    let result = match reply {
+        Err(error)
+            if matches!(
+                error.downcast_ref::<SessionError>(),
+                Some(SessionError::CommandRefused { code }) if *code == reason.code()
+            ) =>
+        {
+            Ok(())
         }
-        Ok(())
-    }
-    .await;
+        other => Err(format!("ranking query {query:?} expected {reason:?}: {other:?}").into()),
+    };
     progress.finish_query(result.is_ok());
     result
 }
@@ -311,7 +314,7 @@ async fn prepare_ranking_cut(
     // be readable from the real served job, including its correctly echoed World.
     // Keep this precondition and preparation inside the existing journey deadline.
     let mut served_achievement_cut = None;
-    for category in (1..=10).chain(std::iter::once(12)) {
+    for category in 1..=12 {
         let mut probe = request(category, 0, 1, 0);
         probe.details = true;
         progress.stage("served_job_cut", Some(probe));
@@ -325,7 +328,7 @@ async fn prepare_ranking_cut(
     }
     let served_achievement_cut =
         served_achievement_cut.ok_or("ranking served-job achievement snapshot absent")?;
-    evidence("E2EF7_SETUP S11 served-job-cut PASS categories=11 source=served-job");
+    evidence("E2EF7_SETUP S11 served-job-cut PASS categories=12 source=served-job");
 
     // Boot may publish before the ordinary admission initializes progression. Do not
     // alter the 30-minute scheduler or invent a planned reset: this existing test-only
@@ -392,9 +395,8 @@ async fn journey(
             .map_err(|e| format!("ranking own name: {e:?}"))?;
         prepare_ranking_cut(&mut client, clients, own_name, progress).await?;
         let mut observed_own = false;
-        // Charm points (11) have no activated source. Its unsupported response
-        // is exercised as a refusal; it must never masquerade as an empty list.
-        for category in (1..=10).chain(std::iter::once(12)) {
+        // The canonical Bestiary catalogue supplies Charm Points for category 11.
+        for category in 1..=12 {
             let (first, all) = list(&mut client, category, 0, 0, progress, "category_list").await?;
             if let Some(own) = &first.own_row {
                 if own.name != own_name {
@@ -466,14 +468,32 @@ async fn journey(
         }
         row.pass("own-rank");
         progress.stage("unsupported_refusal", Some(request(u32::MAX, 0, 1, 0)));
-        refused(&mut client, request(u32::MAX, 0, 1, 0), progress).await?;
-        progress.stage("unsupported_refusal", Some(request(11, 0, 1, 0)));
-        refused(&mut client, request(11, 0, 1, 0), progress).await?;
+        refused(
+            &mut client,
+            request(u32::MAX, 0, 1, 0),
+            FoundationProtocolError::NotSupported,
+            progress,
+        )
+        .await?;
+        progress.stage("unsupported_refusal", Some(request(15, 0, 1, 0)));
+        refused(
+            &mut client,
+            request(15, 0, 1, 0),
+            FoundationProtocolError::NotSupported,
+            progress,
+        )
+        .await?;
         row.pass("unsupported-refusal");
         // Valid wire token outside the store's positive signed-bigint domain.
         // This is an invalid query, never a minted runtime actor/item handle.
         progress.stage("unknown_snapshot_refusal", Some(request(1, 0, 1, u64::MAX)));
-        refused(&mut client, request(1, 0, 1, u64::MAX), progress).await?;
+        refused(
+            &mut client,
+            request(1, 0, 1, u64::MAX),
+            FoundationProtocolError::SnapshotExpired,
+            progress,
+        )
+        .await?;
         row.pass("unknown-snapshot-refusal");
         // A successful read after both refusals proves the connection survived.
         progress.stage("retained_read", None);
@@ -539,6 +559,72 @@ async fn journey(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_hunt_reads_native_corpse_handles() -> TestResult {
+        let handle = ItemHandle::new(42).ok_or("corpse handle fixture")?;
+        let appearance_id = std::num::NonZeroU16::new(600).ok_or("corpse appearance fixture")?;
+        let position = ActorPosition { x: 10, y: 10, floor: 7 };
+        let snapshot = spatial::WorldSpatialEntitiesSnapshot {
+            content_generation: [1; 32],
+            actor_position: position,
+            own_identity: [1; 16],
+            entities: vec![
+                spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Player,
+                    entity: spatial::EntityRef { identity: [1; 16], generation: 1 },
+                    position,
+                    detail: spatial::EntityDetail::Actor {
+                        direction: StepDirection::North,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                },
+                spatial::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: spatial::EntityKind::Corpse,
+                    entity: spatial::EntityRef { identity: [2; 16], generation: 0 },
+                    position,
+                    detail: spatial::EntityDetail::ObjectWithAppearance {
+                        item_definition_ref: 1,
+                        quantity: 1,
+                        item_handle: Some(handle),
+                        appearance_id,
+                    },
+                },
+            ],
+        };
+        let fields = spatial::EntityFields::selected(&[
+            native::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            spatial::CAPABILITY_NATIVE_OBJECT_APPEARANCE_V1,
+        ]);
+        let payload = spatial::encode_world_spatial_entities_snapshot_with_fields(
+            &snapshot,
+            fields,
+            &spatial::EntityLights::new(),
+        )
+        .map_err(|error| format!("corpse snapshot encoder: {error:?}"))?;
+        let (decoded, _) = spatial::decode_world_spatial_entities_snapshot_with_fields(&payload, fields)
+            .map_err(|error| format!("corpse snapshot decoder: {error:?}"))?;
+        let corpse = decoded.entities.iter().find(|entity| entity.kind == spatial::EntityKind::Corpse)
+            .ok_or("decoded corpse")?;
+        assert!(matches!(corpse.detail, spatial::EntityDetail::ObjectWithAppearance { .. }));
+        assert_eq!(hunt_corpse_handle(corpse.detail), Some(handle));
+        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
+            item_definition_ref: 1,
+            quantity: 1,
+            item_handle: Some(handle),
+        }), Some(handle));
+        assert_eq!(hunt_corpse_handle(spatial::EntityDetail::Object {
+            item_definition_ref: 1,
+            quantity: 1,
+            item_handle: None,
+        }), None);
+        Ok(())
+    }
 
     #[test]
     fn ordinary_hunt_one_hit_removal_with_corpse_proves_kill() {
@@ -3828,6 +3914,14 @@ pub(super) async fn earn_player_level(
         })?;
     }
 }
+fn hunt_corpse_handle(detail: spatial::EntityDetail) -> Option<ItemHandle> {
+    match detail {
+        spatial::EntityDetail::Object { item_handle, .. }
+        | spatial::EntityDetail::ObjectWithAppearance { item_handle, .. } => item_handle,
+        _ => None,
+    }
+}
+
 fn hunt_kill_proven(alive: bool, corpse_proof: bool) -> bool {
     !alive && corpse_proof
 }
@@ -4367,11 +4461,7 @@ async fn hunt_rat(
         }
     }
     // Loot only a real nearby corpse; custody comes from native MOVE results.
-    let oteryn_dev_client::EntityDetail::Object {
-        item_handle: Some(handle),
-        ..
-    } = corpse.detail
-    else {
+    let Some(handle) = hunt_corpse_handle(corpse.detail) else {
         return Err("killed creature corpse has no server-issued item handle".into());
     };
     let used = client.use_item(handle).await?;
@@ -4759,7 +4849,7 @@ fn carried(client: &DevClientSession, definition: std::num::NonZeroU32) -> TestR
             format!("required direct-backpack item absent:definition-ref={definition}").into()
         })
 }
-fn units(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
+pub(super) fn units(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
     client.inventory().map_or(0, |i| {
         i.entries
             .iter()
@@ -6020,7 +6110,7 @@ async fn pvp_name(client: &mut PvpClient) -> TestResult<String> {
         .ok_or_else(|| "PvP victim ranking omitted own name".into())
 }
 
-async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
+pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
     use native::atelier::resources as money;
     let reply = client
         .session_mut()
@@ -7023,10 +7113,7 @@ async fn forge_attack_corpse(
                     .hunt
                     .as_ref()
                     .and_then(|hunt| hunt.corpse(client.entities.iter(), true))
-                && let spatial::EntityDetail::Object {
-                    item_handle: Some(handle),
-                    ..
-                } = corpse.detail
+                && let Some(handle) = hunt_corpse_handle(corpse.detail)
             {
                 break (handle, tile(corpse.position)?);
             }

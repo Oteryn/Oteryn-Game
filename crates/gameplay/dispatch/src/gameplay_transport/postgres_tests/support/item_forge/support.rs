@@ -150,9 +150,14 @@ pub(in super::super) enum Case {
     LegacyBudget,
     LegacyLogin,
     Integrity,
+    Chest(Operation),
+    ChestFull,
+    ChestScheduledInputs,
+    ChestGuards(Operation),
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
     TransferFee { carried: i64, bank: i64 },
+    FailureThenSuccess,
     Items(Operation),
 }
 
@@ -226,7 +231,12 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
             Case::Preview => (300, 300),
+            Case::FailureThenSuccess => (200, 200),
             Case::Items(_)
+            | Case::Chest(_)
+            | Case::ChestFull
+            | Case::ChestScheduledInputs
+            | Case::ChestGuards(_)
             | Case::Integrity
             | Case::CoreRefusal
             | Case::MixedFee(_)
@@ -337,6 +347,31 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::super::item_forge_fusion_fixtures::exercise(operation, &h, &owner, &mut admitted)
                     .await?
             }
+            Case::Chest(operation) => {
+                super::super::item_forge_fusion_fixtures::chest_case(
+                    operation,
+                    &h,
+                    &owner,
+                    &mut admitted,
+                )
+                .await?
+            }
+            Case::ChestFull => {
+                super::super::item_forge_fusion_fixtures::full_inventory(&h, &owner, &mut admitted)
+                    .await?
+            }
+            Case::ChestScheduledInputs => {
+                super::super::item_forge_fusion_fixtures::scheduled_inputs(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                )
+                .await?
+            }
+            Case::ChestGuards(operation) => {
+                super::super::item_forge_integrity_fixtures::chest_guards(&h, &admitted, operation)
+                    .await?
+            }
             Case::Integrity => {
                 super::super::item_forge_integrity_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
@@ -346,6 +381,12 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::TransferFee { carried, bank } => {
                 super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
+            }
+            Case::FailureThenSuccess => {
+                super::super::item_forge_fusion_fixtures::fee::failure_then_success(
+                    &h, &owner, admitted,
+                )
+                .await?
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)

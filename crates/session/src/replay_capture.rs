@@ -27,6 +27,7 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) cyclopedia_tracker_delta: Option<RawReplayDelta>,
 }
 
 pub(super) fn retain_delta(
@@ -37,16 +38,27 @@ pub(super) fn retain_delta(
     if history.len() == REPLAY_DELTA_LIMIT {
         history.pop_front();
     }
-    history.push_back(RawReplayDelta {
-        server_sequence,
-        base_revision: delta.base_revision,
-        new_revision: delta.new_revision,
-        delta_type: delta.delta_type,
-        payload: Arc::from(delta.payload),
-    });
+    history.push_back(RawReplayDelta::from_wire(server_sequence, delta));
+}
+
+impl RawReplayDelta {
+    pub(super) fn from_wire(server_sequence: u64, delta: &StateDeltaView<'_>) -> Self {
+        Self {
+            server_sequence,
+            base_revision: delta.base_revision,
+            new_revision: delta.new_revision,
+            delta_type: delta.delta_type,
+            payload: Arc::from(delta.payload),
+        }
+    }
 }
 
 impl<S> Session<S> {
+    /// Exact wire payload of the last validated Cyclopedia tracker push.
+    pub fn raw_cyclopedia_tracker_delta(&self) -> Option<&RawReplayDelta> {
+        self.replay.cyclopedia_tracker_delta.as_ref()
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

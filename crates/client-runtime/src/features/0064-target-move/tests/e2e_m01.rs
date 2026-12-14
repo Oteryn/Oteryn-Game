@@ -1,59 +1,48 @@
-//! M01 replay: `target_move::project` in `features/0064-target-move/protocol.rs` consumes the
-//! raw command-result payloads for autowalk, stop, turn, and follow. Movement deltas themselves
-//! are applied by `Session::apply_state_delta` in `crates/session/src/domain_dispatch.rs`.
+//! Replay the exact command results captured during one verified M01 journey.
 
 use crate::target_move::{WalkDisposition, WalkResponse, project};
 use oteryn_session::{CommandStatus, GatedCommandResult};
 
-#[test]
-fn replays_m01_target_move_receipts() -> Result<(), Box<dyn std::error::Error>> {
-    let (payloads, expected) = if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        (
-            ["autowalk", "stop", "turn", "follow"]
-                .map(|name| std::fs::read(root.join(format!("m01-{name}.bin"))))
-                .into_iter()
-                .collect::<Result<Vec<_>, _>>()?,
-            std::fs::read_to_string(root.join("m01-expected.txt"))?,
-        )
-    } else {
-        (
-            vec![vec![8, 1]; 4],
-            "autowalk=accepted\nstop=accepted\nturn=accepted\nfollow=accepted\n".into(),
-        )
-    };
-    let mut visible = String::new();
-    for (name, payload) in ["autowalk", "stop", "turn", "follow"]
-        .into_iter()
-        .zip(payloads)
-    {
-        let response = project(&GatedCommandResult {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload,
-        })?;
-        assert_eq!(
-            response,
-            WalkResponse {
-                status: CommandStatus::Accepted,
-                disposition: Some(WalkDisposition::Accepted)
-            }
-        );
-        visible.push_str(&format!("{name}=accepted\n"));
-    }
-    assert_eq!(visible, expected);
+#[allow(dead_code)] // The UI replay uses the full capture format.
+#[path = "../../../../../../tools/qualification/e2e_all/m01_replay.rs"]
+mod m01_replay;
 
-    let retained = visible.clone();
-    assert!(
-        project(&GatedCommandResult {
-            command_id: 2,
-            status: CommandStatus::Accepted,
-            server_sequence: 2,
-            payload: vec![8, 3],
-        })
-        .is_err()
-    );
-    assert_eq!(visible, retained);
+type ReplayResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+#[test]
+fn rejects_inconsistent_m01_receipt() {
+    let bytes = b"real-session\n\x08\x03";
+    assert!(m01_replay::read_result(bytes, "other-session").is_err());
+    assert!(m01_replay::read_result(bytes, "real-session").is_err());
+    let result = GatedCommandResult {
+        command_id: 7,
+        status: CommandStatus::Accepted,
+        server_sequence: 20,
+        payload: vec![8, 3],
+    };
+    assert!(project(&result).is_err());
+}
+
+#[test]
+fn rejects_missing_stale_or_wrong_batch_m01_capture() -> ReplayResult<()> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("m01-replay-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    let missing = m01_replay::replay(&root, "run-a", "128:1", "session-a", "M01.client");
+    std::fs::write(root.join("m01-run"), b"M01.client 128:1 run-a session-a\n")?;
+    let stale = m01_replay::replay(&root, "run-b", "128:1", "session-a", "M01.client");
+    let wrong_batch = m01_replay::replay(&root, "run-a", "127:2", "session-a", "M01.client");
+    let incomplete = m01_replay::replay(&root, "run-a", "128:1", "session-a", "M01.client");
+    std::fs::remove_dir_all(&root)?;
+    assert!(missing.is_err());
+    for result in [stale, wrong_batch] {
+        assert_eq!(
+            result.err().map(|error| error.to_string()).as_deref(),
+            Some("M01 capture run, batch, or session mismatch")
+        );
+    }
+    assert!(incomplete.is_err());
     Ok(())
 }

@@ -401,7 +401,7 @@ pub(super) async fn observe_equipment_replay(
     assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await
 }
 
-async fn lock_equipment_content(
+pub(super) async fn lock_equipment_content(
     tx: &mut Transaction<'_, Postgres>,
     world: &[u8; 16],
     channel: &[u8; 16],
@@ -506,7 +506,7 @@ pub async fn read_current_equipment_in_transaction(
     read_current_equipment_snapshot_in_transaction(tx, &recovery, node, fence, content_digest).await
 }
 
-async fn read_current_equipment_snapshot_in_transaction(
+pub(super) async fn read_current_equipment_snapshot_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: &NodeIncarnationProof,

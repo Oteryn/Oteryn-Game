@@ -179,7 +179,7 @@ async fn scenario(admin: String) -> TestResult {
         saved.content_digest,
         0,
     )
-    .flatten()
+    .and_then(|prepared| prepared.conditions)
     .ok_or("restore Avatar checkpoint")?;
     assert_eq!(restored.outfit_at(4_999_999), Some(outfit.look_type()));
     assert!(

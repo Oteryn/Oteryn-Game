@@ -1,0 +1,13 @@
+{
+  "id": 756,
+  "name": "TITLE_SELECTION_REFUSAL_V1",
+  "owner_decision": "Salvage train 2 port of the P12a typed title-selection refusal",
+  "owner": "Game Character Info title selection command result",
+  "requires": [
+    97
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Extends capability 97 and command 113. A rejected Select for an unearned title carries payload bytes 2 and the title id when selected; authority failures keep their existing payload. The native client title panel is the consumer."
+}

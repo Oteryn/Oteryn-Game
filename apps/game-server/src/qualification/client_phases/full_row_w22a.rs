@@ -510,6 +510,7 @@ mod tests {
                 value: vec![AttributedFact {
                     fact,
                     attacker: None,
+                    charm: None,
                 }],
             })
         };

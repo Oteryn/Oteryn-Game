@@ -244,7 +244,9 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
             view = view.with_equip_drop();
         }
         let inventory = super::setup::retry_projection(async || {
-            item_move::observe_inventory(authority, actor, admitted.game_session_id, &view).await
+            authority
+                .observe_join_inventory(actor, *admitted, &view)
+                .await
         })
         .await
         .ok_or_else(|| super::setup::unavailable("items", admitted))?;

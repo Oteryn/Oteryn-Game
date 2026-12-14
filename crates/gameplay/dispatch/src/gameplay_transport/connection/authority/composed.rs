@@ -613,6 +613,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.chat_open(session).await
     }
 
+    fn chat_relay_wake(
+        &self,
+        session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        self.states.chat.relay_wake(session)
+    }
+
     async fn prepare_snapshot_chat(
         &self,
         actor: ExactActorRef,
@@ -1153,6 +1160,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<item_view::InventoryItems> {
         item_ref_admission::observe_character_inventory(self, game_session_id).await
+    }
+
+    async fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &item_view::SessionItemView,
+    ) -> Option<item_view::InventoryItems> {
+        item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
     }
 
     async fn observe_character_equipment(

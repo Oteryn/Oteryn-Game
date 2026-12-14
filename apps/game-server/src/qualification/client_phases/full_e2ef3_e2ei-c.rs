@@ -58,6 +58,17 @@ fn spawn_route(
     )
 }
 
+fn travel_path(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    occupied: &BTreeSet<TilePos>,
+) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(world, from, goal, true, |at| {
+        hunt_landing_available(at, occupied)
+    })
+}
+
 async fn travel(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -65,13 +76,37 @@ async fn travel(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_tiles(client);
-    let path = route_avoiding(world, from, goal, |at| {
-        hunt_landing_available(at, &occupied)
-    })
-    .ok_or_else(|| {
+    let path = travel_path(world, from, goal, &occupied).ok_or_else(|| {
         format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
     })?;
-    walk(client, world, &path).await
+    town_actions::walk_town_actions(client, world, &path).await
+}
+
+#[test]
+fn qualification_e2ef3_can_leave_the_rat_cellar() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            let cellar = TilePos { x: 32369, y: 32212, floor: -8 };
+            let path = travel_path(&world, cellar, |at| at == TOWN, &BTreeSet::new())
+                .ok_or("no served return from the I07 rat cellar")?;
+            assert!(path.iter().any(|action| {
+                matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor)
+            }));
+            let arrival = path.into_iter().try_fold(cellar, |from, action| match action {
+                TownAction::Step(step) => destination(&world, from, step),
+                TownAction::OpenDoor { key, .. } => {
+                    crate::map::view::placement_of(key).map(|(tile, _)| tile)
+                }
+                TownAction::ChangeFloor { landing, .. } => Some(landing),
+            });
+            assert_eq!(arrival, Some(TOWN));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "I07 cellar return check panicked")??;
+    Ok(())
 }
 
 pub(super) fn near_vendor_placement(actor: TilePos, placement: TilePos) -> bool {
@@ -575,12 +610,19 @@ async fn quick(
 ) -> TestResult<(CommandStatus, loot::QuickLootResult)> {
     let payload = loot::encode_quick_loot_request(&request)
         .map_err(|error| format!("quick loot encode: {error:?}"))?;
+    quick_payload(client, &payload).await
+}
+
+async fn quick_payload(
+    client: &mut DevClientSession,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, loot::QuickLootResult)> {
     let response = client
         .session_mut()
         .gated_command(
             loot::CAPABILITY_QUICK_LOOT_V1,
             loot::COMMAND_TYPE_QUICK_LOOT,
-            &payload,
+            payload,
         )
         .await?;
     let result = loot::decode_quick_loot_result(&response.payload)
@@ -640,22 +682,26 @@ async fn loot_all(
         .into());
     }
     corpse.entries.retain(|entry| !admits(entry));
+    refresh_corpse(client, corpse).await?;
+    let observed = backpack(client).await?;
+    if observed != expected {
+        return Err(format!("LootAll backpack expected={expected:?};observed={observed:?}").into());
+    }
+    Ok(())
+}
+
+async fn refresh_corpse(client: &mut DevClientSession, corpse: &Corpse) -> TestResult {
     // Explicitly reopen to refresh the corpse even when a command's delta only carries inventory.
     let used = client.use_item(corpse.handle).await?;
     if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
-        return Err(format!("LootAll corpse refresh USE reply={used:?}").into());
+        return Err(format!("corpse refresh USE reply={used:?}").into());
     }
     settle(client, |client| {
         Ok(client.open_container().is_some_and(|open| {
             open.container_handle == Some(corpse.handle) && open.entries == corpse.entries
         }))
     })
-    .await?;
-    let observed = backpack(client).await?;
-    if observed != expected {
-        return Err(format!("LootAll backpack expected={expected:?};observed={observed:?}").into());
-    }
-    Ok(())
+    .await
 }
 
 async fn view_command(
@@ -749,6 +795,36 @@ async fn backpack(client: &mut DevClientSession) -> TestResult<BTreeMap<u32, u64
     Ok(totals(&container(client, handle).await?))
 }
 
+fn click_item_payload(handle: ItemHandle) -> TestResult<Vec<u8>> {
+    loot::encode_quick_loot_view_request(&request(Action::Click), handle)
+        .map_err(|error| format!("quick loot handle encode: {error:?}").into())
+}
+
+async fn click_corpse_item(client: &mut DevClientSession, corpse: &mut Corpse) -> TestResult {
+    let selected = *corpse
+        .entries
+        .first()
+        .ok_or("corpse has no item to click")?;
+    let mut expected = backpack(client).await?;
+    *expected
+        .entry(selected.item_definition_ref.get())
+        .or_default() += u64::from(selected.count.get());
+    let (status, reply) = quick_payload(client, &click_item_payload(selected.handle)?).await?;
+    if status != CommandStatus::Accepted
+        || !matches!(reply.items.as_slice(), [item] if item.accepted)
+    {
+        return Err(format!("Click of {selected:?} refused: {status:?}/{reply:?}").into());
+    }
+    corpse.entries.remove(0);
+    refresh_corpse(client, corpse).await?;
+    let observed = backpack(client).await?;
+    if observed != expected {
+        return Err(format!("Click backpack expected={expected:?};observed={observed:?}").into());
+    }
+    evidence("I07 manual-click=verified-selected-stack-and-untouched-siblings");
+    Ok(())
+}
+
 async fn loot_policy(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -757,8 +833,9 @@ async fn loot_policy(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
+    let deadline = loot_deadline();
     let mut corpse = hunt
-        .lootable(live, step, "loot-all", "loot-all", loot_deadline())
+        .lootable(live, step, "loot-all", "loot-all", deadline)
         .await?;
     *step = "manual-click";
     let before = quantities(live)?;
@@ -770,18 +847,7 @@ async fn loot_policy(
         },
     )
     .await?;
-    let refreshed = live.use_item(corpse.handle).await?;
-    if refreshed.status != CommandStatus::Accepted
-        || refreshed.disposition != UseDisposition::Committed
-    {
-        return Err(format!("Click corpse readback refused: {refreshed:?}").into());
-    }
-    settle(live, |live| {
-        Ok(live.open_container().is_some_and(|view| {
-            view.container_handle == Some(corpse.handle) && view.entries == corpse.entries
-        }))
-    })
-    .await?;
+    refresh_corpse(live, &corpse).await?;
     if status != CommandStatus::Accepted || !reply.items.is_empty() || quantities(live)? != before {
         return Err(format!(
             "negative Click changed custody or did not return an empty result: {status:?}/{reply:?}"
@@ -792,6 +858,12 @@ async fn loot_policy(
         "I07 negative Click spatial={:?} status={status:?} reply={reply:?}",
         corpse.entity.entity.identity
     ));
+    click_corpse_item(live, &mut corpse).await?;
+    if corpse.entries.is_empty() {
+        corpse = hunt
+            .lootable(live, step, "loot-all", "loot-all", deadline)
+            .await?;
+    }
     *step = "accept-skip-filters";
     filter(live, Action::FilterClear, Filter::Skip, None).await?;
     let refs: std::collections::BTreeSet<_> = corpse
@@ -1192,23 +1264,42 @@ pub(super) async fn run(
     let started = Instant::now();
     let mut step = "loot-all";
     let policy = loot_policy(&mut client, clients, &hunt, &mut step, town).await;
-    let policy = policy.map_or_else(
-        |error| format!("{step}={error}"),
-        |()| "loot-all,accept-skip-filters,relogin-policy-custody=verified".into(),
-    );
+    let (phase, cause, policy) = match policy {
+        Err(error) => (
+            step,
+            verdict::classify(error.as_ref()),
+            format!("{step}={error}"),
+        ),
+        Ok(()) => (
+            "gold-pouch",
+            verdict::Cause::Precondition {
+                name: "quick-loot-gold-pouch-recipient".into(),
+            },
+            "manual-click,loot-all,accept-skip-filters,relogin-policy-custody=verified".into(),
+        ),
+    };
 
     let category = async {
         let live = client.as_mut().ok_or("connection closed")?;
-        let (status, reply) = quick(live, loot::QuickLootRequest {
-            category: Some(loot::QuickLootCategory::Gold),
-            recipient: Some(loot::QuickLootRecipient::MainContainer),
-            ..request(Action::Assign)
-        }).await?;
+        let (status, reply) = quick(
+            live,
+            loot::QuickLootRequest {
+                category: Some(loot::QuickLootCategory::Gold),
+                recipient: Some(loot::QuickLootRecipient::MainContainer),
+                ..request(Action::Assign)
+            },
+        )
+        .await?;
         if status != CommandStatus::Accepted || !reply.items.is_empty() {
-            return Err(format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into());
+            return Err(
+                format!("Gold/MainContainer assignment refused: {status:?} {reply:?}").into(),
+            );
         }
-        Ok::<_, Box<dyn std::error::Error>>("Gold/MainContainer assignment accepted; distinct container requires a durable recipient UUID")
-    }.await;
+        Ok::<_, Box<dyn std::error::Error>>(
+            "Gold/MainContainer assignment accepted; distinct container assignment unobserved",
+        )
+    }
+    .await;
     let category = category.map_or_else(|error| error.to_string(), str::to_owned);
     let ammunition = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
         .await
@@ -1218,15 +1309,11 @@ pub(super) async fn run(
         );
 
     let observed = format!(
-        "Click needs a bound corpse UUID (item_ref_admission.rs:150, item_quick_loot.rs:197); \
-        {policy}; category-routing={category} (item_quick_loot.rs:170); \
-        gold-pouch=23721 requires Inbox custody and durable recipient UUID (item_quick_loot.rs:88); \
+        "{policy}; category-routing={category} (item_quick_loot.rs:170); \
+        gold-pouch=23721 requires Inbox custody (item_quick_loot.rs:88); \
         no served NPC buy offer or starter Inbox acquisition; quiver-ammunition={ammunition}"
     );
-    let cause = verdict::Cause::Precondition {
-        name: "quick-loot-client-corpse-uuid".into(),
-    };
-    result(I07, started, "", Some(("manual-click", &observed, &cause)));
+    result(I07, started, "", Some((phase, &observed, &cause)));
 
     let mut client = client.ok_or("E2EF3 connection closed during fresh admission")?;
     travel(&mut client, world, |at| at == TOWN)
@@ -1236,6 +1323,21 @@ pub(super) async fn run(
         return Err("I07 return did not reach town".into());
     }
     Ok(client)
+}
+
+#[test]
+fn manual_click_addresses_the_selected_corpse_item_handle() -> TestResult {
+    let selected = ItemHandle::new(11).ok_or("selected item handle")?;
+    let instance = [7; 16];
+    let payload = click_item_payload(selected)?;
+    let request = loot::decode_quick_loot_view_request(&payload, |handle| {
+        (handle == selected).then_some(instance)
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(request.action, Action::Click);
+    assert_eq!(request.corpse, Some(instance));
+    assert!(loot::decode_quick_loot_view_request(&payload, |_| None).is_err());
+    Ok(())
 }
 
 #[test]

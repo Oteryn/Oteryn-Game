@@ -753,6 +753,23 @@ fn unhidden_base_entry(overlay: &ChannelOverlay, pos: TilePos, ordinal: u8) -> b
             .is_some_and(|view| view.is_hidden(ordinal))
 }
 
+pub(super) fn placement_key_for_target(
+    bundle: [u8; 32],
+    target: &WorldObjectTarget,
+) -> Result<u64, MapTargetRefusal> {
+    let nothing = MapTargetRefusal::Use(UseDisposition::NothingToUse);
+    let placement: &[u8; MAP_TARGET_BYTES] = target
+        .placement
+        .as_slice()
+        .try_into()
+        .map_err(|_| nothing)?;
+    let (digest, key) = placement.split_at(32);
+    if digest != bundle {
+        return Err(MapTargetRefusal::StateRevisionMismatch);
+    }
+    Ok(u64::from_be_bytes(key.try_into().map_err(|_| nothing)?))
+}
+
 /// Resolves the 40-byte `WorldObjectTargetV1` of a bundle World (contract §4): the active digest,
 /// an unhidden base entry, its `expected_revision`, then its RewardClaim binding through
 /// `binding`, which writes nothing.
@@ -762,16 +779,7 @@ pub fn resolve_map_target<F: MapFacts, C>(
     binding: impl FnOnce(u64) -> Option<C>,
 ) -> Result<MapObjectTarget<C>, MapTargetRefusal> {
     let nothing = MapTargetRefusal::Use(UseDisposition::NothingToUse);
-    let placement: &[u8; MAP_TARGET_BYTES] = target
-        .placement
-        .as_slice()
-        .try_into()
-        .map_err(|_| nothing)?;
-    let (digest, key) = placement.split_at(32);
-    if digest != source.digest() {
-        return Err(MapTargetRefusal::StateRevisionMismatch);
-    }
-    let placement_key = u64::from_be_bytes(key.try_into().map_err(|_| nothing)?);
+    let placement_key = placement_key_for_target(source.digest(), target)?;
     let (pos, ordinal) = view::placement_of(placement_key).ok_or(nothing)?;
     if !unhidden_base_entry(source.overlay, pos, ordinal) || source.facts.base_hidden(placement_key)
     {

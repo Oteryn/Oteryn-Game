@@ -148,42 +148,18 @@ fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
         .ok_or_else(|| "C17c own appearance binding absent".into())
 }
 
-// GeneralStats wire has a fixed body (tab, xp, level, magic, seven skills,
-// stamina, offline training, known-vitals flag, health, mana). Validate before slicing.
-fn level_from_stats(payload: &[u8], vocation_selected: bool) -> TestResult<u32> {
-    use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
-    if general_stats::validate(payload, vocation_selected).is_err()
-        || payload.first() != Some(&(CharacterTab::GeneralStats as u8))
-        || payload[33] > 1
-    {
-        return Err("C17c invalid GeneralStats reply".into());
-    }
-    Ok(u32::from_le_bytes(payload[9..13].try_into()?))
-}
-async fn general_stats_payload(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
-    use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, 1];
-    let result = client
-        .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
-        .await?;
-    if result.status != CommandStatus::Accepted {
-        return Err("C17c player level query refused".into());
-    }
-    Ok(result.payload)
-}
-
 async fn level(client: &mut DevClientSession) -> TestResult<u32> {
-    let payload = general_stats_payload(client).await?;
-    level_from_stats(&payload, general_stats::selected(client))
+    Ok(general_stats::query(client, 1).await?.0.level)
 }
 
 pub(super) async fn current_vocation(client: &mut DevClientSession) -> TestResult<crate::spell::Vocation> {
+    spell_vocation(general_stats::query(client, 1).await?.1)
+}
+
+fn spell_vocation(id: Option<u8>) -> TestResult<crate::spell::Vocation> {
     use crate::spell::Vocation;
     use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
-    let payload = general_stats_payload(client).await?;
-    let id = general_stats::validate(&payload, general_stats::selected(client))?
-        .ok_or("spell eligibility requires the negotiated GeneralStats vocation field")?;
+    let id = id.ok_or("spell eligibility requires the negotiated GeneralStats vocation field")?;
     for key in ["none", "druid", "elder_druid", "sorcerer", "master_sorcerer", "knight", "elite_knight", "paladin", "royal_paladin", "monk", "exalted_monk"] {
         if vocation_id(key) == Some(id) {
             return Vocation::from_key(key).ok_or_else(|| format!("unknown spell vocation {key}").into());
@@ -203,13 +179,11 @@ pub(super) async fn prepare_spell_access(
     client: &mut DevClientSession,
     spell: &crate::spell::SpellDefinition,
 ) -> TestResult<u32> {
-    require_spell_vocation(spell, current_vocation(client).await?)?;
-    let payload = general_stats_payload(client).await?;
-    let level = level_from_stats(&payload, general_stats::selected(client))?;
-    let xp = u64::from_le_bytes(payload[1..9].try_into()?);
-    require_spell_level(spell, level, xp)?;
+    let (stats, vocation) = general_stats::query(client, 1).await?;
+    require_spell_vocation(spell, spell_vocation(vocation)?)?;
+    require_spell_level(spell, stats.level, stats.experience)?;
     require_premium_spell_access(client, spell)?;
-    Ok(level)
+    Ok(stats.level)
 }
 
 fn require_premium_spell_access(
@@ -1019,16 +993,31 @@ mod tests {
     }
     #[test]
     fn general_stats_level_uses_the_production_encoder() -> TestResult {
-        use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabView};
-        let bytes = TabView::GeneralStats(GeneralStats {
+        use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1, GeneralStats, MovementSpeed, TabView,
+        };
+        let payload = TabView::GeneralStats(GeneralStats {
             level: 23,
             ..Default::default()
         })
         .encode()
         .map_err(|error| format!("stats encode: {error:?}"))?;
-        assert_eq!(level_from_stats(&bytes, false)?, 23);
-        assert!(level_from_stats(&bytes[..13], false).is_err());
-        assert!(level_from_stats(&[0; 42], false).is_err());
+        let mut reply = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        };
+        assert_eq!(general_stats::decode_live(&reply, &[]).ok_or("legacy stats")?.0.level, 23);
+        let capabilities = [CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1];
+        MovementSpeed::encode_suffix(Some(MovementSpeed { current: 220, base: 220 }), &mut reply.payload);
+        assert!(general_stats::decode_live(&reply, &[]).is_none());
+        assert_eq!(general_stats::decode_live(&reply, &capabilities).ok_or("extended stats")?.0.level, 23);
+        reply.payload.truncate(13);
+        assert!(general_stats::decode_live(&reply, &capabilities).is_none());
+        reply.payload = vec![0; 42];
+        assert!(general_stats::decode_live(&reply, &[]).is_none());
         Ok(())
     }
     #[test]
@@ -2877,6 +2866,7 @@ mod continuation_two_tests {
                 color: PresentationColor::Red,
             },
             secondary: None,
+            perfect_shot: false,
         };
         assert!(attributed_damage(
             &event(PresentationValueKind::DamageReceived, Some(source), victim),

@@ -1,5 +1,5 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
-use crate::durability::character_title::CharacterInfoReadError;
+use crate::durability::character_title::{CharacterInfoReadError, TitleSelection};
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
@@ -31,6 +31,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
     Refused(CharacterInfoRefusal),
+    TitleIneligible(CharacterTitle),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }
@@ -250,14 +251,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             CharacterInfoOperation::Select(title) => match self
                 .root
-                .select_character_title_at(self.character, self.holder, fence, title, now)
+                .select_character_title_outcome_at(self.character, self.holder, fence, title, now)
                 .await
             {
-                Ok(revision) => {
+                Ok(TitleSelection::Selected(revision)) => {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
                 }
+                Ok(TitleSelection::Ineligible(title)) => CharacterInfoReply::TitleIneligible(title),
                 Err(_) => CharacterInfoReply::Rejected,
             },
             CharacterInfoOperation::QuerySelf(page) => {

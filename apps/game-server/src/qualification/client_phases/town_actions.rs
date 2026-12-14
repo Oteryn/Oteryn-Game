@@ -267,15 +267,26 @@ pub(super) async fn use_town_action(
     match after {
         Ok(step) => Ok(Some((step, object))),
         Err(landing) => {
-            // USE can publish a separate spatial frame after its result.
+            // A floor USE can publish position before the destination map.
+            // The next authored action needs that map to resolve its object.
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while tile(client.world_spatial().actor_position)? != landing {
+            loop {
+                let position = tile(client.world_spatial().actor_position)?;
+                let map_at_landing = client
+                    .session_mut()
+                    .world_map_snapshot()
+                    .is_some_and(|map| tile(map.header.origin).is_ok_and(|at| at == landing));
+                if position == landing && map_at_landing {
+                    return Ok(None);
+                }
                 if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("town floor USE did not land on {landing:?}").into());
+                    return Err(format!(
+                        "town floor USE did not project {landing:?}: position={position:?} map_at_landing={map_at_landing}"
+                    )
+                    .into());
                 }
                 client.service_liveness(Duration::from_millis(50)).await?;
             }
-            Ok(None)
         }
     }
 }

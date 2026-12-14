@@ -199,8 +199,16 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             // Exact depot search locations add 751.
             751,
             752,
+            // Typed title-selection refusals add 756.
+            756,
+            // Quick-loot committed corpse counts add 757.
+            757,
+            // Perfect-shot damage markers add 758.
+            758,
             // Party invitation and disband notices add 754.
             754,
+            // Outgoing charm damage attribution adds 755.
+            755,
         ]
     );
 }

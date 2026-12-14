@@ -185,10 +185,25 @@ where
     typing(stream, authority, session).await?;
     super::vip_presence::refresh(stream, authority, session).await?;
     private_echoes(stream, authority, session).await?;
-    // CHAT-WIRE-1: every heard line queued since the last tick is one domain 12
-    // delta; an empty queue sends nothing.
-    // At most one full queue per refresh: lines that keep arriving cannot hold the
-    // connection here, and the rest waits for the next tick.
+    chat_lines(stream, authority, session).await
+}
+
+pub(super) async fn chat_lines<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if !session
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_CHAT)
+    {
+        return Ok(());
+    }
+    // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
         let Some(line) = authority
@@ -588,6 +603,57 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
+    publish_combat(stream, authority, session, state, true).await
+}
+
+pub(super) async fn publish_combat<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    state: ActorCombatState,
+    synchronize_target_loss: bool,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // A lethal swing clears the combat lock before the periodic visibility
+    // update. Send the creature's removal first so a client cannot retarget the
+    // stale incarnation. If the observation is busy, keep the last sent state
+    // and retry its publication on the next combat tick.
+    if synchronize_target_loss
+        && state.target.is_none()
+        && let Some(previous) = session
+            .admitted
+            .continuity
+            .combat
+            .sent
+            .and_then(|sent| sent.target)
+        && session
+            .visibility
+            .as_ref()
+            .is_some_and(|view| view.shows_creature(previous))
+    {
+        let mut step = "entity_names";
+        let observation = crate::durability::DurabilityRoot::with_background_holder(
+            authority.background_operation(Box::pin(spatial_entities(
+                stream, authority, session, &mut step,
+            ))),
+        )
+        .await;
+        match observation {
+            Ok(()) => {}
+            Err(
+                ObservationError::HolderBusy
+                | ObservationError::Changed { .. }
+                | ObservationError::RespawnPending,
+            ) => return Ok(()),
+            Err(ObservationError::Unavailable) => {
+                operator_event(&format!("event=visibility_refresh_refused step={step}"));
+                return Err(ServeEnd::Disconnected);
+            }
+        }
+    }
     combat_state(stream, session, state).await
 }
 
@@ -884,45 +950,11 @@ where
         }
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
-    let Some(view) = session.visibility.as_mut() else {
+    if session.visibility.is_none() {
         return Ok(());
-    };
-    *step = "entity_names";
-    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
-        authority,
-        session.actor,
-        session.admitted.continuity.selected_capabilities,
-    ))
-    .await
-    {
-        Ok(channel) => {
-            *step = "appearances";
-            Box::pin(session.appearances.refresh_result(
-                stream,
-                authority,
-                session.actor,
-                &mut session.admitted,
-                view,
-                &channel,
-                session.item_view.as_mut(),
-                (session.sequence, session.revision),
-                (false, true),
-            ))
-            .await
-        }
-        Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
-        Err(error) => {
-            return Err(command::disconnected(
-                "refresh.visibility_inner.world_map_owner",
-                format_args!("{error:?}"),
-            ));
-        }
-    };
-    match projection {
-        Ok((to_sequence, to_revision)) => {
-            session.sequence = to_sequence;
-            session.revision = to_revision;
-            session.admitted.continuity.spatial_revision = session.revision;
+    }
+    match spatial_entities(stream, authority, session, step).await {
+        Ok(()) => {
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
@@ -1043,6 +1075,53 @@ where
     }
     Ok(())
 }
+async fn spatial_entities<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    step: &mut &'static str,
+) -> Result<(), ObservationError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // VIS-3: entities that moved, entered or left without this actor's step.
+    let Some(view) = session.visibility.as_mut() else {
+        return Ok(());
+    };
+    *step = "entity_names";
+    let projection = match Box::pin(crate::gameplay_transport::entity_names::observe_result(
+        authority,
+        session.actor,
+        session.admitted.continuity.selected_capabilities,
+    ))
+    .await
+    {
+        Ok(channel) => {
+            *step = "appearances";
+            Box::pin(session.appearances.refresh_result(
+                stream,
+                authority,
+                session.actor,
+                &mut session.admitted,
+                view,
+                &channel,
+                session.item_view.as_mut(),
+                (session.sequence, session.revision),
+                (false, true),
+            ))
+            .await
+        }
+        Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
+        Err(_) => Err(ObservationError::Unavailable),
+    };
+    let (to_sequence, to_revision) = projection?;
+    session.sequence = to_sequence;
+    session.revision = to_revision;
+    session.admitted.continuity.spatial_revision = to_revision;
+    Ok(())
+}
+
 pub(super) async fn sounds<S, A>(
     stream: &mut S,
     authority: &A,
