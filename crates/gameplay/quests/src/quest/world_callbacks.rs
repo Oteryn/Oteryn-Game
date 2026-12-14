@@ -896,6 +896,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/gnome-dailies.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/gravedigger-of-drefia.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/great-dragon-hunt.json"
     ))?);
     callbacks.extend(parse(include_str!(
