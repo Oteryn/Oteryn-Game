@@ -103,11 +103,11 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterCreatureMorph, EncounterMonster,
-    EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
-    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
-    SharedLatch, StepInTransition, TargetTransform,
+    CallbackEffectSet, CallbackEffects, CarriedTargetTransform, Encounter, EncounterCreatureMorph,
+    EncounterMonster, EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave,
+    EncounterWaveSequence, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect,
+    MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
+    RebirthPhase, RewardDoor, SharedLatch, StepInTransition, TargetDecay, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1315,6 +1315,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     .zip(spike_mound::chances(callback))
                     .is_some_and(|(a, b)| a.end() < b.start() || b.end() < a.start());
                 !coffin_pair
+                    && !effects::disjoint_operands(peer, callback)
                     && !separate_mounds
                     && !phase::exclusive(peer, callback)
                     && !phase::disjoint(peer, callback)
@@ -1435,6 +1436,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.native.is_none()
                 && selector.target_definition.is_none()
                 && callback.effects.place_item.is_none()
+                && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant)
             || selector.target_definition.as_ref().is_some_and(|definition| {
                 !definition.strip_prefix("oteryn:item.tibia.i").is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()) && id.parse::<u32>().is_ok_and(|id| id > 0))

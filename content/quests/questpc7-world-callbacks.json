@@ -94,6 +94,925 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/hidden-threats/polish-1",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {},
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428297",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:51735-51760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27270",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": true,
+        "alternatives": []
+      },
+      "effects": {
+        "carried_target_transform": {
+          "from": "oteryn:item.tibia.i27261",
+          "to": "oteryn:item.tibia.i27263"
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/polish-2",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {},
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428297",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:51735-51760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27270",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": true,
+        "alternatives": []
+      },
+      "effects": {
+        "carried_target_transform": {
+          "from": "oteryn:item.tibia.i27262",
+          "to": "oteryn:item.tibia.i27264"
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/heat-first",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33052,
+          "y": 31998,
+          "floor": -13
+        },
+        "appearance": 7823,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27263",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i27266",
+        "reusable": false,
+        "alternatives": []
+      },
+      "effects": {},
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/heat-second",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33052,
+          "y": 31998,
+          "floor": -13
+        },
+        "appearance": 7823,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27264",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i27265",
+        "reusable": false,
+        "alternatives": []
+      },
+      "effects": {},
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/merge-27265",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {},
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27265",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": false,
+        "alternatives": [
+          "oteryn:item.tibia.i27266"
+        ]
+      },
+      "effects": {
+        "carried_target_transform": {
+          "from": "oteryn:item.tibia.i27265",
+          "to": "oteryn:item.tibia.i27267"
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/merge-27266",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {},
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27265",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": false,
+        "alternatives": [
+          "oteryn:item.tibia.i27266"
+        ]
+      },
+      "effects": {
+        "carried_target_transform": {
+          "from": "oteryn:item.tibia.i27266",
+          "to": "oteryn:item.tibia.i27267"
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/hammer",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33054,
+          "y": 31997,
+          "floor": -13
+        },
+        "appearance": 3458,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27267",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i27268",
+        "reusable": false,
+        "alternatives": []
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33054,
+            "y": 31997,
+            "floor": -13
+          },
+          "effect": 4
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/quench",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33050,
+          "y": 31999,
+          "floor": -13
+        },
+        "appearance": 10113,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27268",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i27269",
+        "reusable": false,
+        "alternatives": []
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33050,
+            "y": 31999,
+            "floor": -13
+          },
+          "effect": 3
+        }
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_50/hidden_threats/forge_uses": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/works-door-1",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33025,
+          "y": 32008,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45974
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_works_door01",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-23",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": true,
+        "alternatives": []
+      },
+      "success_message": "The forged key unlocks the door."
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/works-door-2",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33045,
+          "y": 32007,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45975
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_works_door02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-23",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": true,
+        "alternatives": []
+      },
+      "success_message": "The forged key unlocks the door."
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/works-door-3",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33001,
+          "y": 32047,
+          "floor": -12
+        },
+        "appearance": 1644,
+        "action": 45976
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_works_door03",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua:3-23",
+        "content/world/placements/region-z12-x128-y125.b3:1:sha256:0a439fea95ddab78f0b30f0e226299fcd261838ed48b857a590e81ed1bc6aa14"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "reusable": true,
+        "alternatives": []
+      },
+      "success_message": "The forged key unlocks the door."
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/fragments-1",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33079,
+          "y": 32014,
+          "floor": -13
+        },
+        "appearance": 10113,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-chests_check.lua:3-20",
+        "content/world/placements/region-z13-x129-y125.b3:1:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "required_claimed_rewards": [
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02"
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/fragments-2",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33079,
+          "y": 32015,
+          "floor": -13
+        },
+        "appearance": 10113,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-chests_check.lua:3-20",
+        "content/world/placements/region-z13-x129-y125.b3:1:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "required_claimed_rewards": [
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02"
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/fragments-3",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33080,
+          "y": 32015,
+          "floor": -13
+        },
+        "appearance": 10113,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-chests_check.lua:3-20",
+        "content/world/placements/region-z13-x129-y125.b3:1:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "required_claimed_rewards": [
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02"
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/fragments-4",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33032,
+          "y": 32050,
+          "floor": -13
+        },
+        "appearance": 103,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-chests_check.lua:3-20",
+        "content/world/placements/region-z13-x129-y125.b3:1:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "required_claimed_rewards": [
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02"
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/fragments-5",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33032,
+          "y": 32051,
+          "floor": -13
+        },
+        "appearance": 103,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-chests_check.lua:3-20",
+        "content/world/placements/region-z13-x129-y125.b3:1:sha256:cd6d870e934961d3e6dd89e5b4b9ec6922c4d63b79203678bb876370859c83a1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "required_claimed_rewards": [
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+          "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment02"
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/cave-spider-1",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33040,
+          "y": 32081,
+          "floor": -12
+        },
+        "appearance": 1949,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_rescue_mission",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-cave_spider_room.lua:3-63",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [
+            {
+              "from": {
+                "x": 33040,
+                "y": 32081,
+                "floor": -12
+              },
+              "to": {
+                "x": 33023,
+                "y": 32106,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33034,
+                "y": 32107,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.cave_spider"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32103,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32107,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32111,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            }
+          ],
+          "room_min": {
+            "x": 33011,
+            "y": 32097,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33051,
+            "y": 32117,
+            "floor": -12
+          }
+        }
+      },
+      "failure_teleport": {
+        "x": 33056,
+        "y": 32004,
+        "floor": -11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/cave-spider-2",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33039,
+          "y": 32103,
+          "floor": -12
+        },
+        "appearance": 1949,
+        "action": null
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/hidden_threats/corym_rescue_mission",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/movement-cave_spider_room.lua:3-63",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1"
+      ],
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [
+            {
+              "from": {
+                "x": 33039,
+                "y": 32103,
+                "floor": -12
+              },
+              "to": {
+                "x": 33023,
+                "y": 32106,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33034,
+                "y": 32107,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.cave_spider"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32103,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32107,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            },
+            {
+              "position": {
+                "x": 33029,
+                "y": 32111,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.tarantula"
+            }
+          ],
+          "room_min": {
+            "x": 33011,
+            "y": 32097,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33051,
+            "y": 32117,
+            "floor": -12
+          }
+        }
+      },
+      "failure_teleport": {
+        "x": 33056,
+        "y": 32004,
+        "floor": -11
+      }
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-goblin-sign-1",
       "quest": "oteryn:quest.goblin_merchant_quest",
       "trigger": "use",
