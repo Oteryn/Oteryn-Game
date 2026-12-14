@@ -795,6 +795,7 @@ fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestRe
             &self,
             _: ExactActorRef,
             _: GameSessionId,
+            _: &crate::gameplay_transport::connection::SessionContinuity,
         ) -> Option<(u64, ActorVitals)> {
             let now = SemanticTimeMicros::from_micros(self.started.elapsed().as_micros() as u64);
             let mut state = self.state.borrow_mut();

@@ -188,10 +188,14 @@ async fn exercise(h: &Harness, hold_holder: bool) -> TestResult {
             );
         }
         if hold_holder {
-            let held = h.root.try_issue_semantic_pass()?;
+            let crate::durability::CheckoutOutcome::Acquired(held) =
+                h.root.checkout_semantic_pass().checkout_outcome()
+            else {
+                return Err("could not hold the PostgreSQL pass".into());
+            };
             assert!(matches!(
-                h.root.try_issue_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                h.root.checkout_semantic_pass().checkout_outcome(),
+                crate::durability::CheckoutOutcome::Busy(_)
             ));
             // Release the test holder even when the command closes the connection.
             // The serve fixture itself needs the holder during disconnect cleanup.
