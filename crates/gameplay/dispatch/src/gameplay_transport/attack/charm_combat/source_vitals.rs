@@ -406,6 +406,21 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let Ok(creature) = runtime.companion_snapshot(source) else {
             return false;
         };
+        if self
+            .states
+            .get(runtime, target, session)
+            .is_some_and(|state| {
+                crate::spell::actor_conditions::ruse_dodges(
+                    runtime,
+                    target,
+                    state,
+                    occurrence.as_bytes(),
+                    0,
+                )
+            })
+        {
+            return true;
+        }
         if creature.state.master.is_some() || creature.state.policy.is_familiar {
             return false;
         }

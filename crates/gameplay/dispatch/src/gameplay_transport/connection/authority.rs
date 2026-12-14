@@ -806,6 +806,7 @@ pub trait FreshAdmissionAuthority {
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
+        _admitted: AdmittedSession,
         _command: UseCommand,
         _item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>> {
@@ -1820,6 +1821,14 @@ pub trait FreshAdmissionAuthority {
             disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,
             wait_seconds: 0,
         })
+    }
+
+    fn chat_guild_guest_intent(
+        &self,
+        _admitted: AdmittedSession,
+        _intent: oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::chat::ChatIntentResult>> {
+        std::future::ready(None)
     }
 
     fn chat_guild_intent(

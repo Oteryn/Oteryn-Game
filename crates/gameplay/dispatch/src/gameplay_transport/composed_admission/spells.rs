@@ -231,9 +231,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_some_and(|(spell, _)| spell.aggressive)
         {
             let (mut runtime, states, _) = self.lock_spell_cast_owners(false).await;
-            let state = states.get(&runtime, actor, game_session_id);
             // Do not replace a retained commit's result with a new protection-zone refusal.
-            if state.is_some()
+            if states.get(&runtime, actor, game_session_id).is_some()
                 && !states.has_pending_spell_commit(actor, game_session_id)
                 && actor_spell::qualified_protection_zone(
                     &mut runtime,
@@ -252,12 +251,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 return Some(actor_spell::SpellCastOutcome::rejected());
             }
-            if state.is_some_and(|state| {
-                state
-                    .cooldowns
-                    .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
-                    .is_some_and(|until| self.owner_now() < until)
-            }) {
+            if states
+                .get(&runtime, actor, game_session_id)
+                .is_some_and(|state| {
+                    state
+                        .cooldowns
+                        .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
+                        .is_some_and(|until| self.owner_now() < until)
+                })
+            {
                 return Some(actor_spell::SpellCastOutcome {
                     refusal_detail: None,
                     disposition:

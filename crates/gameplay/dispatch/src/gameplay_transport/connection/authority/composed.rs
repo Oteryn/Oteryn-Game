@@ -814,6 +814,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.party_chat_send(admitted, text).await
     }
 
+    async fn chat_guild_guest_intent(
+        &self,
+        admitted: AdmittedSession,
+        intent: oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent,
+    ) -> Option<oteryn_protocol_oteryn::chat::ChatIntentResult> {
+        self.guild_guest_command(admitted, intent).await
+    }
+
     async fn chat_guild_intent(
         &self,
         admitted: AdmittedSession,
@@ -1776,9 +1784,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn use_map_item(
         &self,
         actor: ExactActorRef,
+        admitted: AdmittedSession,
         command: connection::UseCommand,
         item: item_view::ItemKey,
     ) -> Option<UseOutcome> {
+        if let Some(outcome) = self.read_training_book(admitted, item).await {
+            return Some(outcome);
+        }
         if let Some(outcome) = self.use_koshei_corpse(actor, command, item).await {
             return Some(outcome);
         }

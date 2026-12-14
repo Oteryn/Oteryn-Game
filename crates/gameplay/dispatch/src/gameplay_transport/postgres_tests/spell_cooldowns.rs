@@ -2,7 +2,7 @@ use super::{
     TestResult,
     parameter_spell_fixtures::{
         COOLDOWN_CASE, COOLDOWN_WITHOUT_PRESENTATION_CASE, LATE_COOLDOWN_PUBLICATION_CASE,
-        PROTECTION_ZONE_CASE, scenario, scenario_with_admin,
+        PROTECTION_ZONE_CASE, scenario,
     },
 };
 
@@ -48,10 +48,7 @@ fn spell_cooldowns_negotiated_sparse_client_receives_only_changed_keys() -> Test
 
 #[test]
 fn consecutive_support_casts_publish_both_cooldowns_even_at_group_expiry() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    scenario_with_admin(admin, LATE_COOLDOWN_PUBLICATION_CASE)
+    scenario(LATE_COOLDOWN_PUBLICATION_CASE)
 }
 
 #[test]
@@ -66,8 +63,5 @@ fn spell_cast_omits_cooldowns_without_negotiated_presentation() -> TestResult {
 
 #[test]
 fn aggressive_cast_in_protection_zone_refuses_with_text_without_spending() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    scenario_with_admin(admin, PROTECTION_ZONE_CASE)
+    scenario(PROTECTION_ZONE_CASE)
 }

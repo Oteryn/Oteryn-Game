@@ -100,25 +100,34 @@ fn arrow_call_resolves_global_quantity_and_mana_from_production_content() -> Tes
 
 #[test]
 fn magic2_conjure_postgres_full_bag_rolls_back_then_merges_mints_and_replays() -> TestResult {
-    large_stack(|| scenarios(&[(true, false)], false))
+    large_stack(|| scenarios(&[ConjureCase::FullBag]))
 }
 
 #[test]
 fn magic2_conjure_postgres_missing_bag_rolls_back_and_missing_reagent_is_terminal() -> TestResult {
-    large_stack(|| scenarios(&[(false, true), (false, false)], false))
+    large_stack(|| scenarios(&[ConjureCase::MissingReagent, ConjureCase::MissingBackpack]))
 }
 
 #[test]
-fn c10_light_magic_missile_conjure_uses_preparation_clock_postgres() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+fn c10_conjure_cooldown_probe_crossing_expiry_does_not_debit_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    large_stack(|| scenarios(&[(false, false)], true))
+    drop(admin);
+    large_stack(|| scenarios(&[ConjureCase::CooldownProbe]))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConjureCase {
+    FullBag,
+    MissingReagent,
+    MissingBackpack,
+    CooldownProbe,
 }
 
 struct AdvanceDuringAccess<'a> {
     clock: &'a AtomicU64,
-    ready_at: u64,
+    expiry: u64,
 }
 
 impl owner_registration::Registered for AdvanceDuringAccess<'_> {}
@@ -128,12 +137,12 @@ impl CurrentSpellAccessOwner for AdvanceDuringAccess<'_> {
         _: &CastFactsBinding,
         _: u64,
     ) -> Result<AccessProjections, AccessFactsError> {
-        self.clock.store(self.ready_at + 1, Ordering::Relaxed);
+        self.clock.store(self.expiry + 1, Ordering::Relaxed);
         Ok(AccessProjections::default())
     }
 }
 
-fn scenarios(cases: &[(bool, bool)], cooldown_clock: bool) -> TestResult {
+fn scenarios(cases: &[ConjureCase]) -> TestResult {
     run(async |admin| {
         // Compile content before opening the admission holder; cold Native setup can exceed
         // the holder's idle lifetime on a contended CI worker.
@@ -145,17 +154,8 @@ fn scenarios(cases: &[(bool, bool)], cooldown_clock: bool) -> TestResult {
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
         )?;
-        for &(full, missing_reagent) in cases {
-            scenario(
-                admin.clone(),
-                world,
-                &controller,
-                &pin,
-                full,
-                missing_reagent,
-                cooldown_clock,
-            )
-            .await?;
+        for &case in cases {
+            scenario(admin.clone(), world, &controller, &pin, case).await?;
         }
         Ok(())
     })
@@ -168,10 +168,11 @@ async fn scenario(
     world: crate::foundation::WorldId,
     controller: &crate::content::ContentActivationController,
     pin: &crate::content::NativeEntryContentPin,
-    full: bool,
-    missing_reagent: bool,
-    cooldown_clock: bool,
+    case: ConjureCase,
 ) -> TestResult {
+    let full = case == ConjureCase::FullBag;
+    let missing_reagent = case == ConjureCase::MissingReagent;
+    let cooldown_probe = case == ConjureCase::CooldownProbe;
     let h = Harness::create_with_admission_seed(admin, "magic2_conjure", true, false).await?;
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     prepare_current_session(&h).await?;
@@ -217,16 +218,12 @@ async fn scenario(
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(room), Some(room));
     let formula = native.training_formula().ok_or("training formula")?;
-    let build = convert_vocation(
-        formula,
-        &DurableBuildState::default(),
-        if full || missing_reagent || cooldown_clock {
-            "druid"
-        } else {
-            "paladin"
-        },
-    )
-    .map_err(debug)?;
+    let vocation = match case {
+        ConjureCase::FullBag | ConjureCase::MissingReagent => "druid",
+        ConjureCase::MissingBackpack => "paladin",
+        ConjureCase::CooldownProbe => "sorcerer",
+    };
+    let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
     h.root
         .commit_character_build(
             &authority,
@@ -252,11 +249,7 @@ async fn scenario(
                 actor,
                 session,
                 CharacterCastFacts {
-                    vocation: if full || missing_reagent || cooldown_clock {
-                        crate::spell::Vocation::Druid
-                    } else {
-                        crate::spell::Vocation::Paladin
-                    },
+                    vocation: crate::spell::Vocation::from_key(vocation).ok_or("vocation")?,
                     level: 50,
                     max_mana: 2000,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
@@ -279,11 +272,11 @@ async fn scenario(
         entries.extend(std::iter::repeat_n(("oteryn:item.tibia.i3607", 1), 18));
         seed_main_backpack(&h, &entries).await?;
     }
-    if cooldown_clock {
-        seed_main_backpack(&h, &[(BLANK, 2)]).await?;
-    }
     if missing_reagent {
         seed_main_backpack(&h, &[]).await?;
+    }
+    if cooldown_probe {
+        seed_main_backpack(&h, &[(BLANK, 2)]).await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -306,12 +299,10 @@ async fn scenario(
         })
     };
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
-    let intent = find(if cooldown_clock {
-        3174
-    } else if full || missing_reagent {
-        3198
-    } else {
-        21470
+    let intent = find(match case {
+        ConjureCase::FullBag | ConjureCase::MissingReagent => 3198,
+        ConjureCase::MissingBackpack => 3447,
+        ConjureCase::CooldownProbe => 3174,
     })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
@@ -333,40 +324,39 @@ async fn scenario(
             .ok()
     };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
-    if cooldown_clock {
+    if cooldown_probe {
+        let _clock_guard = owner.freeze_owner_clock_for_test();
         let clock = &owner.states.test_owner_time;
-        let now = owner.owner_now().get();
-        clock.store(now + 1, Ordering::Relaxed);
-        let first = cast(2).await.ok_or("first Light Magic Missile cast")?;
-        assert_eq!(first.disposition, SpellCastDisposition::Cast);
-        let after = owner
-            .observe_vitals(actor, session)
-            .await
-            .ok_or("paid vitals")?;
+        let started = owner.owner_now().get();
+        assert_eq!(cast(1).await.ok_or("first conjure")?.disposition, SpellCastDisposition::Cast);
+        let after = owner.observe_vitals(actor, session).await.ok_or("paid vitals")?;
+        assert_eq!(after.1.mana, before.1.mana - 120);
         assert_eq!(after.1.soul, before.1.soul - 1);
-        let (spell, _) = native
-            .spell_book()
-            .source_indexed(intent.spell)
-            .ok_or("spell")?;
-        let ready_at = now + spell.cooldown_micros;
-        assert_eq!(spell.cooldown_micros, 2_000_000);
-        clock.store(ready_at, Ordering::Relaxed); // One microsecond before expiry.
-        let access = AdvanceDuringAccess { clock, ready_at };
-        let refused = owner
-            .cast_world_items(actor, session, 3, &intent, &access)
-            .await;
-        let NativeCastDispatch::Outcome(refused) = refused else {
-            return Err("second Light Magic Missile cast did not settle".into());
+        let (spell, _) = native.spell_book().source_indexed(intent.spell).ok_or("spell")?;
+        let expiry = started + spell.cooldown_micros.max(
+            spell.groups.iter().map(|g| g.cooldown_micros).max().unwrap_or(0),
+        );
+        // The test clock stores time + 1. Start the probe one microsecond before expiry.
+        clock.store(expiry, Ordering::Relaxed);
+        let access = AdvanceDuringAccess { clock, expiry };
+        let NativeCastDispatch::Outcome(probe) = owner
+            .cast_world_items(actor, session, 2, &intent, &access)
+            .await
+        else {
+            return Err("cooldown probe did not settle".into());
         };
+        assert_eq!(owner.owner_now().get(), expiry);
         assert_eq!(
-            refused.disposition,
+            probe.disposition,
             SpellCastDisposition::CoolingDown,
-            "a cast prepared before expiry refuses even when its access read crosses expiry"
+            "the probe arrived before expiry even though its access read crossed the deadline"
         );
         assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
         assert_eq!(quantity(&h, BLANK).await?, 1);
         assert_eq!(quantity(&h, LIGHT_MISSILE).await?, 10);
         assert_eq!(receipt_count(&h).await?, 1);
+        assert_eq!(cast(3).await.ok_or("cast at expiry")?.disposition, SpellCastDisposition::Cast);
+        assert_eq!(receipt_count(&h).await?, 2);
         drop(owner);
         drop(authority);
         drop(seal);
@@ -375,10 +365,7 @@ async fn scenario(
     if full {
         let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         assert!(
-            owner
-                .cast_spell_completion(actor, session, 1, intent)
-                .await
-                .is_none(),
+            owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
             "a busy holder leaves the full-bag cast pending"
         );
         drop(holder);

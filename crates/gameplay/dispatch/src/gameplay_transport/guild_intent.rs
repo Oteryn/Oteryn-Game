@@ -47,22 +47,69 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && guild_session_current(&runtime, admitted, fence)
             && admitted.runtime_actor.is_some_and(|actor| {
                 super::house_transfer::current_house_actor(
-                    &runtime, actor, admitted.game_session_id, fence,
+                    &runtime,
+                    actor,
+                    admitted.game_session_id,
+                    fence,
                 )
             });
         if !house_query && !guild_fence_current(&runtime, admitted, fence) {
             return GuildReply::Rejected;
         }
         if command_type == wire::COMMAND_TYPE_GUILD_QUERY {
+            if house_query {
+                drop(runtime);
+            }
+            use oteryn_protocol_oteryn::chat::guild_guest;
+            if guild_guest::is_rooms_query(payload) {
+                if !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1)
+                {
+                    return GuildReply::Rejected;
+                }
+                let Ok(after) = guild_guest::decode_rooms_query(payload) else {
+                    return GuildReply::Rejected;
+                };
+                return match self
+                    .root
+                    .guild_chat_guest_rooms(self.character, self.holder, fence, after)
+                    .await
+                {
+                    Ok(rooms) => guild_guest::encode_rooms(&rooms)
+                        .map_or(GuildReply::Unavailable, GuildReply::Payload),
+                    Err(error) => failure(error),
+                };
+            }
+            use wire::activity;
+            if activity::is_activity(payload) {
+                if !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(activity::CAPABILITY_GUILD_ACTIVITY_V1)
+                {
+                    return GuildReply::Rejected;
+                }
+                let Ok(query) = activity::decode_activity_query(payload) else {
+                    return GuildReply::Rejected;
+                };
+                return match self
+                    .root
+                    .query_guild_activity(self.character, self.holder, fence, query)
+                    .await
+                {
+                    Ok(page) => activity::encode_activity_page(&page)
+                        .map_or(GuildReply::Unavailable, GuildReply::Payload),
+                    Err(error) => failure(error),
+                };
+            }
             let Ok(query) = wire::decode_guild_query(payload) else {
                 return GuildReply::Rejected;
             };
             // Canonical encoding also exercises the shared request encoder on the production path.
             if wire::encode_guild_query(&query).is_err() {
                 return GuildReply::Rejected;
-            }
-            if house_query {
-                drop(runtime);
             }
             return match self
                 .root

@@ -1738,3 +1738,177 @@ mod weapon_tests {
         [1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag]
     }
 }
+
+#[cfg(test)]
+mod tier_effect_tests {
+    use super::*;
+    use crate::combat_attack::SwingPoll;
+    use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_domain::domain::uniform_draw::uniform_draw;
+    use oteryn_simulation_determinism::deterministic_decision_u64;
+
+    #[test]
+    fn global_momentum_shortens_only_eligible_cooldowns_once_per_combat_window()
+    -> Result<(), String> {
+        let (runtime, actor, session) = runtime_with_player(0x81);
+        let start = SemanticTimeMicros::from_micros(1_000_000);
+        let now = SemanticTimeMicros::from_micros(3_000_000);
+        let full = SemanticTimeMicros::from_micros(8_000_000);
+        let short = SemanticTimeMicros::from_micros(3_500_000);
+        let reduced = SemanticTimeMicros::from_micros(6_000_000);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(&runtime, actor, session, FACTS, (0, 0), start)
+            .ok_or("initialize player")?;
+        let state = states
+            .get_mut(&runtime, actor, session)
+            .ok_or("current player")?;
+        state.install_equipped_offence(EquippedOffence {
+            helmet_tier: 2,
+            ..EquippedOffence::default()
+        });
+        state.cooldowns.spells.insert("fixture:spell".into(), full);
+        state.cooldowns.spells.insert("fixture:short".into(), short);
+        for group in ["attack", "focus", "runtime:stairhop"] {
+            state.cooldowns.groups.insert(group.into(), full);
+        }
+
+        let before = state.cooldowns.clone();
+        let who = (actor, session);
+        let mut attack = ChannelAttackStates::default();
+        // 4.02% wins at tier 2. Neither an idle actor nor a protected tile starts a trial.
+        let roll = |_| Some(4_020);
+        attack.tick_momentum(&runtime, &mut states, who, start, true, roll);
+        attack.record_hit_taken(&runtime, actor, session, start);
+        attack.tick_momentum(&runtime, &mut states, who, start, false, roll);
+        let cooldowns = |states: &ChannelSpellStates| {
+            states
+                .get(&runtime, actor, session)
+                .map(|state| state.cooldowns.clone())
+                .ok_or("current player")
+        };
+        assert_eq!(cooldowns(&states)?, before);
+        attack.tick_momentum(&runtime, &mut states, who, start, true, roll);
+        attack.tick_momentum(&runtime, &mut states, who, now, true, roll);
+        let after = cooldowns(&states)?;
+        assert_eq!(after.spell_ready_at("fixture:spell"), Some(reduced));
+        assert_eq!(after.spell_ready_at("fixture:short"), Some(now));
+        assert_eq!(after.group_ready_at("focus"), Some(reduced));
+        assert_eq!(after.group_ready_at("attack"), Some(full));
+        assert_eq!(after.group_ready_at("runtime:stairhop"), Some(full));
+        attack.tick_momentum(&runtime, &mut states, who, now, true, roll);
+        assert_eq!(cooldowns(&states)?, after);
+        Ok(())
+    }
+
+    #[test]
+    fn global_transcendence_requires_admitted_weapon_use() -> Result<(), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(refused_weapon_scenario)
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "Transcendence weapon scenario panicked".to_string())?
+    }
+
+    fn refused_weapon_scenario() -> Result<(), String> {
+        let (mut runtime, actor, session) = runtime_with_player(0x83);
+        let target = runtime
+            .admit_test_creature(MovementLocalPosition {
+                x: 11,
+                y: 10,
+                floor: 7,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+        let content = crate::gameplay_transport::equipment_move::equipment_effects_owner::tests::tier_proc_content()
+            .map_err(|error| error.to_string())?;
+        let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+        let wins = |window| {
+            deterministic_decision_u64(
+                &root,
+                DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+                "forge.transcendence",
+                window,
+            )
+            .is_ok_and(|draw| uniform_draw(draw, 0, 10_000) < 235)
+        };
+        const PERIOD: u64 = 2_000_000;
+        let window = (1..40_000)
+            .find(|window| wins(*window) && wins(*window + 1))
+            .ok_or("consecutive successful rolls")?;
+        let now = SemanticTimeMicros::from_micros(window * PERIOD);
+        let swing_at = SemanticTimeMicros::from_micros(now.get() - 1);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &runtime,
+                actor,
+                session,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation: crate::spell::Vocation::EliteKnight,
+                    ..FACTS
+                },
+                (0, 0),
+                swing_at,
+            )
+            .ok_or("initialize player")?;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("current player")?
+            .install_equipped_offence(EquippedOffence {
+                legs_tier: 10,
+                ..EquippedOffence::default()
+            });
+        let mut attack = ChannelAttackStates::default();
+        let entry = attack
+            .entry(&runtime, actor, session)
+            .ok_or("attack owner entry")?;
+        let lineage = CommandRef::new(
+            session,
+            CommandId::new(1).map_err(|error| format!("{error:?}"))?,
+        );
+        let facts = TargetFacts {
+            present_and_visible: true,
+            attackable_kind: true,
+            alive: true,
+            same_floor: true,
+            distance: 1,
+            attacker_in_protection_zone: false,
+            target_in_protection_zone: false,
+            attacker_reentry_protected: false,
+            target_reentry_protected: false,
+        };
+        entry
+            .state
+            .set_target(target, lineage, &facts)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(matches!(
+            entry.state.poll_swing(swing_at, PERIOD, &facts),
+            SwingPoll::Swing(_)
+        ));
+        // Polling consumes the timer before the later owner can refuse the attack.
+        entry.clear_target();
+        let who = (actor, session);
+        assert!(
+            attack
+                .prepare_transcendence(&runtime, &states, &content, who, now)
+                .is_none()
+        );
+        let next = SemanticTimeMicros::from_micros(now.get() + PERIOD);
+        attack
+            .entry(&runtime, actor, session)
+            .ok_or("attack owner entry")?
+            .record_offensive_action(SemanticTimeMicros::from_micros(next.get() - 1));
+        let trial = attack
+            .prepare_transcendence(&runtime, &states, &content, who, next)
+            .ok_or("admitted swing supplies an offensive action")?;
+        attack.commit_transcendence(&runtime, &mut states, who, trial);
+        let state = states
+            .get(&runtime, actor, session)
+            .ok_or("current player")?;
+        assert_eq!(state.owned_conditions().outfit_at(next.get()), Some(1593));
+        Ok(())
+    }
+}

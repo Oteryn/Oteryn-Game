@@ -229,6 +229,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        // A Guild Stone travel with an unknown outcome settles at the same points.
+        if !self.resume_guild_stone_move(actor, session).await {
+            return false;
+        }
         let pending = match self.states.dawnport_departures.records.lock() {
             Ok(records) => records.get(&session).cloned(),
             Err(_) => return false,
