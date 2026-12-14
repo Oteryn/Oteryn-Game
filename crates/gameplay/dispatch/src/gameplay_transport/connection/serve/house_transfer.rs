@@ -78,7 +78,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("house_transfer.execute.sequence", "none"))?;
     let status = if next.is_some() {
         CommandStatus::Accepted
     } else {
@@ -95,11 +95,16 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         status,
         payload,
     )
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|error| {
+        command::disconnected(
+            "house_transfer.execute.encode_result",
+            format_args!("{error:?}"),
+        )
+    })?;
     session
         .commands
         .terminalize_with(command.command_id, &result, || {})
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("house_transfer.execute.terminalize", "none"))?;
     session.admitted.continuity.server_sequence = sequence;
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     session.sequence = sequence;
@@ -107,9 +112,12 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         session.admitted = next;
         crate::gameplay_transport::listener::transport_owner(session.admitted);
     }
-    write_frame(stream, &result)
-        .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &result).await.map_err(|error| {
+        command::disconnected(
+            "house_transfer.execute.write_result",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     if next.is_some()
         && session
             .selected_capabilities
@@ -220,14 +228,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .await
             .map_err(|_| ServeEnd::Disconnected)?
             .ok_or(ServeEnd::Disconnected)?;
-        // House has its own wire projection, but shares the activity input guard. That
-        // guard exists only with Boss encounters; without them the join has nothing to prove.
-        if selected.contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1) {
-            authority
-                .activity_scope_snapshot(&mut staged)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-        }
         let sequence = staged
             .continuity
             .server_sequence
@@ -504,9 +504,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         authority.account_closure_check(admitted),
                     )
                     .await
-                    .map_err(|_| ServeEnd::Disconnected)?
-                    {
-                        return Err(ServeEnd::Disconnected);
+                    .map_err(|_| {
+                        command::disconnected("house_transfer.serve.idle_expiry_error", "elapsed")
+                    })? {
+                        return Err(command::disconnected(
+                            "house_transfer.serve.idle_expired",
+                            "expired",
+                        ));
                     }
                     let probe = liveness
                         .tick()
@@ -845,7 +849,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             if replay.is_none() && permit.is_some() {
                 let guards = Box::pin(crate::gameplay_transport::detect_parked_command(
-                    super::command::guards(authority, &mut admitted, command, park.is_some()),
+                    super::command::guards(authority, &mut admitted, command, park.is_some(), None),
                 ));
                 let owner_classifies_commit = packed_trade || is_forge;
                 let guarded = if owner_classifies_commit {
@@ -894,10 +898,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let move_guard_busy = is_item_move
                 && selected.command_selected(command.command_type)
                 && matches!(guard, GuardOutcome::HolderBusy);
+            let busy_payload = if matches!(guard, GuardOutcome::HolderBusy) && !move_guard_busy && !podium_read {
+                super::command::busy_refusal(selected, command.command_type)
+            } else {
+                None
+            };
             if guard_deferred {
                 drop(permit.take());
             }
-            if (guard_deferred || expired) && replayed.is_none() && podium_read && write.is_not_issued() {
+            if (guard_deferred || expired) && busy_payload.is_none() && replayed.is_none() && podium_read && write.is_not_issued() {
                 commands.cancel_undispatched(
                     command.command_id, generation, admitted.continuity.server_sequence, true, &[],
                 ).ok_or(ServeEnd::Disconnected)?;
@@ -959,6 +968,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     replayed_stash = Some(reply);
                 }
                 (None, payload, status)
+            } else if let Some(payload) = busy_payload {
+                (None, payload, CommandStatus::Rejected)
             } else if permit.is_none() && !move_guard_busy && !(guard_deferred && podium_query) {
                 let dispatch = if negotiated_house_move && write.is_not_issued() {
                     Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
@@ -1077,7 +1088,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             command,
                             crate::durability::with_pass_issuance_deadline(
                                 deadline,
-                                Box::pin(queue.logout(stream, authority, original, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, look_views: routing::item_look::LookViews { items: services.items.as_ref(), visibility: None }, require_session_binding, interval: policy.interval })),
+                                Box::pin(queue.logout(stream, authority, original, command.command_id, route::WaitingCommands { admitted: &mut admitted, commands: &mut commands, integrity, look_views: routing::item_look::LookViews { items: services.items.as_ref(), visibility: None }, require_session_binding, interval: policy.interval })),
                             ),
                         )
                         .await;
@@ -1103,9 +1114,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .await
                     {
                         route::StepAction::Wait(due) => {
-                            commands
-                                .buffer_step(command)
-                                .ok_or(ServeEnd::Disconnected)?;
+                            commands.buffer_step(command).ok_or_else(|| {
+                                command::disconnected("house_transfer.serve.buffer_step", "none")
+                            })?;
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
@@ -1333,7 +1344,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .continuity
                 .server_sequence
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| {
+                    command::disconnected("house_transfer.serve.result_sequence", "none")
+                })?;
             let fallback = refusal_payload(
                 command.command_type,
                 selected.command_selected(command.command_type),
@@ -1345,10 +1358,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .map_or(payload.as_slice(), |bytes| bytes.as_slice());
             let result =
                 encode_command_result(generation, sequence, command.command_id, status, reply)
-                    .map_err(|_| ServeEnd::Disconnected)?;
+                    .map_err(|error| {
+                        command::disconnected(
+                            "house_transfer.serve.encode_result",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
             commands
                 .terminalize_with(command.command_id, &result, || {})
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("house_transfer.serve.terminalize", "none"))?;
             admitted.continuity.server_sequence = sequence;
             admitted.continuity.next_command_id = commands.next_command_id();
             if let Some(next) = next {
@@ -1407,7 +1425,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await);
             }
             if lost_while_logging_out {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "house_transfer.serve.logout_peer",
+                    "peer_lost",
+                ));
             }
             if routing::store::is_committed_claim(command.command_type, status, &payload) {
                 services.invalidate_capacity();
@@ -1699,7 +1720,7 @@ impl PodiumWalk {
             .continuity
             .server_sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("house_transfer.finish.sequence", "none"))?;
         let frame = encode_command_result(
             admitted.continuity.connection_generation,
             sequence,
@@ -1707,10 +1728,15 @@ impl PodiumWalk {
             status,
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "house_transfer.finish.encode_result",
+                format_args!("{error:?}"),
+            )
+        })?;
         commands
             .terminalize_with(self.command_id, &frame, || {})
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("house_transfer.finish.terminalize", "none"))?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.next_command_id = commands.next_command_id();
         Ok(frame)

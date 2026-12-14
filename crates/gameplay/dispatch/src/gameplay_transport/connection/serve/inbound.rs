@@ -23,7 +23,24 @@ fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
         }
         _ => ("unknown", "unknown"),
     };
-    frame_error_event(kind, closed_by, bytes_read, body)
+    let mut event = frame_error_event(kind, closed_by, bytes_read, body);
+    let (prefix, pending) = frames.pending_frame();
+    let frame_length = <[u8; 4]>::try_from(prefix).map_or_else(
+        |_| "unavailable".to_owned(),
+        |bytes| u32::from_be_bytes(bytes).to_string(),
+    );
+    let command_type = decode_wire_envelope(pending)
+        .and_then(|envelope| envelope.client_command(envelope.connection_generation()))
+        .map_or_else(
+            |_| "unavailable".to_owned(),
+            |command| command.command_type.to_string(),
+        );
+    let decode_error = error.to_string().replace(char::is_whitespace, "_");
+    let _ = write!(
+        event,
+        " command_type={command_type} frame_length={frame_length} decode_error={decode_error}"
+    );
+    event
 }
 
 fn frame_decode_error_event(body: &[u8], error: FoundationProtocolError) -> String {
@@ -344,8 +361,28 @@ where
                 )
             }
             Next::Frame(Err(error)) => {
+                use std::io::ErrorKind;
+
+                let (prefix, _) = session.frames.pending_frame();
                 operator_event(&frame_read_error_event(&session.frames, &error));
-                return Err(ServeEnd::Disconnected);
+
+                let source = error.get_ref();
+                if let Some(protocol_error) =
+                    source.and_then(|source| source.downcast_ref::<FoundationProtocolError>())
+                {
+                    return Err(ServeEnd::Closed(*protocol_error));
+                }
+                if error.kind() == ErrorKind::UnexpectedEof {
+                    if !prefix.is_empty() {
+                        return Err(ServeEnd::Closed(FoundationProtocolError::MalformedFrame));
+                    }
+                    // FrameReader synthesizes a bare EOF for a clean read of zero bytes.
+                    // TLS can instead report an I/O error with the close_notify diagnostic.
+                    if source.is_none() {
+                        return Err(ServeEnd::Disconnected);
+                    }
+                }
+                return Err(ServeEnd::FrameReadFailed(error.kind()));
             }
             Next::Probe => {
                 // Idle work (including the durable logout) stays within the existing database

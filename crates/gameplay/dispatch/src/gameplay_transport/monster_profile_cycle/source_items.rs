@@ -3,6 +3,7 @@ use crate::content::{
     ProjectV2DefinitionRef, QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState,
 };
 use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::durability::DurabilityError;
 use crate::durability::creature_source_items::{
     CreatureGroundReceipt, ScheduledCreatureSourceItems,
 };
@@ -49,13 +50,16 @@ pub(super) async fn execute(
     outcomes
         .try_reserve_exact(sources.len())
         .map_err(|_| SpellItemError::Rejected("Creature source Item result capacity"))?;
+    let objects = owner
+        .door
+        .try_lock()
+        .map_err(|_| DurabilityError::Unavailable)?;
     let stamp = runtime
         .issue_owner_work()
         .map_err(|_| SpellItemError::Rejected("Creature source Item current work"))?;
     let fence = runtime
         .owner_fence()
         .map_err(|_| SpellItemError::Rejected("Creature source Item current owner"))?;
-    let objects = owner.door.lock().await;
     for (creature, proposal) in sources {
         let result = match ScheduledCreatureSourceItems::prepare(
             runtime, fence, stamp, native, creature, proposal,

@@ -304,9 +304,9 @@ pub trait FreshAdmissionAuthority {
     }
     fn activity_scope_snapshot(
         &self,
-        _admitted: &mut AdmittedSession,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, ()>> {
-        async { Ok(None) }
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<ActivityScopeProjection, ()>> {
+        async { Ok(ActivityScopeProjection::Unclassified) }
     }
 
     fn house_transfer_input(

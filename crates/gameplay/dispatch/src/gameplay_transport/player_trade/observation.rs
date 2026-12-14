@@ -12,12 +12,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
+        let command_id = admitted.continuity.next_command_id;
         let name = match super::super::connection::join_recovery::join_name(actor) {
             Some(name) => name.as_str().ok()?.to_owned(),
-            None => self.chat_speaker_name(admitted.game_session_id).await?.0,
+            None => {
+                let budget =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(
+                        self.root,
+                    )
+                    .inspect_err(|error| {
+                        super::super::operator_event(&format!(
+                            "event=join_prepare_failed phase=trade_holder error={error:?} command_id={command_id}",
+                        ));
+                    })
+                    .ok()?;
+                Box::pin(self.chat_speaker_name_with_budget(admitted.game_session_id, &budget))
+                    .await
+                    .inspect_err(|error| {
+                        super::super::operator_event(&format!(
+                            "event=join_prepare_failed phase=trade_character error={error:?} command_id={command_id}",
+                        ));
+                    })
+                    .ok()?
+                    .0
+            }
         };
         let (runtime, states) = self.runtime_with_spell_states().await;
-        runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .inspect_err(|error| {
+                super::super::operator_event(&format!(
+                    "event=join_prepare_failed phase=trade_actor error={error:?} command_id={command_id}",
+                ));
+            })
+            .ok()?;
         if !states.current_cooldown_transport(
             actor, admitted.game_session_id, admitted.continuity.connection_generation,
         ) {

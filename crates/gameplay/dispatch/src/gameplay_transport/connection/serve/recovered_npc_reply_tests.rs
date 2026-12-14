@@ -31,10 +31,10 @@ impl FreshAdmissionAuthority for ReplyAuthority {
 
     async fn activity_scope_snapshot(
         &self,
-        _: &mut AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+        _: AdmittedSession,
+    ) -> Result<crate::gameplay_transport::connection::ActivityScopeProjection, ()> {
         tokio::time::sleep(Duration::from_secs(4)).await;
-        Ok(None)
+        Ok(crate::gameplay_transport::connection::ActivityScopeProjection::Unclassified)
     }
 
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {

@@ -1,6 +1,9 @@
 //! Authenticated activity-session routing and authoritative scope projection.
 //! Historical links and authored cells never restore control or reset live state.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{
+    ComposedFreshAdmission,
+    connection::{ActivityScopeProjection, AdmittedSession},
+};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
@@ -35,11 +38,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 GameSessionUseAuthorizationErrorV1::StaleAuthority,
             ));
         };
-        if admitted.continuity.non_activity_session == Some(fence.game_session_id)
-            && fence.game_session_id == admitted.game_session_id
-        {
-            return Ok(());
-        }
         // Re-prove the same transport/fences on every idempotent attempt, retaining
         // the distinction between a transient holder failure and a lost fence.
         let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
@@ -48,6 +46,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
+                    .map_err(|error| match error {
+                        // `retry_input_guard` keeps an unknown commit outcome distinct.
+                        crate::durability::DurabilityError::Database(
+                            crate::durability::SqlxFailureClass::RetryableStatement,
+                        ) => crate::durability::DurabilityError::RootNotReady,
+                        other => other,
+                    })
             })
             .await
     }
@@ -57,22 +62,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// a live handoff; initial projection never resets its new stream twice.
     pub(super) async fn project_activity_scope(
         &self,
-        admitted: &mut AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+        admitted: AdmittedSession,
+    ) -> Result<ActivityScopeProjection, ()> {
         if !admitted
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
         {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         }
         let (Some(fence), Some(controller), Some(actor)) = (
             admitted.item_fence,
             admitted.controller,
             admitted.runtime_actor,
         ) else {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         };
+        // House's older virtual custody remains its own accepted protocol path.
+        if actor.runtime_scope() != fence.runtime_scope {
+            return Ok(ActivityScopeProjection::Unclassified);
+        }
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
         let retry =
             super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
@@ -88,15 +97,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         else {
-            // Activity entry and return create new GameSession IDs. Absence of
-            // their durable origin therefore stays true for this exact ID.
-            admitted.continuity.non_activity_session = Some(admitted.game_session_id);
-            return Ok(None);
+            // Destination and return bindings are only inserted on new GameSession IDs.
+            return Ok(ActivityScopeProjection::Ordinary);
         };
-        // House's older virtual custody remains its own accepted protocol path.
-        if actor.runtime_scope() != fence.runtime_scope {
-            return Ok(None);
-        }
         if candidate.current_session != admitted.game_session_id
             || candidate.runtime_scope != fence.runtime_scope
             || candidate.scope_generation != fence.scope_ownership_generation
@@ -126,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let scoped = self.resolve_runtime_view(*admitted).await?;
+        let scoped = self.resolve_runtime_view(admitted).await?;
         let owner = scoped.as_ref().unwrap_or(self);
         if !owner.required_capabilities.matches_current(
             fence.runtime_scope,
@@ -183,7 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lease_generation: fence.character_lease_generation,
             selection: candidate.selected_capabilities,
         })
-        .map(Some)
+        .map(ActivityScopeProjection::Snapshot)
         .map_err(|_| ())
     }
 }

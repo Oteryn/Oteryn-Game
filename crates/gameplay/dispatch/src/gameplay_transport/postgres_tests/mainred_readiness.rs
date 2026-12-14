@@ -49,9 +49,9 @@ fn mainred_resume_projections_wait_for_real_holder_postgres() -> TestResult {
                         .map(|v| v.is_none())
                 } else {
                     owner
-                        .project_activity_scope(&mut admitted)
+                        .project_activity_scope(admitted)
                         .await
-                        .map(|v| v.is_none())
+                        .map(|v| matches!(v, crate::gameplay_transport::connection::ActivityScopeProjection::Ordinary))
                 }
             });
             assert!(

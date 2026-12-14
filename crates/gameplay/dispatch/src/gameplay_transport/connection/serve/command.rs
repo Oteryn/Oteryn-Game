@@ -6,12 +6,38 @@ use crate::foundation::admission_authority_publication::GameSessionUseAuthorizat
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
+use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     chat::COMMAND_TYPE_CHAT_INTENT,
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
 };
+use std::cell::Cell;
+use std::fmt::Display;
+
+tokio::task_local! {
+    static DISCONNECT_COMMAND: Cell<Option<(u64, tokio::time::Instant)>>;
+}
+
+pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    // Shared refresh and write paths also run between commands. Only label failures
+    // belonging to the command future, even if Tokio moves it to another thread.
+    if let Ok(Some((command_id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) {
+        let error = error.to_string();
+        // Keep only the kind of a typed error, without its arguments or message.
+        let kind = error
+            .split(['(', '{', ' '])
+            .next()
+            .filter(|kind| !kind.is_empty());
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id={command_id} elapsed_ms={} error={}",
+            started.elapsed().as_millis(),
+            kind.unwrap_or("error"),
+        ));
+    }
+    ServeEnd::Disconnected
+}
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -537,7 +563,10 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(execute_inner(stream, authority, session, input, replayed))
+    Box::pin(DISCONNECT_COMMAND.scope(
+        Cell::new(None),
+        execute_inner(stream, authority, session, input, replayed),
+    ))
 }
 
 // Construct the generated route off the command poll frame and pass only
@@ -645,6 +674,9 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    let _ = DISCONNECT_COMMAND.try_with(|context| {
+        context.set(Some((command.command_id, tokio::time::Instant::now())));
+    });
     let mut admission = admit_frame(
         authority,
         &mut session.integrity,
@@ -753,7 +785,10 @@ where
         )
         .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(disconnected(
+            "command.execute.receipt_read",
+            "ReceiptReadFailed",
+        ));
     }
     if !begin_command(stream, authority, session, command, buffered_original).await? {
         return Ok(());
@@ -962,11 +997,18 @@ where
     {
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
     }
+    let mut holder_busy = false;
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
         let guarded = with_issuance_deadline(
             issuance_deadline,
             Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
-                guards(authority, &mut session.admitted, command, woken),
+                guards(
+                    authority,
+                    &mut session.admitted,
+                    command,
+                    woken,
+                    session.ordinary_activity_session,
+                ),
             ))),
         );
         let owner_classifies_commit =
@@ -988,6 +1030,7 @@ where
                         end,
                     )
                 })?;
+                holder_busy = guard == GuardOutcome::HolderBusy;
                 !matches!(guard, GuardOutcome::Ready)
                     || (!owner_classifies_commit
                         && tokio::time::Instant::now() >= execution_deadline)
@@ -1177,7 +1220,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or(ServeEnd::Disconnected)?;
+                    .ok_or_else(|| disconnected("command.execute.buffer_step", "none"))?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -1456,14 +1499,29 @@ where
         )
         .await;
     }
+    let busy_payload = if holder_busy && matches!(dispatch, Dispatch::Unregistered) {
+        // Commands with a typed Busy result (Arena) or a typed refusal answer with it.
+        session
+            .selected_capabilities
+            .command_selected(command.command_type)
+            .then(|| busy_guard_reply(command))
+            .flatten()
+            .or_else(|| {
+                busy_refusal(session.selected_capabilities, command.command_type)
+                    .map(|payload| (crate::foundation::CommandStatus::Rejected, payload))
+            })
+    } else {
+        None
+    };
     // The STEP itself is already committed even if its follow-up callback is uncertain.
     // USE has no terminal effect result until the callback receipt is reconciled.
     if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && busy_payload.is_none()
         && authority
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(disconnected("command.execute.quest_callback", "unresolved"));
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
@@ -1512,6 +1570,23 @@ where
     session.sequence = session.admitted.continuity.server_sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
+    // A holder_busy input guard answers the typed busy refusal before any effect.
+    // Otherwise a deferred selected read gets it; mutating variants of a shared
+    // command type keep their existing refusal.
+    if let Some((status, payload)) = busy_payload {
+        dispatch = Dispatch::Reply(status, payload);
+    } else if guard_deferred
+        && matches!(dispatch, Dispatch::Unregistered)
+        && session
+            .selected_capabilities
+            .command_selected(command.command_type)
+        && is_read_request(command, session.selected_capabilities.as_slice())
+    {
+        dispatch = Dispatch::Reply(
+            crate::foundation::CommandStatus::Rejected,
+            wire::COMMAND_BUSY_REFUSAL.to_vec(),
+        );
+    }
     let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,
@@ -1532,9 +1607,228 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| disconnected("command.execute.no_path_notice", "none"))?;
     }
     Ok(())
+}
+
+// Classify the request without invoking its owner. Mutating variants of a
+// shared command type keep their existing refusal.
+fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bool {
+    let payload = command.payload;
+    match command.command_type {
+        wire::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+        | wire::highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+        | wire::quest_log::COMMAND_TYPE_QUEST_LOG_QUERY
+        | wire::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT
+        | wire::guild::COMMAND_TYPE_GUILD_QUERY
+        | wire::party::COMMAND_TYPE_PARTY_QUERY
+        | wire::vip::COMMAND_TYPE_VIP_QUERY
+        | wire::house::COMMAND_TYPE_HOUSE_QUERY
+        | wire::world_event::COMMAND_TYPE_WORLD_EVENT_QUERY
+        | wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY
+        | wire::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        | wire::cyclopedia::COMMAND_TYPE_SUBAREA_QUERY
+        | wire::character_info::COMMAND_TYPE_CHARACTER_INFO
+        | wire::boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS
+        | wire::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+        | wire::raid_schedule::COMMAND_TYPE_RAID_SCHEDULE_QUERY
+        | wire::house_podium::COMMAND_QUERY
+        | wire::house_podium::COMMAND_PROJECTION
+        | wire::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+        | wire::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+        | wire::store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        | wire::store::COMMAND_TYPE_STORE_HISTORY_PAGE
+        | wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_QUERY
+        | wire::arena::COMMAND_TYPE_ARENA_CATALOGUE
+        | wire::atelier::COMMAND_TYPE_ATELIER_QUERY
+        | wire::boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN
+        | wire::daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY
+        | wire::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+        | wire::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE
+        | wire::browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT
+        | wire::team_finder_members::COMMAND_TYPE_TEAM_FINDER_QUERY
+        | wire::atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+        | wire::loyalty_skills::COMMAND_TYPE_LOYALTY_SKILLS_QUERY
+        | wire::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY
+        | wire::rest_status::COMMAND_TYPE_REST_STATUS_QUERY
+        | wire::battle_instinct_status::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY
+        | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
+        | wire::party_effects::COMMAND_TYPE_PARTY_EFFECTS_QUERY
+        | wire::store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE
+        | wire::skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY
+        | wire::weapon_proficiency::COMMAND_TYPE_PROFICIENCY_BROWSE
+        | wire::weapon_proficiency::COMMAND_TYPE_PROFICIENCY_CATALOGUE
+        | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
+        | wire::death_protection::COMMAND_TYPE_DEATH_PROTECTION_QUERY
+        | wire::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+        | wire::mechanics_status::COMMAND_TYPE_MECHANICS_STATUS_QUERY
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_DETAILS
+        | wire::weapon_proficiency_state::COMMAND_TYPE_WEAPON_PROFICIENCY_STATE
+        | wire::spellbook_details::COMMAND_TYPE_SPELLBOOK_QUERY
+        | wire::analyser_catalogue::COMMAND_TYPE_ANALYSER_ITEM_QUERY
+        | wire::analyser_party::COMMAND_TYPE_ANALYSER_PARTY_QUERY
+        | wire::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+        | wire::daily_reward::details::COMMAND_TYPE
+        | wire::house_podium::preview::COMMAND_PREVIEW
+        | wire::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY
+        | wire::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
+        | wire::forge_preview::COMMAND_TYPE_FORGE_PREVIEW
+        | wire::chat::console::COMMAND
+        | wire::store::browse::COMMAND_TYPE
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_PRESENTATION
+        | wire::gem_presentation::COMMAND_TYPE_GEM_PRESENTATION
+        | wire::daily_reward::returner::QUERY
+        | wire::market_details::COMMAND_TYPE_MARKET_DETAILS
+        | wire::action_bar_cooldowns::COMMAND_TYPE_ACTION_BAR_COOLDOWNS_QUERY
+        | wire::task_board::full::COMMAND_WEEKLY_RESULTS
+        | wire::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
+        | wire::store::cosmetic_tokens::BALANCE
+        | wire::atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY
+        | wire::sanction_record::COMMAND_TYPE_SANCTION_RECORD_QUERY
+        | wire::server_info::COMMAND_TYPE_SERVER_INFO_QUERY
+        | wire::highscores_catalogue::COMMAND_CATALOGUE
+        | wire::highscores_catalogue::COMMAND_QUERY
+        | wire::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
+        | wire::channel_switch::COMMAND_TYPE_CHANNEL_SWITCH_STATUS
+        | wire::channel_switch::COMMAND_TYPE_CHANNEL_LOAD
+        | wire::daily_reward::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
+        | wire::daily_reward::details::COMMAND_TYPE_WITH_RESET
+        | wire::appearance::familiar::QUERY
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_PROTECTION
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_AFFORDABILITY
+        | wire::highscores_catalogue::COMMAND_BATTLEYE_CATALOGUE
+        | wire::cyclopedia_character::blessings_dialog::COMMAND_TYPE_BLESSINGS_HOLDINGS
+        | wire::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY
+        | wire::store::browse::COMMAND_TYPE_RECENT
+        | wire::store::browse::COMMAND_TYPE_BANNERS
+        | wire::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE
+        | wire::cyclopedia_character::kill_credits::COMMAND_TYPE_PLAYER_KILL_CREDITS
+        | wire::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION
+        | wire::analyser_party::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL
+        | wire::analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES
+        | wire::zones_nologout::COMMAND_TYPE_PLAYER_STATUS_QUERY
+        | wire::loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS
+        | wire::target_move::COMMAND_TYPE_FOLLOW_STATE
+        | wire::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING
+        | wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+        | wire::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_FILTER
+        | wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY
+        | wire::charm_progression::catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+        | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => true,
+        wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => matches!(
+            wire::container_tree::decode_container_view_intent(payload),
+            Ok(wire::container_tree::ContainerViewIntent::Open { .. }
+                | wire::container_tree::ContainerViewIntent::Up { .. })
+        ),
+        wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
+            wire::depot::decode_depot_request(payload, selected)
+                .is_ok_and(|request| request.intent.action == wire::depot::DepotAction::Browse)
+        }
+        wire::timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT => {
+            wire::timed_item::decode_timed_item_intent(payload)
+                .is_ok_and(|intent| intent.action == wire::timed_item::TimedAction::Inspect)
+        }
+        wire::vip::COMMAND_TYPE_VIP_CONSENT => {
+            wire::vip::decode_request(command.command_type, payload)
+                .is_ok_and(|request| request.operation == wire::vip::Operation::Status)
+        }
+        wire::loop_training::COMMAND_TYPE_EXERCISE_TRAINING => matches!(
+            wire::loop_training::decode_exercise_training(payload),
+            Ok(wire::loop_training::ExerciseIntent::Status)
+        ),
+        wire::stash::COMMAND_TYPE_STASH_INTENT => wire::stash::decode_stash_query(payload)
+            .is_ok_and(|(intent, _)| intent.action == wire::stash::StashAction::Browse),
+        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(payload)
+            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        wire::charm_progression::COMMAND_TYPE_CHARM_PROGRESSION => matches!(
+            wire::charm_progression::decode_charm_progression_request(payload),
+            Ok(wire::charm_progression::CharmProgressionAction::Query)
+        ),
+        wire::imbuement::COMMAND_TYPE_IMBUEMENT => {
+            wire::imbuement::decode_imbuement_request(payload)
+                .is_ok_and(|request| request.action == wire::imbuement::ImbuementAction::Query)
+        }
+        wire::task_board::COMMAND_TYPE_TASK_BOARD => {
+            wire::task_board::decode_task_board_request(payload)
+                .is_ok_and(|request| request.action == 0)
+        }
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => wire::npc_shop::decode_npc_shop_intent_for(
+            payload,
+            selected.contains(&wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
+        )
+        .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look),
+        wire::inspection::COMMAND_TYPE_INSPECTION => wire::inspection::decode_request(payload)
+            .is_ok_and(|request| {
+                !matches!(
+                    request,
+                    wire::inspection::Request::Permission { action: 1..=5, .. }
+                )
+            }),
+        wire::prey::COMMAND_TYPE_PREY => matches!(
+            wire::prey::decode_request(payload),
+            Ok(wire::prey::Request::Query)
+        ),
+        wire::hazard::COMMAND_TYPE_HAZARD
+        | wire::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
+        | wire::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER => payload.is_empty(),
+        wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS => wire::exiva::Request::decode(payload)
+            .is_some_and(|request| request.operation == wire::exiva::Operation::List),
+        wire::item_forge::COMMAND_TYPE_ITEM_FORGE => wire::item_forge::Request::decode(payload)
+            .is_some_and(|request| request.operation == wire::item_forge::Operation::QueryHistory),
+        wire::hireling::COMMAND_TYPE_HIRELING => matches!(
+            wire::hireling::Request::decode(payload),
+            Some(wire::hireling::Request::Query)
+        ),
+        wire::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_BADGES => {
+            use wire::cyclopedia_character::badge_visibility::Request;
+            payload.is_empty() || matches!(Request::decode(payload), Ok(Request::Query(_)))
+        }
+        wire::arena::COMMAND_TYPE_ARENA_MATCH => matches!(
+            wire::arena::decode_match_request(payload),
+            Ok(wire::arena::ArenaAction::Status
+                | wire::arena::ArenaAction::Drome(wire::arena::DromeAction::Status))
+        ),
+        wire::hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT => matches!(
+            wire::hireling::management::Request::decode(payload),
+            Some(
+                wire::hireling::management::Request::List
+                    | wire::hireling::management::Request::Projection
+            )
+        ),
+        wire::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS => matches!(payload, [0] | [3, 0]),
+        wire::cast::COMMAND_TYPE_CAST_CONTROL => {
+            matches!(
+                wire::cast::Message::decode(payload),
+                Ok(wire::cast::Message::ControlQuery)
+            )
+        }
+        wire::cast::COMMAND_TYPE_CAST_CONSENT => {
+            matches!(
+                wire::cast::Message::decode(payload),
+                Ok(wire::cast::Message::ConsentQuery)
+            )
+        }
+        wire::coin_transfer::COMMAND => {
+            wire::coin_transfer::decode(payload).is_ok_and(|request| request.action == 3)
+        }
+        wire::coin_market::COMMAND => wire::coin_market::decode(payload)
+            .is_ok_and(|request| matches!(request.action, 1 | 2 | 7..=9)),
+        wire::house_sale::COMMAND => {
+            wire::house_sale::decode_request(payload).is_ok_and(|request| request.action == 0)
+        }
+        wire::stash::COMMAND_TYPE_STASH_ROW_ACTION => wire::stash::decode_stash_row_intent(payload)
+            .is_ok_and(|intent| !intent.action.changes_loot_list()),
+        wire::quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS => {
+            wire::quick_loot::decode_quick_loot_request(payload).is_ok_and(|request| {
+                request.action == wire::quick_loot::QuickLootAction::ReviewDestinations
+            })
+        }
+        _ => false,
+    }
 }
 
 fn replay_parked_item<'a, A: FreshAdmissionAuthority>(
@@ -1669,11 +1963,17 @@ where
                     )
                     .await
                     else {
-                        return Err(ServeEnd::Disconnected);
+                        return Err(disconnected(
+                            "command.bank_inventory.observe_inventory",
+                            "none",
+                        ));
                     };
-                    let Ok(delta) = view.inventory_committed(inventory) else {
-                        return Err(ServeEnd::Disconnected);
-                    };
+                    let delta = view.inventory_committed(inventory).map_err(|error| {
+                        disconnected(
+                            "command.bank_inventory.inventory_committed",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }
@@ -1682,6 +1982,59 @@ where
             other => other,
         },
     )
+}
+
+/// Query and command bodies with no dedicated Busy outcome use Foundation's
+/// retryable refusal, without returning a fabricated game-state projection.
+pub(super) fn busy_guard_reply(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(CommandStatus, Vec<u8>)> {
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Some((CommandStatus::Accepted, payload));
+    }
+    if command.command_type == oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER {
+        use oteryn_protocol_oteryn::boss_encounter as wire;
+        return wire::encode_boss_activity_reply(&wire::BossActivityReply::Refused(
+            wire::BossActivityRefusal::ContentUnavailable,
+        ))
+        .ok()
+        .map(|payload| (CommandStatus::Rejected, payload));
+    }
+    let core = matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | oteryn_protocol_oteryn::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+    );
+    // Gated commands keep their own typed refusal contracts.
+    core.then(|| {
+        (
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
+}
+
+/// The busy refusal for a selected command deferred by a busy input-guard holder.
+/// A command with its own typed unavailable refusal keeps that contract; Item Forge
+/// answers without detail unless Refusal Detail is selected, and Forge world open
+/// keeps its typed status.
+pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
+    (selected.command_selected(command_type)
+        && !crate::gameplay_transport::item_forge::is_command(command_type)
+        && command_type != COMMAND_TYPE_FORGE_WORLD_OPEN
+        && (matches!(
+            command_type,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+        ) || route::REGISTERED_ROUTES
+            .iter()
+            .any(|&(kind, _)| kind == command_type))
+        && result::unavailable_payload(command_type, selected).is_ok_and(|typed| typed.is_empty()))
+    .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
@@ -1748,6 +2101,40 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     woken: bool,
+    ordinary_activity_session: Option<GameSessionId>,
+) -> Result<GuardOutcome, ServeEnd> {
+    let generation = admitted.continuity.connection_generation;
+    let logout = command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+        && decode_logout_intent(command.payload).is_ok();
+    let guards = input_guards(
+        authority,
+        admitted,
+        command,
+        woken,
+        ordinary_activity_session,
+    );
+    if logout {
+        crate::gameplay_transport::logout::with_logout_command(
+            generation,
+            command.command_id,
+            guards,
+        )
+        .await
+    } else {
+        guards.await
+    }
+}
+
+async fn input_guards<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    woken: bool,
+    ordinary_activity_session: Option<GameSessionId>,
 ) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
@@ -1776,6 +2163,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
+        Ok(()) if ordinary_activity_session == Some(admitted.game_session_id) => None,
         Ok(()) => observe_guard(
             command.command_type,
             "activity_transfer_input",
@@ -1788,6 +2176,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let Some((guard, error)) = failure else {
         return Ok(GuardOutcome::Ready);
     };
+    let error_text = format!("{error:?}");
     let (kind, outcome) = match error {
         _ if error.is_holder_unavailable() => {
             if let crate::durability::DurabilityError::HolderBusy(busy) = error
@@ -1805,6 +2194,10 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)
         }
+        // A retryable statement conflict proves no lost authority; defer like a deadline.
+        crate::durability::DurabilityError::Database(
+            crate::durability::SqlxFailureClass::RetryableStatement,
+        ) => ("database_busy", GuardOutcome::Deadline),
         crate::durability::DurabilityError::SessionUseAuthorization(
             GameSessionUseAuthorizationErrorV1::StaleAuthority,
         ) => {
@@ -1831,7 +2224,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         }
         _ => {
             operator_event(&format!(
-                "event=command_guard_failed guard={guard} command_type={} command_id={}",
+                "event=command_guard_failed phase=input_guard guard={guard} error={error_text} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
             return Err(ServeEnd::command_recovery(woken, "command_guard_authority"));
@@ -1843,7 +2236,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         "command_guard_deferred"
     };
     operator_event(&format!(
-        "event={event} guard={guard} kind={kind} command_type={} command_id={}",
+        "event={event} phase=input_guard guard={guard} kind={kind} error={error_text} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
     Ok(outcome)

@@ -48,8 +48,8 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for LogoutProbe<'_, A> 
 
     async fn activity_scope_snapshot(
         &self,
-        admitted: &mut AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+        admitted: AdmittedSession,
+    ) -> Result<crate::gameplay_transport::connection::ActivityScopeProjection, ()> {
         self.owner.activity_scope_snapshot(admitted).await
     }
 

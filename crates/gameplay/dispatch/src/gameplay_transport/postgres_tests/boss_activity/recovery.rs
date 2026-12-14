@@ -185,9 +185,10 @@ pub(super) async fn assert_recovery(
     }
     let projected = decode_activity_scope(
         &owner
-            .project_activity_scope(&mut resumed)
+            .project_activity_scope(resumed)
             .await
             .map_err(|_| "project scope")?
+            .into_payload()
             .ok_or("scope99")?,
     )
     .map_err(debug)?;

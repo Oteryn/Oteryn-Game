@@ -362,12 +362,12 @@ impl FreshAdmissionAuthority for NegotiatingAuthority {
 
     async fn activity_scope_snapshot(
         &self,
-        _admitted: &mut AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+        _admitted: AdmittedSession,
+    ) -> Result<super::super::connection::ActivityScopeProjection, ()> {
         if self.scope_fails.get() {
             Err(())
         } else {
-            Ok(None)
+            Ok(super::super::connection::ActivityScopeProjection::Unclassified)
         }
     }
 

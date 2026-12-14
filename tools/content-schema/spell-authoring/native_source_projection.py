@@ -33,11 +33,18 @@ def _profiles():
         "native-spell-profiles.json").read_text())["profiles"]
 
 
-def _qualified(entry):
+def _qualified(entry, *, replay_historical=False):
     spell = entry["bundle"]["spell"]
     profiles = [row for row in _profiles() if (row["name"], row["carrier"]) ==
                 (spell["name"], spell["carrier"])]
-    if len(profiles) != 1 or canonical_bytes(profiles[0]["spell"]) != canonical_bytes(spell) or \
+    if len(profiles) != 1:
+        raise ValueError("CURRENT_NATIVE_PROFILE_UNQUALIFIED")
+    expected = profiles[0]["spell"]
+    if replay_historical and expected["identity"]["key"] == "candidate:spell/rune/animate_dead_rune":
+        # The immutable r25 receipt predates the S27 protection-zone policy.
+        expected = copy.deepcopy(expected)
+        expected["targeting"]["aggressive"] = True
+    if canonical_bytes(expected) != canonical_bytes(spell) or \
             canonical_bytes(profiles[0]["dependencies"]) != canonical_bytes(entry["dependencies"]):
         raise ValueError("CURRENT_NATIVE_PROFILE_UNQUALIFIED")
 
@@ -277,14 +284,14 @@ def _header_projection(source, target, entry, pointer="", receipts=None):
 
 
 def project_native_candidate(bundle, dependencies, current_entry, explicit_identity, source_catalog,
-                             source_selection=None):
+                             source_selection=None, *, replay_historical=False):
     """Return the accepted graph plus a receipt, without changing native profiles.
 
     A successful receipt qualifies only this normalized model. Source-file hashes,
     helper proofs and engine defaults are the importing caller's responsibility.
     Wheel unlock requirements remain visible even if the normalized controller matches.
     """
-    _qualified(current_entry)
+    _qualified(current_entry, replay_historical=replay_historical)
     target = identity(explicit_identity)
     current = current_entry["bundle"]["spell"]
     if target != current["identity"] or not current_entry["source_identities"] or any(row["identity"] != target
@@ -583,14 +590,14 @@ def _s27_normalized_contract(contract, spell_name):
 
 
 def project_native_controller_candidate(bundle, dependencies, current_entry, explicit_identity, source_catalog,
-                                        source_selection=None):
+                                        source_selection=None, *, replay_historical=False):
     """Qualify specific existing controller bases while retaining honest gaps.
 
     The output still passes the full unchanged native-profile gate. This separate
     API never admits an entire private controller by dropping unknown fields.
     Its receipt preserves every original value and the declared partial scope.
     """
-    _qualified(current_entry)
+    _qualified(current_entry, replay_historical=replay_historical)
     current = current_entry["bundle"]["spell"]
     if not isinstance(bundle, dict) or set(bundle) != {"spell"} or not isinstance(bundle["spell"], dict):
         raise ValueError("NATIVE_BUNDLE_SHAPE")
@@ -693,7 +700,8 @@ def project_native_controller_candidate(bundle, dependencies, current_entry, exp
         retained.append({"field": "/targeting/range_tiles", "value": value,
                          "kind": "unprojected_source_registrar_default"})
     result, deps, receipt = project_native_candidate(projected, projected_dependencies, current_entry,
-                                                     explicit_identity, completed_catalog, source_selection)
+                                                     explicit_identity, completed_catalog, source_selection,
+                                                     replay_historical=replay_historical)
     receipt.update({"scope": "accepted_partial_native_profile", "whole_source_controller_equivalence": False,
                     "preserved_fields": retained,
                     "raw_source_model": {"bundle": copy.deepcopy(bundle), "dependencies": copy.deepcopy(dependencies),
