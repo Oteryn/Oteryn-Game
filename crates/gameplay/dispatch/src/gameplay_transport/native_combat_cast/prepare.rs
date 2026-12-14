@@ -467,7 +467,6 @@ async fn prepare_spatial(
     };
     let is_delayed = parameters.get("delay_ms").is_some();
     let is_divine_grenade = parameters["spell_name"] == "divine grenade";
-    // Crystal 201189f spells.cpp:1252-1257 uses the caster tile when no position is sent.
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
         .then(|| delayed_strikes::held_target(runtime, attack_target))
         .flatten();
@@ -491,6 +490,17 @@ async fn prepare_spatial(
                 if parameters["spell_name"] == "death echo" =>
             {
                 position
+            }
+            SpellTarget::None | SpellTarget::AttackTarget if is_divine_grenade => {
+                delayed_strikes::grenade::held_origin(
+                    runtime,
+                    states,
+                    actor,
+                    current.position(),
+                    spell,
+                    attack_target,
+                    now,
+                )?
             }
             SpellTarget::None | SpellTarget::AttackTarget if is_delayed => {
                 if spell

@@ -6610,7 +6610,7 @@
                             "const": 20000
                           },
                           {
-                            "const": 16000
+                            "const": 14000
                           }
                         ],
                         "items": false
