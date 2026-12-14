@@ -198,7 +198,7 @@ fn project(
         if !panel.selected || panel.pending {
             commands
                 .entity(refresh)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
         } else {
             commands
                 .entity(refresh)
@@ -248,7 +248,7 @@ fn project(
             );
         }
         let timer = label(&mut commands, &skins, root, &timer);
-        commands.entity(timer).insert(TimerLabel);
+        commands.entity(timer).try_insert(TimerLabel);
         for (index, window) in snapshot.windows.iter().enumerate() {
             for (name, limit, color) in [
                 ("Red", Some(window.limit_milli), Color::srgb_u8(200, 55, 55)),

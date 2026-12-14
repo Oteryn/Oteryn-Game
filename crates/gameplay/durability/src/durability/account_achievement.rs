@@ -270,9 +270,8 @@ fn embedded_lookup(key: &str) -> std::result::Result<AchievementCatalogueLookup,
     })
 }
 
-/// Grant each of `keys` that the Character's account lacks, from one source event, in the
-/// granter's transaction after its complete fence and `character_root` lock. A held key writes
-/// nothing, so a counter that stays past its threshold does not grow the request log.
+/// Record each of `keys` the Character has yet to earn on its current account, after the
+/// granter's fence and `character_root` lock. The account award remains unique by key.
 pub(super) async fn grant_missing(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character_id: CharacterId,
@@ -284,9 +283,9 @@ pub(super) async fn grant_missing(
         return Ok(());
     }
     let held: Vec<String> = sqlx::query_scalar(
-        "SELECT f.achievement_key FROM game_account_achievements f \
-           JOIN game_character_roots r ON r.account_id = f.account_id \
-          WHERE r.character_id = encode($1,'hex')::uuid AND f.achievement_key = ANY($2)",
+        "SELECT DISTINCT q.achievement_key FROM game_account_achievement_grant_requests q \
+           JOIN game_character_roots r ON r.account_id = q.account_id AND r.character_id = q.character_id \
+          WHERE r.character_id = encode($1,'hex')::uuid AND q.achievement_key = ANY($2)",
     )
     .bind(character_id.as_bytes().as_slice())
     .bind(keys)

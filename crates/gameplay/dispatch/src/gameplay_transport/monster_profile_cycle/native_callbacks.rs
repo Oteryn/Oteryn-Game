@@ -21,7 +21,7 @@ mod thresholds;
 mod time_guardian;
 mod vortex;
 use crate::content::ProjectV2DefinitionRef as Ref;
-use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::creature_auto_attack::{AttackError, ProfileAbilityProposal};
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
 use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::{
@@ -30,6 +30,19 @@ use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven
 use oteryn_gameplay_entities::{ActorMemoTable, CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, deterministic_decision_u64};
 use sha2::{Digest, Sha256};
+
+fn callback_scheduled(result: Result<bool, AttackError>) -> Result<bool, ()> {
+    match result {
+        Err(
+            AttackError::StaleTarget
+            | AttackError::StaleIssuer
+            | AttackError::OutOfRange
+            | AttackError::InvalidPlan
+            | AttackError::NumericOverflow,
+        ) => Ok(false),
+        result => result.map_err(|_| ()),
+    }
+}
 
 #[derive(Debug)]
 struct Memo {
@@ -64,6 +77,18 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     source_context: Option<crate::content::QualifiedCallbackSourceContext>,
 }
 impl NativeCallbackState {
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL refusal case is mounted in one shard"
+    )]
+    pub(in crate::gameplay_transport) fn set_source_cast_owner_for_test(
+        &mut self,
+        owner: oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackCastOwner,
+    ) {
+        self.casts = casts::NativeCasts::from_owner_for_test(owner);
+    }
+
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn source_cast_status_for_test(
         &self,

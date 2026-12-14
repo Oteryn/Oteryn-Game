@@ -1221,9 +1221,18 @@ pub(super) async fn exercise(
         ))
         .await;
     }
-    if name == super::corpse_decay_fixtures::BATCH_SCENARIO {
-        return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_batch(
+    if name == super::corpse_decay_fixtures::LIVENESS_SCENARIO {
+        return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_liveness(
             owner, admitted, h
+        ))
+        .await;
+    }
+    if matches!(
+        name,
+        super::corpse_decay_fixtures::BATCH_SCENARIO | super::corpse_decay_fixtures::POISON_SCENARIO
+    ) {
+        return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_batch(
+            owner, admitted, h, name == super::corpse_decay_fixtures::POISON_SCENARIO
         ))
         .await;
     }

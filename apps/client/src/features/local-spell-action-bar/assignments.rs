@@ -1,5 +1,5 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
-use super::item_actions::item_source;
+use super::item_actions::{item_source, rune_entry};
 use super::super::protocol::{parameterless_cast_selected, send_parameter_cast, send_text_cast};
 use crate::combat_input::{BarFallback, PlayCommand};
 #[path = "readiness.rs"]
@@ -744,12 +744,7 @@ pub(in crate::play) fn slot_label(mailbox: &Mailbox, _slot: usize, action: &BarA
                     ..
                 } = action
                     && item_source(mailbox, *definition, *sub_type).is_some()
-                    && !mailbox
-                        .spell_catalog
-                        .catalog
-                        .entries()
-                        .iter()
-                        .any(|entry| entry.rune_item == Some(definition.get()))
+                    && rune_entry(mailbox, *definition).is_none()
                     && !mailbox
                         .bar_actions
                         .item_cooldowns

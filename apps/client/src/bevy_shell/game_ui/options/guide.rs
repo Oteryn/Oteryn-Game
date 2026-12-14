@@ -25,7 +25,10 @@ pub(super) fn build(
             &format!("misc.help.{topic:?}"),
             selected.is_some_and(|chosen| chosen == topic),
         );
-        commands.entity(button).insert(Pick(topic)).observe(pick);
+        commands
+            .entity(button)
+            .try_insert(Pick(topic))
+            .observe(pick);
     }
     if let Some((_, text)) = help {
         section::label(commands, parent, skins, text);

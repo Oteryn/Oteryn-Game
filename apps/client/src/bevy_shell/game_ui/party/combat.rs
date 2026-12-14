@@ -99,7 +99,7 @@ pub(super) fn controls(
                 true,
             );
             if !panel.list_hidden[group] {
-                commands.entity(entry).insert(bevy::ui::Checked);
+                commands.entity(entry).try_insert(bevy::ui::Checked);
             }
         }
     }
@@ -124,7 +124,7 @@ pub(super) fn controls(
             true,
         );
         if panel.list_sort == sort {
-            commands.entity(entry).insert(bevy::ui::Checked);
+            commands.entity(entry).try_insert(bevy::ui::Checked);
         }
     }
 }
@@ -137,7 +137,7 @@ pub(super) fn row(
     name: &str,
 ) -> Entity {
     use super::widgets::label;
-    commands.entity(parent).insert((
+    commands.entity(parent).try_insert((
         Name::new("party.combat-row"),
         Node {
             width: percent(100.),
@@ -233,7 +233,7 @@ pub(super) fn row(
                 _ => "Orange skull",
             };
             let badge = label(commands, skin, details, title);
-            commands.entity(badge).insert(Name::new("party.skull"));
+            commands.entity(badge).try_insert(Name::new("party.skull"));
         }
     }
     caption

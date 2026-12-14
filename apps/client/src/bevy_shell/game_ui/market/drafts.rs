@@ -36,7 +36,7 @@ impl Drafts<'_> {
             return self.0.swap_remove(index).0;
         }
         let field = spawn(commands);
-        commands.entity(field).insert(Draft {
+        commands.entity(field).try_insert(Draft {
             role,
             initial: initial.into(),
         });
