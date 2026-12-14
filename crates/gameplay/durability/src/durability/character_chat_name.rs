@@ -1,15 +1,17 @@
 //! The current durable name of one Character, for the speaker name of a chat line (CHAT-WIRE-1).
 //!
-//! Read once at fresh admission under the existing Character recovery authority. The name is a
-//! display fact only: it is neither presence, nor a position, nor a permission.
+//! Display names for fresh admission and live entity visibility, read under the existing
+//! Character recovery authority.
 
-use super::DurabilityRoot;
+use super::{DurabilityError, DurabilityRoot};
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
+    current_gameplay_fence_in_transaction, observe_recovery_fence,
 };
-use super::db::{begin_semantic_transaction, commit_semantic_read};
+use super::db::{begin_observation_transaction, begin_semantic_transaction, commit_semantic_read};
 use crate::domain::CharacterId;
 use crate::domain::character_name::CharacterName;
+use crate::foundation::GameSessionId;
 use sqlx::{Postgres, Row, Transaction};
 
 impl DurabilityRoot {
@@ -27,16 +29,38 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let row = sqlx::query(
-                        "SELECT name FROM game_character_roots \
-                         WHERE character_id = encode($1, 'hex')::uuid AND lifecycle = 1",
-                    )
-                    .bind(character.as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let name = match row {
-                        Some(row) => CharacterName::parse(&row.try_get::<String, _>("name")?).ok(),
-                        None => None,
+                    let name = read_active_character_name(&mut tx, character).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(name))
+                })
+            })
+            .await?
+    }
+
+    /// Entity visibility needs the current name of the bound session. Observe both in one pass.
+    pub async fn observe_session_character_name(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: GameSessionId,
+    ) -> Result<Option<CharacterName>, CharacterAuthorityError> {
+        let recovery = authority.record_for(self)?;
+        let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    observe_recovery_fence(&mut tx, &recovery).await?;
+                    let current =
+                        current_gameplay_fence_in_transaction(&store, &mut tx, session, true)
+                            .await;
+                    let name = match current {
+                        Ok(Some(fence)) => {
+                            read_active_character_name(&mut tx, *fence.character_id.as_bytes())
+                                .await?
+                        }
+                        Ok(None) => None,
+                        Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+                        Err(error) => return Ok(Err(error)),
                     };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(name))
@@ -44,6 +68,20 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+async fn read_active_character_name(
+    tx: &mut Transaction<'_, Postgres>,
+    character: [u8; 16],
+) -> Result<Option<CharacterName>, DurabilityError> {
+    let name: Option<String> = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots \
+         WHERE character_id = encode($1, 'hex')::uuid AND lifecycle = 1",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(name.and_then(|name| CharacterName::parse(&name).ok()))
 }
 
 /// Read the caster's display name while retaining the caller's Character root share lock.

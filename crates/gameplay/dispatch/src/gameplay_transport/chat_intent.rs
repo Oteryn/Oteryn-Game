@@ -1258,9 +1258,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()
     }
 
-    /// Named visibility shares one budget across its bounded interest set. Only
-    /// holder contention retries; absent names and invalid authority fail closed.
-    pub(super) async fn chat_speaker_name_with_budget(
+    /// Only holder contention retries; absent names and invalid authority fail closed.
+    async fn chat_speaker_name_with_budget(
         &self,
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
@@ -1269,8 +1268,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_authority::CharacterAuthorityError;
         use crate::durability::character_progression::CharacterProgressionError;
 
-        // Entity visibility also uses this name. Resolve its session from an
-        // observation snapshot so a reconnect writer cannot stall that tick.
         let fence = retry
             .retry_unavailable(async || {
                 self.root

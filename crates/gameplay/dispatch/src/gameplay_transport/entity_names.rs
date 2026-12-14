@@ -5,6 +5,7 @@ use super::connection::{AdmissionRefusal, FreshAdmissionAuthority};
 use super::world_spatial::{
     ChannelEntities, EntityKind, EntityRef, SessionVisibility, VisibleKind,
 };
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 
@@ -58,14 +59,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let name = match self.states.chat.speaker_name(session) {
                         Some(name) => name,
                         None => {
-                            let read = self.chat_speaker_name_with_budget(
-                                session,
-                                if joining && !own { &optional } else { &retry },
-                            );
+                            let retry = if joining && !own { &optional } else { &retry };
+                            let read = retry.retry_unavailable(async || {
+                                self.root
+                                    .observe_session_character_name(self.character, session)
+                                    .await
+                                    .map_err(|error| match error {
+                                        CharacterAuthorityError::Unavailable(error)
+                                            if error.is_holder_unavailable() =>
+                                        {
+                                            AdmissionRefusal::Unavailable
+                                        }
+                                        _ => AdmissionRefusal::Rejected,
+                                    })?
+                                    .ok_or(AdmissionRefusal::Rejected)
+                            });
                             let (result, contended) =
                                 Box::pin(crate::durability::with_holder_contention(read)).await;
                             match result {
-                                Ok((name, _, _)) => name,
+                                Ok(name) => name.as_str().to_owned(),
                                 Err(AdmissionRefusal::Unavailable)
                                     if joining && !own && contended =>
                                 {
