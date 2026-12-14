@@ -129,7 +129,7 @@ fn private_channel_postgres_world_lifecycle_fences_atomic_replay_and_epoch() -> 
                     assert_eq!(spam_mute.disposition, ChatDisposition::Muted);
                     let say_id=left;
                     let message=Intent::Say {channel_id:channel,text:"private across nodes".into()};
-                    let busy = h.root.try_issue_semantic_pass().map_err(debug)?;
+                    let busy = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
                     let (sent, ()) = tokio::join!(
                         assert_wire(&owner, first.admitted, &mut left, message.clone(), ChatDisposition::Ok),
                         async move {
@@ -148,7 +148,7 @@ fn private_channel_postgres_world_lifecycle_fences_atomic_replay_and_epoch() -> 
                             tokio::time::sleep(Duration::from_millis(5)).await;
                         }
                     }).await?;
-                    let busy = h.root.try_issue_semantic_pass().map_err(debug)?;
+                    let busy = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
                     assert!(target.chat_next_bound(second.admitted, &mut 64).await.is_none());
                     drop(busy);
                     let delivered=receive(&target,second.admitted).await?;

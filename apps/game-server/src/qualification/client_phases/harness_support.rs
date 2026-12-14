@@ -2,7 +2,6 @@
 
 use super::TestResult;
 mod recording;
-pub(super) use recording::{ObservedWire, RecordingWire};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
@@ -24,6 +23,7 @@ use oteryn_protocol_oteryn::{
     CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
     decode_state_delta, decode_wire_envelope,
 };
+pub(super) use recording::{ObservedWire, RecordingWire};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
 

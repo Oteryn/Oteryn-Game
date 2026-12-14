@@ -16,7 +16,7 @@ pub(super) fn select_nominal_sliver_miss(
     let mut legacy = row.loot_table.clone();
     let sliver = rewards.forge_sliver().ok_or("sliver item")?.clone();
     legacy.entries.push(crate::combat::LootTableEntry {
-        item: sliver.clone(),
+        item: sliver.item.clone(),
         min_count: 3,
         max_count: 3,
         probability_ppm: Some(1_000_000),
@@ -36,7 +36,7 @@ pub(super) fn select_nominal_sliver_miss(
             probe.actor_local_generation() + 1,
         );
         let plan = plan_creature_loot(seed, reference, &legacy).map_err(debug)?;
-        if !plan.entries.iter().any(|entry| entry.item == sliver) {
+        if !plan.entries.iter().any(|entry| entry.item == sliver.item) {
             return Ok(());
         }
     }

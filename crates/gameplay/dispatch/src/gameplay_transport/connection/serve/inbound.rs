@@ -106,12 +106,7 @@ where
 {
     let background = matches!(
         next,
-        Next::Serene
-            | Next::QuestLog
-            | Next::Chat
-            | Next::ChatLines
-            | Next::Combat
-            | Next::Npc
+        Next::Serene | Next::QuestLog | Next::Chat | Next::ChatLines | Next::Combat | Next::Npc
     );
     let work = start_receive_inner(stream, authority, session, next);
     if background {
