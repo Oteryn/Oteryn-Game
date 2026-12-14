@@ -235,9 +235,11 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
     ["python3", "tools/content-schema/world-object-authoring/crystal_npc_ground.py", "--check"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
         "python3",
@@ -1172,6 +1174,7 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
@@ -1240,6 +1243,7 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
     run(
@@ -1263,6 +1267,7 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(
         [

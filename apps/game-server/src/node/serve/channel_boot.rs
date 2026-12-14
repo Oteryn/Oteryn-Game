@@ -374,14 +374,9 @@ pub(super) async fn prepare_channel(
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
-        let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind.key().to_owned(),
-                    daily.counter_generations[kind.index()],
-                )
-            })
+        let cycles = daily
+            .counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect();
         channel_runtime
             .install_world_change_cycles(daily.reset_epoch, cycles)
@@ -444,7 +439,14 @@ pub(super) async fn prepare_channel(
     boot_report::start(Step::Spawns);
     boot_report::start(Step::Monsters);
     let (spawned_monsters, spawn_windows) = match &bundle {
-        Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
+        Some(world) => match realize_bundle_spawns(
+            &mut channel_runtime,
+            world,
+            daily.thornfire_stage,
+            signalled,
+        )
+        .await?
+        {
             Some(realized) => realized,
             None => {
                 stopped_before_ready();
@@ -536,10 +538,11 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fire_from_the_earth: false,
         world_counters: false,
         lumberjack: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        thornfire_stage: 0,
+        counter_stages: [0; 9],
+        counter_generations: [0; 9],
+        counter_quest_occurrences: [0; 9],
+        counter_progress: [[0; 3]; 9],
         shared_used_sources_mask: 0,
     }
 }

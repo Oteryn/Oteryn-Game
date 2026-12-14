@@ -126,7 +126,9 @@ impl NativeBindings {
             });
         }
         for kind in crate::counter::CounterKind::ALL {
-            if crate::owner::counter_admitted(kind) {
+            if crate::owner::counter_admitted(kind)
+                && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
+            {
                 result.bindings.push(Binding::CounterPolicy {
                     key: kind.key().into(),
                 });

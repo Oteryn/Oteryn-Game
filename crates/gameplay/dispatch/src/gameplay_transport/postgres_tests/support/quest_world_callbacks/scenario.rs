@@ -110,6 +110,7 @@ fn scenario_case(
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
+    let inquisition_ward = name == "inquisition-portal-2168";
     let vampire_coffin = super::super::inquisition_coffin_recovery_fixtures::matches(name);
     let dread_lord_retirement = name == "dreamer-dread-lord-scroll/retirement";
     let dread_lord_rebuild = name == "dreamer-dread-lord-scroll/rebuild";
@@ -300,7 +301,12 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if spike_pad {
+    let start = if inquisition_ward {
+        Position {
+            y: trigger.y - 1,
+            ..trigger
+        }
+    } else if spike_pad {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -1251,6 +1257,7 @@ fn scenario_case(
                 name,
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
             )
+            || name.starts_with("bewitched/offer-")
             || name == "srv7-reliable-ram"
             || name.starts_with("m09-treasure-")
             || super::super::qc_chests_fixtures::matches(name)
@@ -1349,7 +1356,21 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if let Some(route) = classic_native {
+        let world = if inquisition_ward {
+            use crate::map::overlay::TilePos;
+            let landing = callback.teleport.ok_or("ward landing")?;
+            let retreat = callback.failure_teleport.ok_or("ward retreat")?;
+            super::super::source_world_crop::compiled_regions(
+                TilePos {
+                    x: landing.x.min(retreat.x),
+                    y: start.y.min(retreat.y),
+                    floor: landing.floor.min(retreat.floor),
+                },
+                TilePos { x: trigger.x, y: trigger.y.max(retreat.y), floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("ward native policies")?,
+            )?
+        } else if let Some(route) = classic_native {
             super::super::classic_quest_native_fixtures::world(
                 generation
                     .native_gameplay()
@@ -2073,7 +2094,7 @@ fn scenario_case(
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
-        let frame_binding = if native_crop || elemental_pin {
+        let frame_binding = if native_crop || elemental_pin || inquisition_ward {
             world.frame_binding_digest(deps.admitted.world_id)
         } else {
             activated.frame_binding().digest()
@@ -2177,7 +2198,7 @@ fn scenario_case(
                 5
             } else if monk {
                 4
-            } else if callback.effects.encounter.is_some() {
+            } else if callback.effects.encounter.is_some() || inquisition_ward {
                 16
             } else {
                 2
@@ -2722,11 +2743,27 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if name.starts_with("bewitched/offer-") {
+            pin_scenario_future!(super::super::qready1_world_clocks_fixtures::bewitched(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            ))
+            .await?;
+        } else if name == "qready1-bewitched-contribution" {
+            pin_scenario_future!(
+                super::super::qready1_world_clocks_fixtures::legacy_bewitched(
+                    &owner,
+                    &mut admitted,
+                    &h,
+                    &callback,
+                )
+            )
+            .await?;
         } else if matches!(
             name,
-            "qready1-bewitched-contribution"
-                | "qready1-threatened-raven-herb"
-                | "captain-iglues-left-chest"
+            "qready1-threatened-raven-herb" | "captain-iglues-left-chest"
         ) {
             pin_scenario_future!(super::super::qready1_world_clocks_fixtures::exercise(
                 &mut owner,
@@ -4037,6 +4074,11 @@ fn scenario_case(
                     destination,
                 );
             }
+        } else if inquisition_ward {
+            Box::pin(super::super::inquisition_ward_fixtures::exercise(
+                &owner, deps.actor, admitted.game_session_id, &callback, variant,
+            ))
+            .await?;
         } else if vampire_coffin {
             pin_scenario_future!(
                 super::super::inquisition_coffin_recovery_fixtures::exercise(

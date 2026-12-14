@@ -317,6 +317,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let bewitched_percent = super::world_event::rounds::bewitched_xp_percent(
+        tx,
+        scope.runtime_scope().world_id(),
+        input.died_at_unix_ms,
+    )
+    .await?;
     let (event_xp_rate, neutral_shares) = event.unwrap_or((NEUTRAL_RATE, &[]));
     let mut awards = Vec::with_capacity(input.members.len());
     for (index, member) in input.members.into_iter().enumerate() {
@@ -397,7 +403,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         use oteryn_gameplay_characters::hunting_experience::{
             hunting_experience, hunting_experience_for_shares,
         };
-        let world_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let cake = if cake_applied { neutral / 2 } else { 0 };
+        let bewitched = i64::try_from(i128::from(neutral) * i128::from(bewitched_percent) / 100)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let world_bonus = cake
+            .checked_add(bewitched)
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         let amount = if event_xp_rate == NEUTRAL_RATE {
             hunting_experience(
                 raw.checked_add(world_bonus)
@@ -436,7 +447,7 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    (cake_applied, event_xp_rate, neutral),
+                    (cake_applied, event_xp_rate, neutral, bewitched_percent),
                 )),
             )
             .await??;
@@ -469,7 +480,7 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share): (bool, u32, i64),
+    (cake_applied, event_xp_rate, event_neutral_share, bewitched_percent): (bool, u32, i64, i64),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -489,6 +500,10 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if bewitched_percent > 0 {
+        binding.extend_from_slice(b"bewitched-world-bonus");
+        binding.extend_from_slice(&bewitched_percent.to_be_bytes());
     }
     if event_xp_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
         binding.extend_from_slice(b"scheduled-xp-rate");

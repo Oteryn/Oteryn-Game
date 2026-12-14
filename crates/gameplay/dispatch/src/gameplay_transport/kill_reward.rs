@@ -2145,6 +2145,7 @@ pub fn record_creature_kill(
         .map(|identity| identity.firing_id);
     let daily_boost = runtime.daily_boost().cloned();
     // Freeze the principal's Prey boost on the death turn, before any command can reroll it.
+    let first_projection = !runtime.retains_corpse_projection(target);
     if crate::combat::project_fixed_one_creature_death(&mut runtime.borrow_combat_death(), target)
         .is_err()
     {
@@ -2163,6 +2164,14 @@ pub fn record_creature_kill(
         refuse("no_loot_binding", "unknown");
         return;
     };
+    if wild
+        && first_projection
+        && let Some(states) = sink.prey
+    {
+        states
+            .quest_combat_gates
+            .record(runtime, target, &creature, now_ms);
+    }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
     // otherwise the nonreward descendant still needs this sealed occurrence.
@@ -2229,9 +2238,10 @@ pub fn record_creature_kill(
         return;
     };
     facts.bank_robbery = robbery;
-    facts.died_at_unix_ms =
-        u64::try_from(overlord_death_at.unwrap_or_else(super::npc_trade_command::unix_ms_now))
-            .unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(overlord_death_at.unwrap_or_else(|| {
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000)
+    }))
+    .unwrap_or(0);
     if untracked {
         // The lethal hit is the untracked principal's own clocked damage.
         facts.principal_last_damage_at_ms = Some(facts.death_at_ms);
@@ -2281,6 +2291,10 @@ pub fn record_creature_kill(
                         CounterKind::TheirMastersVoice,
                         Credit::VoiceServant { wave, ordinal },
                     ));
+                } else if let Some(ordinal) =
+                    oteryn_gameplay_world_change::phase::home_credit(key, &creature)
+                {
+                    credits.push((CounterKind::Thornfire, Credit::Kill(ordinal)));
                 } else if key == "their_masters_voice.mage" {
                     credits.push((CounterKind::TheirMastersVoice, Credit::VoiceMage));
                 }
@@ -2288,13 +2302,19 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; 8];
+            let mut generations = [0; 9];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
-                generations[kind.index()] = *cycles.get(kind.key())?;
+                generations[kind.index()] = match cycles.get(kind.key()) {
+                    Some(generation) => *generation,
+                    None if kind == CounterKind::Thornfire => 0,
+                    None => return None,
+                };
             }
             if let Some((key, generation, _)) = cohort {
                 let kind = if key.starts_with("their_masters_voice.") {
                     Some(CounterKind::TheirMastersVoice)
+                } else if key.starts_with("thornfire.home.") {
+                    Some(CounterKind::Thornfire)
                 } else {
                     CounterKind::from_key(key)
                 };
@@ -2926,7 +2946,10 @@ fn record_soulpit_kill(
     else {
         return;
     };
-    facts.died_at_unix_ms = u64::try_from(super::npc_trade_command::unix_ms_now()).unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000),
+    )
+    .unwrap_or(0);
     let Ok(shares) = death.reward_damage_shares(target) else {
         return;
     };

@@ -16,12 +16,15 @@ mod published_markers;
 mod selector_partitions;
 pub mod spike_mound;
 
+pub(super) const INQUISITION_WARDS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/inquisition-wards.json");
+
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1792;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS + spike_mound::MAX_PUBLISHED;
@@ -474,6 +477,58 @@ pub struct Admission {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct CombatGate {
+    pub window_ms: u32,
+    pub members: Vec<CombatGateMember>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct CombatGateMember {
+    pub creature: String,
+    pub spawn: Position,
+}
+
+impl CombatGate {
+    fn valid_for(&self, callback: &Callback) -> bool {
+        callback.trigger == Trigger::StepIn
+            && callback.actor_kind == ActorKind::Player
+            && callback.teleport.is_some()
+            && callback.return_on_failure
+            && callback.lever.is_none()
+            && (1..=3_600_000).contains(&self.window_ms)
+            && (1..=8).contains(&self.members.len())
+            && self.members.iter().collect::<BTreeSet<_>>().len() == self.members.len()
+            && self.members.iter().all(|member| {
+                member.creature.starts_with("oteryn:creature.")
+                    && (-15..=0).contains(&member.spawn.floor)
+            })
+    }
+}
+
+/// The lethal turn and StepIn consult the same embedded callback definitions.
+pub fn combat_gates() -> &'static [(&'static str, &'static CombatGate)] {
+    static GATES: OnceLock<Vec<(&str, &CombatGate)>> = OnceLock::new();
+    GATES.get_or_init(|| {
+        embedded_callbacks().map_or_else(
+            |_| Vec::new(),
+            |callbacks| {
+                callbacks
+                    .iter()
+                    .filter_map(|callback| {
+                        Some((
+                            callback.key.as_str(),
+                            callback.effects.combat_gate.as_ref()?,
+                        ))
+                    })
+                    .collect()
+            },
+        )
+    })
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Callback {
     /// Live Character predicates, evaluated by the fenced receipt owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -827,6 +882,7 @@ fn load_callback_documents(
     counterpart_entries: &[(&str, &str)],
 ) -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(INQUISITION_WARDS)?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
     )?);
@@ -1013,6 +1069,9 @@ fn load_callback_documents(
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/cartography-101.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
@@ -1276,8 +1335,19 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         if callback.selector.target_definition.is_some() {
             continue;
         }
+        let bewitched_item = callback
+            .item_on_target
+            .as_ref()
+            .filter(|item| {
+                callback.quest == super::bewitched::QUEST
+                    && super::bewitched::contribution(&callback.key)
+                    && item.selected_instance
+                    && item.alternatives.is_empty()
+            })
+            .map(|item| &item.item);
         let selector = serde_json::to_vec(&(
             callback.trigger,
+            bewitched_item,
             &callback.selector,
             super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
         ))
@@ -1343,15 +1413,20 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         if (callback.key.starts_with("oteryn:quest-callback/spike/mound-")
             && spike_mound::chances(callback).is_none())
             || callback.effects.direct_use_area.is_some_and(|[minimum, maximum]| {
-            callback.quest != "oteryn:quest.dangerous_depths_quest"
-                || !callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+            // Closed direct-survey owners: the Dangerous Depths charts and Rotem's map.
+            let tool = callback.item_on_target.as_ref().map(|tool| tool.item.as_str());
+            let gnome_chart = callback.quest == "oteryn:quest.dangerous_depths_quest"
+                && callback.key.starts_with("oteryn:quest-callback/dangerous-depths-daily/")
+                && matches!(tool, Some("oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308"));
+            let cartography = callback.quest == "oteryn:quest.authored.cartography_101_quest"
+                && callback.key.starts_with("oteryn:quest-callback/cartography-101/")
+                && tool == Some("oteryn:item.tibia.i22107");
+            !(gnome_chart || cartography)
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
-                    tool.reusable
-                        && tool.selected_instance
-                        && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
+                    tool.reusable && tool.selected_instance
                 })
                 || !valid_pos(minimum)
                 || minimum.floor != maximum.floor
@@ -1462,6 +1537,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .iter()
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
+            || callback.effects.combat_gate.as_ref().is_some_and(|gate| !gate.valid_for(callback))
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
@@ -1809,6 +1885,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         && callback.requires_world_admission
                         && callback.world_change.is_none())
                         || phase::authored_source(callback, source)
+                        || (source == super::bewitched::SOURCE
+                            && callback.quest == super::bewitched::QUEST
+                            && super::bewitched::contribution(&callback.key))
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"
                             && callback.key
@@ -4816,4 +4895,61 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod inquisition_ward_tests {
+    use super::*;
+
+    #[test]
+    fn inquisition_ward_content_loads_with_fenced_progress_and_reward() -> Result<(), String> {
+        let catalogue = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let prior = crate::quest::published_quest_pins::hash(
+            b"072963573a04f538f1746de44e9e5f812079490e7dfbaab32ada96ab9a5717d8",
+        );
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(
+                catalogue.catalogue(),
+                "oteryn:quest.the_inquisition_quest",
+                &prior,
+            )
+            .is_some()
+        );
+        let active = load_for(catalogue.catalogue())?;
+        let ward = active
+            .iter()
+            .find(|callback| callback.selector.unique == Some(2168))
+            .ok_or("brothers' exit")?;
+        let gate = ward.effects.combat_gate.as_ref().ok_or("combat gate")?;
+        assert_eq!(
+            gate.members
+                .iter()
+                .map(|member| member.creature.as_str())
+                .collect::<Vec<_>>(),
+            ["oteryn:creature.latrivan", "oteryn:creature.golgordan"]
+        );
+        assert_eq!(gate.window_ms, 600_000);
+        assert_eq!(combat_gates().len(), 6);
+        let transition = catalogue
+            .catalogue()
+            .transition(&ward.key)
+            .ok_or("ward transition")?;
+        assert_eq!(transition.effects[0].track, ward.storage[0].track);
+        assert!(ward.storage[0].at_least);
+        let rewards = active
+            .iter()
+            .filter(|c| {
+                c.key
+                    .starts_with("oteryn:quest-callback/inquisition-reward-")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(rewards.len(), 10);
+        assert!(
+            rewards
+                .iter()
+                .all(|c| c.completes && c.storage[0] == rewards[0].storage[0])
+        );
+        Ok(())
+    }
 }

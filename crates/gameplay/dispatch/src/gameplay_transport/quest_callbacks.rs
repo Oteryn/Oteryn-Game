@@ -31,7 +31,7 @@ mod mead;
 pub(super) mod monsters;
 mod paid_projection;
 mod party_transfer;
-mod personal_encounter;
+pub(super) mod personal_encounter;
 mod personal_trial;
 mod phase;
 mod rafzane_elevator;
@@ -1788,6 +1788,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                     && (!direct || c.effects.direct_use_area.is_some())
                     && !superseded_chest(c, callbacks)
+                    && c.key != oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY
+                    && (!oteryn_gameplay_quests::quest::bewitched::contribution(&c.key)
+                        || (selected_tool.is_some()
+                            && tool_definition.is_some_and(|definition| {
+                                c.item_on_target
+                                    .as_ref()
+                                    .is_some_and(|item| item.item == definition)
+                            })))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
                     && c.activation.as_ref().is_none_or(|activation| {
