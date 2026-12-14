@@ -571,7 +571,8 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.oramond_quest",
-        hash(b"96965c2403270af63e9f7d70cbdba21fd6309344c2ae43b6ca65f16968d066f0"),
+        // Measured with quest_definition_hashes after the staging 78cb7e5f5 merge.
+        hash(b"0f34901db811a0f602cde082799c50916065f4f5ec69599a248ef0c0218c7491"),
         &[
             hash(b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6"),
             // Origin/staging 4acfc377b, measured with quest_definition_hashes.

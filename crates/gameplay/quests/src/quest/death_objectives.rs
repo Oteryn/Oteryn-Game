@@ -366,8 +366,9 @@ mod tests {
                     .any(|row| row.key == key && row.guardian.is_some())
             );
         }
-        // Wrath of the Emperor Payback adds the Zalamon terminal objective.
-        assert_eq!(objectives.len(), 70);
+        // Wrath of the Emperor Payback adds the Zalamon terminal objective and
+        // staging 78cb7e5f5 adds one more.
+        assert_eq!(objectives.len(), 71);
         assert_eq!(
             objectives
                 .iter()
