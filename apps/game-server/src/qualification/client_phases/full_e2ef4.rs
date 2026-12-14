@@ -199,15 +199,7 @@ pub(super) async fn run(
         return;
     };
     // Restore the entry position expected by the pre-existing world phases.
-    let restore: TestResult = async {
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("E2EF4 return route unavailable")?;
-        walk(client, world, &path).await
-    }
-    .await;
-    if let Err(error) = restore {
+    if let Err(error) = town(client, world).await {
         evidence(&format!("E2EF4_GAP return {error}"));
     }
 }
@@ -287,13 +279,22 @@ async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResul
     walk(client, world, &path).await
 }
 
-/// Walks back to the entry tile before S01 approaches its peer from there.
+/// Returns to the entry tile shared by the town journeys.
 async fn town(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("E2EF4 town route unavailable")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = town_return_route(world, from)
+        .ok_or_else(|| format!("E2EF4 town route unavailable from {from:?}"))?;
+    walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    if arrived != TOWN {
+        return Err(format!("E2EF4 town return reached {arrived:?} from {from:?}").into());
+    }
+    Ok(())
+}
+
+fn town_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+    // A rat hunt can leave the character below the town's STEP routes.
+    rat_followup_route(world, from, |at| at == TOWN)
 }
 
 /// Sam's authored wander radius: `oteryn:behavior.npc.sam` movement.wander.radius_tiles in
@@ -433,13 +434,9 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
         return Err("greet: Sam did not open the native conversation".into());
     }
     row.pass("greet", "native-conversation-open-for-Sam");
-    super::client_row_e01::talk(client, actor, "trade", None).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let window_payload = super::client_row_e01::open_trade(client, actor).await?;
     let window =
-        qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+        qualification_npc_trade_window(&window_payload, client.selected_capabilities())
             .map_err(|e| format!("shop window: {e:?}"))?;
     let (index, offer) = window
         .offers
@@ -481,20 +478,24 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     let definition = offer.item_definition_ref;
     let before = inventory_units(client)?;
     let quantity = if sell.is_some() { 2 } else { 1 };
-    let result = runtime::buy(
-        client.session_mut(),
-        &wire::NpcTradeIntent {
-            npc_actor: actor,
-            catalogue_revision: revision,
-            offer_index: u32::try_from(index)?,
-            side: offer.side,
-            quantity,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if result != wire::NpcIntentDisposition::Ok {
-        return Err(format!("buy: Sam refused {result:?} for {quantity} units at {}; need sufficient legitimately earned spendable gold; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:185", offer.unit_price).into());
+    let purchase = wire::NpcTradeIntent {
+        npc_actor: actor,
+        catalogue_revision: revision,
+        offer_index: u32::try_from(index)?,
+        side: offer.side,
+        quantity: 1,
+        expected_unit_price: offer.unit_price,
+    };
+    // Sam's cheapest reversible offer can be a non-stackable weapon.
+    for unit in 1..=quantity {
+        let result = runtime::buy(client.session_mut(), &purchase).await?;
+        if result != wire::NpcIntentDisposition::Ok {
+            return Err(format!(
+                "buy: Sam refused {result:?} on unit {unit}/{quantity} of definition {definition} at {} gold",
+                offer.unit_price
+            )
+            .into());
+        }
     }
     let after_buy = wait_shop_delta(
         client,
@@ -1867,6 +1868,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn economy_journey_can_leave_the_rat_sewer_through_the_authored_exit() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+                let sewer = TilePos {
+                    x: 32369,
+                    y: 32212,
+                    floor: -8,
+                };
+                assert!(route(&world, sewer, |at| at == TOWN).is_none());
+                let actions = town_return_route(&world, sewer).ok_or("no sewer return route")?;
+                assert!(actions.iter().any(|action| matches!(
+                    action,
+                    TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor
+                )));
+                Ok(())
+            })?
+            .join()
+            .map_err(|_| "economy sewer return check panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn speech_requires_fresh_login_evidence() {
         let mut row = Row::new("E2EF4", "S18", S18);
         for action in [
@@ -2018,16 +2043,8 @@ fn parked_session_is_serviced_until_operation_completes() -> TestResult {
 }
 
 async fn party_base_vocation(client: &mut DevClientSession) -> TestResult<u8> {
-    use oteryn_protocol_oteryn::cyclopedia_character as wire;
-    let request = [wire::CharacterTab::GeneralStats as u8, 0, 0, 1];
-    let reply = client
-        .session_mut()
-        .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err("shared-xp-split: GeneralStats vocation query refused".into());
-    }
-    match general_stats::validate(&reply.payload, general_stats::selected(client))? {
+    let (_, vocation) = general_stats::query(client, 1).await?;
+    match vocation {
         Some(1) => Ok(0),
         Some(id @ 2..=11) => Ok((id - 2) / 2 + 1),
         _ => Err("shared-xp-split: native vocation unavailable".into()),

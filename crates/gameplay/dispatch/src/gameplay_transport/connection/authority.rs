@@ -1149,6 +1149,19 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Complete admitted inventory snapshot for domain 9.
+    fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &SessionItemView,
+    ) -> impl Future<Output = Option<InventoryItems>>
+    where
+        Self: Sized,
+    {
+        async move { item_move::observe_inventory(self, actor, admitted.game_session_id, view).await }
+    }
+
     /// EQUIP-WIRE-1: the admitted Character's occupied equipment slots for domain 9 under
     /// capability 12, in ascending slot order, read for the snapshot and after each commit that
     /// may change domain 9. `None` when they cannot be read: the session then fails closed.

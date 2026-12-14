@@ -4,6 +4,7 @@ use super::super::character_authority::ReconciledCharacterAuthority;
 use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, FencedCharacterRoot, numeric_u64,
 };
+use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::TrainingLogout;
@@ -15,15 +16,19 @@ use sqlx::{Postgres, Row, Transaction};
 #[derive(Clone, Copy)]
 pub(in crate::durability) struct HouseLogout<'a> {
     owner: &'a TrainingLogout,
+    fence: CurrentCharacterGameplayFence,
 }
 
 impl<'a> HouseLogout<'a> {
-    pub(super) const fn of(owner: &'a TrainingLogout) -> Self {
-        Self { owner }
+    pub(super) const fn of(
+        owner: &'a TrainingLogout,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Self {
+        Self { owner, fence }
     }
 
     pub(in crate::durability) const fn fence(self) -> CurrentCharacterGameplayFence {
-        self.owner.fence
+        self.fence
     }
 
     pub(in crate::durability) async fn fenced_root(
@@ -38,7 +43,7 @@ impl<'a> HouseLogout<'a> {
         if super::super::house_hireling::fence::assert_house_custody_fence(
             tx,
             &self.owner.node,
-            &self.owner.fence.item_fence(),
+            &self.fence.item_fence(),
             *origin.as_bytes(),
         )
         .await?
@@ -51,14 +56,14 @@ impl<'a> HouseLogout<'a> {
              FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid \
              AND lifecycle=1 FOR UPDATE",
         )
-        .bind(self.owner.fence.character_id.as_bytes().as_slice())
+        .bind(self.fence.character_id.as_bytes().as_slice())
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
             return Ok(Err(CharacterProgressionError::AuthorityRejected));
         };
         let revision = numeric_u64(&row, "character_revision")?;
-        if revision != self.owner.fence.expected_character_revision.get() {
+        if revision != self.fence.expected_character_revision.get() {
             return Ok(Err(CharacterProgressionError::CharacterRevisionMismatch));
         }
         Ok(Ok(FencedCharacterRoot {
@@ -77,7 +82,7 @@ impl TrainingLogout {
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        fence: CurrentCharacterGameplayFence,
+        fence: CurrentCharacterItemFence,
         context: super::TrainingContext,
         selected: Option<usize>,
         origin_channel: ChannelId,

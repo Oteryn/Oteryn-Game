@@ -179,6 +179,10 @@ impl<S: SessionStream> Session<S> {
                 highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1 | highscores_catalogue::COMMAND_QUERY
             )
         {
+            // An operation-terminal refusal has no typed result body.
+            if !result.payload.is_empty() {
+                return self.poison_on_error(Err(SessionError::SessionUnusable));
+            }
             return Err(SessionError::CommandRefused {
                 code: result.error_code,
             });

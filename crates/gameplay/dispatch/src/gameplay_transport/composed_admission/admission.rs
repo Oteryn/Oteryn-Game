@@ -543,7 +543,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.retain();
                 }
                 if admitted.game_session_id == attempt.game_session_id {
-                    self.admit_promotion(admitted.game_session_id).await?;
+                    self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                        .await?;
                     self.refresh_login_titles(character_id, admitted.item_fence)
                         .await;
                 }
@@ -556,7 +557,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
-            self.admit_promotion(admitted.game_session_id).await?;
+            self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                .await?;
             tokio::join!(
                 self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
