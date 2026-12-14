@@ -793,7 +793,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
+    QUESTPC7_PROGRAMMES,
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
@@ -816,6 +816,44 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+
+const QUESTPC7_PROGRAMMES: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json");
+
+/// The alternate commissioners share the original tracks. Existing commissions
+/// retain their definition witness while continuing through the same stages.
+pub(super) fn retain_golden_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.golden_outfits_quest";
+    let mut previous = catalogue.transitions.clone();
+    for callback in parse(QUESTPC7_PROGRAMMES)?.into_iter().filter(|callback| {
+        callback.quest == quest
+            && matches!(
+                callback.npc.as_str(),
+                "oteryn:npc.emperor_kruzak" | "oteryn:npc.queen_eloise"
+            )
+    }) {
+        if previous.remove(&callback.key).is_none()
+            || previous.remove(&reward_rule_key(&callback)?).is_none()
+        {
+            return Err(format!(
+                "missing alternate Golden commission {}",
+                callback.key
+            ));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 /// The two completion branches add transitions without changing any prior track defaults.
 pub(super) fn retain_warrior_reward_predecessor(
@@ -4938,8 +4976,20 @@ mod tests {
         } else {
             assert_eq!(actual_friends_exchanges, friends_exchanges);
         }
+        let alternate_goldens = programmes
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            })
+            .count();
+        assert_eq!(alternate_goldens, 14);
         assert_eq!(
-            programmes.len() - actual_wayland_exchanges.len() - actual_friends_exchanges.len(),
+            programmes.len()
+                - actual_wayland_exchanges.len()
+                - actual_friends_exchanges.len()
+                - alternate_goldens,
             172
         );
         let published = published_markers::keys()?;
@@ -4948,6 +4998,15 @@ mod tests {
             assert!(
                 published.contains(&callback.key)
                     || friends_exchanges.contains(callback.key.as_str())
+                    || callback
+                        .key
+                        .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            );
+            assert!(
+                !(published.contains(&callback.key)
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/questpc7-commission-golden-"))
             );
             assert!(legacy.iter().all(|old| old.key != callback.key));
         }
