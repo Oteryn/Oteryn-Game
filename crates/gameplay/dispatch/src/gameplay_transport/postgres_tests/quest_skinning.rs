@@ -182,7 +182,7 @@ fn scenario(transform: bool) -> TestResult {
                 .item_fence(),
         );
         admitted.continuity.selected_capabilities =
-            super::SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("map use capabilities")?;
         super::item_look_fixtures::seed_main_backpack(&h, &[(KNIFE, 1)]).await?;
         owner.admit_quest_session(&admitted).await;
@@ -234,7 +234,7 @@ fn scenario(transform: bool) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
         assert_eq!(refused, 0);
-        assert_eq!(map.facts.object_revision(first_key), 0);
+        assert_eq!(owner.bundle_map().ok_or("map")?.facts.object_revision(first_key), 0);
 
         owner.clock_origin -= std::time::Duration::from_secs(2);
         assert_eq!(
@@ -251,13 +251,13 @@ fn scenario(transform: bool) -> TestResult {
              JOIN game_character_quest_receipts q ON q.cause_id=r.game_session_id AND q.cause_ordinal=r.command_id"
         ).fetch_optional(&h.pool).await?;
         assert_eq!(replacement, transform.then_some((4012, true)));
-        assert_eq!(map.facts.object_revision(first_key), u64::from(transform));
+        assert_eq!(owner.bundle_map().ok_or("map")?.facts.object_revision(first_key), u64::from(transform));
         owner.clock_origin -= std::time::Duration::from_secs(2);
         assert_eq!(
             send(&owner, &mut admitted, 4, second_use).await?,
             UseDisposition::Committed
         );
-        assert_eq!(map.facts.object_revision(second_key), 0);
+        assert_eq!(owner.bundle_map().ok_or("map")?.facts.object_revision(second_key), 0);
         let stage: i64 =
             sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
                 .bind(TRACK)
