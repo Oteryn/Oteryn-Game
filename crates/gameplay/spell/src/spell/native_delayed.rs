@@ -831,7 +831,7 @@ mod tests {
             "effect_asset_binding":"canary.appearance:effect/death_echo",
             "chain_effect_asset_binding":"canary.appearance:effect/blow_white",
             "marker_asset_binding":"canary.appearance:effect/divine_grenade",
-            "cooldown_ms_by_stage":[26000,20000,16000],"base_damage_bonus_percent_by_stage":[30,60,100]})
+            "cooldown_ms_by_stage":[26000,20000,14000],"base_damage_bonus_percent_by_stage":[30,60,100]})
     }
     #[test]
     fn area_strikes_share_one_roll_while_outburst_keeps_independent_draws() {
@@ -1190,22 +1190,22 @@ mod tests {
     }
 
     #[test]
-    fn grenade_cast_selects_crystal_cooldown_at_each_wheel_grade() {
+    fn grenade_canonical_cast_uses_global_cooldowns_by_stage() {
         use super::super::native::{Facts, Plan};
         let compiled = grenade_profile();
         let mut f = facts();
-        for (stage, expected) in [(1, 26000), (2, 20000), (3, 16000)] {
+        for (stage, expected_ms) in [(1, 26_000), (2, 20_000), (3, 14_000)] {
             f.cast.stage = stage;
-            let Plan::Delayed(result) = compiled
+            let Plan::Delayed(plan) = compiled
                 .plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))
                 .unwrap()
             else {
-                panic!("expected delayed cast")
+                panic!("expected delayed cast");
             };
-            let NativeDelayedPlan::Cast { cooldown_ms, .. } = *result else {
-                panic!("expected grenade cast")
+            let NativeDelayedPlan::Cast { cooldown_ms, .. } = *plan else {
+                panic!("expected grenade cast");
             };
-            assert_eq!(cooldown_ms, Some(expected), "cast grade {stage}");
+            assert_eq!(cooldown_ms, Some(expected_ms), "Wheel stage {stage}");
         }
     }
 
