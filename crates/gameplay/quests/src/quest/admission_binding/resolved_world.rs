@@ -202,10 +202,11 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings also admit train 9's two Temporal Tides lion statues.
-        assert_eq!(bindings.world_callbacks().count(), 137);
+        // The authored bindings also admit train 9's two Temporal Tides lion statues
+        // and the Small Ruby fire field.
+        assert_eq!(bindings.world_callbacks().count(), 138);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_845);
+        assert_eq!(callbacks.len(), 1_846);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

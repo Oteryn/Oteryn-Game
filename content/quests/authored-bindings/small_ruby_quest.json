@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.small_ruby_quest",
+      "recipe_sha256": "c333c22c4d2cb92e5b039038f5882d20e23cf9e3eb92cfd546c8419c9f953343",
+      "sources": [
+        "oteryn-authored:chosen-recipe:small-ruby:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=58565&oldid=813267",
+        "https://tibia.fandom.com/index.php?curid=58566&oldid=813270",
+        "Mintwallin north fire field at 32437,32174,15. Owner decision 2026-12-12 replaces the loose ruby with a personal reward."
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/small-ruby/field",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "field",
+          "completes": true,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-small-ruby-field",
+              "quest": "oteryn:quest.authored.small_ruby_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32437,
+                  "y": 32174,
+                  "floor": -15
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2123,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/small-ruby/field",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "completes": true,
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i3030",
+                  "count": 1,
+                  "contents": []
+                }
+              },
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/33/definition/recipe:sha256:c333c22c4d2cb92e5b039038f5882d20e23cf9e3eb92cfd546c8419c9f953343",
+                "https://tibia.fandom.com/index.php?curid=58566&oldid=813270"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

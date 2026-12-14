@@ -16,6 +16,7 @@ authored.make_believe_quest	Slice	questpc7_wayland::questpc7_wayland_callbacks_r
 authored.mastermind_potion_quest	Slice	questpc8_mastermind::questpc8_mastermind_two_native_caches_premium_and_exact_201_gold	Premium, payment and both native caches.
 authored.mystery_of_the_valley_quest	Slice	questpc8_mystery_geometry::questpc8_mystery_native_landmark_geometry_and_lai_receipts	Lai and native landmarks. Component assembly has a separate case.
 authored.radiant_expedition	Journey	radiant_expedition::radiant_expedition_talk_round_trip_gates_departure_without_achievement_credit	Founder briefing, level-gated departure and free return after a level reduction. The journey constructs its NPC table from committed placement shards.
+authored.small_ruby_quest	Journey	small_ruby_journey::small_ruby_fire_field_is_personal_and_survives_reload	Walk to the Mintwallin fire field, claim once, reload and refuse replay, then claim independently on a second character.
 authored.small_sapphire_quest	Slice	qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres	Premium chest and its once claim from the island approach.
 authored.top_of_the_city_quest	Journey	top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once	Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation.
 authored.torch_quest	Journey	questpc8_bridge_routes::questpc8_torch_native_academy_lever_rat_and_reward_once	Native Academy lever and bridge, Rat death and the cache torch once, refused after cache reload.
@@ -34,6 +35,8 @@ cults_of_tibia_quest	Slice	engenc2_cults::engenc2_cults_callback_native_phases_a
 deeper_fibula_quest	Journey	questpc6_fibula_completion::questpc6_fibula_complete_native_path_level_claims_replay_and_paid_repurchase	Native portal, source key, caches, kills and completion.
 draconia_quest	Slice	classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order	Final pyramid bags. Separate cases cover keys, doors, levers and escape.
 dragon_tower_quest	Slice	classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order	Final supply boxes. Shadowthorn approach and tower ascent are outside the case.
+elephant_tusk_quest	Journey	chest_journeys::elephant_tusk_journey	Adjacent native tile through the once-only claim for two elephant tusks, including replay.
+explorer_brooch_quest	Journey	chest_journeys::explorer_brooch_journey	Adjacent native tile through the once-only claim for the explorer brooch, including replay.
 fanfare_quest	Slice	m35_claim_sets::m35_fanfare_access_key_does_not_complete_but_final_chest_does	Key and final chest in separate characters. The crypt route remains unproven.
 feaster_of_souls_quest	Slice	questpc7_feaster::questpc7_feaster_native_sampling_prefix	Native sampling prefix only.
 ferumbras_ascension_quest	Journey	questpc7_ferumbras::questpc7_ferumbras_full_native_seals_and_reward_bundle	Selected seal route and atomic reward bundle.
@@ -45,11 +48,14 @@ ghoul_room_quest	Slice	questpc6_access::ghoul_room_well_descends_to_the_key_door
 goblin_merchant_quest	Slice	questpc7_goblin::questpc7_goblin_six_jobs_and_exact_paid_tools	Six-job start and tools. Individual job fixtures cover separate predecessors.
 golden_outfits_quest	Journey	questpc7_golden::questpc7_golden_full_commission_charges_exactly_once	Selected commission and each charged milestone.
 grave_danger_quest	Journey	questpc7_grave::questpc7_grave_whole_native_journey_and_reward	Selected route through native world, death and reward owners.
+griffin_shield_quest	Journey	chest_journeys::griffin_shield_journey	Adjacent native tile through the once-only claim for the griffin shield from the first chest, including replay.
 grimvale_quest	Journey	questpc7_grimvale_story::questpc7_grimvale_whole_native_investigation_and_rewards	Selected personal investigation with native subject state.
 heart_of_destruction_quest	Journey	questpc7_heart_story::questpc7_heart_whole_native_breaches_and_rewards	Selected breaches, boss victories and reward effects.
+heaven_blossom_quest	Journey	chest_journeys::heaven_blossom_journey	Adjacent native tile through the once-only claim for one heaven blossom, including replay.
 hero_of_rathleton_quest	Journey	questpc7_hero::questpc7_hero_full_native_investigation	Selected investigation and native death settlement.
 hidden_threats_quest	Journey	questpc7_native_deaths::questpc7_hidden_full_native_route_and_atomic_valuables	Native route and atomic valuables.
 hot_cuisine_quest	Slice	m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts	Final menu and Culinary Master receipts after seeded progress.
+hunter_outfits_quest	Journey	chest_journeys::hunter_outfits_journey	Elane’s task, the Hunter Hat door, and the once-only crossbow claim with storage and replay. Elane is placed near the door.
 iron_hammer_quest	Journey	q3_reward_journeys::iron_hammer_reward_access	Walk from the west aisle to the hammer chest. Verify refusal and durable reward after reload.
 iron_ore_quest	Journey	q3_reward_journeys::iron_ore_reward_access	Follow the north passage to the ore chest. Verify refusal and durable reward after reload.
 isle_of_the_mists_quest	Journey	q3_reward_journeys::isle_of_the_mists_reward_access	Approach from the south and select the chest above the shore object. Verify refusal and durable reward after reload.

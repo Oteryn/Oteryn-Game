@@ -368,6 +368,8 @@ fn scenario_case(
         super::super::qc_lizard_sanctuary_fixtures::START
     } else if lantern_standard {
         lantern::START
+    } else if name == super::super::qh_authored_cases_fixtures::small_ruby::NAME {
+        super::super::qh_authored_cases_fixtures::small_ruby::START
     } else if city_story {
         super::super::qh_authored_cases_fixtures::city_start()
     } else if super::super::qh_authored_cases_fixtures::is_dig(name) {
@@ -3909,6 +3911,17 @@ fn scenario_case(
                 &mut admitted,
                 &h,
             ))
+            .await?;
+        } else if name == super::super::qh_authored_cases_fixtures::small_ruby::NAME {
+            pin_scenario_future!(
+                super::super::qh_authored_cases_fixtures::small_ruby::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &deps,
+                    &template,
+                )
+            )
             .await?;
         } else if super::super::qh_authored_cases_fixtures::is_case(name) {
             pin_scenario_future!(super::super::qh_authored_cases_fixtures::exercise(

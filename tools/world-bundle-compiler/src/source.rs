@@ -232,6 +232,37 @@ pub fn project_town_qualification(root: &Path, selected: &[(u16, u16)]) -> Resul
     Ok(project)
 }
 
+// The authored Small Ruby reward is personal. Preserve the imported B3 evidence,
+// but expose only the searchable fire field in both full and regional bundles.
+fn personal_small_ruby(index: &Value, regions: &mut [Vec<u8>]) -> Result<(), Error> {
+    let Some(bytes) = regions
+        .iter_mut()
+        .find(|bytes| bytes.get(5..10) == Some(&[15, 126, 0, 125, 0]))
+    else {
+        return Ok(());
+    };
+    let mut budget = bundle::BUNDLE_BUDGET;
+    let mut region = b3::decode_region(bytes, bundle::TILE_LIMITS, &mut budget)?;
+    let unexpected = || Error::Format("expected Mintwallin ruby under north fire field".into());
+    let tile = region
+        .sectors
+        .iter_mut()
+        .flat_map(|(_, _, tiles)| tiles)
+        .find(|tile| (tile.x, tile.y, tile.house) == (32437, 32174, 0))
+        .ok_or_else(unexpected)?;
+    if tile.items.len() != 3
+        || !tile.items.iter().zip([103, 3030, 2123]).all(|(item, id)| {
+            item.depth == 0 && index["palette"][item.palette as usize]["source_item_id"] == id
+        })
+        || tile.items[1].attrs.count != Some(1)
+    {
+        return Err(unexpected());
+    }
+    tile.items.remove(1);
+    *bytes = crate::authored_props::encode(&region)?;
+    Ok(())
+}
+
 fn project_selected(root: &Path, selected: Option<&[(u16, u16)]>) -> Result<Project, Error> {
     let mut index = json(
         &read(&root.join("content/world/placements/index.json"))?,
@@ -259,6 +290,7 @@ fn project_selected(root: &Path, selected: Option<&[(u16, u16)]>) -> Result<Proj
     crate::authored_props::apply(root, &mut index, &mut regions, selected)?;
     scoped_ground::validate(root, &index, &regions, selected)?;
     crate::startup_attributes::apply(root, &mut index, &mut regions, selected)?;
+    personal_small_ruby(&index, &mut regions)?;
     let mut families = Families::default();
     for shard in shards(&root.join("content/world/transitions"), "teleports-")? {
         families.add_teleports(&shard)?;
