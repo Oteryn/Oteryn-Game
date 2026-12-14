@@ -22,6 +22,12 @@ use oteryn_protocol_oteryn::loop_training::{
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static TRAINING_RELEASE_FENCE_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub(in crate::gameplay_transport) struct TrainingRuntime {
     pub config: Option<Arc<TrainingRates>>,
     sessions: Mutex<HashMap<GameSessionId, Session>>,
@@ -241,6 +247,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|state| state.selected);
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = TRAINING_RELEASE_FENCE_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
         let fence = super::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("training_session", async || {
