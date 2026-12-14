@@ -1332,6 +1332,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
     ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
     ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+    // q115 secret-library PostgreSQL case binds its test room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/q115_secret_library.rs",
+        1,
+    ),
 ];
 
 #[test]
