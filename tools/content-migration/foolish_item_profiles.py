@@ -8,7 +8,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 DIRECTORY = "tools/content-schema/native-gameplay"
 PACKET = DIRECTORY + "/foolish-item-profiles.json"
-IDS = {102, 107, 113, 117, 118, 119, 121, 124, 125, 127, 128, 129, 130, 141, 142, 143, 144, 895, 3468, 9149}
+# Items that already have a native profile keep it; only the missing ones are admitted.
+IDS = {118, 119, 130}
 XML = "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
 APPEARANCES = "aa44a154f30c7ed59acc25f246286396e4043851ef0b54ef3cf3951e46d1ce50"
 
