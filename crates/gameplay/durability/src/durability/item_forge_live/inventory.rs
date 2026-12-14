@@ -455,6 +455,63 @@ pub(super) async fn chest_output(
         "revision":definition.revision_ref,"count":1,"location":location})))
 }
 
+/// The carried weight with an Exaltation Chest added, checked for every pair
+/// before its roll is used. Both operands stay carried (inside the chest on a
+/// success); the consumed materials (`inputs` past the two operands) leave.
+pub(super) async fn chest_weight_preflight(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    native: &NativeGameplayState,
+    inventory: &Inventory,
+    content: &dyn ItemLoopContent,
+    inputs: &[Value],
+) -> NativeResult<std::result::Result<(), actions::Rejection>> {
+    let Some(chest) = current_definition(native, EXALTATION_CHEST_KEY)
+        .and_then(|definition| content.loop_facts(&definition))
+        .and_then(|facts| facts.weight)
+    else {
+        return Ok(Err(chest_rejection("UNSUPPORTED_ITEM")));
+    };
+    let carried = match carried_weight(
+        tx,
+        fence.character_id,
+        *fence.runtime_scope.world_id().as_bytes(),
+        content,
+    )
+    .await
+    {
+        Ok(weight) => weight,
+        Err(LoopError::Refused(_)) => return Ok(Err(chest_rejection("UNSUPPORTED_ITEM"))),
+        Err(LoopError::Durability(error)) => return Err(error),
+        Err(LoopError::Database(error)) => return Err(error.into()),
+    };
+    let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
+    let mut after = i128::from(carried) + i128::from(chest);
+    for line in inputs.iter().skip(2) {
+        let Some(item) = inventory
+            .items
+            .iter()
+            .find(|item| line["item"] == item.identity)
+        else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        let Some(weight) = item.facts.weight else {
+            return Ok(Err(chest_rejection("UNSUPPORTED_ITEM")));
+        };
+        after += (i128::from(
+            line["quantity_after"]
+                .as_u64()
+                .ok_or(DurabilityError::InvalidStoredState)?,
+        ) - i128::from(item.quantity))
+            * i128::from(weight);
+    }
+    Ok(if after > i128::from(capacity) {
+        Err(chest_rejection("OVERWEIGHT"))
+    } else {
+        Ok(())
+    })
+}
+
 pub(super) async fn carried_capacity_check(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,

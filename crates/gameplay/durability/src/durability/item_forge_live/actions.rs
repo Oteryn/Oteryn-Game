@@ -181,22 +181,33 @@ pub(super) async fn plan(
                 .await?;
             }
             // A successful pair retains its surviving ItemInstances and
-            // delivers them inside one Exaltation Chest.
+            // delivers them inside one Exaltation Chest. The rolls are fixed
+            // per occurrence, so the chest slot and its carried weight are
+            // checked for every pair before the roll's outcome is used: a
+            // pair without room is refused whatever the roll, and nothing is
+            // spent.
+            let chest = match inventory::chest_output(
+                tx,
+                fence,
+                native,
+                inventory,
+                content,
+                &inputs,
+                plan.cost.gold,
+            )
+            .await?
+            {
+                Ok(chest) => chest,
+                Err(reason) => return Ok(Err(reason)),
+            };
+            if let Err(reason) =
+                inventory::chest_weight_preflight(tx, fence, native, inventory, content, &inputs)
+                    .await?
+            {
+                return Ok(Err(reason));
+            }
             if plan.success {
-                match inventory::chest_output(
-                    tx,
-                    fence,
-                    native,
-                    inventory,
-                    content,
-                    &inputs,
-                    plan.cost.gold,
-                )
-                .await?
-                {
-                    Ok(chest) => outputs.push(chest),
-                    Err(reason) => return Ok(Err(reason)),
-                }
+                outputs.push(chest);
             }
             (
                 plan.success,

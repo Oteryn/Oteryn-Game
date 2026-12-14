@@ -500,7 +500,7 @@ const INVENTORY: &[Worker] = &[
         name: "produce",
         owner: "produce",
         source: "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs",
-        line: 484,
+        line: 541,
         case: None,
         finding: "",
     },

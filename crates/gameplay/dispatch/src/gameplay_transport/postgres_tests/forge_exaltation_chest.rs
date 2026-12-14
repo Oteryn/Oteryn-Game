@@ -48,7 +48,19 @@ fn forge_full_inventory_refuses_chest_and_preserves_value() -> TestResult {
     drop(admin);
     super::kill_reward_e2e_fixtures::scenario_thread::run(
         "forge_full_inventory_refuses_chest_and_preserves_value",
-        || support::scenario(Case::ChestFull),
+        || support::scenario(Case::ChestFull { failed_roll: false }),
+    )
+}
+
+#[test]
+fn forge_full_inventory_refuses_failed_roll_and_spends_nothing() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "forge_full_inventory_refuses_failed_roll_and_spends_nothing",
+        || support::scenario(Case::ChestFull { failed_roll: true }),
     )
 }
 

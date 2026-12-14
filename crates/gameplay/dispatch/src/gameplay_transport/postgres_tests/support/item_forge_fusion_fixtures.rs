@@ -252,6 +252,7 @@ pub(super) async fn full_inventory(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    failed_roll: bool,
 ) -> TestResult {
     seed_bank(h).await?;
     // Every parent that can hold both a chest and its children has a full
@@ -290,8 +291,13 @@ pub(super) async fn full_inventory(
     let mut action = pair(Operation::Fusion, 120, 101, 102);
     action.selection.container = Some(0);
     action.selection.nested_path = &[0; 6];
-    action.request.occurrence =
-        occurrence_for(h, 120, |rolls| rolls[0] < 50 && rolls[2] < 7400).await?;
+    // The rolls are fixed per occurrence: a failed roll without room for the
+    // chest is refused too, and spends no operand, dust, core or fee.
+    action.request.occurrence = if failed_roll {
+        occurrence_for(h, 120, |rolls| rolls[0] >= 50).await?
+    } else {
+        occurrence_for(h, 120, |rolls| rolls[0] < 50 && rolls[2] < 7400).await?
+    };
     refused(h, owner, admitted, action, "NO_ROOM").await?;
     Ok(())
 }

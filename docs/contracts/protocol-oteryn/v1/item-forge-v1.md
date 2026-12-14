@@ -20,6 +20,11 @@ successful fusion or transfer delivers its surviving ItemInstances inside one fr
 minted Exaltation Chest, placed in a free carried slot, so these operations require that
 slot and the carried capacity for the chest; without it they are refused before any
 spending ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). A failed fusion creates no chest.
+Because the rolls are fixed per occurrence and a refusal is replayed, the chest slot and
+the carried capacity for the chest are checked for every pair request before its roll is
+used: without them the request is refused with `NO_ROOM` or `OVERWEIGHT` whatever the
+roll, and no operand, dust, core or fee is spent. The weight check counts both operands
+as still carried and the consumed materials as gone.
 Conversions check room before spending because they create a physical output item.
 
 ## Request
