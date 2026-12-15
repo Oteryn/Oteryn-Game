@@ -154,7 +154,7 @@
     "text_files": 8839
   },
   "schema": "SRX3_ROTTEN_ENTRY_ORDERED_DEATH_EVENTS/v1",
-  "source_definitions_sha256": "dffd57e84d23d8580cdb92d54c215b8dcc38fa62cd25ec0f04e5d42a3e4f6859",
+  "source_definitions_sha256": "9a6f085f2bebbc2e689b860182668977892ec7e771e12d085128d71263f2fe66",
   "source_repository": "zimbadev/crystalserver",
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "sources": [

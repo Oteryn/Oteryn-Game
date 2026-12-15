@@ -67,22 +67,6 @@ const FANFARE_STAIRS: Position = p(32404, 31790, 7);
 const FANFARE_LOCK: Position = p(32400, 31788, 8);
 const FANFARE_HOLE: Position = p(32392, 31787, 8);
 const FANFARE_CHEST: Position = p(32390, 31769, 9);
-const DEMONA_RINGS: [Position; 2] = [p(32504, 31596, 14), p(32515, 31596, 14)];
-const DOUBLE_HERO_CHESTS: [Position; 2] = [p(33109, 31679, 13), p(33110, 31679, 13)];
-const DOUBLET_BARREL: Position = p(32084, 32181, 8);
-const DRUID_AMULET_DOOR: Position = p(32939, 31775, 9);
-const DRUID_CHAIN: Position = p(32939, 31776, 9);
-const EDRON_GOBLIN_CHESTS: [Position; 2] = [p(33095, 31800, 10), p(33095, 31801, 10)];
-const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
-const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
-const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
-    [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
-const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
-const HEAVEN_BLOSSOM_START: Position = p(33058, 32157, 7);
-const EXPLORER_BROOCH_START: Position = p(32636, 31874, 9);
-const EXPLORER_BROOCH_GRATE: Position = p(32635, 31873, 9);
-const HUNTER_HAT_DOOR: Position = p(32369, 32796, 10);
-const HUNTER_CROSSBOW: Position = p(32369, 32795, 10);
 const MEDUSA_GATE: Position = p(33037, 32398, 11);
 const MEDUSA_CHEST: Position = p(33049, 32399, 10);
 const VAMPIRE_GATE: Position = p(33190, 31684, 14);
@@ -121,15 +105,6 @@ fn start(route: &str) -> TestResult<Position> {
         "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
         "hunter-outfits-journey" => p(32369, 32797, 10),
         "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
-        "demona-ring-journey" | "griffin-shield-journey" => p(32482, 31722, 15),
-        "double-hero-journey" => p(33115, 31674, 13),
-        "doublet-journey" => p(32081, 32181, 7),
-        "druid-outfits-journey" => p(32939, 31774, 9),
-        "edron-goblin-journey" => p(33101, 31822, 9),
-        "elephant-tusk-journey" => p(32922, 32756, 7),
-        "explorer-brooch-journey" => EXPLORER_BROOCH_START,
-        "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
-        "hunter-outfits-journey" => p(32369, 32797, 10),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
@@ -323,30 +298,6 @@ pub(super) fn world(
             (FANFARE_STAIRS.x, FANFARE_STAIRS.y),
             (FANFARE_CHEST.x, FANFARE_CHEST.y),
         ],
-        "demona-ring-journey" => &[
-            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
-            (32483, 31666),
-            (32504, 31577),
-            (DEMONA_RINGS[1].x, DEMONA_RINGS[1].y),
-        ],
-        "double-hero-journey" => &[(DOUBLE_HERO_CHESTS[0].x, DOUBLE_HERO_CHESTS[0].y)],
-        "doublet-journey" => &[(DOUBLET_BARREL.x, DOUBLET_BARREL.y)],
-        "druid-outfits-journey" => &[(DRUID_CHAIN.x, DRUID_CHAIN.y)],
-        "edron-goblin-journey" => &[(33101, 31822), (EDRON_GOBLIN_CHESTS[0].x, EDRON_GOBLIN_CHESTS[0].y)],
-        "elephant-tusk-journey" => &[(ELEPHANT_TUSK_CHEST.x, ELEPHANT_TUSK_CHEST.y)],
-        "explorer-brooch-journey" => &[
-            (EXPLORER_BROOCH_START.x, EXPLORER_BROOCH_START.y),
-            (EXPLORER_BROOCH_BODY.x, EXPLORER_BROOCH_BODY.y),
-        ],
-        "griffin-shield-journey" => &[
-            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
-            (GRIFFIN_SHIELD_CHESTS[2].x, GRIFFIN_SHIELD_CHESTS[2].y),
-        ],
-        "heaven-blossom-journey" => &[
-            (HEAVEN_BLOSSOM_START.x, HEAVEN_BLOSSOM_START.y),
-            (HEAVEN_BLOSSOM_BARREL.x, HEAVEN_BLOSSOM_BARREL.y),
-        ],
-        "hunter-outfits-journey" => &[(HUNTER_CROSSBOW.x, HUNTER_CROSSBOW.y)],
         "medusa-shield-journey" => &[
             (32987, 32405),
             (MEDUSA_GATE.x, MEDUSA_GATE.y),
@@ -994,16 +945,6 @@ pub(super) async fn exercise(
         "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
         "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
         "fanfare-journey" => fanfare(owner, admitted, h).await?,
-        "demona-ring-journey" => demona_ring(owner, admitted, h).await?,
-        "double-hero-journey" => double_hero(owner, admitted, h).await?,
-        "doublet-journey" => doublet(owner, admitted, h).await?,
-        "druid-outfits-journey" => druid_outfits(owner, admitted, h).await?,
-        "edron-goblin-journey" => edron_goblin(owner, admitted, h).await?,
-        "elephant-tusk-journey" => elephant_tusk(owner, admitted, h).await?,
-        "explorer-brooch-journey" => explorer_brooch(owner, admitted, h).await?,
-        "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
-        "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
-        "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,

@@ -3860,11 +3860,12 @@ mod tests {
         // Quest inventory grants admit seven more (inventory_grant_sources.py: i9042, i12669,
         // i12672, i12724, i12784, i28483, i31306) and the Dark Trails key i21124 one more
         // (qengine_reward_item_profiles.py).
-        // q115 train 2 admits 23 more quest, reward and world profiles: i7872, i21124,
+        // q115 train 2 admits 23 more quest, reward and world profiles: i7872,
         // i24943-i24947, i25302, i25303, i25780, i25797, i25975-i25977, i26181, i38844,
-        // i39571, i39754, i44525, i44527, i44528, i50062 and i54610. Recounted against
-        // origin/staging e445d474e0, which already holds i54396-i54399, i54412-i54415 and
-        // i54678-i54681 in spell-native-profiles.json.
+        // i39571, i39754, i44525, i44527, i44528, i50062, i54610 and the worn Star Ring
+        // i12670 (timed_item_profiles.py; i21124 is the Dark Trails term above).
+        // Recounted against origin/staging 06e9e18eed, which already holds
+        // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
         assert_eq!(
             state.item_profiles().count(),
             10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 7 + 1 + 23

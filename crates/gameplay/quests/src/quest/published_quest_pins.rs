@@ -638,8 +638,9 @@ const NEW_FRONTIER_TRAIN2_PIN: DefinitionHash =
     hash(b"56e5e990d1691edac9b156855775e00c1fef5d3cb4fd0292e0bef6169ce9b35e");
 const NEW_FRONTIER_PRE_ARENA_PIN: DefinitionHash =
     hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
+// Measured on q115 train 2 merged with origin/staging 06e9e18eed.
 const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
-    hash(b"28f65907d58d9861801d8f7fbf08e559e9c549fb93f6eacbcc0fb4c90482947f");
+    hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
 const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
     hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
 const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
