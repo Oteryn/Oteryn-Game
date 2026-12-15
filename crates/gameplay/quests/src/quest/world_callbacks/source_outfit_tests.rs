@@ -296,3 +296,56 @@ fn hunter_hymn_items_piano_and_crossbow_load_as_source_actions() -> Result<(), S
     assert_eq!(reward.count, 1);
     Ok(())
 }
+
+#[test]
+fn druid_griffinclaw_startup_transform_binds_the_selected_tool_and_track() -> Result<(), String> {
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let callback = callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/druid-griffinclaw"))
+        .ok_or("Griffinclaw binding")?;
+    let rule = callback
+        .effects
+        .startup_transform
+        .ok_or("startup transform")?;
+    assert!(catalogue.transition(&callback.key).is_some());
+    assert!(validate_callbacks(std::slice::from_ref(callback)).is_ok());
+
+    let mut invalid = callback.clone();
+    invalid.effects.startup_transform = Some(StartupTransform { one_in: 0, ..rule });
+    assert!(validate_callbacks(&[invalid]).is_err());
+    let mut invalid = callback.clone();
+    invalid
+        .item_on_target
+        .as_mut()
+        .ok_or("botanist's container")?
+        .target_replacement = None;
+    assert!(validate_callbacks(&[invalid]).is_err());
+    Ok(())
+}
+
+#[test]
+fn druid_griffinclaw_startup_draw_has_one_hit_and_inclusive_durations() -> Result<(), String> {
+    let callbacks = load()?;
+    let rule = callbacks
+        .iter()
+        .find(|row| row.key.ends_with("/druid-griffinclaw"))
+        .and_then(|row| row.effects.startup_transform)
+        .ok_or("Griffinclaw startup rule")?;
+    let odds = u64::from(rule.one_in);
+    let step = u64::from(rule.interval_ms) * 1_000;
+    let [min, max] = rule.active_intervals.map(u64::from);
+    for draw in 1..odds {
+        assert_eq!(rule.active_duration_us(draw), None);
+    }
+    for interval in min..=max {
+        assert_eq!(
+            rule.active_duration_us((interval - min) * odds),
+            Some(interval * step)
+        );
+    }
+    Ok(())
+}

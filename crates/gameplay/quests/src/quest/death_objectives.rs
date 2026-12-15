@@ -39,6 +39,24 @@ pub struct GuardianSpawn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_positions: Vec<Position>,
     pub respawn_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_waves: Option<LinkedWaves>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WaveSpawn {
+    pub creature: String,
+    pub position: Position,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LinkedWaves {
+    pub thresholds: Vec<u8>,
+    pub companions: Vec<WaveSpawn>,
+    pub gate: WaveSpawn,
+    pub heal: (u32, u32),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -58,6 +76,22 @@ impl GuardianSpawn {
             && (60_000..=3_600_000).contains(&self.respawn_ms)
             && self.positions().collect::<BTreeSet<_>>().len()
                 == 1 + self.additional_positions.len()
+            && self.linked_waves.as_ref().is_none_or(|waves| {
+                waves
+                    .companions
+                    .iter()
+                    .chain(std::iter::once(&waves.gate))
+                    .all(|spawn| {
+                        spawn.creature.starts_with("oteryn:creature.")
+                            && super::valid_quest_key(&spawn.creature)
+                            && objective.matches(
+                                &objective.creature,
+                                i32::from(spawn.position.x),
+                                i32::from(spawn.position.y),
+                                -i16::from(spawn.position.floor),
+                            )
+                    })
+            })
             && self.positions().all(|position| {
                 objective.matches(
                     &objective.creature,
@@ -353,6 +387,23 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rupture_spawns_companions_at_five_health_thresholds() -> Result<(), String> {
+        let waves = load()?
+            .iter()
+            .find(|row| row.key == "oteryn:quest-death/questpc7-heart-rupture")
+            .and_then(|row| row.guardian.as_ref())
+            .and_then(|guardian| guardian.linked_waves.as_ref())
+            .ok_or("missing Rupture waves")?;
+        assert_eq!(waves.thresholds, [80, 60, 40, 25, 10]);
+        assert!(
+            waves
+                .companions
+                .iter()
+                .any(|row| row.creature == "oteryn:creature.spark_of_destruction")
+        );
+        Ok(())
+    }
     #[test]
     fn merged_catalogue_retains_both_authored_and_questpc7_guardians() -> Result<(), String> {
         let objectives = load()?;

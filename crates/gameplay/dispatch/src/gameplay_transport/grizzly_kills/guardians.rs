@@ -182,6 +182,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let _ = runtime.remove_encounter_actor(actor);
                     continue;
                 }
+                if let Some(waves) = &guardian.linked_waves {
+                    let spawn = |child: &death_objectives::WaveSpawn| {
+                        let at = child.position;
+                        (
+                            child.creature.clone(),
+                            MovementLocalPosition {
+                                x: i32::from(at.x),
+                                y: i32::from(at.y),
+                                floor: -i16::from(at.floor),
+                            },
+                        )
+                    };
+                    let plan = oteryn_gameplay_entities::LinkedWavePlan {
+                        thresholds: waves.thresholds.clone(),
+                        companions: waves.companions.iter().map(spawn).collect(),
+                        gate: spawn(&waves.gate),
+                        heal: waves.heal,
+                    };
+                    if runtime.bind_linked_waves(actor, plan).is_err() {
+                        let _ = runtime.remove_encounter_actor(actor);
+                        continue;
+                    }
+                }
                 slot.actor = Some(actor);
             }
         }

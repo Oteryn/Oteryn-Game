@@ -434,6 +434,7 @@ pub(super) fn lower_embedded_quest_state(
     super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
+    super::targuna_arrival::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -1441,6 +1442,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
+            include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-lion-offerings.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-machinery-burn.json"),
@@ -1494,6 +1496,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
             include_str!("../../../../../content/quests/world-callbacks/q115-feaster.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"

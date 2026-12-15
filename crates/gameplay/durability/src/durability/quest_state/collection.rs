@@ -11,6 +11,7 @@ pub(super) async fn carried(
     let keys: Vec<_> = collection
         .items
         .iter()
+        .filter(|item| item.map_source.is_none())
         .map(|item| item.item.as_str())
         .collect();
     let rows = sqlx::query("SELECT i.definition_production_key,i.quantity,coalesce(k.key_number,0)::bigint AS key_number FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item LEFT JOIN game_item_keys k ON k.item_instance_id=i.item_instance_id WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) ORDER BY i.item_instance_id LIMIT 501")
@@ -21,8 +22,23 @@ pub(super) async fn carried(
     Ok(rows)
 }
 
-pub(super) fn satisfies(collection: &Collection, rows: &[sqlx::postgres::PgRow]) -> StoredResult<bool> {
+pub(super) async fn satisfies(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, character: &[u8;16], world: crate::foundation::WorldId, command: CommandRef, collection: &Collection, rows: &[sqlx::postgres::PgRow]) -> StoredResult<bool> {
     for required in &collection.items {
+        if let Some(source) = required.map_source {
+            let picked = super::credited_map_pickup_quantity(
+                tx,
+                character,
+                world.as_bytes(),
+                source,
+                &required.item,
+                Some(command),
+            )
+            .await?;
+            if picked < i64::from(required.count) {
+                return Ok(false);
+            }
+            continue;
+        }
         let mut needed = i64::from(required.count);
         for row in rows {
             if row.try_get::<&str, _>("definition_production_key")? == required.item

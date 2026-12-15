@@ -501,7 +501,7 @@ async fn record_outcomes(
             continue;
         }
         let rows = collection::carried(tx, character, world, &stage.collection).await?;
-        if !collection::satisfies(&stage.collection, &rows)? {
+        if !collection::satisfies(tx, fence.character_id.as_bytes(), world, command, &stage.collection, &rows).await? {
             continue;
         }
         let identity = stage

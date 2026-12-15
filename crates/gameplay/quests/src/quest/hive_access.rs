@@ -20,6 +20,59 @@ pub fn permit_valid(purchased: i64, now: i64) -> bool {
         && now >= purchased
         && i128::from(now) - i128::from(purchased) < i128::from(DURATION_SECONDS)
 }
+/// BR 45931@401315: each claim checks the lifetime total without spending it.
+pub const INSECTOID_QUEST: &str = "oteryn:quest.authored.insectoid_outfits_quest";
+pub const COSTUME_ROOM_STAGE: u8 = 3;
+const COSTUME_CLAIMS: &str = "oteryn:quest-progress/hive/insectoid-claims";
+
+pub(super) fn costume_journal() -> super::log::QuestLogQuest {
+    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
+
+    QuestLogQuest {
+        key: INSECTOID_QUEST.into(),
+        title: "Insectoid Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((COSTUME_CLAIMS.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Western Hive Costume Room".into(),
+            track: COSTUME_CLAIMS.into(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "You earned the Insectoid outfit. Return with an active scent and 500 total War Experience for the first addon."),
+                    (2, "You earned the first addon. Return with an active scent and 1,000 total War Experience for the second addon."),
+                    (3, "You earned both Insectoid addons and Bane of the Hive."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    }
+}
+
+pub fn costume_claim_requirement(key: &str) -> Option<i64> {
+    match key {
+        "oteryn:quest-callback/hive-insectoid-claim-0" => Some(300),
+        "oteryn:quest-callback/hive-insectoid-claim-1" => Some(500),
+        "oteryn:quest-callback/hive-insectoid-claim-2" => Some(1000),
+        _ => None,
+    }
+}
+
+/// Each committed Orockle turn-in awards as much War Experience as Favour.
+/// The receipt survives both scent purchases and World occurrence changes.
+pub fn war_experience_sources() -> impl Iterator<Item = (&'static str, i64)> {
+    use super::shared_world_progress::{BINDINGS, SharedAction};
+    BINDINGS.iter().filter_map(|binding| match binding.action {
+        SharedAction::HiveTask(task) => Some((binding.key, favour_reward(task))),
+        _ => None,
+    })
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Gate {
     pub appearance: u16,
@@ -794,4 +847,67 @@ pub fn callbacks() -> Vec<Callback> {
         failure_message:Some("The Hive rejects your scent.".into()),success_message:None,native_rule:None,effects:Default::default(),remote_teleport:None,item_reward:None,reward_bundle:false,achievements:vec![],activation:None,requirements:None,
         sources:vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/objects/hive_gates.lua:3-24; wiki56902@930222:20; native B3 exact gates, authored east/west membership".into()],
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hive_costume_room_claims_have_cumulative_thresholds_and_once_only_rewards()
+    -> Result<(), String> {
+        let callbacks = super::super::world_callbacks::load()?;
+        let catalogue = super::super::loader::load_embedded_quest_state("hive-outfits")
+            .map_err(|error| format!("{error:?}"))?;
+        let claims: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == INSECTOID_QUEST)
+            .collect();
+        assert_eq!(claims.len(), 3);
+        for (index, (claim, threshold)) in claims.into_iter().zip([300, 500, 1000]).enumerate() {
+            assert_eq!(costume_claim_requirement(&claim.key), Some(threshold));
+            assert!(claim.requires_world_admission && claim.requires_live_premium());
+            assert_eq!(claim.storage[0].track, COSTUME_CLAIMS);
+            assert_eq!(claim.storage[0].minimum, index as i64);
+            assert_eq!(claim.storage[0].maximum, index as i64);
+            assert_eq!(claim.storage[0].set, index as i64 + 1);
+            assert_eq!(claim.completes, index == 2);
+            assert_eq!(claim.achievements.len(), usize::from(index == 2));
+            assert_eq!(
+                claim
+                    .effects
+                    .outfit_reward
+                    .as_ref()
+                    .ok_or("outfit reward")?
+                    .addons,
+                index as u8
+            );
+            let state = catalogue.catalogue();
+            let transition = state.transition(&claim.key).ok_or("lowered claim")?;
+            let before = std::collections::BTreeMap::from([(COSTUME_CLAIMS.into(), index as i64)]);
+            let changes = state
+                .evaluate(transition, &before, 0)
+                .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(changes[0].after, index as i64 + 1);
+            let after =
+                std::collections::BTreeMap::from([(COSTUME_CLAIMS.into(), changes[0].after)]);
+            assert_eq!(
+                state.evaluate(transition, &after, 0),
+                Err(super::super::QuestRefusal::StageMismatch)
+            );
+        }
+        let log = super::super::log::loader::load_embedded_quest_log(&catalogue)?;
+        assert!(
+            log.content
+                .active()
+                .quests()
+                .iter()
+                .any(|quest| quest.key == INSECTOID_QUEST)
+        );
+        let sources: Vec<_> = war_experience_sources().map(|(_, points)| points).collect();
+        assert_eq!(sources, [1, 1, 1, 1, 2, 2]);
+        assert_eq!(costume_claim_requirement(&gate_key(0)), None);
+        assert!(!permit_valid(100, 100 + DURATION_SECONDS));
+        Ok(())
+    }
 }

@@ -92,6 +92,51 @@ impl MountReward {
     }
 }
 
+/// Periodically expose the authored USE target using the Channel's tile timer.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StartupTransform {
+    pub dormant: u16,
+    pub active: u16,
+    pub interval_ms: u32,
+    pub one_in: u16,
+    pub active_intervals: [u16; 2],
+    pub effect: u16,
+}
+
+impl StartupTransform {
+    pub fn active_duration_us(self, draw: u64) -> Option<u64> {
+        let odds = u64::from(self.one_in);
+        let [minimum, maximum] = self.active_intervals.map(u64::from);
+        if odds == 0 || minimum > maximum || !draw.is_multiple_of(odds) {
+            return None;
+        }
+        let intervals = minimum + (draw / odds) % (maximum - minimum + 1);
+        Some(u64::from(self.interval_ms) * 1_000 * intervals)
+    }
+
+    pub(super) fn valid(self, callback: &Callback) -> bool {
+        let [minimum, maximum] = self.active_intervals;
+        self.dormant != 0
+            && self.active != 0
+            && self.dormant != self.active
+            && (1_000..=86_400_000).contains(&self.interval_ms)
+            && self.one_in != 0
+            && (1..=24).contains(&minimum)
+            && (minimum..=24).contains(&maximum)
+            && callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|native| [self.dormant, self.active].contains(&native.appearance))
+            && callback.item_on_target.as_ref().is_some_and(|tool| {
+                tool.selected_instance && tool.target_replacement == Some(self.dormant)
+            })
+    }
+}
+
 /// A source-authored, nonportable object distinct from the interaction target.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -261,6 +306,8 @@ impl RewardChance {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_transform: Option<StartupTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annual_window: Option<AnnualWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -999,6 +1046,9 @@ impl Encounter {
 pub struct EncounterTiming {
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
+    /// Immediate solo admission uses the normal encounter commit and this exit deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eject_to: Option<Position>,
 }
 
 /// A source rite transports the exact players on bounded stations. The initiator
@@ -1923,7 +1973,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || (callback.trigger == Trigger::Use
                     && callback.selector.native.is_some()
                     && matches!(encounter.phase, Some(EncounterPhase::WaveSequence(_)))))
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || super::personal_trial::solo_room(callback))
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
@@ -2303,8 +2353,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && encounter.group_lease.is_none()
                 && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
-                !encounter.players.is_empty()
-                    || !callback.offerings.is_empty()
+                (if let Some(exit) = timing.eject_to {
+                    !super::personal_trial::solo_room(callback)
+                        || timing.spawn_after_ms != 0
+                        || !pos(exit)
+                        || in_room(exit)
+                } else {
+                    !encounter.players.is_empty() || !(1..=60_000).contains(&timing.spawn_after_ms)
+                }) || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
                         && super::spike_mound::chances(callback).is_none())
@@ -2314,7 +2370,6 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || callback.item_reward().is_some()
                     || effects.outfit_reward.is_some()
                     || effects.mount_reward.is_some()
-                    || !(1..=60_000).contains(&timing.spawn_after_ms)
                     || timing.reset_after_ms <= timing.spawn_after_ms
                     || timing.reset_after_ms > 3_600_000
                     || (u64::from(encounter.room_max.x.saturating_sub(encounter.room_min.x)) + 1)

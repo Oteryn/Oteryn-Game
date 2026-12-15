@@ -206,6 +206,8 @@ pub(super) async fn execute(
                     .lock()
                     .await
                     .forget_weapon(actor, command.game_session_id);
+                drop(permit);
+                Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
             }
             reply = receipt_reply(intent.page, conversion?);
         }

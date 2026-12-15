@@ -1211,6 +1211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
+        let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());
         let deployment = callback.effects.encounter_deployment.as_ref();
         let in_place = matches!(deployment, Some(EncounterDeployment::InPlace { .. }));
         if staged_source_boss.is_some()
@@ -1225,7 +1226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !callback.requires_world_admission {
                 return UseDisposition::Rejected;
             }
-            if encounter.timing.is_some() {
+            if encounter.timing.is_some() && solo_timer.is_none() {
                 // A timed personal trial schedules only after its durable receipt.
                 // Preflight checks the same guards without reserving a timer.
                 let ready = oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(
@@ -1264,7 +1265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Occupied;
         }
         drop(visits);
-        if encounter.timing.is_some() {
+        if encounter.timing.is_some() && solo_timer.is_none() {
             return self.schedule_timed_quest_encounter(
                 runtime,
                 states,
@@ -1310,8 +1311,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let room_return = if let Some(delay) = encounter.return_after_ms {
-            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+        let room_return = if let Some(delay) = solo_timer
+            .map(|timing| timing.reset_after_ms)
+            .or(encounter.return_after_ms)
+        {
+            let Some(exit) = solo_timer
+                .and_then(|timing| timing.eject_to)
+                .map(local)
+                .or_else(|| STEP_ORIGIN.try_with(|position| *position).ok().flatten())
+            else {
                 return UseDisposition::Rejected;
             };
             if room_contains(encounter, exit) {

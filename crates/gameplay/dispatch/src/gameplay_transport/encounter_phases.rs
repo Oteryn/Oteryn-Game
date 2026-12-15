@@ -12,7 +12,7 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 };
 use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
-use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
+use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
 mod waves;
@@ -954,6 +954,38 @@ pub(super) fn bind(
         arbaziloth_deadline: None,
         library_deadline: None,
     })
+}
+
+pub(super) fn tick_linked_waves(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+) {
+    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+        cells.index()
+    else {
+        return;
+    };
+    if cells.scope().world_id != runtime.content_pin().world_id()
+        || cells.scope().generation_digest != runtime.content_pin().server_artifact_digest()
+    {
+        return;
+    }
+    let map = index.map();
+    if let Err(error) = runtime.tick_linked_waves(|at| {
+        let (Ok(x), Ok(y), Some(floor)) = (
+            u16::try_from(at.x),
+            u16::try_from(at.y),
+            i8::try_from(at.floor).ok().and_then(i8::checked_neg),
+        ) else {
+            return false;
+        };
+        map.overlay.base().tile(x, y, floor).is_some()
+            && !map
+                .facts
+                .house_tile(crate::map::overlay::TilePos { x, y, floor })
+    }) {
+        super::operator_event(&format!("linked_encounter_wave_deferred reason={error:?}"));
+    }
 }
 
 fn placement(

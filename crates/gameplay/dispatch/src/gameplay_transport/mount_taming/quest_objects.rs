@@ -21,135 +21,136 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .item_on_target
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
-                && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
-                    || (callback.requires_world_admission
-                        && callback.quest == "oteryn:quest.the_explorer_society_quest")
-                    || matches!(
-                        callback.key.as_str(),
-                        "oteryn:quest-callback/druid-ceiron-waterskin"
-                            | "oteryn:quest-callback/authored-repenters-fill-vial"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-01"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-02"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-03"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-04"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-05"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-06"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-07"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-08"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-09"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-10"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-11"
-                            | "oteryn:quest-callback/authored-repenters-mushroom-12"
-                            | "oteryn:quest-callback/authored-repenters-refill-vial"
-                            | "oteryn:quest-callback/authored-venore-machine-1"
-                            | "oteryn:quest-callback/authored-venore-machine-2"
-                            | "oteryn:quest-callback/authored-venore-machine-3"
-                            | "oteryn:quest-callback/authored-venore-machine-4"
-                            | "oteryn:quest-callback/authored-venore-machine-5"
-                            | "oteryn:quest-callback/authored-venore-machine-6"
-                            | "oteryn:quest-callback/authored-venore-machine-7"
-                            | "oteryn:quest-callback/authored-venore-machine-8"
-                            | "oteryn:quest-callback/authored-venore-machine-9"
-                            | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
-                            | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"
-                            | "oteryn:quest-callback/alawars-vault-folda-shaft"
-                            | "oteryn:quest-callback/m07/realm-begin"
-                            | "oteryn:quest-callback/an-interest-in-botany/s2"
-                            | "oteryn:quest-callback/an-interest-in-botany/s3"
-                            | "oteryn:quest-callback/an-interest-in-botany/s3-web"
-                            | "oteryn:quest-callback/authored-ape-city-amphora-1"
-                            | "oteryn:quest-callback/authored-ape-city-amphora-2"
-                            | "oteryn:quest-callback/authored-ape-city-amphora-3"
-                            | "oteryn:quest-callback/authored-ape-city-amphora-4"
-                            | "oteryn:quest-callback/authored-ape-city-snake-destroyer"
-                            | "oteryn:quest-callback/authored-new-frontier/bait-tree-1"
-                            | "oteryn:quest-callback/authored-new-frontier/bait-tree-2"
-                            | "oteryn:quest-callback/authored-new-frontier/bait-tree-3"
-                            | "oteryn:quest-callback/authored-shattered-isles-ring"
-                            | "oteryn:quest-callback/authored-shattered-isles-s4"
-                            | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"
-                            | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
-                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-earth"
-                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-energy"
-                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-fire"
-                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-ice"
-                            | "oteryn:quest-callback/authored-threatened-dreams/weeping-stone"
-                            | "oteryn:quest-callback/barbarian-test/fill-horn"
-                            | "oteryn:quest-callback/barbarian-test/stun-bear"
-                            | "oteryn:quest-callback/children-grease"
-                            | "oteryn:quest-callback/children-poison-water"
-                            | "oteryn:quest-callback/explorer-society/collect-bells"
-                            | "oteryn:quest-callback/explorer-society/cut-ice"
-                            | "oteryn:quest-callback/secret-library/scythe-entry"
-                            | "oteryn:quest-callback/to-blind-the-enemy/mirror"
-                            | "oteryn:quest-callback/postman-folda-mailbox"
-                            | "oteryn:quest-callback/postman-letterbag-delivery"
-                            | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
-                            | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
-                            | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
-                            | "oteryn:quest-callback/roshamuul-gather-chalk"
-                            | "oteryn:quest-callback/roshamuul-gather-gravel-1"
-                            | "oteryn:quest-callback/roshamuul-gather-gravel-2"
-                            | "oteryn:quest-callback/roshamuul-gather-gravel-3"
-                            | "oteryn:quest-callback/roshamuul-mark-plateau"
-                            | "oteryn:quest-callback/roshamuul-handover-mortar"
-                            | "oteryn:quest-callback/roshamuul-resonance-chamber"
-                            | "oteryn:quest-callback/questpc7-goblin-sign-1"
-                            | "oteryn:quest-callback/questpc7-goblin-sign-2"
-                            | "oteryn:quest-callback/questpc7-goblin-sign-3"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-1"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-1-last"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-2"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-2-last"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-3"
-                            | "oteryn:quest-callback/questpc7-goblin-trunk-3-last"
-                            | "oteryn:quest-callback/ape-city-cask-32495"
-                            | "oteryn:quest-callback/ape-city-cask-32497"
-                            | "oteryn:quest-callback/ape-city-cask-32499"
-                            | "oteryn:quest-callback/ape-city-cask-32501"
-                            | "oteryn:quest-callback/ape-city-cask-32503"
-                            | "oteryn:quest-callback/ape-city-cask-32505"
-                            | "oteryn:quest-callback/ape-city-cask-32507"
-                            | "oteryn:quest-callback/thieves-guild-cathedral-note"
-                            | "oteryn:quest-callback/thieves-guild-fish-room-key"
-                            | "oteryn:quest-callback/thieves-guild-sarina-vase"
-                            | "oteryn:quest-callback/elvenbane-mirror-crystal"
-                            | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31927"
-                            | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
-                            | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
-                            | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
-                            | "oteryn:quest-callback/sea-of-light/mine"
-                            | "oteryn:quest-callback/sea-of-light/well"
-                            | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
-                            | "oteryn:quest-callback/tibia-tales/jack-statue"
-                            | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
-                            | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
-                    )
-                    || (callback
-                        .key
-                        .starts_with("oteryn:quest-callback/tibia-tales/sanctify-grave-")
-                        && callback
-                            .selector
-                            .action
-                            .is_some_and(|action| (4208..=4223).contains(&action)))
-                    || [
-                        (
-                            "oteryn:quest.bigfoot_s_burden_quest",
-                            "oteryn:quest-callback/bigfoot-daily/",
-                        ),
-                        (
-                            "oteryn:quest.dangerous_depths_quest",
-                            "oteryn:quest-callback/dangerous-depths-daily/",
-                        ),
-                        (
-                            "oteryn:quest.spike_task",
-                            "oteryn:quest-callback/spike-daily/",
-                        ),
-                    ]
-                    .iter()
-                    .any(|(quest, prefix)| {
-                        callback.quest == *quest && callback.key.starts_with(prefix)
-                    })))
+                || callback.effects.startup_transform.is_some()
+                    && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+                        || (callback.requires_world_admission
+                            && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                        || matches!(
+                            callback.key.as_str(),
+                            "oteryn:quest-callback/druid-ceiron-waterskin"
+                                | "oteryn:quest-callback/authored-repenters-fill-vial"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-01"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-02"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-03"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-04"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-05"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-06"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-07"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-08"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-09"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-10"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-11"
+                                | "oteryn:quest-callback/authored-repenters-mushroom-12"
+                                | "oteryn:quest-callback/authored-repenters-refill-vial"
+                                | "oteryn:quest-callback/authored-venore-machine-1"
+                                | "oteryn:quest-callback/authored-venore-machine-2"
+                                | "oteryn:quest-callback/authored-venore-machine-3"
+                                | "oteryn:quest-callback/authored-venore-machine-4"
+                                | "oteryn:quest-callback/authored-venore-machine-5"
+                                | "oteryn:quest-callback/authored-venore-machine-6"
+                                | "oteryn:quest-callback/authored-venore-machine-7"
+                                | "oteryn:quest-callback/authored-venore-machine-8"
+                                | "oteryn:quest-callback/authored-venore-machine-9"
+                                | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
+                                | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"
+                                | "oteryn:quest-callback/alawars-vault-folda-shaft"
+                                | "oteryn:quest-callback/m07/realm-begin"
+                                | "oteryn:quest-callback/an-interest-in-botany/s2"
+                                | "oteryn:quest-callback/an-interest-in-botany/s3"
+                                | "oteryn:quest-callback/an-interest-in-botany/s3-web"
+                                | "oteryn:quest-callback/authored-ape-city-amphora-1"
+                                | "oteryn:quest-callback/authored-ape-city-amphora-2"
+                                | "oteryn:quest-callback/authored-ape-city-amphora-3"
+                                | "oteryn:quest-callback/authored-ape-city-amphora-4"
+                                | "oteryn:quest-callback/authored-ape-city-snake-destroyer"
+                                | "oteryn:quest-callback/authored-new-frontier/bait-tree-1"
+                                | "oteryn:quest-callback/authored-new-frontier/bait-tree-2"
+                                | "oteryn:quest-callback/authored-new-frontier/bait-tree-3"
+                                | "oteryn:quest-callback/authored-shattered-isles-ring"
+                                | "oteryn:quest-callback/authored-shattered-isles-s4"
+                                | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"
+                                | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
+                                | "oteryn:quest-callback/authored-threatened-dreams/feyrist-earth"
+                                | "oteryn:quest-callback/authored-threatened-dreams/feyrist-energy"
+                                | "oteryn:quest-callback/authored-threatened-dreams/feyrist-fire"
+                                | "oteryn:quest-callback/authored-threatened-dreams/feyrist-ice"
+                                | "oteryn:quest-callback/authored-threatened-dreams/weeping-stone"
+                                | "oteryn:quest-callback/barbarian-test/fill-horn"
+                                | "oteryn:quest-callback/barbarian-test/stun-bear"
+                                | "oteryn:quest-callback/children-grease"
+                                | "oteryn:quest-callback/children-poison-water"
+                                | "oteryn:quest-callback/explorer-society/collect-bells"
+                                | "oteryn:quest-callback/explorer-society/cut-ice"
+                                | "oteryn:quest-callback/secret-library/scythe-entry"
+                                | "oteryn:quest-callback/to-blind-the-enemy/mirror"
+                                | "oteryn:quest-callback/postman-folda-mailbox"
+                                | "oteryn:quest-callback/postman-letterbag-delivery"
+                                | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
+                                | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
+                                | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                                | "oteryn:quest-callback/roshamuul-gather-chalk"
+                                | "oteryn:quest-callback/roshamuul-gather-gravel-1"
+                                | "oteryn:quest-callback/roshamuul-gather-gravel-2"
+                                | "oteryn:quest-callback/roshamuul-gather-gravel-3"
+                                | "oteryn:quest-callback/roshamuul-mark-plateau"
+                                | "oteryn:quest-callback/roshamuul-handover-mortar"
+                                | "oteryn:quest-callback/roshamuul-resonance-chamber"
+                                | "oteryn:quest-callback/questpc7-goblin-sign-1"
+                                | "oteryn:quest-callback/questpc7-goblin-sign-2"
+                                | "oteryn:quest-callback/questpc7-goblin-sign-3"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-1"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-1-last"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-2"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-2-last"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-3"
+                                | "oteryn:quest-callback/questpc7-goblin-trunk-3-last"
+                                | "oteryn:quest-callback/ape-city-cask-32495"
+                                | "oteryn:quest-callback/ape-city-cask-32497"
+                                | "oteryn:quest-callback/ape-city-cask-32499"
+                                | "oteryn:quest-callback/ape-city-cask-32501"
+                                | "oteryn:quest-callback/ape-city-cask-32503"
+                                | "oteryn:quest-callback/ape-city-cask-32505"
+                                | "oteryn:quest-callback/ape-city-cask-32507"
+                                | "oteryn:quest-callback/thieves-guild-cathedral-note"
+                                | "oteryn:quest-callback/thieves-guild-fish-room-key"
+                                | "oteryn:quest-callback/thieves-guild-sarina-vase"
+                                | "oteryn:quest-callback/elvenbane-mirror-crystal"
+                                | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31927"
+                                | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
+                                | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
+                                | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                                | "oteryn:quest-callback/sea-of-light/mine"
+                                | "oteryn:quest-callback/sea-of-light/well"
+                                | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
+                                | "oteryn:quest-callback/tibia-tales/jack-statue"
+                                | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
+                                | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
+                        )
+                        || (callback
+                            .key
+                            .starts_with("oteryn:quest-callback/tibia-tales/sanctify-grave-")
+                            && callback
+                                .selector
+                                .action
+                                .is_some_and(|action| (4208..=4223).contains(&action)))
+                        || [
+                            (
+                                "oteryn:quest.bigfoot_s_burden_quest",
+                                "oteryn:quest-callback/bigfoot-daily/",
+                            ),
+                            (
+                                "oteryn:quest.dangerous_depths_quest",
+                                "oteryn:quest-callback/dangerous-depths-daily/",
+                            ),
+                            (
+                                "oteryn:quest.spike_task",
+                                "oteryn:quest-callback/spike-daily/",
+                            ),
+                        ]
+                        .iter()
+                        .any(|(quest, prefix)| {
+                            callback.quest == *quest && callback.key.starts_with(prefix)
+                        })))
             || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)

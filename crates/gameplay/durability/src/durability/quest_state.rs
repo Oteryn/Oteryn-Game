@@ -798,6 +798,7 @@ mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
+pub(super) mod committed_actions;
 mod persist;
 mod lost_palace_raider;
 mod planegazer_finale;
@@ -829,6 +830,7 @@ mod wrath_sleeping_dragon;
 
 mod owned_cosmetics;
 mod owned_items;
+pub use owned_items::credited_map_pickup_quantity;
 pub(super) mod travora;
 mod world_access;
 mod writer;

@@ -122,8 +122,8 @@ pub use effects::{
     EncounterTiming, EncounterWave, EncounterWaveSequence, Facing, ItemCycle,
     ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform, PartyStation,
     PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch, Skirmish,
-    StepInTransition, TargetTransform, TimedEncounterWave, TimedInteraction, TimedMechanic,
-    TimedObstruction, TransientSpawn, WardWaves,
+    StartupTransform, StepInTransition, TargetTransform, TimedEncounterWave, TimedInteraction,
+    TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -939,7 +939,7 @@ impl Callback {
             && self.has_personal_state()
             && self.actor_kind == ActorKind::Player
             && self.trigger == Trigger::StepIn
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || personal_trial::solo_room(self))
             && self.selector.position == Some(member.from))
         .then_some(member.from)
     }
@@ -1097,6 +1097,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/ice-islands-seals.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/insectoid-outfits.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/l6-ancient-instruments.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1240,6 +1243,9 @@ fn load_callback_documents(
         include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
         true,
     )?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/targuna-arrival.json"
+    ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/the-first-dragon.json"
     ))?);
@@ -1491,7 +1497,17 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
+    let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
+        if callback.effects.startup_transform.is_some()
+            && !callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|target| startup_targets.insert((target.position, target.ordinal)))
+        {
+            return Err("duplicate startup transform target".into());
+        }
         if !random_outcome::valid_pair(callback, callbacks) {
             return Err("invalid random callback pair".into());
         }
@@ -1600,6 +1616,13 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
     }
     let mut keys = BTreeSet::new();
     for callback in &document.callbacks {
+        if callback
+            .effects
+            .startup_transform
+            .is_some_and(|rule| !rule.valid(callback))
+        {
+            return Err("invalid startup transform".into());
+        }
         let selector = &callback.selector;
         let valid_pos = |p: Position| (-15..=0).contains(&p.floor);
         let unique_offerings: BTreeSet<_> = callback.offerings.iter().map(|o| o.position).collect();

@@ -247,6 +247,13 @@ async fn apply<G: DailyRewardPremiumGate>(
         .bind(request.command.game_session_id().as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
         .bind(request.transaction_id.as_slice()).execute(&mut ***tx).await?;
     super::daily_reward_effects::grant(tx, fence, request, receipt.lane_day, premium).await?;
+    super::quest_state::committed_actions::advance(
+        tx,
+        fence.character_id,
+        request.command,
+        oteryn_gameplay_quests::quest::committed_actions::CommittedAction::DailyReward,
+    )
+    .await?;
     Ok(outcome)
 }
 

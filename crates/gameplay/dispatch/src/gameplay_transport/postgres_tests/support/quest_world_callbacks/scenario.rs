@@ -162,6 +162,8 @@ fn scenario_case(
     use super::super::gravedigger_amphora_fixtures as drefia;
     let gravedigger = name == drefia::NAME;
     let qm47 = name == "barbarian-test-mead-native";
+    use super::super::q115_druid_griffinclaw;
+    let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let sea_serpent_telescope = name == "sea-serpent-telescope";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
@@ -450,6 +452,8 @@ fn scenario_case(
             y: 32289,
             floor: -14,
         }
+    } else if griffinclaw {
+        q115_druid_griffinclaw::START
     } else if m44_flower {
         Position {
             x: trigger.x + 1,
@@ -726,7 +730,11 @@ fn scenario_case(
     } else if name == "qengine-rewards-heart-story" {
         callback("questpc7-heart-entry")?
     } else if name == "qengine-rewards-grimvale-story" {
-        callback("questpc7-grimvale-entry")?
+        if variant == "ancient-feud" {
+            super::super::questpc7_grimvale_story_fixtures::ancient_feud_entry()?
+        } else {
+            callback("questpc7-grimvale-entry")?
+        }
     } else if hot_cuisine_books {
         callback("hot-cuisine-cookbook-1")?
     } else if name == "questpc7-grave" {
@@ -768,6 +776,8 @@ fn scenario_case(
             "dreamers-challenge-carrot-entry"
         } else if curos {
             "uneasy-alliance-crystal"
+        } else if griffinclaw {
+            q115_druid_griffinclaw::NAME
         } else if m44_flower {
             "m44-lions-flower-0"
         } else if frontier {
@@ -1572,6 +1582,11 @@ fn scenario_case(
             super::super::qengine_m03_pits_fixtures::world(
                 generation.native_gameplay().ok_or("Pits native policies")?,
             )?
+        } else if griffinclaw {
+            q115_druid_griffinclaw::world(
+                generation.native_gameplay().ok_or("flower policies")?,
+                &callback,
+            )?
         } else if m44_flower {
             super::super::m44_flower_lifecycle_fixtures::world(
                 generation.native_gameplay().ok_or("flower policies")?,
@@ -2021,6 +2036,9 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
+                callback.effects.encounter.as_ref().map(|room| room.minimum_level)
+            }
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
@@ -3123,9 +3141,11 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 0,
+                name,
             ))
             .await?;
             if name.ends_with("-reset") {
+                let ruby_catalogue = owner.quest_catalogue.clone();
                 let mut next = super::super::l6_world_pickups_fixtures::cycle(
                     &owner,
                     admitted,
@@ -3195,6 +3215,9 @@ fn scenario_case(
                 owner.active_generation = Some(generation);
                 owner.movement_cells = (&reset_cells).into();
                 owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&reset_room));
+                if name.contains("-credit-") {
+                    owner.quest_catalogue = ruby_catalogue;
+                }
                 owner.reset_epoch = h
                     .root
                     .active_world_reset_epoch(owner.world_id)
@@ -3204,7 +3227,7 @@ fn scenario_case(
                 deps.bind_lease(next.item_fence.ok_or("fresh reset Item fence")?).await?;
                 owner.admit_progression_session(&mut next).await;
                 pin_scenario_future!(super::super::l6_world_pickups_fixtures::exercise(
-                    &owner, &mut next, &h, 1,
+                    &owner, &mut next, &h, 1, name,
                 ))
                 .await?;
                 super::super::l6_world_pickups_fixtures::refuse_old_epoch(&owner, next, &h).await?;
@@ -3232,6 +3255,8 @@ fn scenario_case(
                 deps.actor,
             ))
             .await?;
+        } else if griffinclaw {
+            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
@@ -3719,8 +3744,13 @@ fn scenario_case(
             super::super::questpc7_heart_story_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "qengine-rewards-grimvale-story" {
-            super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h)
-                .await?;
+            if variant == "ancient-feud" {
+                super::super::questpc7_grimvale_story_fixtures::exercise_ancient_feud(
+                    &mut owner, &mut admitted, &callback,
+                ).await?;
+            } else {
+                super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            }
         } else if name == "qengine-rewards-grimvale-contacts" {
             super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h)
                 .await?;

@@ -427,6 +427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.chat.push_quest_feedback(session, message);
             }
             super::encounter_phases::apply_wave_curses(&runtime, &mut states, now.get());
+            super::encounter_phases::tick_linked_waves(&mut runtime, room.movement_cells());
         } else if !retained_work {
             super::encounter_phases::tick_due_fire(&mut runtime, &states, now.get());
         }
