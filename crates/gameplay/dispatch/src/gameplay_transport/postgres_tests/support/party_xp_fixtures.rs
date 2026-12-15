@@ -2269,7 +2269,7 @@ async fn assert_party_loot_does_not_wait_for_world_lock(
         .await??
     };
     assert_eq!(outcome, DrainOutcome::Drained);
-    assert!(owner.spell_lane_permit().await.is_some());
+    assert!(owner.spell_lane_permit().await.is_ok());
     writer.rollback().await?;
     Ok(())
 }
