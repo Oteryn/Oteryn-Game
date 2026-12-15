@@ -151,8 +151,9 @@ or `main` (retro 2026-11-25).
 4. Take numbers (migration, capability, command, offer order, counts) only
    from the central claim (`oteryn-dev` `scripts/next-free-numbers.py`,
    the packet), never from a stale branch.
-5. Review your own diff against `docs/agents/review/CODEX-CHECKLIST.md` at
-   effort high (`oteryn-review` §0).
+5. Review your own diff against `docs/agents/review/CODEX-CHECKLIST.md`
+   (`oteryn-review` §0): a Claude author at effort high, a Codex worker at
+   its packet effort (`gpt-6.3-astra` low).
 
 ## Sources
 

@@ -88,8 +88,10 @@ registries excluded).
 | Delta review (each repair round) | astra low over the fix commits; astra medium when the repair is in a risk class | owner decision 2026-12-15 |
 | CI-failure fix | astra low with the failing log lines in the prompt; medium when the fix is in a risk class | owner decision 2026-12-15 |
 
-When rows overlap (a workflow fix for red CI, a content-train delta), run the
-union of their runs at the higher effort of the rows.
+When rows overlap (a workflow fix for red CI), run the union of their runs at
+the higher effort of the rows. A delta review is always the single holistic
+run of its row (§5 step 3), on a content train too: low, or medium when the
+repair is in a risk class.
 
 ## 2. The prompt: all findings, no cap
 

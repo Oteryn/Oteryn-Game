@@ -150,8 +150,9 @@ compiled. Paste these into every risk-class packet and every fix packet:
   in other crates or languages included, plus the class guard test. Instances
   outside the packet's owned paths are reported `OUT OF SCOPE` for their
   owner, never left silent.
-- Self-check before the push: review the diff at effort high against
-  `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
+- Self-check before the push: review the diff against
+  `docs/agents/review/CODEX-CHECKLIST.md` (a Codex worker at its packet
+  effort, `gpt-6.3-astra` low; a Claude worker at effort high) and put the result in the report
   (`oteryn-coding` *Before you push*, item 5).
 - Never push an unbuilt crate. Route the pre-push build by dependency, not
   only by changed crate: `cargo check --tests` in Codex Cloud covers changed
