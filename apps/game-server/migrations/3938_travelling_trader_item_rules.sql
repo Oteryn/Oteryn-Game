@@ -141,12 +141,15 @@ WHERE s.transition_key IN ('oteryn:quest-reward/chosen/trader/buy-cheese',
   AND i.minted_transaction_id=r.transaction_id AND i.lifecycle=1 AND i.quantity=1
 ON CONFLICT (item_instance_id) DO NOTHING;
 
--- Extend unattended custody handling to transform cheese in place under
--- the same exact-custody and before/after Item receipts as the terminal timers.
+-- Extend unattended custody handling to transform cheese in place. 3893
+-- already made the successor proof, custody selection and writer generic for
+-- schedules with a target Item, so only the two policy predicates change here.
+-- They are anchored on the terminal-item list as 3131, 3363 and 3597 left it.
 DO $migration$
 DECLARE body TEXT; original TEXT; replacement TEXT; fn TEXT;
     source CONSTANT TEXT := 'oteryn:item.tibia.i169';
     target CONSTANT TEXT := 'oteryn:item.tibia.i3120';
+    terminal CONSTANT TEXT := $list$('oteryn:item.tibia.i25718','oteryn:item.tibia.i4837','oteryn:item.tibia.i12804','oteryn:item.tibia.i54267')$list$;
     in_place CONSTANT TEXT := '(p.definition_production_key=%L AND (p.target_family,p.target_production_key,p.target_revision)=(''Item'',%L,''definition-r1''))';
 BEGIN
     FOREACH fn IN ARRAY ARRAY['game_temple_scroll_capture(game_item_instances,uuid)',
@@ -155,67 +158,26 @@ BEGIN
     LOOP
         body := pg_get_functiondef(fn::regprocedure);
         IF fn LIKE 'game_temple_scroll_expire_due%' THEN
-            original := 'p.definition_production_key IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'') AND p.target_family IS NULL';
+            original := 'p.definition_production_key IN '||terminal||' AND p.target_family IS NULL';
             replacement := format('((%s) OR %s)', original, format(in_place,source,target));
         ELSE
-            original := 'p.definition_production_key NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'') OR p.target_family IS NOT NULL';
+            original := 'p.definition_production_key NOT IN '||terminal||' OR p.target_family IS NOT NULL';
             replacement := format('((%s) AND NOT %s)', original, format(in_place,source,target));
         END IF;
-        IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended deadline policy in %',fn; END IF;
-        body := replace(body,original,replacement);
-        IF fn LIKE 'game_temple_scroll_receipt_proven%' THEN
-            original := 'OR i.lifecycle<>2 OR i.quantity<>0';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended final Item proof'; END IF;
-            body := replace(body,original,$proof$
-    OR (CASE WHEN p.target_family IS NULL THEN i.lifecycle<>2 OR i.quantity<>0
-            ELSE i.world_id<>r.world_id OR i.lifecycle<>1 OR i.quantity<>r.quantity_before
-              OR (i.definition_family,i.definition_production_key,i.definition_revision_ref)
-                 IS DISTINCT FROM (p.target_family,p.target_production_key,p.target_revision)
-              OR (SELECT count(*) FROM game_temple_scroll_custody(i.item_instance_id))<>1
-              OR NOT EXISTS (SELECT 1 FROM game_temple_scroll_custody(i.item_instance_id) k
-                   WHERE (k.kind,k.character_id,k.parent,k.ordinal,k.slot)
-                     IS NOT DISTINCT FROM (r.custody_kind,r.character_id,r.source_parent,r.source_ordinal,r.source_slot)
-                     AND (k.channel_id IS NULL OR k.channel_id=r.channel_id))
-       END)
-$proof$);
-            original := 'OR EXISTS(SELECT 1 FROM public.game_item_ground_locations WHERE item_instance_id=r.item_instance_id)';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing terminal custody proof'; END IF;
-            body := replace(body,original,'OR (p.target_family IS NULL AND (' || substr(original,4));
-            original := 'FROM public.game_bazaar_item_locations WHERE item_instance_id=r.item_instance_id) THEN';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing terminal bazaar custody proof'; END IF;
-            body := replace(body,original,replace(original,') THEN','))) THEN'));
-        ELSIF fn LIKE 'game_temple_scroll_expire_due%' THEN
-            original := 'k.slot,k.equipment_revision';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended custody selection'; END IF;
-            body := replace(body,original,original||',p.target_production_key,p.target_revision');
-            original := 'UPDATE public.game_item_instances SET quantity=0,lifecycle=2,last_transaction_id=tx';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended update lane'; END IF;
-            body := replace(body,original,$writer$
-   IF s.target_production_key IS NOT NULL THEN
-    UPDATE public.game_item_instances
-       SET definition_production_key=s.target_production_key,definition_revision_ref=s.target_revision,
-           last_transaction_id=tx
-     WHERE item_instance_id=s.item_instance_id AND state_revision=s.state_revision AND lifecycle=1;
-    IF NOT FOUND THEN RAISE EXCEPTION 'unattended cheese timer compare-and-change' USING ERRCODE='23514'; END IF;
-    IF s.kind=3 THEN
-      UPDATE public.game_character_equipment_state SET revision=revision+1,last_transaction_id=tx
-        WHERE character_id=s.character_id AND revision=s.equipment_revision;
-      IF NOT FOUND THEN RAISE EXCEPTION 'unattended cheese timer equipment epoch' USING ERRCODE='23514'; END IF;
-    END IF;
-   ELSE
-$writer$ || original);
-            original := 'IF removed<>1 THEN RAISE EXCEPTION ''temple scroll timer exact custody removal'' USING ERRCODE=''23514''; END IF;';
-            IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended removal proof'; END IF;
-            body := replace(body,original,original||E'\n   END IF;');
+        IF (length(body)-length(replace(body,original,'')))/length(original)<>1 THEN
+            RAISE EXCEPTION 'missing unattended deadline policy in %',fn;
         END IF;
-        EXECUTE body;
+        EXECUTE replace(body,original,replacement);
     END LOOP;
 
     body := pg_get_functiondef('game_event_item_timer_ground_current(uuid,uuid,uuid,numeric,bigint)'::regprocedure);
-    original := 'AND (EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules';
-    IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing recovered Ground timer proof'; END IF;
+    -- 3893 already put the rainbow shield first in this disjunction.
+    original := 'AND (game_rainbow_shield_moves(p_item) OR EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules';
+    IF (length(body)-length(replace(body,original,'')))/length(original)<>1 THEN
+        RAISE EXCEPTION 'missing recovered Ground timer proof';
+    END IF;
     EXECUTE replace(body,original,$ground$
-      AND ((game_item_loop_drop_ref(g.corpse_ref) AND EXISTS (
+      AND (game_rainbow_shield_moves(p_item) OR (game_item_loop_drop_ref(g.corpse_ref) AND EXISTS (
             SELECT 1 FROM game_spell_item_temporal_schedules c
             WHERE c.item_instance_id=p_item AND c.definition_production_key='oteryn:item.tibia.i169'
         )) OR EXISTS(SELECT 1 FROM game_spell_field_temporal_schedules
