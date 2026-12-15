@@ -748,9 +748,7 @@ impl NpcTalkBook {
                 regional_dialogue
                     .into_iter()
                     .flat_map(|dialogue| &dialogue.keywords)
-                    .filter(|keyword| {
-                        literal_keyword(keyword) && !keyword.reply[0].contains("|TIME|")
-                    })
+                    .filter(|keyword| literal_keyword(keyword))
             };
             let mut merged_regional_keywords = false;
             let valentina = reference.key == "oteryn:npc.valentina";
@@ -1274,6 +1272,17 @@ impl NpcTalkBook {
                     if !dialogue_keywords
                         .iter()
                         .any(|existing| existing.triggers == keyword.triggers)
+                    {
+                        dialogue_keywords.push(keyword.clone());
+                    }
+                }
+            }
+            // Clock replies also belong to NPCs admitted through a service.
+            if let Some(dialogue) = &npc.bank_dialogue {
+                for keyword in &dialogue.keywords {
+                    if literal_keyword(keyword)
+                        && keyword.reply[0].contains("|TIME|")
+                        && !dialogue_keywords.contains(keyword)
                     {
                         dialogue_keywords.push(keyword.clone());
                     }
@@ -2482,6 +2491,41 @@ mod tests {
                         && offer.unit_price == price)
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn admitted_npcs_keep_literal_world_time_replies() -> Result<(), String> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| format!("{error:?}"))?;
+        let book = NpcTalkBook::from_model(&model);
+        let mut checked = 0;
+        for (reference, npc) in model.npcs() {
+            let Some(entry) = book.get(&reference.key) else {
+                continue;
+            };
+            let Some(dialogue) = &npc.bank_dialogue else {
+                continue;
+            };
+            for keyword in &dialogue.keywords {
+                if literal_keyword(keyword) && keyword.reply[0].contains("|TIME|") {
+                    assert!(
+                        entry.dialogue_keywords.contains(keyword),
+                        "{}",
+                        reference.key
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0);
         Ok(())
     }
 

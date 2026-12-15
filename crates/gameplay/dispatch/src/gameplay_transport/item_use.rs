@@ -421,6 +421,23 @@ pub(super) fn hireling_refusal(
         .map(|(_, result)| result)
 }
 
+// Crystal foods.lua uses twelve seconds per food unit.
+fn crystal_food(definition: &TypedDefinitionRef) -> Option<(u16, &'static str)> {
+    if definition.family != "Item" || definition.revision_ref != "definition-r1" {
+        return None;
+    }
+    let units = match definition.production_key.as_str() {
+        "oteryn:item.tibia.i15795" => 0,
+        "oteryn:item.tibia.i48255" | "oteryn:item.tibia.i48508" => 125,
+        "oteryn:item.tibia.i48256" => 605,
+        "oteryn:item.tibia.i48273" => 185,
+        "oteryn:item.tibia.i48509" | "oteryn:item.tibia.i48511" => 120,
+        "oteryn:item.tibia.i48544" => 124,
+        _ => return None,
+    };
+    Some((units * 12, if units == 0 { "Phew!" } else { "Yum." }))
+}
+
 /// What a known commit applies.
 #[derive(Clone)]
 pub(super) enum Effect {
@@ -1251,7 +1268,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return result;
         }
-        if let Some(record) = record
+        let sourced_food = crystal_food(&item.definition);
+        if sourced_food.is_none()
+            && let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
         {
             if equipped {
@@ -1265,38 +1284,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return self.drink(permit, actor, &command, fence, change).await;
         }
-        let (kind, mut effect, flask) = match record.map(|record| &record.semantics.consumption) {
-            _ if promotion_scroll::points(
-                &item.definition.family,
-                &item.definition.production_key,
+        let (kind, mut effect, flask) = if let Some((seconds, _)) = sourced_food {
+            (
+                ItemUseKind::Food,
+                Some(Effect::Food(seconds)),
+                ItemUseFlaskPlan::None,
             )
-            .is_some() =>
-            {
-                (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
-            }
-            _ if item.definition.production_key
-                == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
-            {
-                (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
-            }
-            None => return Err(UseDisposition::NothingToUse),
-            Some(consumption) => match consumption {
-                ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
-                    if food.regeneration_seconds > 0 =>
+        } else {
+            match record.map(|record| &record.semantics.consumption) {
+                _ if promotion_scroll::points(
+                    &item.definition.family,
+                    &item.definition.production_key,
+                )
+                .is_some() =>
                 {
-                    let effect = Some(Effect::Food(food.regeneration_seconds));
-                    (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
+                    (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
                 }
-                ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
-                    let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
-                    let effect = Some(Effect::Potion {
-                        restores: potion.restores.clone(),
-                        percent: 100,
-                    });
-                    (ItemUseKind::Potion, effect, flask)
+                _ if item.definition.production_key
+                    == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
+                {
+                    (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
                 }
-                _ => return Err(UseDisposition::NothingToUse),
-            },
+                None => return Err(UseDisposition::NothingToUse),
+                Some(consumption) => match consumption {
+                    ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
+                        if food.regeneration_seconds > 0 =>
+                    {
+                        let effect = Some(Effect::Food(food.regeneration_seconds));
+                        (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
+                    }
+                    ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
+                        let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
+                        let effect = Some(Effect::Potion {
+                            restores: potion.restores.clone(),
+                            percent: 100,
+                        });
+                        (ItemUseKind::Potion, effect, flask)
+                    }
+                    _ => return Err(UseDisposition::NothingToUse),
+                },
+            }
         };
         if equipped && !matches!(kind, ItemUseKind::Food | ItemUseKind::Potion) {
             return Err(UseDisposition::NothingToUse);
@@ -1554,6 +1581,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (effect, vintage_bonus),
                     self.owner_ms(),
                 );
+            }
+            if let Some((_, speech)) = sourced_food
+                && !states.is_dead(actor)
+            {
+                self.states
+                    .chat
+                    .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
                 self.states.chat.push_quest_feedback(
