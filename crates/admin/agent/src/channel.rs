@@ -245,6 +245,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.extend(crate::read::activity::catalog_registration());
         let deletion_status = Operation::CharacterDeletionStatusGet.name();
         if self
             .policy
@@ -329,7 +330,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         };
         let mut body = json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
-            "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
+            "catalog_digest":crate::read::activity::catalog_digest()?,
             "operations":legacy.operations,
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         });
@@ -426,6 +427,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         now: i64,
         delivery_evidence: &mut DeliveryEvidence,
     ) -> Result<String, FinishError> {
+        crate::read::activity::check_registration(op, r.operation_version)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -570,7 +572,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if retains_adm4_result(op) => {
+            op if retains_adm4_result(op)
+                || crate::read::activity::handles(op, r.operation_version) =>
+            {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -648,7 +652,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if retains_adm4_result(op) {
+            let result = if crate::read::activity::handles(op, r.operation_version) && r.dry_run {
+                crate::read::activity::validate_request(
+                    op,
+                    r,
+                    &crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?,
+                )?;
+                None
+            } else if retains_adm4_result(op) {
                 None
             } else {
                 Some(
@@ -990,6 +1001,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match Operation::parse(operation) {
             Some(Operation::PlayerKick) => &[2],
             Some(Operation::AdminLedgerQuery) => &[1, 2],
+            Some(Operation::AnalyticsQuery)
+                if crate::read::activity::query_registration().is_some() =>
+            {
+                &[1, 2]
+            }
             Some(Operation::PlayerInventoryGet)
                 if self.config.environment_trust.is_some()
                     && self.config.node_admin.as_ref().is_some_and(|route| {

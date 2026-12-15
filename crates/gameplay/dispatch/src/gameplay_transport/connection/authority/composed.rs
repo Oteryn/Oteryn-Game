@@ -9,6 +9,10 @@ use crate::gameplay_transport::*;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, refusal_detail::RefusalDetail};
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn reconcile_jail(&self, admitted: AdmittedSession, joining: bool) -> bool {
+        self.sync_jail(admitted, joining).await
+    }
+
     async fn command_controller_current(&self, admitted: AdmittedSession) -> bool {
         if !super::command_binding_matches(admitted) {
             return false;

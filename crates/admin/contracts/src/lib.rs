@@ -1,5 +1,7 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+mod activity;
 pub mod adm_g10;
+pub mod adm_g13;
 mod broadcast_publish;
 mod catalog;
 mod character_disconnect;
@@ -23,6 +25,7 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+pub use activity::*;
 mod sql_read;
 mod staff_rename;
 mod wire_versions;

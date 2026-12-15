@@ -1,8 +1,11 @@
 //! Dispatch wiring for the existing death pipeline and its qualified Open-PvP input.
 use super::ComposedFreshAdmission;
+use super::analytics_spool::Cause;
 use crate::durability::character_build::BuildFormula;
 use crate::durability::character_death::promotion::DeathPremiumOwner;
-use crate::durability::character_death::{CharacterDeathRequest, CommittedCharacterDeath};
+use crate::durability::character_death::{
+    CharacterDeathRequest, CommittedCharacterDeath, RuntimeDeathOutcome,
+};
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
@@ -25,9 +28,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .content_pin()
             .server_artifact_digest();
-        let death = self
+        let cause = Cause::from_public(request.public_cause.as_ref());
+        let outcome = self
             .root
-            .settle_runtime_player_death_with_items(
+            .settle_runtime_player_death_outcome(
                 &self.revision_sequencer,
                 self.character,
                 self.holder,
@@ -38,6 +42,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(root),
             )
             .await?;
+        let death = match outcome {
+            RuntimeDeathOutcome::Committed {
+                receipt,
+                account_id,
+            } => {
+                self.observe_committed_death(fence, account_id, &receipt, cause);
+                receipt
+            }
+            RuntimeDeathOutcome::AlreadyCommitted(receipt) => receipt,
+        };
         self.apply_player_death_items(&permit, fence, &death)
             .await?;
         Ok(death)

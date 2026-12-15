@@ -1,5 +1,6 @@
 //! The death writer uses the same cursor while consuming per-use Premium evidence.
 use super::*;
+use crate::durability::character_death::RuntimeDeathOutcome;
 
 impl RevisionSlot {
     #[allow(
@@ -17,7 +18,7 @@ impl RevisionSlot {
         original: Option<CharacterRevision>,
         premium: Option<&dyn crate::durability::character_death::promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome, CharacterProgressionError> {
+    ) -> Result<RuntimeDeathOutcome, CharacterProgressionError> {
         self.sequenced(
             root_revision(root, authority),
             fence,

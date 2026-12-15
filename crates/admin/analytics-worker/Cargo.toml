@@ -1,0 +1,24 @@
+[package]
+name = "oteryn-analytics-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.oteryn]
+category = "analytics-worker"
+release-role = "production"
+
+[dependencies]
+hmac = { version = "=0.13.0", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, features = ["json"] }
+tokio = { workspace = true, features = ["macros"] }
+uuid = { version = "=1.29.3", features = ["serde"] }
+
+[lints]
+workspace = true

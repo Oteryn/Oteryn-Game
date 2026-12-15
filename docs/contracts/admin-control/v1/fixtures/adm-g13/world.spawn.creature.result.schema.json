@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreatureSpawnResult",
+  "type": "object",
+  "properties": {
+    "count": {
+      "$ref": "#/$defs/SpawnCount"
+    },
+    "spawn_id": {
+      "$ref": "#/$defs/EnforcementId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "spawn_id",
+    "count"
+  ],
+  "$defs": {
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "SpawnCount": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1
+    }
+  }
+}

@@ -209,15 +209,13 @@ pub(super) async fn return_in_transaction(
         }
     }
     let now = quest_activity_now_ms(tx, root).await?;
-    // The staff-kick proof reads reconnect sessions against the database clock, not the quest test clock.
-    let wall_now = now_ms(tx).await?;
     let forced_death = if let Some(trigger) = terminal_trigger {
         if !matches!(r.reason, ActivityReturnReason::Death { .. }) || r.command_id.is_some() {
             return Ok(ActivityReturnOutcome::Refused(ActivityRefusal::AuthorityRejected));
         }
         let proven = match trigger {
-        ActivityReturnReason::StaffKick { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2 AND s.current_transport_ref=$2 AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR EXISTS(SELECT 1 FROM game_staff_bans b WHERE b.account_id=s.account_id AND b.lifted_at_ms IS NULL AND b.starts_at_ms<=$3 AND b.ends_at_ms>$3) OR game_security_session_revoked(s.game_session_id)))")
-            .bind(r.source.game_session_id.as_bytes().as_slice()).bind(transport.to_bytes().as_slice()).bind(wall_now).fetch_one(&mut **tx).await?,
+        ActivityReturnReason::StaffKick { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2 AND s.current_transport_ref=$2 AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR game_security_session_revoked(s.game_session_id)))")
+            .bind(r.source.game_session_id.as_bytes().as_slice()).bind(transport.to_bytes().as_slice()).fetch_one(&mut **tx).await?,
         ActivityReturnReason::StaffKickLost { epoch } => {
             let held:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=1 AND s.current_transport_ref IS NULL AND s.control_loss_epoch=$2::text::numeric AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR game_security_session_revoked(s.game_session_id)))")
                 .bind(r.source.game_session_id.as_bytes().as_slice()).bind(epoch.get().to_string()).fetch_one(&mut **tx).await?;
@@ -233,8 +231,8 @@ pub(super) async fn return_in_transaction(
         ActivityReturnReason::Abandoned { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions \
             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2 AND current_transport_ref=$2)")
             .bind(r.source.game_session_id.as_bytes().as_slice()).bind(transport.to_bytes().as_slice()).fetch_one(&mut **tx).await?,
-        ActivityReturnReason::StaffKick { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2 AND s.current_transport_ref=$2 AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR EXISTS(SELECT 1 FROM game_staff_bans b WHERE b.account_id=s.account_id AND b.lifted_at_ms IS NULL AND b.starts_at_ms<=$3 AND b.ends_at_ms>$3) OR game_security_session_revoked(s.game_session_id)))")
-            .bind(r.source.game_session_id.as_bytes().as_slice()).bind(transport.to_bytes().as_slice()).bind(now).fetch_one(&mut **tx).await?,
+        ActivityReturnReason::StaffKick { transport } => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2 AND s.current_transport_ref=$2 AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR game_security_session_revoked(s.game_session_id)))")
+            .bind(r.source.game_session_id.as_bytes().as_slice()).bind(transport.to_bytes().as_slice()).fetch_one(&mut **tx).await?,
         ActivityReturnReason::StaffKickLost { epoch } => {
             let held:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=1 AND s.current_transport_ref IS NULL AND s.control_loss_epoch=$2::text::numeric AND (EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id) OR game_security_session_revoked(s.game_session_id)))")
                 .bind(r.source.game_session_id.as_bytes().as_slice()).bind(epoch.get().to_string()).fetch_one(&mut **tx).await?;

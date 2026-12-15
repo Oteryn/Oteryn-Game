@@ -279,9 +279,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // the last position in the transaction that consumes the respawn. Its sequence is taken
         // after the death, and a dead actor is never captured, so no capture of the living actor
         // orders after it.
-        let respawned = {
+        let (respawned, jail_cell) = {
             let runtime = self.runtime.lock().await;
-            self.placed_record(&runtime, respawn)
+            let jail_cell = runtime.jail_cell(actor);
+            (
+                self.placed_record(&runtime, jail_cell.unwrap_or(respawn)),
+                jail_cell,
+            )
         };
         let runtime = &self.runtime;
         let placed = self
@@ -297,13 +301,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 respawned,
                 move |pending| async move {
                     let mut runtime = runtime.lock().await;
-                    let admission_cell = respawn;
-                    if !last_position::respawn_cell_recorded(admission_cell, &respawned) {
+                    let admission_cell = jail_cell.unwrap_or(respawn);
+                    if runtime.jail_cell(actor) != jail_cell
+                        || !last_position::respawn_cell_recorded(admission_cell, &respawned)
+                    {
                         operator_event("settled_respawn_placement_refused reason=cell_changed");
                         return false;
                     }
-                    match settled_respawn_disposition(occurrence, admission_cell, pending.as_ref())
-                    {
+                    match settled_respawn_disposition(occurrence, respawn, pending.as_ref()) {
                         SettledRespawn::Kept => {
                             operator_event(
                                 "settled_respawn_kept reason=not_reproduced_by_admission",
@@ -316,7 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 actor,
                                 session,
                                 &authorized,
-                                respawn,
+                                admission_cell,
                             )
                         }
                     }

@@ -26,6 +26,7 @@ pub(super) enum Selection {
     HirelingStore(super::store::Selection),
     HirelingRenameName(super::store::RenamePrompt),
     Bed(BedSelection),
+    StaffWarning(String),
 }
 
 impl Selection {
@@ -362,13 +363,18 @@ pub(super) async fn answer(
     payload: &[u8],
 ) -> Option<Option<ServerModalOutcome>> {
     let answer = Answer::decode(payload).ok()?;
-    // The bed dialog asks for no input, so an answer carrying a value never reaches it.
-    let (Selection::Bed(selection), None, _) =
-        owner.states.server_modals.rule_selection(root, answer)?
-    else {
+    let (selection, None, _) = owner.states.server_modals.rule_selection(root, answer)? else {
         return None;
     };
-    Some(complete(owner, admitted, root, command_id, answer, selection).await)
+    match selection {
+        Selection::Bed(selection) => {
+            Some(complete(owner, admitted, root, command_id, answer, selection).await)
+        }
+        Selection::StaffWarning(stream) => {
+            Some(super::warning::acknowledge(owner, admitted, root, answer, stream).await)
+        }
+        Selection::HirelingStore(_) | Selection::HirelingRenameName(_) => None,
+    }
 }
 
 async fn complete(

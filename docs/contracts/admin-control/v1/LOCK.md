@@ -9,6 +9,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `README.md` | `09cf9a1d80355234f5f997885aedfeacb77957081822b08bf806137bdf7fcf8b` |
 | `adm-g10.md` | `508b91bf0c3aef022de98af171e7d2c6c83a43666beb30adf19509fe46fa1a30` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
+| `adm-g13.md` | `fc21a50baf743bc1b133a49fb1f9d862a6a118b2f47be235d4e7a9f07d688e75` |
 | `adm-g14.md` | `010b680708ec27cd45f98f48865093050739b9ba3708eddeb3d698088831f796` |
 | `adm-g15.md` | `6bafca4fb3336af72ea6e6e8007cc8521495ae44d0bb6865a6ac0c7df7afd564` |
 | `adm-g16.md` | `bfb7caeecae88ddb837d821c2b9ccc6b64f4ba7a0eeee3e93468b41ccf514f33` |
@@ -16,6 +17,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `adm-g18.md` | `079f1dca740c13a7af8d621d47360ea5fe11798860ec5b37f421bd54743f22b2` |
 | `adm-g4r.md` | `d543e30280622873f37d3298ada562bcfb5a82280fb59794997addd60630cfd3` |
 | `adm-g7.md` | `d5d6b17bd8738f4c67016bed3d570f55fe5b8a955502b2949cbf1c41e32f16ee` |
+| `adm-g9.md` | `7ee11e889e2e322d76ab7f14622a6e158534c8290f43c9723a0dd800f82cb560` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -83,6 +85,15 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g11/world.content.activate.v1.params.schema.json` | `c1aba04c09fde76da6616d19d0e119ec895f5357017c96b5dab094617315d521` |
 | `fixtures/adm-g11/world.content.activate.v1.result.schema.json` | `42adf605d5bc8cb871e8438ab45c34fe2ce182b6c71d98427fb2ad8937afa24f` |
 | `fixtures/adm-g11/world.content.activate.v1.vectors.json` | `74aec407465a1a3253f0574fd27159937df770dced170b52cfd7ff91bca7ce15` |
+| `fixtures/adm-g13/world.raid.schedule.json` | `9cf13df9b01f191aac7e64686dbf98565fcefa85d1638e409dc229b74ef9f122` |
+| `fixtures/adm-g13/world.raid.schedule.params.schema.json` | `7f8b4a972d785fcbc0849a3097e1593fe236dda549cf317df245284717ba74cd` |
+| `fixtures/adm-g13/world.raid.schedule.result.schema.json` | `9ca8640084740aacb3296350cdef3ac9b9fca1df6b0fc888ec1b4a617ca90fc4` |
+| `fixtures/adm-g13/world.raid.trigger.json` | `0b5469c95948cdecab16ee1555f3d87e4f3f6209cb4aee53d511090a7daed7a6` |
+| `fixtures/adm-g13/world.raid.trigger.params.schema.json` | `780666a13246d283205798c1078eb01f21194dc4ed80f89fc3393f3e3b1ca9f2` |
+| `fixtures/adm-g13/world.raid.trigger.result.schema.json` | `07c647ddc2136bb384a2d2ac4eb487e0476c9b9eafcf2333db849779b13199aa` |
+| `fixtures/adm-g13/world.spawn.creature.json` | `0bd021c905aec158064b0cc5836cccee79e497a266cff1804a8c38c23d597f95` |
+| `fixtures/adm-g13/world.spawn.creature.params.schema.json` | `76c08abaff4350de1c65a1f08143ed4795c77c26e1f3509b18ef641223efefe4` |
+| `fixtures/adm-g13/world.spawn.creature.result.schema.json` | `a2d85037ac4a0267df29aeaa19f2e2c00259dec7cc661da7e31e45be76c8e089` |
 | `fixtures/adm-g14/house_occupancy.params.json` | `d1ed25ccaf5425538b7e076df5d518a0ed72f95e353f29332310ec1545743a75` |
 | `fixtures/adm-g14/house_occupancy.result.json` | `0c8e81e8934c486bf0337faab84e4d8a205ab20b2625706482fd7ed062b2f460` |
 | `fixtures/adm-g14/kills_by_creature.invalid-params.json` | `a27b795a31d06f580448a4649b06ff779c9780a65a101bf8a1e47bff6a75c5b2` |
@@ -111,6 +122,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g7/db.backup.list-invalid.json` | `8819c3dae8d927f243e2750ae79fb3824741a1f2f69a7cef685e24d563fa905c` |
 | `fixtures/adm-g7/db.backup.list-valid.json` | `f2ec8df16f17835d9f0f4eb2601e425035abae47f0c7a607b301bbc65d744fbb` |
 | `fixtures/adm-g7/db.backup.list.result.json` | `91c6540660dbbf4510ed4f7a8d81b1a827ecdaef9437774b509770f6d64de7fd` |
+| `fixtures/adm-g9/level-changed.json` | `dbfccfedf58cc0a2f4abcdf7751c7dde75f0519cc90a7a2b423c068d9c139b8d` |
+| `fixtures/adm-g9/player-died.json` | `7e62fc0f18fe7ec379ea4b397781cd51221fc39e2db07461235908a434d4d56d` |
 | `fixtures/delivery-dispositions/contract.schema.json` | `a8b385e63cbbaa69d6ce592bf46be9a256d46d3dcff840feaf07bd98f197c434` |
 | `fixtures/delivery-dispositions/control.json` | `d75b975505b600f091d204bb6bc87bfd8e1bbdf98c13eeb6946b1454e04ecd62` |
 | `fixtures/delivery-dispositions/http.json` | `620a84bd1065a260988655e5b8a0c6de39e8b6cfbf3e9f8c1882044755d9d5cb` |

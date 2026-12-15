@@ -61,3 +61,5 @@ impl std::error::Error for RaidError {}
 mod definition_tests;
 #[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod schedule_trigger_tests;

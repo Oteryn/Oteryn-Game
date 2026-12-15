@@ -205,6 +205,8 @@ macro_rules! operations {
         pub enum OperationResult {
             $($variant($result)),+,
             PlayerInventoryV2(crate::ItemCorrectionCandidate),
+            #[schemars(skip)]
+            ActivityQuery(crate::ActivityResult),
         }
     };
 }
@@ -442,7 +444,10 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
+            Self::AdminLedgerQuery
+            | Self::AnalyticsQuery
+            | Self::PlayerInventoryGet
+            | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -455,6 +460,9 @@ impl Operation {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityQuery>(value);
+        }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionLookup>(value);
         }
@@ -464,9 +472,24 @@ impl Operation {
         self.validate_params(value)
     }
 
+    pub fn minimum_for_versioned_params(
+        self,
+        version: u32,
+        value: &Value,
+    ) -> Result<RiskClass, WireError> {
+        if self == Self::AnalyticsQuery && version == 2 {
+            self.validate_versioned_params(version, value)?;
+            return Ok(RiskClass::R0);
+        }
+        self.minimum_for_params(value)
+    }
+
     pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityResult>(value);
         }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionCandidate>(value);

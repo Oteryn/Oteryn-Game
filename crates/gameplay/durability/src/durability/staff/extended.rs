@@ -46,30 +46,17 @@ pub(super) async fn prepare(
         r.action,
         Action::Ban { .. } | Action::Kick { .. } | Action::Mute { .. }
     ) {
-        let protected: bool = if matches!(r.action, Action::Ban { .. }) {
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_character_groups g JOIN game_character_roots c USING(character_id) WHERE g.environment=$1 AND g.activation_sha256=$3 AND c.account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$2::uuid))")
-                .bind(trust.environment()).bind(target).bind(trust.activation()).fetch_one(&mut **tx).await?
-        } else {
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_character_groups WHERE environment=$1 AND character_id=$2::uuid AND activation_sha256=$3)")
-                .bind(trust.environment()).bind(target).bind(trust.activation()).fetch_one(&mut **tx).await?
-        };
+        let protected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_character_groups WHERE environment=$1 AND character_id=$2::uuid AND activation_sha256=$3)")
+            .bind(trust.environment()).bind(target).bind(trust.activation()).fetch_one(&mut **tx).await?;
         if protected {
             return Ok(Some(StaffCode::TierInsufficient));
         }
     }
-    if matches!(r.action, Action::Ban { .. }) {
-        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_bans WHERE environment=$1 AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$2::uuid) AND lifted_at_ms IS NULL AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
-            .bind(trust.environment()).bind(target).fetch_one(&mut **tx).await?;
-        if active {
-            return Ok(Some(StaffCode::AlreadyBanned));
-        }
-    }
-    if matches!(r.action, Action::Unban { .. }) {
-        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_bans WHERE environment=$1 AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$2::uuid) AND lifted_at_ms IS NULL AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
-            .bind(trust.environment()).bind(target).fetch_one(&mut **tx).await?;
-        if !active {
-            return Ok(Some(StaffCode::AlreadyReleased));
-        }
+    if matches!(r.action, Action::Ban { .. } | Action::Unban { .. })
+        && let Some(refused) =
+            super::character_ban::precondition(tx, trust.environment(), &r.action).await?
+    {
+        return Ok(Some(refused));
     }
     if matches!(
         r.action,
@@ -114,18 +101,8 @@ pub(super) async fn apply(
     let env = trust.environment();
     let target = r.action.character_id();
     match &r.action {
-        Action::Ban { .. } => {
-            sqlx::query("INSERT INTO game_staff_bans(environment,sanction_id,account_id,character_id,starts_at_ms,ends_at_ms) SELECT $1,$2::uuid,account_id,character_id,$4,$5 FROM game_character_roots WHERE character_id=$3::uuid")
-                .bind(env).bind(&r.operation_id).bind(target).bind(now as i64).bind((now+r.action.duration_ms()) as i64).execute(&mut **tx).await?;
-            sqlx::query("INSERT INTO game_staff_disconnects(environment,operation_id,game_session_id) SELECT $1,$2::uuid,game_session_id FROM game_durability_reconnect_sessions WHERE account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$3::uuid) AND session_state IN(1,2)")
-                .bind(env).bind(&r.operation_id).bind(target).execute(&mut **tx).await?;
-        }
-        Action::Unban { .. } => {
-            // Stable row order serializes lifts with concurrent moderation writers.
-            sqlx::query("SELECT sanction_id FROM game_staff_bans WHERE environment=$1 AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$2::uuid) AND lifted_at_ms IS NULL AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint ORDER BY sanction_id LIMIT 1 FOR UPDATE")
-                .bind(env).bind(target).fetch_optional(&mut **tx).await?;
-            sqlx::query("UPDATE game_staff_bans SET lift_operation_id=$3::uuid,lifted_at_ms=$4 WHERE environment=$1 AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$2::uuid) AND lifted_at_ms IS NULL AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
-                .bind(env).bind(target).bind(&r.operation_id).bind(now as i64).execute(&mut **tx).await?;
+        Action::Ban { .. } | Action::Unban { .. } => {
+            super::character_ban::apply(tx, env, r, now).await?;
         }
         Action::Kick { .. } => {
             sqlx::query("INSERT INTO game_staff_disconnects(environment,operation_id,game_session_id) SELECT $1,$2::uuid,game_session_id FROM game_durability_reconnect_sessions WHERE character_id=$3::uuid AND session_state IN(1,2)")
