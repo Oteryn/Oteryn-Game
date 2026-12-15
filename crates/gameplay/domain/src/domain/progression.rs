@@ -164,6 +164,50 @@ where
     S: Clone,
     M: Clone,
 {
+    calculate_progression_with_opponents(
+        snapshot,
+        operation_context,
+        operation_policy_revision,
+        operation,
+        policy,
+        DeathLossModifiers {
+            bless_reduction_percent,
+            death_rule,
+            opponent_levels: 0,
+        },
+    )
+}
+
+pub struct DeathLossModifiers {
+    pub bless_reduction_percent: u8,
+    pub death_rule: DeathExperienceRule,
+    pub opponent_levels: u64,
+}
+
+fn unfair_fight_loss(level: u32, opponent_levels: u64, loss: u128) -> u128 {
+    let level = u64::from(level);
+    if opponent_levels <= level {
+        loss
+    } else if opponent_levels >= level * 5 {
+        loss / 5
+    } else {
+        loss * u128::from(level) / u128::from(opponent_levels)
+    }
+}
+
+pub fn calculate_progression_with_opponents<O, R, S, M, const N: usize>(
+    snapshot: &CurrentProgressionSnapshot<S, M>,
+    operation_context: &ProgressionRevisionContext<R>,
+    operation_policy_revision: &R,
+    operation: &ProgressionOperation<O, R>,
+    policy: &FiniteProgressionPolicy<R, N>,
+    modifiers: DeathLossModifiers,
+) -> Result<StagedProgressionOutcome<S, M>, ProgressionCalculationError>
+where
+    R: PartialEq,
+    S: Clone,
+    M: Clone,
+{
     validate_policy(policy)?;
     if operation_context != &policy.context || operation_policy_revision != &policy.policy_revision
     {
@@ -218,17 +262,21 @@ where
                 snapshot.total_experience,
                 *regular_blessings,
                 *promoted_with_current_premium,
-                bless_reduction_percent,
-                death_rule,
+                modifiers.bless_reduction_percent,
+                modifiers.death_rule,
             )
             .map_err(|error| match error {
                 PveDeathError::TooManyBlessings => ProgressionCalculationError::TooManyBlessings,
                 PveDeathError::InvalidLevel => ProgressionCalculationError::InvalidSnapshot,
                 _ => ProgressionCalculationError::Numeric(NumericError::Overflow),
             })?;
-            let lost = i64::try_from(raw)
-                .unwrap_or(i64::MAX)
-                .min(snapshot.total_experience.get());
+            let lost = i64::try_from(unfair_fight_loss(
+                snapshot.level,
+                modifiers.opponent_levels,
+                raw,
+            ))
+            .unwrap_or(i64::MAX)
+            .min(snapshot.total_experience.get());
             let after = snapshot.total_experience.checked_sub(ExactI64::new(lost))?;
             if after.get() < 0 {
                 return Err(ProgressionCalculationError::ExperienceUnderflow);
@@ -435,4 +483,12 @@ mod death_experience_tests {
         }
         Ok(())
     }
+}
+
+#[test]
+fn unfair_fight_caps_reduction_and_floors_fractional_loss() {
+    assert_eq!(unfair_fight_loss(21, 0, 101), 101);
+    assert_eq!(unfair_fight_loss(21, 21, 101), 101);
+    assert_eq!(unfair_fight_loss(21, 42, 101), 50);
+    assert_eq!(unfair_fight_loss(21, 120, 101), 20);
 }

@@ -131,6 +131,8 @@ fn scenario(admin: String, recover_pending: bool) -> TestResult {
             (40, 0),
             "the production respawn must apply black-skull vitals"
         );
+        let receipt = h.root.reconcile_character_death(&authority, death.occurrence).await.map_err(debug)?.ok_or("committed death")?;
+        assert!(receipt.black_skull, "the respawn rule survives skull expiry");
         let mut current = fence(2)?;
         current.character_lease_generation = 2;
         let saved = h
