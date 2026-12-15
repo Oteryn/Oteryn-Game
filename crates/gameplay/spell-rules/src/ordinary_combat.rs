@@ -4,7 +4,22 @@ use crate::dispatch_plans::geometry::{self, TileFlags};
 use oteryn_gameplay_combat_rules::chain::{
     CHAIN_PATH_SEARCH_TILES, ChainCreature, ChainWorld, TilePosition,
 };
+use oteryn_gameplay_combat_rules::pvp::{
+    PvpActor, PvpRelation, PvpTarget, WorldPvpType, check_pvp_legality,
+};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Summons of party and guild allies stay protected. For other players, use
+/// the owner's PvP relation and skull with the tile occupied by the summon.
+pub fn summon_owner_allows_hit(
+    world: WorldPvpType,
+    caster: &PvpActor,
+    owner: &PvpTarget,
+    relation: &PvpRelation,
+) -> bool {
+    relation.same_party_or_guild == Some(false)
+        && check_pvp_legality(world, caster, owner, relation).is_ok()
+}
 
 #[derive(Debug)]
 pub struct World<D> {
@@ -89,4 +104,52 @@ mod tests {
         assert!(!world.sight_clear(world.caster.position, at(5)));
         assert!(!world.area_sight_clear(at(6)));
     }
+}
+
+#[test]
+fn summon_protection_survives_friendly_fire_and_respects_tile_rules() {
+    use oteryn_gameplay_combat_rules::pvp::ExpertMode;
+    let actor = PvpActor {
+        level: 20,
+        in_protection_zone: false,
+        on_no_pvp_tile: Some(false),
+        post_login_immune: false,
+        black_skull: false,
+        secure_mode: false,
+        expert_mode: ExpertMode::RedFist,
+    };
+    let mut owner = PvpTarget {
+        level: 20,
+        in_protection_zone: false,
+        on_no_pvp_tile: Some(false),
+        marked: false,
+    };
+    let mut relation = PvpRelation {
+        war_between: false,
+        same_party_or_guild: Some(true),
+        friendly_fire: true,
+        target_aggressor_of_actor: false,
+        target_aggressor_of_actor_group: false,
+    };
+    assert!(!summon_owner_allows_hit(
+        WorldPvpType::Open,
+        &actor,
+        &owner,
+        &relation
+    ));
+    relation.same_party_or_guild = Some(false);
+    relation.friendly_fire = false;
+    assert!(summon_owner_allows_hit(
+        WorldPvpType::Open,
+        &actor,
+        &owner,
+        &relation
+    ));
+    owner.in_protection_zone = true;
+    assert!(!summon_owner_allows_hit(
+        WorldPvpType::Open,
+        &actor,
+        &owner,
+        &relation
+    ));
 }

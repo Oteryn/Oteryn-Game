@@ -89,3 +89,13 @@ fn pvp_reconciliation_runtime_wait_leaves_the_durability_holder_ready() -> TestR
     }
     super::item_look_fixtures::large_stack(|| scenario(26))
 }
+
+#[test]
+fn pvp_expert_party_friendly_fire_requires_a_current_common_enemy() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(27))
+}
+
+#[test]
+fn ordinary_spell_protects_party_summon_but_can_hit_unrelated_summon() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(28))
+}
