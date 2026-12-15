@@ -12,9 +12,10 @@ use crate::foundation::MovementLocalPosition;
 fn primal_source_lobby_requires_the_template_lever_cells_and_exit() -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(scenario)?
+        .spawn(|| scenario().map_err(|error| error.to_string()))?
         .join()
-        .map_err(|_| "Primal lobby scenario panicked")?
+        .map_err(|_| "Primal lobby scenario panicked")??;
+    Ok(())
 }
 
 fn scenario() -> TestResult {
@@ -107,7 +108,7 @@ fn boot_cropped_world(
         },
         &registry,
     )?;
-    Ok(crate::map::boot::boot(
+    crate::map::boot::boot(
         &compiled.bytes,
         &crate::map::boot::BootPins {
             bundle: crate::map::BundlePins {
@@ -131,5 +132,5 @@ fn boot_cropped_world(
             .ok_or("World Channel")?,
         |key| crate::map::boot::native_item_definition(Some(native), key),
     )
-    .map_err(debug)?)
+    .map_err(debug)
 }
