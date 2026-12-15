@@ -821,6 +821,26 @@
     {
       "npc": "oteryn:npc.barnabas_dee",
       "keywords": [
+        "seance"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah! Well done! Now we shall proceed with the seance, yes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
         "yes"
       ],
       "topic": 2,

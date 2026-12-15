@@ -31,7 +31,7 @@ pub(super) async fn season(
     Ok(sqlx::query_as(
         "SELECT extract(year FROM t.local_save)::integer, floor(extract(epoch FROM t.now)*1000)::bigint
          FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id, reset_epoch)
-         CROSS JOIN LATERAL (SELECT e.activated_at AT TIME ZONE 'Europe/Berlin' AS local_save,
+         CROSS JOIN LATERAL (SELECT game_server_save_event_day(e.activated_at, e.legacy_six_am) AS local_save,
             statement_timestamp() AS now) t
          WHERE a.world_id=encode($1,'hex')::uuid AND e.activated_at<=t.now
          AND extract(month FROM t.local_save)::integer=$2 AND extract(day FROM t.local_save)::integer>=$3
