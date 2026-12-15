@@ -3824,13 +3824,15 @@ mod tests {
         // Two quest ports add one native profile each: the Sea of Light collector body i9695
         // (quest_corpse_profiles.py COLLECTOR_BODY) and the Roshamuul bone-pile reward i20055
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
+        // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
+        // profiles, 29 of them portable Items.
         // q115 train 2 admits 35 more quest, reward and world profiles: i7872, i21124,
         // i24943-i24947, i25302, i25303, i25780, i25797, i25975-i25977, i26181, i38844,
         // i39571, i39754, i44525, i44527, i44528, i50062, i54396-i54399, i54412-i54415,
         // i54610 and i54678-i54681.
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 35
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 35
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

@@ -79,6 +79,11 @@ impl CombatLock {
         running(self.kill_until, now)
     }
 
+    /// The one-minute battle sign shared by a hit and aggression.
+    pub fn battle_sign_until(&self) -> Option<SemanticTimeMicros> {
+        self.logout_until.max(self.pz_until)
+    }
+
     /// The deadline of the union of the live PvP logout holds.
     pub fn logout_deadline(&self) -> Option<SemanticTimeMicros> {
         self.logout_until.max(self.pz_until).max(self.kill_until)

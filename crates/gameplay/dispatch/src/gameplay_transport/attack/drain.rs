@@ -66,6 +66,8 @@ pub(super) struct PvpSwing {
     pub(super) outgoing_percent: i32,
     modifiers: HitModifiers,
     pub(super) committed_magnitude: Option<i64>,
+    /// The swing's critical or fatal hit effect, shown once its damage commits.
+    pub(super) effect: Option<u16>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
     pub(super) attacker: CharacterId,
@@ -400,6 +402,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.clear_target();
                 continue;
             }
+            if entry
+                .state
+                .target()
+                .is_some_and(|target| states.player_hidden_from(&runtime, entry.actor, target, now))
+            {
+                entry.clear_target_for(AttackTargetReason::Invisible);
+                continue;
+            }
+            entry.settle_held_target(&runtime, room, now);
             if unavailable_source_players.contains(&entry.actor.placement_identity()) {
                 continue;
             }
@@ -680,9 +691,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .borrow_exact_actor_commit()
                     .bound_attacker_lease(entry.actor, swing.lineage)
                 else {
-                    if !extension {
-                        entry.clear_target();
-                    }
                     continue;
                 };
                 let mut offence = offence.clone();
@@ -705,7 +713,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                     charm_combat::bonuses(&mut offence, &outcomes);
                 }
-                let Some((mut damage, revision)) = (if has_area {
+                let drawn = if has_area {
                     area_damage
                 } else {
                     draw_swing_damage(
@@ -720,7 +728,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             area: false,
                         },
                     )
-                }) else {
+                };
+                if runtime.contains_live_creature(selected.target)
+                    && entry.state.in_fight(swing.at)
+                    && let Some(until) = entry.state.in_fight_until()
+                    && let Some(player) = states.get_mut(&runtime, entry.actor, entry.session)
+                {
+                    player.record_wheel_gift_battle(swing.at.get(), until.get());
+                }
+                let Some((mut damage, revision)) = drawn else {
                     continue;
                 };
                 // The drawn primary auto-attack receives one additive shrine multiplier
@@ -783,6 +799,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 else {
                     continue;
+                };
+                // Cleave extensions skip critical and Fatal Hit processing.
+                let hit_effect = if cleave {
+                    None
+                } else {
+                    equipped_offence::hit_effect(
+                        &offence,
+                        attack_root,
+                        entry.actor,
+                        swing.lineage,
+                        ordinal,
+                        critical_roll,
+                    )
                 };
                 let critical = (physical > 0 || secondary > 0)
                     && !cleave
@@ -867,6 +896,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         outgoing_percent: retained,
                         modifiers,
                         committed_magnitude: None,
+                        effect: hit_effect,
                         revision,
                         weapon: selected.weapon.clone(),
                         attacker: lease.character_id(),
@@ -881,9 +911,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let Ok(snapshot) = runtime.companion_snapshot(target) else {
-                    if !extension {
-                        entry.clear_target();
-                    }
                     continue;
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
@@ -1238,9 +1265,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     plan.occurrence(),
                     ExactActorProposal::client(target),
                 ) else {
-                    if !extension {
-                        entry.clear_target();
-                    }
                     continue;
                 };
                 // Crystal weapons.cpp:360-372 marks melee cleave as an extension.
@@ -1313,9 +1337,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     committed
                 };
                 let Ok(result) = committed else {
-                    if !extension {
-                        entry.clear_target();
-                    }
                     continue;
                 };
                 if result.committed_health_loss().is_some() {
@@ -1336,9 +1357,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.actor,
                         target,
                         applied,
+                        perfect != 0,
                     )
                 {
                     map.facts.emit_creature_visual(&runtime, cue);
+                    if let Some(effect) = hit_effect
+                        && let Ok(stamp) = runtime.issue_owner_work()
+                        && let Some(cue) = crate::map::facts::CreatureVisualCue::player_hit_effect(
+                            &runtime,
+                            stamp,
+                            entry.actor,
+                            target,
+                            effect,
+                        )
+                    {
+                        map.facts.emit_creature_visual(&runtime, cue);
+                    }
                 }
                 if result.applied
                     && let Some(reflection) = reflection
@@ -1602,14 +1636,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             now.get(),
                         ) {
                             if child.applied {
-                                states.analyser.impact_amount(
+                                states.analyser.charm_impact(
+                                    &runtime,
                                     entry.actor,
                                     entry.session,
-                                    u64::try_from(
-                                        child.health_before.saturating_sub(child.health_after),
-                                    )
-                                    .unwrap_or(0),
-                                    Some(super::super::analyser::charm_element(damage.element)),
+                                    super::super::analyser::CharmImpact {
+                                        target,
+                                        result: child,
+                                        element: damage.element,
+                                        key: &outcome.charm_key,
+                                    },
                                 );
                             }
                             record_hit_activity(
@@ -1716,14 +1752,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     entry.actor,
                                     entry.session,
                                 );
-                                states.analyser.impact_amount(
+                                states.analyser.charm_impact(
+                                    &runtime,
                                     entry.actor,
                                     entry.session,
-                                    u64::try_from(
-                                        child.health_before.saturating_sub(child.health_after),
-                                    )
-                                    .unwrap_or(0),
-                                    Some(super::super::analyser::charm_element(damage.element)),
+                                    super::super::analyser::CharmImpact {
+                                        target: neighbour,
+                                        result: child,
+                                        element: damage.element,
+                                        key: &outcome.charm_key,
+                                    },
                                 );
                                 record_hit_activity(
                                     entry,
@@ -1946,6 +1984,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trained: &mut TrainingDue,
     ) -> bool {
         if let Some(magnitude) = hit.committed_magnitude {
+            // The reconciled receipt no longer carries the landing's Perfect Shot bonus.
+            self.emit_pvp_swing_visuals(runtime, hit, magnitude, false);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
@@ -1954,7 +1994,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if hit.weapon.ranged.is_none()
             && !target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
-                .is_some_and(|facts| facts.same_floor && facts.distance <= 1)
+                .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
         {
             // No ammunition or mana was paid. Preserve the target for a later swing.
             return true;
@@ -2265,6 +2305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
+                self.emit_pvp_swing_visuals(runtime, hit, magnitude, perfect_damage != 0);
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }
@@ -2273,6 +2314,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true
             }
             Err(_) => !permit.has_unresolved() && hit.weapon.ranged.is_none(),
+        }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A committed PvP swing shows its damage to the attacker and the struck player,
+    /// and its critical or fatal hit effect to every observer of the target tile.
+    fn emit_pvp_swing_visuals(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        hit: &PvpSwing,
+        magnitude: i64,
+        perfect_shot: bool,
+    ) {
+        let Some(applied) = u64::try_from(magnitude)
+            .ok()
+            .and_then(std::num::NonZeroU64::new)
+        else {
+            return;
+        };
+        let Some(map) = self.bundle_map() else {
+            return;
+        };
+        if let Ok(stamp) = runtime.issue_owner_work()
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
+                runtime,
+                stamp,
+                hit.actor,
+                hit.target,
+                applied,
+                perfect_shot,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
+        }
+        if let Some(effect) = hit.effect
+            && let Ok(stamp) = runtime.issue_owner_work()
+            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_hit_effect(
+                runtime, stamp, hit.actor, hit.target, effect,
+            )
+        {
+            map.facts.emit_creature_visual(runtime, cue);
         }
     }
 }
@@ -2475,9 +2558,8 @@ pub(super) fn select_swing(
         // Crystal player_wheel.cpp:3009-3017: the no-adjacent-monster branch adds 3 distance.
         skills.attack = skills.attack.checked_add(3)?;
     }
-    let mut facts = target_facts(runtime, room, entry.actor, entry.session, target, now)?;
-    // Vanished/dead/nonattackable targets still reach the original clearing rules, even
-    // when ammunition is missing. Cost/range gates may only stall a valid held target.
+    let mut facts = target_facts(runtime, room, entry.actor, entry.session, target, now).ok()?;
+    // Held-target loss is settled by the actual owner before the swing is selected.
     if let Some(ranged) = &weapon.ranged
         && facts.present_and_visible
         && facts.attackable_kind
@@ -2744,7 +2826,7 @@ fn settle_kill(
         Some(now),
     );
     if clear {
-        entry.clear_target();
+        entry.clear_target_for(AttackTargetReason::Dead);
     }
 }
 

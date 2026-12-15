@@ -887,23 +887,10 @@ where
             else {
                 return Ok(());
             };
-            let Some(change) = session.admitted.continuity.combat.delta(
-                session.generation,
-                session.sequence,
-                state,
-            ) else {
-                return Err(command::disconnected("outbound.emit.combat_delta", "none"));
-            };
-            if let Some((delta_sequence, frame)) = change {
-                session.sequence = delta_sequence;
-                session.admitted.continuity.server_sequence = session.sequence;
-                if let Err(error) = write_frame(stream, &frame).await {
-                    return Err(command::disconnected(
-                        "outbound.emit.write_combat_delta",
-                        format_args!("{:?}", error.kind()),
-                    ));
-                }
-            }
+            let cancel = command.command_type
+                == oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+                && matches!(decode_attack_target_intent(command.payload), Ok(None));
+            refresh::publish_combat(stream, authority, session, state, !cancel).await?;
         }
         Dispatch::Guild(_) if command.command_type == 73 && command.payload.first() == Some(&4) => {
             if let Some(view) = session.item_view.as_mut()

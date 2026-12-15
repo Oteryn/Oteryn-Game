@@ -388,6 +388,17 @@ impl PendingStepPublication {
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
     ) {
+        // Gift of Life counts only battle time; a committed step into a protection
+        // zone ends the battle interval.
+        if super::actor_spell::qualified_protection_zone(
+            runtime,
+            owner.movement_cells(),
+            self.actor,
+        ) == Some(true)
+            && let Some(player) = states.get_mut(runtime, self.actor, self.session)
+        {
+            player.clear_wheel_gift_battle(self.now);
+        }
         super::primal_pods::step(
             owner,
             runtime,

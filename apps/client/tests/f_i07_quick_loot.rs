@@ -198,6 +198,7 @@ async fn replay_on_replacement_connection() -> Result<(), Error> {
                 accepted: true,
             },
         ],
+        committed_corpse_count: None,
     };
     assert_eq!(link.quick_loot_panel().result, Some(expected));
     let first_notice = notices(&link);
@@ -232,7 +233,13 @@ async fn replay_on_replacement_connection() -> Result<(), Error> {
     wait_for(|| link.quick_loot_panel().pending.is_none()).await?;
     let panel = link.quick_loot_panel();
     assert_eq!(panel.destinations, [destination]);
-    assert_eq!(panel.result, Some(QuickLootResult { items: Vec::new() }));
+    assert_eq!(
+        panel.result,
+        Some(QuickLootResult {
+            items: Vec::new(),
+            committed_corpse_count: None
+        })
+    );
     assert_eq!(notices(&link), first_notice);
 
     drop(link);

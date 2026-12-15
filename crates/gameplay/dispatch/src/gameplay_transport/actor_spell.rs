@@ -570,12 +570,13 @@ impl ChannelSpellStates {
         // in between. Stage both transitions on a clone so failure publishes neither.
         let mut next = state.clone();
         let expired = next.expire_owner_premium(now_micros)?;
-        let changed = next.apply_owner_promotion_transition(
+        let changed = next.apply_owner_promotion_transition_at(
             promoted,
             projection.is_some_and(|value| value.value),
             projection
                 .filter(|value| value.value)
                 .map(|value| value.valid_until_micros),
+            now_micros,
         )?;
         *state = next;
         Ok(expired || changed)
@@ -3213,14 +3214,16 @@ impl ChannelSpellStates {
             .ok()??;
         for ((source, _), result) in reflections.iter().zip(reflected) {
             if result.applied {
-                self.analyser.impact_amount(
+                self.analyser.charm_impact(
+                    runtime,
                     target,
                     session,
-                    u64::try_from(result.health_before.saturating_sub(result.health_after))
-                        .unwrap_or(0),
-                    Some(super::analyser::charm_element(
-                        oteryn_gameplay_progression::charm_effects::CharmElement::Physical,
-                    )),
+                    super::analyser::CharmImpact {
+                        target: *source,
+                        result,
+                        element: oteryn_gameplay_progression::charm_effects::CharmElement::Physical,
+                        key: super::attack::charm_combat::PARRY_KEY,
+                    },
                 );
                 if result.health_after == 0
                     && let Some(principal) = &principal

@@ -128,7 +128,7 @@ fn area_candidates(
             {
                 return None;
             }
-            let facts = target_facts(runtime, room, entry.actor, entry.session, actor, now)?;
+            let facts = target_facts(runtime, room, entry.actor, entry.session, actor, now).ok()?;
             (facts.present_and_visible
                 && facts.attackable_kind
                 && facts.alive

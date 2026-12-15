@@ -1,28 +1,96 @@
-//! P01 replay: server CHARM_PROGRESSION replies applied by the production client reducer.
-//!
-//! The consumer is `apply` in `apps/client/src/features/0067-bestiary-charm-progression/protocol.rs`;
-//! the request is built by the production `command`, so the reducer sees the exact kind the app
-//! sends. The replies are the QUERY before a hunt, a refused ASSIGN of a locked charm, and the
-//! QUERY after one credited kill.
-use super::*;
+//! Replay live Bestiary commands through the client controls and feature reply dispatcher.
+use super::{FeatureCommand, GatedCommandResult, Intent, NonZeroU32, Panel, wire};
 use oteryn_client_runtime::raw_feature::CommandStatus;
-use wire::{
-    bestiary::BestiaryRaceProgress,
-    charm::{CharmKind, CharmState, CharmView},
-};
+use wire::{bestiary::BestiaryRaceProgress, charm::CharmKind};
+struct CapturedReply {
+    request: Vec<u8>,
+    result: GatedCommandResult,
+}
 
 struct Replies {
-    before: Vec<u8>,
-    refused: Vec<u8>,
-    after: Vec<u8>,
+    pre_mastery: Option<CapturedReply>,
+    refusal_readback: Option<CapturedReply>,
+    initial: Option<CapturedReply>,
+    before: CapturedReply,
+    refused: CapturedReply,
+    after: CapturedReply,
+    durable: Option<CapturedReply>,
     race: u32,
     kills_before: u32,
     kills_after: u32,
     points_before: u32,
     charm: u32,
+    refusal_race: u32,
 }
 
-fn view(kills: u32, points: u32) -> Result<wire::CharmProgressionReply, Box<dyn std::error::Error>> {
+type Error = Box<dyn std::error::Error>;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope {
+    command_id: u64,
+    game_session_id: String,
+    payload: Vec<u8>,
+    request: Vec<u8>,
+    server_sequence: u64,
+    status: u32,
+}
+
+fn captured_reply(
+    path: &std::path::Path,
+    session: &str,
+    previous: &mut (u64, u64),
+    expected: &str,
+) -> Result<CapturedReply, Error> {
+    let frame: Envelope = serde_json::from_slice(&std::fs::read(path)?)?;
+    let parts: Vec<_> = session.split('-').collect();
+    let uuid_v7 = parts.len() == 5
+        && parts.iter().zip([8, 4, 4, 4, 12]).all(|(part, width)| {
+            part.len() == width && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        && parts[2].starts_with('7')
+        && matches!(
+            parts[3].as_bytes()[0].to_ascii_lowercase(),
+            b'8' | b'9' | b'a' | b'b'
+        );
+    if !uuid_v7 || frame.game_session_id != session {
+        return Err(format!("{}: unexpected game session", path.display()).into());
+    }
+    let (command_id, sequence) = expected
+        .split_once(':')
+        .ok_or("expected command ID and sequence")?;
+    let position = (frame.command_id, frame.server_sequence);
+    if position != (command_id.parse::<u64>()?, sequence.parse::<u64>()?) {
+        return Err(format!(
+            "{}: command ID or sequence differs from live capture",
+            path.display()
+        )
+        .into());
+    }
+    if frame.command_id <= previous.0 || frame.server_sequence <= previous.1 {
+        return Err(format!("{}: command ID or sequence did not advance", path.display()).into());
+    }
+    if frame.status != CommandStatus::Accepted as u32 || frame.payload.is_empty() {
+        return Err(format!(
+            "{}: expected an accepted reply with payload",
+            path.display()
+        )
+        .into());
+    }
+    *previous = position;
+    Ok(CapturedReply {
+        request: frame.request,
+        result: GatedCommandResult {
+            command_id: frame.command_id,
+            status: CommandStatus::Accepted,
+            server_sequence: frame.server_sequence,
+            payload: frame.payload,
+        },
+    })
+}
+
+fn view(kills: u32, points: u32) -> Result<wire::CharmProgressionReply, Error> {
+    use wire::charm::{CharmState, CharmView};
     let nz = |value: u32| NonZeroU32::new(value).ok_or("zero");
     Ok(wire::CharmProgressionReply {
         outcome: wire::CharmProgressionOutcome::Query,
@@ -48,62 +116,156 @@ fn view(kills: u32, points: u32) -> Result<wire::CharmProgressionReply, Box<dyn 
     })
 }
 
-fn replies() -> Result<Replies, Box<dyn std::error::Error>> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        let expected = std::fs::read_to_string(path.join("p01-expected.txt"))?;
-        let value = |key: &str| -> Result<u32, Box<dyn std::error::Error>> {
-            Ok(expected
-                .lines()
-                .find_map(|line| line.strip_prefix(&format!("{key}=")))
-                .ok_or("expected capture line absent")?
-                .parse()?)
-        };
-        return Ok(Replies {
-            before: std::fs::read(path.join("p01-before.bin"))?,
-            refused: std::fs::read(path.join("p01-refused.bin"))?,
-            after: std::fs::read(path.join("p01-after.bin"))?,
-            race: value("race")?,
-            kills_before: value("kills_before")?,
-            kills_after: value("kills_after")?,
-            points_before: value("points_before")?,
-            charm: value("locked_charm")?,
-        });
-    }
+/// Without a live capture the controls replay synthetic accepted replies.
+fn synthetic_replies() -> Result<Replies, Error> {
+    let mut sequence = 0;
+    let mut reply = |action: wire::CharmProgressionAction,
+                     reply: wire::CharmProgressionReply|
+     -> Result<CapturedReply, Error> {
+        sequence += 1;
+        Ok(CapturedReply {
+            request: wire::encode_charm_progression_request(&action)
+                .map_err(|error| format!("{error:?}"))?,
+            result: GatedCommandResult {
+                command_id: sequence,
+                status: CommandStatus::Accepted,
+                server_sequence: sequence,
+                payload: wire::encode_charm_progression_reply(&reply)
+                    .map_err(|error| format!("{error:?}"))?,
+            },
+        })
+    };
+    let charm = NonZeroU32::new(1).ok_or("zero charm")?;
+    let race = NonZeroU32::new(3).ok_or("zero race")?;
     let refused = wire::CharmProgressionReply {
-        outcome: wire::CharmProgressionOutcome::Assign(wire::charm::CharmAssignDisposition::CharmLocked),
+        outcome: wire::CharmProgressionOutcome::Assign(
+            wire::charm::CharmAssignDisposition::CharmLocked,
+        ),
         ..view(4, 7)?
     };
     Ok(Replies {
-        before: wire::encode_charm_progression_reply(&view(4, 7)?)
-            .map_err(|error| format!("{error:?}"))?,
-        refused: wire::encode_charm_progression_reply(&refused)
-            .map_err(|error| format!("{error:?}"))?,
-        after: wire::encode_charm_progression_reply(&view(5, 7)?)
-            .map_err(|error| format!("{error:?}"))?,
+        pre_mastery: None,
+        refusal_readback: None,
+        initial: None,
+        before: reply(wire::CharmProgressionAction::Query, view(4, 7)?)?,
+        refused: reply(wire::CharmProgressionAction::Assign { charm, race }, refused)?,
+        after: reply(wire::CharmProgressionAction::Query, view(5, 7)?)?,
+        durable: None,
         race: 3,
         kills_before: 4,
         kills_after: 5,
         points_before: 7,
         charm: 1,
+        refusal_race: 3,
     })
 }
 
-fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
-    GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status,
-        payload: payload.to_vec(),
+fn replies() -> Result<Replies, Box<dyn std::error::Error>> {
+    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        return synthetic_replies();
+    };
+    let path = std::path::Path::new(&path);
+    let expected = std::fs::read_to_string(path.join("p01-expected.txt"))?;
+    let field = |key: &str| -> Result<&str, Error> {
+        expected
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .ok_or_else(|| format!("expected capture line {key} absent").into())
+    };
+    let session = field("session")?;
+    let durable_session = field("durable_session")?;
+    if session == durable_session {
+        return Err("relog capture reused the original session".into());
     }
+    let mut previous = (0, 0);
+    let mut original =
+        |name| captured_reply(&path.join(name), session, &mut previous, field(name)?);
+    let durable = "p01-durable.json";
+    Ok(Replies {
+        pre_mastery: Some(original("p01-pre-mastery.json")?),
+        initial: Some(original("p01-initial.json")?),
+        before: original("p01-before.json")?,
+        refused: original("p01-refused.json")?,
+        refusal_readback: Some(original("p01-refusal-readback.json")?),
+        after: original("p01-after.json")?,
+        durable: Some(captured_reply(
+            &path.join(durable),
+            durable_session,
+            &mut (0, 0),
+            field(durable)?,
+        )?),
+        race: field("race")?.parse()?,
+        kills_before: field("kills_before")?.parse()?,
+        kills_after: field("kills_after")?.parse()?,
+        points_before: field("points_before")?.parse()?,
+        charm: field("locked_charm")?.parse()?,
+        refusal_race: field("refusal_race")?.parse()?,
+    })
 }
 
-fn pending(panel: &Panel, intent: Intent) -> Result<(Panel, FeatureCommand), String> {
-    let command = command(panel, intent)?;
-    let mut next = panel.clone();
-    next.selected = true;
-    assert!(next.begin(command.kind));
-    Ok((next, command))
+struct Replay {
+    link: crate::play::PlayLink,
+    commands: tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    outbox: crate::play::Outbox,
+}
+
+impl Replay {
+    fn new() -> Self {
+        let (link, commands, outbox) = crate::play::play_channel();
+        // Each captured session had negotiated Bestiary Charm Progression.
+        crate::play::mailbox::lock(&link.mailbox)
+            .properties
+            .charm_progression
+            .selected = true;
+        link.charm_progression_open();
+        Self {
+            link,
+            commands,
+            outbox,
+        }
+    }
+
+    fn select(&self, charm: u32, race: u32) {
+        self.link.charm_progression_edit(0, charm.to_string());
+        self.link.charm_progression_edit(1, race.to_string());
+    }
+
+    fn deliver(
+        &mut self,
+        intent: Intent,
+        reply: &CapturedReply,
+    ) -> Result<(Panel, FeatureCommand), Error> {
+        self.link.charm_progression_request(intent);
+        let crate::combat_input::PlayCommand::Feature(command) = self.commands.try_recv()? else {
+            return Err("Bestiary control did not emit a feature command".into());
+        };
+        let pending = self.link.charm_progression_panel();
+        assert!(pending.open && pending.pending);
+        assert_eq!(
+            command.payload, reply.request,
+            "client command differs from the live request"
+        );
+        self.outbox.properties_result(&command, &reply.result);
+        let panel = self.link.charm_progression_panel();
+        assert!(panel.open && !panel.pending);
+        assert_eq!(panel.reply_revision, pending.reply_revision.wrapping_add(1));
+        let reply = panel
+            .reply
+            .as_ref()
+            .ok_or("Bestiary panel did not render a reply")?;
+        let races: std::collections::BTreeSet<_> =
+            reply.bestiary.iter().map(|race| race.race).collect();
+        let charms: std::collections::BTreeSet<_> = reply
+            .charms
+            .charms
+            .iter()
+            .map(|charm| charm.charm)
+            .collect();
+        assert_eq!(races.len(), reply.bestiary.len());
+        assert_eq!(charms.len(), reply.charms.charms.len());
+        assert!(self.commands.try_recv().is_err());
+        Ok((panel, command))
+    }
 }
 
 fn race_line(panel: &Panel, race: u32) -> Result<String, String> {
@@ -118,7 +280,7 @@ fn race_line(panel: &Panel, race: u32) -> Result<String, String> {
 #[test]
 fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::error::Error>> {
     let replies = replies()?;
-    let before = wire::decode_charm_progression_reply(&replies.before)
+    let before = wire::decode_charm_progression_reply(&replies.before.result.payload)
         .map_err(|error| format!("{error:?}"))?;
     let entry = before
         .bestiary
@@ -126,22 +288,73 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
         .find(|entry| entry.race.get() == replies.race)
         .ok_or("race absent from QUERY")?;
     assert_eq!(entry.kill_count, replies.kills_before);
-    let thresholds = entry.kill_thresholds;
+    let thresholds = if replies.initial.is_some() {
+        [10, 100, 250]
+    } else {
+        [10, 100, 500]
+    };
+    assert_eq!(entry.kill_thresholds, thresholds);
     let line = |kills: u32| {
         let stage = thresholds.iter().filter(|t| kills >= **t).count();
-        let [first, second, third] = thresholds;
         let next = thresholds
             .iter()
             .find(|t| kills < **t)
-            .map_or_else(|| "complete".to_owned(), |threshold| threshold.to_string());
+            .map_or_else(|| "complete".to_owned(), ToString::to_string);
+        let [first, second, third] = thresholds;
         format!(
             "Race {}: {kills} kills, stage {stage}, thresholds {first}/{second}/{third}, next {next}",
             replies.race
         )
     };
 
-    let mut panel = Panel::default();
-    let (mut loading, query) = pending(&panel, Intent::Query)?;
+    let mut replay = Replay::new();
+    if let Some(initial) = &replies.initial {
+        let pre_mastery = replies
+            .pre_mastery
+            .as_ref()
+            .ok_or("pre-mastery capture missing")?;
+        let (seeded, _) = replay.deliver(Intent::Query, pre_mastery)?;
+        let mut expected_mastery = seeded.reply.ok_or("pre-mastery Query missing")?;
+        assert_eq!(expected_mastery.charms.charm_points_available, 0);
+        let [troll] = expected_mastery.bestiary.as_mut_slice() else {
+            return Err("expected only the incomplete Troll entry".into());
+        };
+        assert_eq!(
+            (troll.race.get(), troll.kill_count, troll.kill_thresholds),
+            (replies.refusal_race, 249, [10, 100, 250])
+        );
+        troll.kill_count = 250;
+        expected_mastery.charms.charm_points_available = 5;
+        assert_eq!(replies.points_before, 5);
+        // The canonical key-ordered charm catalogue places Enflame at wire index 9.
+        assert_eq!(replies.charm, 9);
+        let (admitted, _) = replay.deliver(Intent::Query, initial)?;
+        assert_eq!(admitted.feedback, "Bestiary progress refreshed.");
+        let initial = admitted.reply.as_ref().ok_or("initial Query missing")?;
+        assert_eq!(initial, &expected_mastery);
+        assert!(
+            initial
+                .bestiary
+                .iter()
+                .all(|entry| { entry.race.get() != replies.race || entry.kill_count == 0 })
+        );
+        assert_eq!((replies.kills_before, replies.kills_after), (1, 2));
+        let completed = initial
+            .bestiary
+            .iter()
+            .find(|entry| entry.race.get() == replies.refusal_race && entry.is_complete())
+            .ok_or("completed refusal race is absent from initial Query")?;
+        assert_ne!(completed.race.get(), replies.race);
+        let mut expected = initial.clone();
+        expected.bestiary.push(BestiaryRaceProgress {
+            race: NonZeroU32::new(replies.race).ok_or("zero Rat race")?,
+            kill_count: 1,
+            kill_thresholds: thresholds,
+        });
+        expected.bestiary.sort_by_key(|entry| entry.race);
+        assert_eq!(before, expected);
+    }
+    let (loading, query) = replay.deliver(Intent::Query, &replies.before)?;
     assert_eq!(
         (query.capability, query.kind),
         (
@@ -149,24 +362,37 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
             wire::COMMAND_TYPE_CHARM_PROGRESSION
         )
     );
-    apply(&mut loading, &query, &result(CommandStatus::Accepted, &replies.before));
     assert!(!loading.pending);
     assert_eq!(loading.feedback, "Bestiary progress refreshed.");
-    assert_eq!(race_line(&loading, replies.race)?, line(replies.kills_before));
-    assert!(loading.summary.starts_with(&format!(
-        "Charm points: {}; ",
-        replies.points_before
-    )));
-    panel = loading;
+    assert_eq!(
+        race_line(&loading, replies.race)?,
+        line(replies.kills_before)
+    );
+    assert!(
+        loading
+            .summary
+            .starts_with(&format!("Charm points: {}; ", replies.points_before))
+    );
 
     // A refused ASSIGN reports the refusal and leaves the charm locked.
-    panel.fields = [replies.charm.to_string(), replies.race.to_string()];
-    let (mut refusing, assign) = pending(&panel, Intent::Assign)?;
-    apply(
-        &mut refusing,
-        &assign,
-        &result(CommandStatus::Accepted, &replies.refused),
+    replay.select(replies.charm, replies.refusal_race);
+    let (refusing, assign) = replay.deliver(Intent::Assign, &replies.refused)?;
+    assert_eq!(
+        (assign.capability, assign.kind),
+        (
+            wire::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+            wire::COMMAND_TYPE_CHARM_PROGRESSION
+        )
     );
+    assert_eq!(
+        wire::decode_charm_progression_request(&assign.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        wire::CharmProgressionAction::Assign {
+            charm: NonZeroU32::new(replies.charm).ok_or("zero charm")?,
+            race: NonZeroU32::new(replies.refusal_race).ok_or("zero refusal race")?,
+        }
+    );
+    assert_eq!(refusing.feedback, "Unlock this charm before assigning it.");
     let reply = refusing.reply.as_ref().ok_or("refused reply not stored")?;
     let state = reply
         .charms
@@ -175,30 +401,48 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
         .find(|state| state.charm.get() == replies.charm)
         .ok_or("locked charm absent")?;
     assert_eq!((state.unlocked_stage, state.assigned_race), (0, None));
-    assert_eq!(race_line(&refusing, replies.race)?, line(replies.kills_before));
+    if replies.initial.is_some() {
+        assert_eq!(
+            (state.kind, state.next_stage_cost, state.effect_active),
+            (CharmKind::Major, 400, true)
+        );
+    }
+    assert_eq!(
+        race_line(&refusing, replies.race)?,
+        line(replies.kills_before)
+    );
+
+    if let Some(readback) = &replies.refusal_readback {
+        let (independent, _) = replay.deliver(Intent::Query, readback)?;
+        assert_eq!(independent.feedback, "Bestiary progress refreshed.");
+        assert_eq!(independent.reply.as_ref(), Some(&before));
+    }
 
     // The QUERY after the credited kill shows exactly one more kill.
-    let (mut hunted, query) = pending(&refusing, Intent::Query)?;
-    apply(&mut hunted, &query, &result(CommandStatus::Accepted, &replies.after));
+    let (hunted, _) = replay.deliver(Intent::Query, &replies.after)?;
     assert_eq!(hunted.feedback, "Bestiary progress refreshed.");
     assert_eq!(race_line(&hunted, replies.race)?, line(replies.kills_after));
     assert_eq!(replies.kills_after, replies.kills_before + 1);
 
-    // An undecodable payload and a rejected status change neither summary nor reply.
-    for (status, payload, message) in [
-        (CommandStatus::Accepted, vec![0xff, 0x00], "Invalid charm reply"),
-        (
-            CommandStatus::Rejected,
-            replies.before.clone(),
-            "The server refused the charm request",
-        ),
-    ] {
-        let (mut bad, query) = pending(&hunted, Intent::Query)?;
-        apply(&mut bad, &query, &result(status, &payload));
-        assert!(!bad.pending);
-        assert_eq!(bad.feedback, message);
-        assert_eq!(bad.summary, hunted.summary);
-        assert_eq!(bad.reply, hunted.reply);
+    assert_eq!(reply.charms, before.charms);
+    assert_eq!(reply.bestiary, before.bestiary);
+    let mut expected = before;
+    expected
+        .bestiary
+        .iter_mut()
+        .find(|entry| entry.race.get() == replies.race)
+        .ok_or("Rat absent before second hunt")?
+        .kill_count += 1;
+    assert_eq!(hunted.reply.as_ref(), Some(&expected));
+    if let Some(durable) = &replies.durable {
+        let (rejoined, _) = Replay::new().deliver(Intent::Query, durable)?;
+        assert_eq!(rejoined.feedback, "Bestiary progress refreshed.");
+        assert_eq!(
+            race_line(&rejoined, replies.race)?,
+            line(replies.kills_after)
+        );
+        assert_eq!(rejoined.reply.as_ref(), Some(&expected));
     }
+
     Ok(())
 }

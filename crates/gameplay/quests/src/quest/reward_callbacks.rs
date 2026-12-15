@@ -298,8 +298,9 @@ pub enum RewardWeekday {
 }
 
 impl RewardWeekday {
-    pub fn matches(self, unix_ms: i64) -> bool {
-        (unix_ms.div_euclid(86_400_000) + 3).rem_euclid(7) == self as i64
+    /// The weekday's Monday-zero index, the order the Server Save calendar uses.
+    pub fn monday_index(self) -> usize {
+        self as usize
     }
 }
 

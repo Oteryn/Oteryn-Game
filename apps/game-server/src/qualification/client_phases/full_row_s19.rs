@@ -438,7 +438,9 @@ async fn drain_closed(
             capacity: 0,
             free: 0,
         },
-    );
+        0,
+        0,
+    )?;
     drain_through_logout(&mut tail, command_id, &[], &mut capacity, None).await?;
     require_logout_eof(&mut tail).await?;
     Ok(bytes)
