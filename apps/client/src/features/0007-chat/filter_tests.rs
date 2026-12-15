@@ -495,11 +495,11 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
                 race: None,
                 items: vec![
                     AnalyserItemCount {
-                        item_type: NonZeroU32::MIN,
+                        item_type: NonZeroU32::MIN.saturating_add(1),
                         count: NonZeroU16::MIN,
                     },
                     AnalyserItemCount {
-                        item_type: NonZeroU32::MIN.saturating_add(1),
+                        item_type: NonZeroU32::MIN,
                         count: NonZeroU16::MIN,
                     },
                 ],
@@ -508,7 +508,8 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
     })]);
 
     let panel = link.analyser_panel();
-    assert_eq!(panel.pending_drop_values.get(&1), Some(&Some(5)));
+    assert_eq!(panel.pending_drop_groups.len(), 1);
+    assert_eq!(panel.pending_drop_values.count(), 0);
     assert!(panel.auto_tracked.contains(&2));
     link.analyser_track_item("1", true);
     let panel = link.analyser_panel();
