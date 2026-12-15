@@ -244,3 +244,103 @@ fn authored_scene_progress_and_evacuation_keep_other_effect_guards() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() -> Result<(), String>
+{
+    let callbacks = load()?;
+    let find = |label: &str| {
+        callbacks
+            .iter()
+            .find(|callback| {
+                callback.quest == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                    && callback.key.ends_with(label)
+            })
+            .ok_or_else(|| format!("missing Beregar callback {label}"))
+    };
+    for label in ["bridge-foundation", "bridge-rails"] {
+        let callback = find(label)?;
+        assert_eq!(callback.trigger, Trigger::Use);
+        assert!(callback.has_fenced_scene());
+        assert!(
+            callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| { tool.reusable && tool.selected_instance })
+        );
+        assert!(callback.effects.carried_inputs.len() >= 2);
+        assert!(gated_binding(callback)?.is_some());
+        let mut unfenced = callback.clone();
+        unfenced.requires_world_admission = false;
+        assert!(!effects::valid(&unfenced));
+    }
+    let collapse = find("bridge-crossing")?;
+    let evacuation = &collapse
+        .effects
+        .scene
+        .as_ref()
+        .ok_or("collapse scene")?
+        .evacuate_open;
+    assert!(matches!(evacuation.as_slice(), [movement] if movement.all));
+    assert!(collapse.teleport.is_some());
+
+    let maze = find("/wagon-maze")?
+        .remote_teleport
+        .as_ref()
+        .ok_or("maze routes")?;
+    let last = maze.alternatives.last().ok_or("maze exit")?;
+    assert!(
+        maze.select_destination(|position, appearance| {
+            (position, appearance) == (last.position, last.appearance)
+        })
+        .is_none()
+    );
+    assert_eq!(
+        maze.select_destination(|position, appearance| {
+            (position, appearance) == (last.position, last.appearance)
+                || last
+                    .all
+                    .iter()
+                    .any(|guard| (position, appearance) == (guard.position, guard.appearance))
+        }),
+        Some(last.destination)
+    );
+    assert_eq!(maze.select_destination(|_, _| true), Some(maze.destination));
+
+    for label in [
+        "/gap",
+        "/tunnel",
+        "/elevator-50092",
+        "/elevator-50093",
+        "/discover-ore-wagon",
+    ] {
+        let route = find(label)?;
+        assert_eq!(route.trigger, Trigger::StepIn);
+        assert!(route.selector.position.is_some() && route.selector.appearance.is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn beregar_railway_preserves_preexisting_quest_saves() -> Result<(), String> {
+    let quest = "oteryn:quest.the_hidden_city_of_beregar_quest";
+    let loaded = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| {
+            transition.quest == quest
+                && !key.starts_with("oteryn:quest-callback/batch3/the_hidden_city_of_beregar/")
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let prior = super::super::definition_hash(quest, &catalogue.tracks, &transitions);
+    let active = catalogue
+        .definition_hash(quest)
+        .ok_or("Beregar definition")?;
+    assert_ne!(prior, active);
+    assert!(super::super::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+    Ok(())
+}

@@ -167,6 +167,7 @@ async fn exercise(h: &Harness) -> TestResult {
                     firing_id,
                     global_margin_ms: 0,
                     lua: None,
+                    defeat_gate: None,
                     calendar_window: Some(CalendarRaidScheduleCandidate {
                         window: window.window(),
                         cadence: CalendarRaidCadence::PostSave,

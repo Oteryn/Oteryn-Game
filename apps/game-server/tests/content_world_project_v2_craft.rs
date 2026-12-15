@@ -68,7 +68,8 @@ fn item_conversion_committed_family_round_trips_through_content_dispatch() {
             .expect("catalogue");
     let rows = catalogue["records"].as_array().expect("recipes").clone();
     let recipe_count = rows.len();
-    assert_eq!(recipe_count, 131);
+    // Roshamuul adds its mortar, mixture and reverse mixture.
+    assert_eq!(recipe_count, 135);
     let mechanical = rows
         .iter()
         .find(|r| r["identity"]["key"] == "oteryn:item-conversion.corpse-mechanical")

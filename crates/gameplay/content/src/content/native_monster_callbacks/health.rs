@@ -6,6 +6,7 @@ pub enum NativeHealthEventKind {
     HealthForgotten,
     RuptureHeal,
     SoulcatcherSummon,
+    ReflectToPlayerAttacker,
 }
 
 pub fn requires_native_health_event(key: &str) -> bool {
@@ -17,6 +18,7 @@ pub fn requires_native_health_event(key: &str) -> bool {
             | "oteryn:creature.the_shielded_thorn_knight"
             | "oteryn:creature.rupture"
             | "oteryn:creature.soulcatcher"
+            | "oteryn:creature.zarcorix_of_yalahar"
     )
 }
 
@@ -33,6 +35,14 @@ impl QualifiedNativeHealthEvent {
     }
     pub fn kind(&self) -> NativeHealthEventKind {
         self.kind
+    }
+    /// Return each positive component independently. The incoming hit is passed
+    /// through to its ordinary owner and the return hit uses direct health loss.
+    pub fn reflected_components(&self, damage: [i64; 2], healing: bool) -> [u32; 2] {
+        if self.kind != NativeHealthEventKind::ReflectToPlayerAttacker || healing {
+            return [0; 2];
+        }
+        damage.map(|part| u32::try_from(part.clamp(0, i64::from(u32::MAX))).unwrap_or_default())
     }
     pub fn registration_index(&self) -> u16 {
         self.registration_index
@@ -72,6 +82,44 @@ fn qualify(
     parent: &Ref,
 ) -> Result<Option<QualifiedNativeHealthEvent>, NativeCallbackError> {
     use NativeHealthEventKind as K;
+    if parent.key == "oteryn:creature.zarcorix_of_yalahar" {
+        native_callback_creature_document(document, parent)?;
+        // Crystal actions_bosses_levers.lua:545 attaches the first event when
+        // spawning Zarcorix. The base monster file has no event assignment.
+        let source = witness()?;
+        for (name, path, hash) in [
+            (
+                "YalahariHealth",
+                "data-global/scripts/quests/cults_of_tibia/creaturescripts_zarcorix_reflect_damage.lua",
+                "4e38e0b4f3cb7bd62dc4cf41ce29d8e91daddcfc1da31ac585bf21069ee59745",
+            ),
+            (
+                "CultsFinalLever",
+                "data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua",
+                "2a7a50923f2c045de091566c27b6f82d04801f5a8a5485c659682b32b2787fce",
+            ),
+        ] {
+            let mut events = source
+                .source_events
+                .iter()
+                .filter(|event| event.name == name);
+            let event = events.next().ok_or(NativeCallbackError::InvalidSource)?;
+            if events.next().is_some()
+                || event.repository != "zimbadev/crystalserver"
+                || event.revision != "201189f871d23597b82caf88fd611454a2ddefb8"
+                || event.path != path
+                || event.sha256 != hash
+            {
+                return Err(NativeCallbackError::InvalidSource);
+            }
+        }
+        return Ok(Some(QualifiedNativeHealthEvent {
+            parent: parent.clone(),
+            content,
+            kind: K::ReflectToPlayerAttacker,
+            registration_index: 0,
+        }));
+    }
     let (kind, name, path, hash) = match parent.key.as_str() {
         "oteryn:creature.lady_tenebris"
         | "oteryn:creature.mounted_thorn_knight"
@@ -158,6 +206,7 @@ mod tests {
                     ),
                     ("rupture", NativeHealthEventKind::RuptureHeal),
                     ("soulcatcher", NativeHealthEventKind::SoulcatcherSummon),
+                    ("zarcorix_of_yalahar", NativeHealthEventKind::ReflectToPlayerAttacker),
                 ] {
                     let parent = Ref {
                         family: crate::content::ProjectV2Family::Creature,
@@ -181,13 +230,20 @@ mod tests {
                     assert_eq!(native.policies().native_health_event(&parent.key, &parent.revision), Some(&proof), "activation must bind the same qualified event into the actual runtime policy table");
                     assert_eq!(
                         proof.registration_index(),
-                        if kind == NativeHealthEventKind::SoulcatcherSummon {
+                        if matches!(kind, NativeHealthEventKind::SoulcatcherSummon | NativeHealthEventKind::ReflectToPlayerAttacker) {
                             0
                         } else {
                             1
                         }
                     );
                     assert!(proof.matches(native.source_digest(), &parent.key, &parent.revision));
+                    if kind == NativeHealthEventKind::ReflectToPlayerAttacker {
+                        assert_eq!(proof.reflected_components([41, 17], false), [41, 17]);
+                        assert_eq!(proof.reflected_components([0, 17], false), [0, 17]);
+                        assert_eq!(proof.reflected_components([41, 17], true), [0, 0]);
+                    } else {
+                        assert_eq!(proof.reflected_components([41, 17], false), [0, 0]);
+                    }
                     assert!(!proof.matches([0; 32], &parent.key, &parent.revision));
                     assert!(!proof.matches(native.source_digest(), &parent.key, "wrong-revision"));
                 }

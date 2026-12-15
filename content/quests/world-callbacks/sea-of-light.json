@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/sea-of-light/mine",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33031,
+            "y": 31758,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 7806
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "You loosen some rock, but find no crystal.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:653-669"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i9697",
+        "count": 1,
+        "contents": []
+      },
+      "effects": {
+        "success_percent": 30
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/sea-of-light/well",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32011,
+            "y": 31709,
+            "floor": -7
+          },
+          "ordinal": 4,
+          "appearance": 7741
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32017,
+        "y": 31730,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9697",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua:1-21"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    }
+  ]
+}

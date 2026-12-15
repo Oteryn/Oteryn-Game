@@ -84,6 +84,7 @@ mod skinning;
 #[cfg(test)]
 pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
+mod thornfire;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -432,6 +433,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(result)) => {
                 if result == UseDisposition::Committed {
                     self.states.loop_ground.invalidate();
+                    if intent.use_with_map_item.is_some() {
+                        // The craft is committed; a failed wolf projection must not drop its reply.
+                        let _ = self
+                            .project_thornfire_release(
+                                command,
+                                request.command,
+                                &request.intent,
+                                &permit,
+                            )
+                            .await;
+                        drop(permit);
+                        self.refresh_terrain_tools().await;
+                    }
                 }
                 return disposition(result);
             }
@@ -446,7 +460,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
-        let Some(ItemKey::Instance(source)) = source else {
+        let source = match (source, &intent.target) {
+            (Some(ItemKey::Instance(source)), _) => Some(source),
+            (_, UseTarget::ItemByDefinition(wanted)) if intent.use_with_map_item.is_some() => {
+                let index = native.item_index()?;
+                let (key, revision) = index.definition_at(*wanted)?;
+                if !matches!(key, "oteryn:item.tibia.i12722" | "oteryn:item.tibia.i12819") {
+                    return disposition(UseDisposition::StaleState);
+                }
+                let inventory = match retry_item_use_holder(&retry, async || {
+                    self.root
+                        .read_item_use_inventory(self.character, self.holder, fence)
+                        .await
+                })
+                .await
+                {
+                    Ok(inventory) => inventory,
+                    Err(ItemUseError::Unavailable(error)) => {
+                        attempt.busy = super::checkout_outcome(&error);
+                        if attempt.busy.is_none() {
+                            return disposition(UseDisposition::Rejected);
+                        }
+                        return None;
+                    }
+                    Err(_) => return None,
+                };
+                inventory
+                    .first_unreserved(
+                        &TypedDefinitionRef {
+                            family: "Item".into(),
+                            production_key: key.into(),
+                            revision_ref: revision.into(),
+                        },
+                        &[],
+                    )
+                    .ok()
+            }
+            _ => None,
+        };
+        let Some(source) = source else {
             return disposition(UseDisposition::StaleState);
         };
         request.source = source;
@@ -500,11 +552,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.tool = Some(source);
                 request.station = Some(crusher.item.definition.clone());
             } else if let Some(entry) = entry {
-                consecration_feedback = used.and_then(|used| {
-                    sacred_antler_feedback(native, &used.item.definition, &entry.item.definition)
+                let retained_tool = used.filter(|tool| {
+                    oteryn_gameplay_items::item_craft::carried_tool_conversion(
+                        native,
+                        &tool.item.definition,
+                        &entry.item.definition,
+                    )
+                    .is_some()
                 });
-                request.ingredient = Some(ingredient);
-                request.station = Some(entry.item.definition.clone());
+                if let Some(tool) = retained_tool {
+                    request.source = ingredient;
+                    request.tool = Some(source);
+                    request.station = Some(tool.item.definition.clone());
+                } else {
+                    consecration_feedback = used.and_then(|used| {
+                        sacred_antler_feedback(
+                            native,
+                            &used.item.definition,
+                            &entry.item.definition,
+                        )
+                    });
+                    request.ingredient = Some(ingredient);
+                    request.station = Some(entry.item.definition.clone());
+                }
             } else {
                 let Some(placement) = sculpture_tile(self, actor).await else {
                     return disposition(UseDisposition::Rejected);
@@ -634,9 +704,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(entry) = tile.entries.iter().find(|e| e.source.key() == key) else {
                     return disposition(UseDisposition::Rejected);
                 };
-                let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return disposition(UseDisposition::NothingToUse);
-                };
                 let map_target = (
                     key,
                     facts.object_revision(match key {
@@ -649,22 +716,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || entry.facts.sub_type != 0,
                     pos,
                 );
-                let Some(definition) = super::item_look::typed_definition(index, reference) else {
-                    return disposition(UseDisposition::Rejected);
+                let definition = match entry.facts.definition {
+                    MapDefinition::Item(reference) => {
+                        super::item_look::typed_definition(index, reference)?
+                    }
+                    MapDefinition::Terrain(_)
+                        if entry.facts.appearance_id
+                            == oteryn_gameplay_world_change::phase::BOG =>
+                    {
+                        TypedDefinitionRef {
+                            family: "Terrain".into(),
+                            production_key: "oteryn:item.tibia.i12721".into(),
+                            revision_ref: "definition-r1".into(),
+                        }
+                    }
+                    _ => return disposition(UseDisposition::NothingToUse),
                 };
                 (definition, Some(map_target))
             }
         };
         request.station = Some(station);
+        use oteryn_gameplay_world_change::contribution::{CORPSE, LakeState};
+        let in_lake = map_target.is_some_and(|(_, _, invalid, pos)| {
+            !invalid && LakeState::contains(pos.x, pos.y, pos.floor)
+        });
+        let lake_target = request
+            .station
+            .as_ref()
+            .and_then(|s| item_id(&s.production_key));
+        let dirty_water = lake_target.is_some_and(|id| (12558..=12563).contains(&id));
+        let spent_water = lake_target.is_some_and(|id| (12558..=12560).contains(&id));
+        let mut deposit = false;
         let mut catch_roll = 1;
         let mut fishing_skill = 10;
         // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
         // consumes a worm only after the skill-scaled catch succeeds.
         if let Some((_, _, _, target_pos)) = map_target
-            && request
-                .station
-                .as_ref()
-                .is_some_and(|s| oteryn_gameplay_items::fishing::is_water(&s.production_key))
+            && (dirty_water
+                || request
+                    .station
+                    .as_ref()
+                    .is_some_and(|s| oteryn_gameplay_items::fishing::is_water(&s.production_key)))
         {
             let inventory = match attempt.inventory(
                 self.root
@@ -679,90 +771,105 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .flat_map(|b| &b.entries)
                 .chain(inventory.nested.iter().map(|(_, entry)| entry));
-            let water_key = &request.station.as_ref()?.production_key;
-            let target_id = item_id(water_key)?;
-            let mechanical_sewer = oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
-                target_id,
-                target_pos.x,
-                target_pos.y,
-                target_pos.floor,
-            );
-            let rod = entries.clone().find(|entry| {
-                entry.item.item_instance_id == source
-                    && oteryn_gameplay_items::fishing::accepts_fishing_rod(
-                        &entry.item.definition.production_key,
-                        water_key,
-                    )
-                    || (entry.item.item_instance_id == source
-                        && mechanical_sewer
-                        && entry.item.definition.production_key == "oteryn:item.tibia.i9306")
-            });
-            let Some(rod) = rod else {
-                return disposition(UseDisposition::NothingToUse);
-            };
-            let use_sewer_nail =
-                mechanical_sewer && rod.item.definition.production_key == "oteryn:item.tibia.i9306";
-            let rod = rod.item.item_instance_id;
-            let bait = if use_sewer_nail {
-                oteryn_gameplay_items::fishing::NAIL
-            } else {
-                oteryn_gameplay_items::fishing::WORM
-            };
-            let fish_refusal = |reason| {
-                Some(UseOutcome {
-                    disposition: UseDisposition::NothingToUse,
-                    refusal_detail: Some(reason),
-                    ..UseOutcome::rejected()
-                })
-            };
-            let Some(consumable) = entries
-                .clone()
-                .find(|entry| entry.item.definition.production_key == bait)
-                .map(|entry| entry.item.item_instance_id)
-            else {
-                return fish_refusal(RefusalDetail::FishingMissingBait);
-            };
-            let now = u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
-            let skill = {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
-                states
-                    .get(&runtime, actor, command.game_session_id)
-                    .and_then(|state| state.live_skill(SkillFamily::Fishing.index(), now))
-                    .and_then(|value| u16::try_from(value).ok())
-                    .unwrap_or(10)
-            };
-            let digest = Sha256::new()
-                .chain_update(b"oteryn.fishing.catch.v1")
-                .chain_update(command.game_session_id.as_bytes())
-                .chain_update(command.command_id.to_be_bytes())
-                .chain_update(&request.intent)
-                .finalize();
-            let mut occurrence = [0; 16];
-            occurrence.copy_from_slice(&digest[..16]);
-            let draw = deterministic_decision_u64(
-                &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                DecisionOccurrenceId::from_bytes(occurrence),
-                "fishing.catch",
-                0,
-            )
-            .ok()?;
-            let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
-            catch_roll = roll;
-            fishing_skill = skill;
-            attempt.fishing_try = Some(Arc::new(FishingTry {
-                at: now,
-                credited: AtomicBool::new(false),
-            }));
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) {
-                return fish_refusal(RefusalDetail::FishingNoCatch);
-            }
-            request.tool = Some(rod);
-            request.source = consumable;
-            #[cfg(test)]
-            if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
+            deposit = in_lake
+                && (dirty_water || lake_target == Some(LakeState::Clean.water()))
+                && entries.clone().any(|entry| {
+                    entry.item.item_instance_id == source
+                        && entry.item.definition.production_key == CORPSE
+                });
+            if !deposit {
+                if (dirty_water && !in_lake)
+                    || spent_water
+                    || (in_lake && lake_target == Some(LakeState::Clean.water()))
+                {
+                    return disposition(UseDisposition::NothingToUse);
+                }
+                let water_key = &request.station.as_ref()?.production_key;
+                let target_id = item_id(water_key)?;
+                let mechanical_sewer = oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
+                    target_id,
+                    target_pos.x,
+                    target_pos.y,
+                    target_pos.floor,
+                );
+                let rod = entries.clone().find(|entry| {
+                    entry.item.item_instance_id == source
+                        && oteryn_gameplay_items::fishing::accepts_fishing_rod(
+                            &entry.item.definition.production_key,
+                            water_key,
+                        )
+                        || (entry.item.item_instance_id == source
+                            && mechanical_sewer
+                            && entry.item.definition.production_key == "oteryn:item.tibia.i9306")
+                });
+                let Some(rod) = rod else {
+                    return disposition(UseDisposition::NothingToUse);
+                };
+                let use_sewer_nail = mechanical_sewer
+                    && rod.item.definition.production_key == "oteryn:item.tibia.i9306";
+                let rod = rod.item.item_instance_id;
+                let bait = if use_sewer_nail {
+                    oteryn_gameplay_items::fishing::NAIL
+                } else {
+                    oteryn_gameplay_items::fishing::WORM
+                };
+                let fish_refusal = |reason| {
+                    Some(UseOutcome {
+                        disposition: UseDisposition::NothingToUse,
+                        refusal_detail: Some(reason),
+                        ..UseOutcome::rejected()
+                    })
+                };
+                let Some(consumable) = entries
+                    .clone()
+                    .find(|entry| entry.item.definition.production_key == bait)
+                    .map(|entry| entry.item.item_instance_id)
+                else {
+                    return fish_refusal(RefusalDetail::FishingMissingBait);
+                };
+                let now =
+                    u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let skill = {
+                    let runtime = self.runtime.lock().await;
+                    let states = self.states.spell_states.lock().await;
+                    states
+                        .get(&runtime, actor, command.game_session_id)
+                        .and_then(|state| state.live_skill(SkillFamily::Fishing.index(), now))
+                        .and_then(|value| u16::try_from(value).ok())
+                        .unwrap_or(10)
+                };
+                let digest = Sha256::new()
+                    .chain_update(b"oteryn.fishing.catch.v1")
+                    .chain_update(command.game_session_id.as_bytes())
+                    .chain_update(command.command_id.to_be_bytes())
+                    .chain_update(&request.intent)
+                    .finalize();
+                let mut occurrence = [0; 16];
+                occurrence.copy_from_slice(&digest[..16]);
+                let draw = deterministic_decision_u64(
+                    &GameplayDecisionRoot::from_bytes(native.source_digest()),
+                    DecisionOccurrenceId::from_bytes(occurrence),
+                    "fishing.catch",
+                    0,
+                )
+                .ok()?;
+                let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
+                catch_roll = roll;
+                fishing_skill = skill;
+                attempt.fishing_try = Some(Arc::new(FishingTry {
+                    at: now,
+                    credited: AtomicBool::new(false),
+                }));
+                if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                    return fish_refusal(RefusalDetail::FishingNoCatch);
+                }
+                request.tool = Some(rod);
+                request.source = consumable;
+                #[cfg(test)]
+                if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
             }
         }
         let inventory = match attempt.inventory(
@@ -784,25 +891,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .and_then(|s| item_id(&s.production_key));
         let tool_id = tool.and_then(|entry| item_id(&entry.item.definition.production_key));
-        if let Some((MapEntryKey::Base(key), revision, invalid, _)) = map_target
+        if let Some((MapEntryKey::Base(key), revision, invalid, position)) = map_target
             && let (Some(tool), Some(tool_id), Some(target_id)) = (tool, tool_id, target_id)
-            && let Some(attempt) = oteryn_gameplay_items::event_planting::planting_attempt(
-                tool_id, target_id,
-            )
-            .or_else(|| {
-                oteryn_gameplay_items::fishing::gathering_attempt(
-                    tool_id,
-                    target_id,
-                    fishing_skill,
-                    catch_roll,
-                    gathering_roll(
-                        native.source_digest(),
-                        command.game_session_id,
-                        command.command_id,
-                        &request.intent,
-                    )?,
-                )
-            })
+            && let Some(attempt) = deposit
+                .then_some(oteryn_gameplay_items::fishing::GatheringAttempt {
+                    after: None,
+                    yield_item: None,
+                    consumes_bait: true,
+                })
+                .or_else(|| thornfire::attempt(position, tool_id, target_id))
+                .or_else(|| {
+                    oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id)
+                })
+                .or_else(|| {
+                    oteryn_gameplay_items::fishing::gathering_attempt(
+                        tool_id,
+                        target_id,
+                        fishing_skill,
+                        catch_roll,
+                        gathering_roll(
+                            native.source_digest(),
+                            command.game_session_id,
+                            command.command_id,
+                            &request.intent,
+                        )?,
+                    )
+                })
         {
             let seed_attempt =
                 oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id);
@@ -857,6 +971,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     } else if tool_id == 9306 && attempt.after == Some(4609) {
                         // Crystal items.xml:13998-14005: spent sewer water recovers in 20 min.
                         vec![(4597, 1_200_000)]
+                    } else if attempt
+                        .after
+                        .is_some_and(|id| (12558..=12560).contains(&id))
+                    {
+                        vec![(u32::from(target_id), 1_200_000)]
                     } else if seed_attempt.is_some() {
                         oteryn_gameplay_items::event_planting::planting_decays(attempt.after?)
                     } else {
@@ -961,6 +1080,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let result = write_disposition(result).ok()?;
         drop(ground_change);
+        if result == UseDisposition::Committed
+            && request
+                .gathering
+                .as_ref()
+                .is_some_and(|g| g.mutation.tool_key == "oteryn:item.tibia.i12722")
+        {
+            // The craft is committed; a failed wolf projection must not drop its reply.
+            let _ = self
+                .project_thornfire_release(command, request.command, &request.intent, &permit)
+                .await;
+        }
         drop(permit);
         if result == UseDisposition::Committed {
             if let Some((line, effect)) = consecration_feedback {

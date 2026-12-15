@@ -149,6 +149,11 @@ async fn observe_blocked<T>(
 }
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
+    let name = if name == super::q115_rookie_fortress_fixtures::NAME {
+        super::q115_rookie_fortress_fixtures::CALLBACK
+    } else {
+        name
+    };
     // The Stampede entry is an authored binding of the content catalogue.
     if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK
     {

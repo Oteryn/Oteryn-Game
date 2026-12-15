@@ -148,6 +148,7 @@ fn crystal_taming_boundaries_charge_and_grant_the_donor_rewards() -> TestResult 
                     creature_key: row.creature.into(),
                     cosmetics: cosmetics.clone(),
                     draw,
+                    station_escape_generation: None,
                     achievements: achievement_keys
                         .into_iter()
                         .map(|key| AchievementGrantRequest {

@@ -69,6 +69,7 @@ mod tests {
             CharacterId::from_bytes(*session.as_bytes()).map_err(|e| format!("{e:?}"))?;
         let receipt = CommittedQuestTransition {
             hoard_reward: None,
+            reward_roll: None,
             character_id,
             cause: QuestCause::Use(CommandRef::new(
                 session,
@@ -96,6 +97,7 @@ mod tests {
         let sessions = Mutex::new(HashMap::from([(
             session,
             QuestSession {
+                seasons: Default::default(),
                 map_marks: Vec::new(),
                 map_marks_world: None,
                 copy: Some(copy),

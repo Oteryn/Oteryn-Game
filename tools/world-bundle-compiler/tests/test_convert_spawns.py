@@ -34,14 +34,14 @@ class ConvertSpawnsTest(unittest.TestCase):
         warrens = json.loads(self.files[cs.WARRENS_SHARD])["records"]
         quarry = json.loads(self.files[cs.QUARRY_SHARD])["records"]
         supplemental = weighted + released + warrens + quarry
-        self.assertEqual(len(self.records) - len(supplemental), 55085)
+        self.assertEqual(len(self.records) - len(supplemental), 55092)
         self.assertEqual(
             sum(len(r["declaration"]["points"]) for r in self.records)
             - sum(len(r["declaration"]["points"]) for r in supplemental),
-            88487,
+            88494,
         )
-        self.assertEqual(len(self.records), 55134)
-        self.assertEqual(self.index["point_count"], 88889)
+        self.assertEqual(len(self.records), 55141)
+        self.assertEqual(self.index["point_count"], 88896)
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
             self.index["point_count"],
@@ -302,8 +302,8 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertEqual(self.index["additional_sources"][0]["record_count"], 10)
         held = json.loads(self.files["held-bosses.json"])["records"]
         # Admitted Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(held), 24)
-        self.assertEqual(self.index["held_bosses"]["point_count"], 24)
+        self.assertEqual(len(held), 17)
+        self.assertEqual(self.index["held_bosses"]["point_count"], 17)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
 
     def test_renegade_orc_has_the_source_fixed_spawn_and_respawn(self):

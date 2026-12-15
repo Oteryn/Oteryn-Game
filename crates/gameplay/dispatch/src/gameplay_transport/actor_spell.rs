@@ -201,6 +201,7 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
+    pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
     pub(super) cloak_blood_steps: Vec<std::sync::Arc<super::soul_war_cloak_blood::step::PendingBloodStep>>,
     /// Routing hint only; SQL re-proves the actual pool and its source at entry.
@@ -390,6 +391,7 @@ impl Default for ChannelSpellStates {
             monster_chains: None,
             monster_composed: Default::default(),
             monster_summons: Default::default(),
+            quest_combat_gates: Default::default(),
             soul_war_callbacks: Default::default(),
             cloak_blood_steps: Vec::new(),
             cloak_blood_cells: Default::default(),
@@ -1600,6 +1602,31 @@ impl ChannelSpellStates {
             PlayerHitOrigin::DirectHealth,
             None,
         )
+    }
+
+    pub(super) fn apply_received_damage_reflection(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        session: GameSessionId,
+        components: [u32; 2],
+        now: crate::foundation::owner_timer::SemanticTimeMicros,
+    ) {
+        for amount in components {
+            if amount > 0 {
+                self.apply_creature_damage_kind_inner(
+                    runtime,
+                    attacker,
+                    session,
+                    amount,
+                    crate::player_lethal::PlayerHitKind::from_element(None),
+                    now,
+                    oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                    PlayerHitOrigin::DirectHealth,
+                    None,
+                );
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2888,7 +2915,9 @@ impl ChannelSpellStates {
                     // creature hit.
                     if !tick.provenance.is_unattributed() && !tick.provenance.is_self_inflicted() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ) && (tick.provenance.source_kind != ConditionSourceKind::Creature
+                    ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    && !super::encounter_phases::is_curse(&tick.provenance)
+                    && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance
                             .source

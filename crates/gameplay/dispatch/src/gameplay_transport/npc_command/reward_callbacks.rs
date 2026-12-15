@@ -678,6 +678,25 @@ pub(super) fn prepare(
                         .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
                 })
             };
+            if matches!(phase, Phase::Rewards { .. })
+                && context.2 == "oteryn:npc.minzy"
+                && catalogue
+                    .track(oteryn_gameplay_quests::quest::bewitched::FAVOUR)
+                    .is_some()
+                && matches!(text.as_str(), "favour" | "favor" | "trade")
+            {
+                let balance =
+                    track_value(oteryn_gameplay_quests::quest::bewitched::FAVOUR).unwrap_or(0);
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec![
+                        format!("You have {balance} Favor."),
+                        "Ask for a potion by name, or for a black, grey, or white raven kit."
+                            .into(),
+                    ],
+                });
+            }
             let account_matches = |offer: &Offer| {
                 offer.requires_premium.is_none_or(|required| {
                     let premium = admission
@@ -1909,4 +1928,62 @@ fn rottin_dialogue(
         next_topic: Some(Topic::from(next_topic)),
         reply,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn firewater_offer_requires_the_lazaran_handoff_and_selects_the_typed_callback()
+-> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue)?;
+    let finale = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
+        .ok_or("Firewater Burn finale")?;
+    let offers = &offers::embedded().ok_or("NPC offer registry")?.offers;
+    let mut tracks = BTreeMap::new();
+    let offers_finale = |tracks: &BTreeMap<String, i64>| {
+        offers.iter().any(|row| {
+            row.next_topic == finale.topic
+                && row.admits(&finale.npc, 0, "mission", catalogue, tracks, None)
+        })
+    };
+    assert!(!offers_finale(&tracks));
+    for (index, name) in ["firewater-handoff", "firewater-start"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("oteryn:quest-reward/unnatural-selection/{name}");
+        let row = callbacks.iter().find(|row| row.key == key).ok_or(&key)?;
+        assert!(matches_reward_keyword(row, "mission"));
+        if index == 0 {
+            for state in &row.storage {
+                tracks.insert(state.track.clone(), state.minimum);
+            }
+        }
+        let transition = catalogue.transition(&key).ok_or(&key)?;
+        for change in catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+    }
+    assert!(offers_finale(&tracks));
+    assert!(matches_reward_keyword(finale, "yes"));
+    let transition = catalogue.transition(&finale.key).ok_or("fenced exchange")?;
+    assert!(transition.completes);
+    let changes = catalogue
+        .evaluate(transition, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track.ends_with("/mission06") && change.after == 3)
+    );
+    Ok(())
 }

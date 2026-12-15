@@ -636,6 +636,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "seasonal_world_change_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
+    },
+    {
       "event": "shutdown",
       "level": "info",
       "span": false,
@@ -736,6 +747,28 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "world_creature_cycle_poll",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
+    },
+    {
+      "event": "world_creature_cycle_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
     },
     {
       "event": "world_reset_activated",

@@ -720,7 +720,7 @@ impl ChannelActorCarrier {
         if self
             .encounter_hooks
             .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
+            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
         {
             return Err(CarrierError::PositionContextMismatch);
         }
@@ -991,6 +991,12 @@ impl ChannelActorCarrier {
                 let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
                     damage.min(health.saturating_sub(floor).max(0))
                 });
+                let floor = spell_combat.encounter_health_floor;
+                let damage = if floor > 0 {
+                    damage.min(health.saturating_sub(floor).max(0))
+                } else {
+                    damage
+                };
                 let mimar_protected = spell_combat
                     .mimar_shield
                     .is_some_and(|shield| !shield.vulnerable(now_ms));
@@ -1001,6 +1007,15 @@ impl ChannelActorCarrier {
                 )
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = self
+            .encounter_hooks
+            .as_ref()
+            .map_or(0, |hooks| hooks.minimum_health(ExactActorRef(actor_ref)));
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
@@ -1109,6 +1124,14 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let mut activity_boss_forms = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.activity_boss_forms.clone(),
+            _ => return Err(CarrierError::NotCreature),
+        };
+        if let Some(forms) = &mut activity_boss_forms {
+            actual_damage =
+                forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1216,6 +1239,19 @@ impl ChannelActorCarrier {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
+        if result.health_after < result.health_before
+            && let Some((center, radius)) = spell_combat.encounter_hit_range
+            && self
+                .read_position(continuity, actor_ref)
+                .is_ok_and(|snapshot| {
+                    let at = snapshot.version.position;
+                    at.floor == center.floor
+                        && at.x.abs_diff(center.x).max(at.y.abs_diff(center.y)) <= u32::from(radius)
+                })
+        {
+            spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
+        }
+        spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;

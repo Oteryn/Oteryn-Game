@@ -1,0 +1,1356 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/q115-feaster-unwelcome",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33735,
+          "y": 31537,
+          "floor": -14
+        },
+        "appearance": 8911,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_the_unwelcome_lever.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua:3-28"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33736,
+                "y": 31537,
+                "floor": -14
+              },
+              "to": {
+                "x": 33707,
+                "y": 31545,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33737,
+                "y": 31537,
+                "floor": -14
+              },
+              "to": {
+                "x": 33707,
+                "y": 31545,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33738,
+                "y": 31537,
+                "floor": -14
+              },
+              "to": {
+                "x": 33707,
+                "y": 31545,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33739,
+                "y": 31537,
+                "floor": -14
+              },
+              "to": {
+                "x": 33707,
+                "y": 31545,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33740,
+                "y": 31537,
+                "floor": -14
+              },
+              "to": {
+                "x": 33707,
+                "y": 31545,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33708,
+                "y": 31539,
+                "floor": -14
+              },
+              "creature": "oteryn:creature.the_unwelcome"
+            },
+            {
+              "position": {
+                "x": 33705,
+                "y": 31539,
+                "floor": -14
+              },
+              "creature": "oteryn:creature.brother_worm"
+            }
+          ],
+          "room_min": {
+            "x": 33699,
+            "y": 31529,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 33719,
+            "y": 31546,
+            "floor": -14
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 1200000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33611,
+                "y": 31528,
+                "floor": -10
+              },
+              "linked_spawn_after_ms": 20000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-dread-maiden",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33738,
+          "y": 31506,
+          "floor": -14
+        },
+        "appearance": 8911,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_dread_maiden.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33739,
+                "y": 31506,
+                "floor": -14
+              },
+              "to": {
+                "x": 33712,
+                "y": 31509,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33740,
+                "y": 31506,
+                "floor": -14
+              },
+              "to": {
+                "x": 33712,
+                "y": 31509,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33741,
+                "y": 31506,
+                "floor": -14
+              },
+              "to": {
+                "x": 33712,
+                "y": 31509,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33742,
+                "y": 31506,
+                "floor": -14
+              },
+              "to": {
+                "x": 33712,
+                "y": 31509,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33743,
+                "y": 31506,
+                "floor": -14
+              },
+              "to": {
+                "x": 33712,
+                "y": 31509,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33712,
+                "y": 31503,
+                "floor": -14
+              },
+              "creature": "oteryn:creature.the_dread_maiden"
+            }
+          ],
+          "room_min": {
+            "x": 33703,
+            "y": 31494,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 33721,
+            "y": 31512,
+            "floor": -14
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 1200000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33557,
+                "y": 31524,
+                "floor": -10
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-fear-feaster",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33733,
+          "y": 31471,
+          "floor": -14
+        },
+        "appearance": 8911,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_fear_feaster.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33734,
+                "y": 31471,
+                "floor": -14
+              },
+              "to": {
+                "x": 33711,
+                "y": 31474,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33735,
+                "y": 31471,
+                "floor": -14
+              },
+              "to": {
+                "x": 33711,
+                "y": 31474,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33736,
+                "y": 31471,
+                "floor": -14
+              },
+              "to": {
+                "x": 33711,
+                "y": 31474,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33737,
+                "y": 31471,
+                "floor": -14
+              },
+              "to": {
+                "x": 33711,
+                "y": 31474,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33738,
+                "y": 31471,
+                "floor": -14
+              },
+              "to": {
+                "x": 33711,
+                "y": 31474,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33711,
+                "y": 31469,
+                "floor": -14
+              },
+              "creature": "oteryn:creature.the_fear_feaster"
+            }
+          ],
+          "room_min": {
+            "x": 33705,
+            "y": 31463,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 33719,
+            "y": 31477,
+            "floor": -14
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 1200000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33609,
+                "y": 31495,
+                "floor": -10
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-pale-worm",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33771,
+          "y": 31504,
+          "floor": -14
+        },
+        "appearance": 8911,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_pale_worm.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33772,
+                "y": 31504,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33773,
+                "y": 31504,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33774,
+                "y": 31504,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33775,
+                "y": 31504,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33773,
+                "y": 31503,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33774,
+                "y": 31503,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33775,
+                "y": 31503,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33773,
+                "y": 31505,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33774,
+                "y": 31505,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 33775,
+                "y": 31505,
+                "floor": -14
+              },
+              "to": {
+                "x": 33808,
+                "y": 31513,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33805,
+                "y": 31504,
+                "floor": -14
+              },
+              "creature": "oteryn:creature.the_pale_worm"
+            }
+          ],
+          "room_min": {
+            "x": 33793,
+            "y": 31496,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 33816,
+            "y": 31515,
+            "floor": -14
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 1500000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33572,
+                "y": 31451,
+                "floor": -10
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-brain-head",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31937,
+          "y": 32324,
+          "floor": -10
+        },
+        "appearance": 12355,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head-entry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua:1-141",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 31937,
+                "y": 32324,
+                "floor": -10
+              },
+              "to": {
+                "x": 31963,
+                "y": 32324,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 31954,
+                "y": 32325,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.brain_head"
+            },
+            {
+              "position": {
+                "x": 31953,
+                "y": 32324,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31955,
+                "y": 32324,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31953,
+                "y": 32326,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31955,
+                "y": 32326,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31960,
+                "y": 32320,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31960,
+                "y": 32330,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31947,
+                "y": 32320,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            },
+            {
+              "position": {
+                "x": 31947,
+                "y": 32330,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.cerebellum"
+            }
+          ],
+          "room_min": {
+            "x": 31945,
+            "y": 32318,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 31970,
+            "y": 32336,
+            "floor": -10
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 300000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 31971,
+                "y": 32325,
+                "floor": -10
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-irgix",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33491,
+          "y": 31398,
+          "floor": -8
+        },
+        "appearance": 516,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix-entry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33491,
+                "y": 31398,
+                "floor": -8
+              },
+              "to": {
+                "x": 33467,
+                "y": 31405,
+                "floor": -8
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33467,
+                "y": 31399,
+                "floor": -8
+              },
+              "creature": "oteryn:creature.irgix_the_flimsy"
+            }
+          ],
+          "room_min": {
+            "x": 33460,
+            "y": 31393,
+            "floor": -8
+          },
+          "room_max": {
+            "x": 33474,
+            "y": 31408,
+            "floor": -8
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 600000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33493,
+                "y": 31400,
+                "floor": -8
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-unaz",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33566,
+          "y": 31475,
+          "floor": -8
+        },
+        "appearance": 516,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz-entry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33566,
+                "y": 31475,
+                "floor": -8
+              },
+              "to": {
+                "x": 33576,
+                "y": 31494,
+                "floor": -8
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33565,
+                "y": 31496,
+                "floor": -8
+              },
+              "creature": "oteryn:creature.unaz_the_mean"
+            }
+          ],
+          "room_min": {
+            "x": 33558,
+            "y": 31487,
+            "floor": -8
+          },
+          "room_max": {
+            "x": 33582,
+            "y": 31499,
+            "floor": -8
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 600000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33563,
+                "y": 31477,
+                "floor": -8
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-vok",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33509,
+          "y": 31450,
+          "floor": -9
+        },
+        "appearance": 516,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok-entry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33509,
+                "y": 31450,
+                "floor": -9
+              },
+              "to": {
+                "x": 33508,
+                "y": 31494,
+                "floor": -9
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33508,
+                "y": 31486,
+                "floor": -9
+              },
+              "creature": "oteryn:creature.vok_the_freakish"
+            }
+          ],
+          "room_min": {
+            "x": 33501,
+            "y": 31483,
+            "floor": -9
+          },
+          "room_max": {
+            "x": 33515,
+            "y": 31496,
+            "floor": -9
+          },
+          "phase": {
+            "room_deaths": {
+              "timeout_ms": 600000,
+              "after_kill_ms": 60000,
+              "exit": {
+                "x": 33509,
+                "y": 31451,
+                "floor": -9
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-zarganash-32962",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32962,
+          "y": 31497,
+          "floor": -7
+        },
+        "appearance": 977,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33647,
+        "y": 31438,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:1-41",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "minimum_level": 250
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-zarganash-32963",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32963,
+          "y": 31497,
+          "floor": -7
+        },
+        "appearance": 976,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33647,
+        "y": 31438,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:1-41",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "minimum_level": 250
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-netherworld-32883",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32883,
+          "y": 32518,
+          "floor": -7
+        },
+        "appearance": 1020,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33613,
+        "y": 31415,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "minimum_level": 250
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-netherworld-32884",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32884,
+          "y": 32518,
+          "floor": -7
+        },
+        "appearance": 1020,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33613,
+        "y": 31415,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_entrances.lua:4-5",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "minimum_level": 250
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-barren-entry",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33221,
+          "y": 31703,
+          "floor": -7
+        },
+        "appearance": 32571,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33876,
+        "y": 31884,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua:1-20",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-barren-exit",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33876,
+          "y": 31883,
+          "floor": -8
+        },
+        "appearance": 28907,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33220,
+        "y": 31704,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_rock_entrance.lua:1-20",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115-feaster-pale-gate",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33570,
+          "y": 31444,
+          "floor": -10
+        },
+        "appearance": 32689,
+        "action": null,
+        "unique": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unwelcome",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/dread-maiden",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/fear-feaster",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Defeat the three Zarganash bosses first.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_pale_worm.lua:1-29",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ]
+    }
+  ]
+}

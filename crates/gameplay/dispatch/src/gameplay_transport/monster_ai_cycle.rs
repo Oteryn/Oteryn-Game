@@ -46,10 +46,11 @@ impl Drop for NativeAiLastPhase<'_> {
 
 impl ChannelSpellStates {
     pub(super) fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {
-        let periodic = self.next_monster_ai_pass_us;
         self.encounter_phases
             .next_fire_due_us(runtime)
-            .map_or(periodic, |fire| fire.min(periodic))
+            .into_iter()
+            .chain(runtime.activity_boss_form_due_us())
+            .fold(self.next_monster_ai_pass_us, u64::min)
     }
 }
 
@@ -410,11 +411,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             super::primal_menace::tick(self, &mut runtime, room, content, now.get() / 1_000);
         }
+        if !retained_work && let Ok(Some(actor)) = runtime.tick_activity_boss_form(now.get()) {
+            let ai = &mut states.monster_melee.creature_ai;
+            if ai.state(actor).is_some() {
+                let _ = ai.refresh_current_native_creature(&runtime, content, actor);
+            }
+        }
         #[cfg(test)]
         trace.set("ai_periodic_due");
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
-            super::encounter_phases::tick(&mut runtime, &states, now.get());
+            for (session, message) in
+                super::encounter_phases::tick(&mut runtime, &states, now.get())
+            {
+                self.states.chat.push_quest_feedback(session, message);
+            }
+            super::encounter_phases::apply_wave_curses(&runtime, &mut states, now.get());
         } else if !retained_work {
             super::encounter_phases::tick_due_fire(&mut runtime, &states, now.get());
         }
@@ -487,6 +499,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .filter(|(actor, position, session)| {
                     session.is_none()
+                        && !states.encounter_phases.has_passive_actor(*actor)
                         && states.monster_melee.creature_ai.state(*actor).is_none()
                         && players.iter().any(|player| {
                             crate::ai_think::targeting::sees_native(position.position(), *player)

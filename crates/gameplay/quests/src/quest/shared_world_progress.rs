@@ -319,7 +319,7 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
         add: None,
         read_only: false,increment: false, at_least: false,track:binding.track.into(),minimum:0,maximum:if hive {binding.required-1}else{0},set:if hive {1}else{0},preserve:false}];if hive {storage.push(Storage{add: None, read_only: false, set_if: None, increment: false, at_least: false,track:ACTIVE_TRACKS[index].into(),minimum:1,maximum:1,set:1,preserve:true})}storage},
             minimum_level:None, character_requirements: None,experience: None, world_change: None,monk_reward:None,offerings:vec![],
-            item_on_target:tool.map(|tool|ItemOnTarget{on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:format!("oteryn:item.tibia.i{tool}"),count:1,replacement:Some(format!("oteryn:item.tibia.i{tool}")),target_replacement:None}),
+            item_on_target:tool.map(|tool|ItemOnTarget{source_fluid_subtype:None,on_step: false, ingredients: Vec::new(), target_remove: false,selected_instance:false,alternatives: Vec::new(), reusable: false,item:format!("oteryn:item.tibia.i{tool}"),count:1,replacement:Some(format!("oteryn:item.tibia.i{tool}")),target_replacement:None}),
             return_on_failure:false,failure_message:None,success_message:None,native_rule:None,effects:Default::default(),
             sources:vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/orockle.lua:explicit-native-geometry-and-execution-adaptation; wiki56916@1184992; NOT_DONOR_POSITION".into()],
         }
@@ -338,6 +338,7 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
         hatchling.selector.appearance = Some(14255);
         hatchling.storage[0].track = HATCHLINGS_TRACK.into();
         hatchling.item_on_target = Some(ItemOnTarget {
+            source_fluid_subtype: None,
             on_step: false,
             target_remove: false,
             selected_instance: false,
@@ -377,6 +378,7 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
             preserve: false,
         };
         fluid.item_on_target = Some(ItemOnTarget {
+            source_fluid_subtype: None,
             on_step: false,
             target_remove: false,
             selected_instance: false,

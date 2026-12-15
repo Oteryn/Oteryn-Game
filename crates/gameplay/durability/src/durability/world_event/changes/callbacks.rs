@@ -34,7 +34,15 @@ pub async fn require(
     Ok(match stage {
         None => true,
         Some(stage) => oteryn_gameplay_world_change::counter::CounterKind::from_key(key)
-            .is_some_and(|kind| day.world_counters && day.counter_stages[kind.index()] == stage),
+            .is_some_and(|kind| {
+                let current = day.counter_stages[kind.index()];
+                day.world_counters
+                    && if kind.cooperative_goals().is_some() {
+                        current >= stage
+                    } else {
+                        current == stage
+                    }
+            }),
     })
 }
 

@@ -441,7 +441,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // QENGINE2 captures 368 source-qualified Items (qengine_reward_item_profiles.IDS).
+    // QENGINE2 captures 382 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -461,11 +461,22 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     ("M35-GOBLIN-TEMPLE", 1),
 ];
 
+// q115 quest Items that ITEMCAP admitted with unknown speed and the q115 item-profile
+// providers now qualify. Crystal 201189f8 items.xml declares no speed for any of them.
+const Q115_ZERO_SPEED_IDS: [u32; 17] = [
+    4049, 4050, 6018, 9114, 9115, 9696, 9697, 9698, 9699, 12252, 12557, 20053, 20054, 20169, 20170,
+    21192, 21208,
+];
+
 fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
     match key {
         "oteryn:item.tibia.i3456"
         | "oteryn:item.tibia.i31266"
         | "oteryn:item.tibia.i31268"
+        // Oramond survey rewards are not equipment and carry no speed.
+        | "oteryn:item.tibia.i9233"
+        | "oteryn:item.tibia.i9235"
+        | "oteryn:item.tibia.i9251"
         // Demon's Lullaby reward dolls are not equipment and carry no speed.
         | "oteryn:item.tibia.i12178"
         | "oteryn:item.tibia.i12575"
@@ -474,7 +485,15 @@ fn expected_qengine_reward_speed(key: &str) -> Option<i32> {
         | "oteryn:item.tibia.i12578"
         | "oteryn:item.tibia.i30362"
         | "oteryn:item.tibia.i30363"
-        | "oteryn:item.tibia.i30364" => None,
+        | "oteryn:item.tibia.i30364"
+        // The Hunt for the Sea Serpent bait is a tool, not equipment, and carries no speed.
+        | "oteryn:item.tibia.i939"
+        // Dream Warden quest items (ancient dream, tea cup, tea spoon, bowl of tea leaves)
+        // are not equipment and carry no speed.
+        | "oteryn:item.tibia.i20047"
+        | "oteryn:item.tibia.i20094"
+        | "oteryn:item.tibia.i20189"
+        | "oteryn:item.tibia.i20190" => None,
         "oteryn:item.tibia.i16110" | "oteryn:item.tibia.i16112" => Some(15),
         "oteryn:item.tibia.i19357" => Some(10),
         _ => Some(0),
@@ -521,7 +540,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 368);
+    assert_eq!(added_keys.len(), 382);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -668,6 +687,11 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i19373",
             "oteryn:item.tibia.i19374",
             "oteryn:item.tibia.i19391",
+            "oteryn:item.tibia.i20029",
+            "oteryn:item.tibia.i20047",
+            "oteryn:item.tibia.i20094",
+            "oteryn:item.tibia.i20189",
+            "oteryn:item.tibia.i20190",
             "oteryn:item.tibia.i20275",
             "oteryn:item.tibia.i20276",
             "oteryn:item.tibia.i21291",
@@ -886,11 +910,20 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i8192",
             "oteryn:item.tibia.i8720",
             "oteryn:item.tibia.i875",
+            "oteryn:item.tibia.i8887",
+            "oteryn:item.tibia.i8888",
+            "oteryn:item.tibia.i8889",
+            "oteryn:item.tibia.i8890",
             "oteryn:item.tibia.i8995",
             "oteryn:item.tibia.i8996",
             "oteryn:item.tibia.i9041",
             "oteryn:item.tibia.i9093",
             "oteryn:item.tibia.i9106",
+            "oteryn:item.tibia.i9233",
+            "oteryn:item.tibia.i9235",
+            "oteryn:item.tibia.i9249",
+            "oteryn:item.tibia.i9251",
+            "oteryn:item.tibia.i939",
             "oteryn:item.tibia.i9527",
             "oteryn:item.tibia.i9605",
         ])
@@ -1069,7 +1102,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2603);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 315);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 329);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1135,7 +1168,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         // W18 rotation adds 27 source rows with a qualified zero speed bonus.
         ("house-decoration-profiles.json", 2153),
         ("seasonal-item-profiles.json", 55),
-        ("qengine-reward-item-profiles.json", 368),
+        ("qengine-reward-item-profiles.json", 382),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1264,6 +1297,16 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             .iter()
             .find(|record| record.production_definition.production_key == key)
             .ok_or("missing raid corpse profile")?;
+        assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
+    }
+    // q115 quest Items: Crystal 201189f8 items.xml declares no speed.
+    for id in Q115_ZERO_SPEED_IDS {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let record = profiles
+            .records
+            .iter()
+            .find(|record| record.production_definition.production_key == key)
+            .ok_or("missing q115 zero-speed profile")?;
         assert_eq!(record.attributes.speed_bonus, Some(0), "{key}");
     }
     let itemcap: serde_json::Value = serde_json::from_str(include_str!(concat!(
@@ -1481,6 +1524,12 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         )
         // ITEMCAP portable admissions carry no qualified speed.
         .chain(itemcap_equipment.into_keys())
+        // The q115 quest Items now have the exact donor speed 0, asserted above.
+        .filter(|key| {
+            !Q115_ZERO_SPEED_IDS
+                .iter()
+                .any(|id| *key == format!("oteryn:item.tibia.i{id}"))
+        })
         // BEGIN GENERATED KNOWN SPEED EXCLUSIONS
         .filter(|key| ![
             "oteryn:item.tibia.i173",
