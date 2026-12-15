@@ -409,7 +409,9 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, trade_available};
+    use oteryn_gameplay_entities::rashid_schedule::{
+        RASHID_NPC_KEY, server_save_weekday_index, trade_available,
+    };
 
     let scheduled_now = if context.2 == RASHID_NPC_KEY {
         admission
@@ -427,7 +429,9 @@ pub(super) fn prepare(
         None
     };
     let available = |weekday: Option<reward_callbacks::RewardWeekday>| {
-        weekday.is_none_or(|day| scheduled_now.is_some_and(|now| day.matches(now)))
+        weekday.is_none_or(|day| {
+            scheduled_now.is_some_and(|now| day.monday_index() == server_save_weekday_index(now))
+        })
     };
     let placement = twenty_miles_placement(
         &context.2,

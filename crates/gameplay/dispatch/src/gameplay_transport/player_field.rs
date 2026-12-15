@@ -1048,11 +1048,9 @@ impl PendingPlayerField {
         }
         let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(self.now_us);
         for (actor, session, aggression) in self.locks {
-            let lock = crate::gameplay_transport::pvp_live::lock_mut(states, actor, session);
-            lock.on_pvp_hit(now);
-            if aggression {
-                lock.on_aggression(now);
-            }
+            crate::gameplay_transport::pvp_live::record_hit(
+                states, actor, session, now, aggression,
+            );
             crate::gameplay_transport::pvp_live::publish_imbuement_fight(
                 states, actor, session, now,
             );

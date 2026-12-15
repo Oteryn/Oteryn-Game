@@ -377,8 +377,24 @@ impl<S: SessionStream> Session<S> {
     }
 
     /// The cooldown snapshot and the instant it was decoded.
+    /// Generation checked on every frame from the currently admitted transport.
+    pub fn connection_generation(&self) -> u64 {
+        self.connection_generation
+    }
+
     pub fn actor_cooldown_snapshot(&self) -> Option<&ActorCooldownUpdate> {
         self.actor_cooldown_snapshot.as_ref()
+    }
+
+    /// Retains the exact reply frame for the next command until it is taken.
+    pub fn capture_command_result(&mut self) {
+        self.command_result_capture = Some(Vec::new());
+    }
+
+    pub fn take_command_result_capture(&mut self) -> Option<Vec<u8>> {
+        self.command_result_capture
+            .take()
+            .filter(|frame| !frame.is_empty())
     }
 
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
@@ -455,30 +471,44 @@ impl<S: SessionStream> Session<S> {
                 read_frame_after(&mut self.stream, first[0]),
             )
             .await?;
-            self.last_received = tokio::time::Instant::now();
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            if self.resolve_protocol_control(&envelope).await?.is_some() {
-                continue;
+            self.apply_idle_frame(&frame).await?;
+        }
+    }
+
+    /// Process one complete idle frame, including its production liveness reply.
+    pub async fn service_idle_frame(&mut self) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let frame = bounded(self.deadline, "idle frame", read_frame(&mut self.stream)).await;
+        let frame = self.poison_on_error(frame)?;
+        let result = self.apply_idle_frame(&frame).await;
+        self.poison_on_error(result)
+    }
+
+    async fn apply_idle_frame(&mut self, frame: &[u8]) -> Result<(), SessionError> {
+        self.last_received = tokio::time::Instant::now();
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        self.check_generation(&envelope)?;
+        if self.resolve_protocol_control(&envelope).await?.is_some() {
+            return Ok(());
+        }
+        match envelope.message_type() {
+            MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
+            MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
+            MessageType::StateDelta => {
+                let server_sequence = self.next_sequence(&envelope)?;
+                let event = self
+                    .apply_pushed_delta(server_sequence, envelope.payload())
+                    .await?;
+                self.queue_event(event)?;
             }
-            match envelope.message_type() {
-                MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
-                MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
-                MessageType::StateDelta => {
-                    let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self
-                        .apply_pushed_delta(server_sequence, envelope.payload())
-                        .await?;
-                    self.queue_event(event)?;
-                }
-                actual => {
-                    return Err(SessionError::UnexpectedMessage {
-                        expected: MessageType::LivenessProbe,
-                        actual,
-                    });
-                }
+            actual => {
+                return Err(SessionError::UnexpectedMessage {
+                    expected: MessageType::LivenessProbe,
+                    actual,
+                });
             }
         }
+        Ok(())
     }
 }

@@ -248,7 +248,7 @@
     },
     {
       "path": "content/items/definitions/items-05500-05999.json",
-      "sha256": "295781d83b6b7a0c58679e15d8be7c05bf10ef904872f888ae39e19f27f50d3d"
+      "sha256": "adc2aee4afa89cf073595c30cf1dcc8a7cba6ec4258703b815182562d7a7de83"
     },
     {
       "path": "content/items/definitions/items-10000-10499.json",
@@ -268,7 +268,7 @@
     },
     {
       "path": "content/items/definitions/items-16500-16999.json",
-      "sha256": "4ed096ca5ece48a5a7adbe676c083ec2c34dbd53b71fd33f9a472e7137d479d3"
+      "sha256": "fb3a35216d2d91b87e252b1f4a3995db8858e60d1a49f6550d3d2169802a5925"
     },
     {
       "path": "content/items/definitions/items-17000-17499.json",
@@ -340,7 +340,7 @@
     },
     {
       "path": "content/items/definitions/items-29500-29999.json",
-      "sha256": "6dd89815945b881cdba586679ffbb04d9bc0b18657d3527b936725fee279c551"
+      "sha256": "ff5fe08af4f99c86b8389bfd0085c623ca16f7fd23a2b51138cddf35fbcd0f0c"
     },
     {
       "path": "content/items/definitions/items-30000-30499.json",
@@ -364,7 +364,7 @@
     },
     {
       "path": "content/items/definitions/items-33000-33499.json",
-      "sha256": "f637ed128df792197eec9de1ffca7985ed2021865ba74784a8ed816575cb8e3d"
+      "sha256": "04dc3e7e60c56449debe16f950416179b1d787f016368cbd1135e31f59808e20"
     }
   ],
   "binding_input": {

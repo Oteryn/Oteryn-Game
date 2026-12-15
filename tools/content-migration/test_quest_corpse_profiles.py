@@ -146,7 +146,7 @@ class CorpseQualification(unittest.TestCase):
         for number in self.plan.roots:
             key = f"oteryn:item.tibia.i{number}"
             policy = self.plan.records[key]["semantics"]["container"]
-            if number in (4991, 4992, 4993):
+            if number in (4991, 4992, 4993, corpse.COLLECTOR_BODY):
                 self.assertEqual(policy, corpse.grizzly.source.NA, key)
                 expected = None
             else:
@@ -176,6 +176,7 @@ class CorpseQualification(unittest.TestCase):
     def test_exact_source_capacities_and_complete_decay_chains(self):
         # Letter 3505 finding: the Dwarfs share the 6007 root and three later stages.
         baseline_roots = {
+            286,
             4991,
             4992,
             4993,
@@ -185,7 +186,10 @@ class CorpseQualification(unittest.TestCase):
             5967,
             5968,
             5973,
+            5974,
             5975,
+            5990,
+            5994,
             5995,
             5999,
             6001,
@@ -197,6 +201,7 @@ class CorpseQualification(unittest.TestCase):
             6030,
             6031,
             6044,
+            6045,
             6048,
             6055,
             6072,
@@ -205,6 +210,7 @@ class CorpseQualification(unittest.TestCase):
             7763,
             8109,
             8909,
+            9695,
             11675,
             16197,
             17425,
@@ -219,6 +225,7 @@ class CorpseQualification(unittest.TestCase):
             18114,
             18186,
             18953,
+            19103,
             20972,
             21910,
             21987,
@@ -273,6 +280,8 @@ class CorpseQualification(unittest.TestCase):
             (6017, 10000, 4301),
             (4301, 300000, 4302),
             (4302, 300000, 4303),
+            (4029, 300000, 4066),
+            (4066, 300000, 4125),
             (7535, 10000, 7537),
             (7537, 10000, 7538),
             (7538, 300000, 7539),
@@ -299,6 +308,7 @@ class CorpseQualification(unittest.TestCase):
             (5966, 10, 4001),
             (5967, 10, 4266),
             (5968, 5, 4007),
+            (5974, 5, 4029),
             (5975, 20, 4291),
             (6001, 10, 4119),
             (8109, 10, 8110),
@@ -847,6 +857,9 @@ class SelectionBounds(unittest.TestCase):
             (root / corpse.REQUIREMENTS).write_text(
                 json.dumps({"schema": 1, "objectives": [], "sources": []})
             )
+            for carried in corpse.CARRIED_CORPSE_PROGRAMMES:
+                (root / carried).parent.mkdir(parents=True, exist_ok=True)
+                (root / carried).write_text(json.dumps({"schema": 1, "callbacks": []}))
             objectives = {
                 "schema": 1,
                 "objectives": [

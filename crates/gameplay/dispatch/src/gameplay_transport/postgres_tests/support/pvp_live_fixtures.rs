@@ -1331,6 +1331,42 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            // Every committed PvP swing publishes one attributed damage visual,
+            // which the attacker reads as dealt and the struck player as received.
+            client
+                .wait_for(async {
+                    tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+                        loop {
+                            let committed: i64 = sqlx::query_scalar(
+                                "SELECT count(*) FROM game_character_pvp_harm WHERE damage>0",
+                            )
+                            .fetch_one(&h.pool)
+                            .await?;
+                            let published = owner
+                                .observe_creature_visuals(0)
+                                .iter()
+                                .filter(|(_, kind)| {
+                                    matches!(
+                                        kind,
+                                        crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
+                                            attacker,
+                                            target: struck,
+                                            ..
+                                        } if *attacker == actor && *struck == target
+                                    )
+                                })
+                                .count();
+                            if committed > 0 && i64::try_from(published) == Ok(committed) {
+                                return Ok::<_, Box<dyn std::error::Error>>(());
+                            }
+                            tokio::time::sleep(READINESS_POLL).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "a committed PvP swing has no damage visual")?
+                })
+                .await?;
+            eprintln!("PVP SWING VISUALS POSTGRES_CASE_COMPLETED mode={mode}");
             if mode == GEARED_OPEN {
                 assert!(health(&owner, target).await? < original_health);
                 assert_ordinary_locks(&h).await?;

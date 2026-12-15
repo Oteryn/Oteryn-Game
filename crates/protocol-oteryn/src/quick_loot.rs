@@ -12,6 +12,8 @@ pub const CAPABILITY_QUICK_LOOT_DESTINATIONS_V1: u32 = 607;
 pub const COMMAND_TYPE_QUICK_LOOT_DESTINATIONS: u32 = 6376;
 pub const COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE: u32 = 6377;
 pub const CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1: u32 = 747;
+/// Result field 2 carries the number of corpses a run committed a transfer from.
+pub const CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1: u32 = 757;
 pub const STATE_DOMAIN_QUICK_LOOT: u32 = 63;
 pub const SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1: u32 = 1;
 pub const MAX_QUICK_LOOT_FILTER_ITEMS: usize = 2_048;
@@ -229,6 +231,8 @@ pub struct QuickLootItemResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickLootResult {
     pub items: Vec<QuickLootItemResult>,
+    /// Sent only to sessions that selected capability 757.
+    pub committed_corpse_count: Option<u32>,
 }
 
 impl QuickLootAction {
@@ -698,6 +702,9 @@ pub fn encode_quick_loot_result(result: &QuickLootResult) -> WireResult<Vec<u8>>
         push_nonzero_varint_field(&mut row, 2, u64::from(item.accepted));
         push_message_field(&mut out, 1, &row);
     }
+    if let Some(count) = result.committed_corpse_count {
+        push_varint_field(&mut out, 2, u64::from(count));
+    }
     if out.len() > MAX_QUICK_LOOT_RESULT_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
     }
@@ -708,7 +715,11 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         return Err(QuickLootWireError::LimitExceeded);
     }
     let mut items = Vec::new();
+    let mut committed_corpse_count = None;
     read_fields(payload, |number, wire, input, cursor| {
+        if (number, wire) == (2, 0) {
+            return set_once(&mut committed_corpse_count, read_uint32(input, cursor)?);
+        }
         if (number, wire) != (1, 2) {
             return malformed();
         }
@@ -734,7 +745,10 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         });
         Ok(())
     })?;
-    let result = QuickLootResult { items };
+    let result = QuickLootResult {
+        items,
+        committed_corpse_count,
+    };
     if encode_quick_loot_result(&result)? != payload {
         return malformed();
     }
@@ -744,6 +758,27 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_loot_result_corpse_count_preserves_legacy_bytes() -> WireResult<()> {
+        let legacy = b"\x0a\x14\x0a\x10\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x10\x01";
+        let mut result = decode_quick_loot_result(legacy)?;
+        assert_eq!(result.committed_corpse_count, None);
+        assert_eq!(encode_quick_loot_result(&result)?, legacy);
+
+        let mut extended = legacy.to_vec();
+        extended.extend_from_slice(&[0x10, 1]);
+        result.committed_corpse_count = Some(1);
+        assert_eq!(encode_quick_loot_result(&result)?, extended);
+        assert_eq!(decode_quick_loot_result(&extended), Ok(result));
+        let empty = QuickLootResult {
+            items: Vec::new(),
+            committed_corpse_count: Some(0),
+        };
+        assert_eq!(encode_quick_loot_result(&empty)?, [0x10, 0]);
+        assert_eq!(decode_quick_loot_result(&[0x10, 0]), Ok(empty));
+        Ok(())
+    }
 
     #[test]
     fn quick_loot_filter_snapshot_bounds_and_canonical_refs() -> WireResult<()> {
@@ -836,6 +871,7 @@ mod tests {
                     accepted: false,
                 },
             ],
+            committed_corpse_count: None,
         };
         let b = encode_quick_loot_result(&r)?;
         assert_eq!(decode_quick_loot_result(&b), Ok(r));
@@ -851,6 +887,7 @@ mod tests {
                 };
                 MAX_QUICK_LOOT_RESULTS
             ],
+            committed_corpse_count: None,
         };
         let encoded = encode_quick_loot_result(&result)?;
         assert!(
@@ -882,6 +919,7 @@ mod tests {
                 };
                 MAX_QUICK_LOOT_RESULTS + 1
             ],
+            committed_corpse_count: None,
         };
         assert!(encode_quick_loot_result(&oversized).is_err());
     }

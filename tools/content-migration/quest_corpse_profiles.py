@@ -34,9 +34,11 @@ BUTTERFLY_CORPSES = {4991, 4992, 4993}
 BUTTERFLY_REMAINS = 4378
 COLLECTOR_BODY = 9695
 GROUPS = ("physical", "stack", "container", "temporal", "classification")
-# The Dwarf Letter bodies share root 6007, and Koshei adds root 7535.
+# The Dwarf Letter bodies share root 6007, Koshei adds root 7535, and the
+# verified loot corpses add Poison Spider, Bug, Black Sheep, Cat, Roaring Lion
+# and Sibang (5974, 5990, 5994, 286, 19103, 6045) with 24 decay stages.
 # The Collector adds one exact source corpse for the carried-device callback.
-MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 75, 8, 256
+MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 81, 8, 280
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 RAT_DEATH_BODY = 5964

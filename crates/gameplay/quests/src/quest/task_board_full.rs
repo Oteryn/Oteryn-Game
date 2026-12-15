@@ -3,7 +3,10 @@
 //! Reference: Crystal `201189f871d23597b82caf88fd611454a2ddefb8`,
 //! `src/io/ioweeklytasks.cpp` and `src/io/iobountytasks.cpp`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +14,10 @@ use super::{BOUNTY_POINTS, ELITE_BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
-pub use catalogue::{DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer};
+pub use catalogue::{
+    DELIVERY_ITEMS, RETIRED_DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer,
+    WeeklyDeliveryItem,
+};
 
 #[path = "task_board_elite.rs"]
 pub mod elite;
@@ -801,12 +807,27 @@ fn fill_weekly(
 ) -> Result<(), TaskBoardRefusal> {
     let kill_slots = if expansion { 8 } else { 5 };
     let delivery_slots = if expansion { 9 } else { 6 };
+    // Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
+    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    let master = (board.difficulty == 3).then(|| {
+        MASTER_CREATURES.get_or_init(|| {
+            include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+                .lines()
+                .filter(|line| !line.starts_with('#'))
+                .collect()
+        })
+    });
     let mut candidates: Vec<_> = creatures
         .iter()
         .filter(|creature| {
-            eligible(creature)
-                && stars_match(board.difficulty, creature.bestiary_stars, expansion_fill)
-                && !board.kills.iter().any(|task| task.race == creature.race)
+            let eligible = master.map_or_else(
+                || {
+                    eligible(creature)
+                        && stars_match(board.difficulty, creature.bestiary_stars, expansion_fill)
+                },
+                |pool| pool.contains(creature.race.as_str()),
+            );
+            eligible && !board.kills.iter().any(|task| task.race == creature.race)
         })
         .collect();
     if candidates.len() < kill_slots - board.kills.len() {
@@ -845,7 +866,7 @@ fn fill_weekly(
         let item = available.swap_remove(index);
         board.deliveries.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: item.amount,
+            required: random(draw, *item.quantity.start(), *item.quantity.end())?,
             delivered: false,
         });
     }

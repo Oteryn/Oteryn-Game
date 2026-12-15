@@ -998,5 +998,7 @@
  "The sleep action did not complete.": "Der Schlafvorgang wurde nicht abgeschlossen.",
  "Refresh Party Hunt before resetting again. The reset may have completed.": "Aktualisiere die Gruppenjagd vor einem weiteren Zurücksetzen. Sie könnte bereits zurückgesetzt worden sein.",
  "The party hunt reset did not complete.": "Die Gruppenjagd wurde nicht zurückgesetzt.",
- "Party hunt reset confirmed.": "Die Gruppenjagd wurde zurückgesetzt."
+ "Party hunt reset confirmed.": "Die Gruppenjagd wurde zurückgesetzt.",
+ "Looted {} of {} items from 1 corpse": "{} von {} Gegenständen aus 1 Leiche erbeutet",
+ "Looted {} of {} items from {} corpses": "{} von {} Gegenständen aus {} Leichen erbeutet"
 }

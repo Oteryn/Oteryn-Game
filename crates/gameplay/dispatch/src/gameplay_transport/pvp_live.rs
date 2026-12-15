@@ -1166,8 +1166,10 @@ pub(super) async fn record_spell_harm(
 
 #[path = "pvp_live_locks.rs"]
 mod locks;
+#[cfg(test)]
+pub(super) use locks::lock_mut;
 pub(super) use locks::{
-    PvpBlocker, lock_mut, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked,
+    PvpBlocker, logout_blocked, logout_deadline, publish_imbuement_fight, pz_blocked, record_hit,
     tracked,
 };
 

@@ -179,6 +179,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+// Crystal 201189f8 src/utils/utils_definitions.hpp:141,195.
+pub(super) const CRITICAL_EFFECT: u16 = 173;
+pub(super) const FATAL_EFFECT: u16 = 230;
+
+/// The hit effect of one drawn swing, from the same draws `critical_swing` uses.
+/// Crystal 201189f8 src/game/game.cpp:8103-8106 gives a fatal hit precedence over
+/// the critical one. `None` for an ordinal hit or when the fatal draw cannot be made.
+pub(super) fn hit_effect(
+    offence: &EquippedOffence,
+    root: &GameplayDecisionRoot,
+    attacker: ExactActorRef,
+    lineage: CommandRef,
+    ordinal: u16,
+    critical_roll: u64,
+) -> Option<u16> {
+    if offence.weapon_tier > 0 || offence.exaltation_overload {
+        let roll = swing_draw(
+            root,
+            attacker,
+            lineage,
+            ordinal,
+            b"fatal-hit",
+            "attack.fatal-hit",
+            0,
+            FATAL_ROLL_MAX,
+        )?;
+        // A successful roll adds the rounded 60% bonus even to a one-point hit.
+        if offence.fatal(1, u64::try_from(roll).ok()?) > 1 {
+            return Some(FATAL_EFFECT);
+        }
+    }
+    (offence.rolls_critical() && critical_roll <= u64::from(offence.player_critical().0))
+        .then_some(CRITICAL_EFFECT)
+}
+
 /// Only an applied owner receipt permits leech. The admitted attack supplies
 /// its pre-Prey, pre-overkill damage; HP loss is not the leech basis. Both gains
 /// use the existing compare-committed vitals write and cannot replay.
@@ -254,8 +289,7 @@ pub(super) fn cleave_targets(
             if at.floor != to.floor || (at.x, at.y) != tile {
                 continue;
             }
-            let Some(facts) =
-                target_facts(runtime, room, entry.actor, entry.session, row.actor, now)
+            let Ok(facts) = target_facts(runtime, room, entry.actor, entry.session, row.actor, now)
             else {
                 continue;
             };
@@ -366,6 +400,36 @@ mod global_leech_tests {
             assert_eq!(
                 critical_swing(&offence, &root, actor, lineage, 0, 100, 10_000),
                 Some((damage, damage > 100))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fatal_roll_replaces_the_critical_cue_for_the_same_hit() -> Result<(), String> {
+        let (_, actor, session) = runtime_with_player(64);
+        let root = GameplayDecisionRoot::from_bytes([7; 32]);
+        let tiered = EquippedOffence {
+            weapon_tier: 1,
+            ..EquippedOffence::default()
+        };
+        let lineage = |command| {
+            CommandId::new(command)
+                .map(|id| CommandRef::new(session, id))
+                .map_err(|e| e.to_string())
+        };
+        // Command 7_637 draws fatal roll 49 (a hit), 23_914 draws 50 (a miss).
+        for (offence, command, critical_roll, effect) in [
+            (&tiered, 7_637, 10_000, Some(FATAL_EFFECT)),
+            (&tiered, 7_637, 1, Some(FATAL_EFFECT)),
+            (&tiered, 23_914, 1, Some(CRITICAL_EFFECT)),
+            (&tiered, 23_914, 10_000, None),
+            (&EquippedOffence::default(), 7_637, 1, Some(CRITICAL_EFFECT)),
+            (&EquippedOffence::default(), 7_637, 10_000, None),
+        ] {
+            assert_eq!(
+                hit_effect(offence, &root, actor, lineage(command)?, 0, critical_roll),
+                effect
             );
         }
         Ok(())

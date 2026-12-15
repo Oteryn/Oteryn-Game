@@ -287,6 +287,14 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
     // Party invitation and disband notices on the same delta (754, requires 576).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+    // Outgoing charm damage names the charm and exact target (755, requires 6 and 10).
+    analyser_transport::CAPABILITY_ANALYSER_CHARM_SOURCE_V1,
+    // Typed title-selection refusal on command 113 (756, requires 97).
+    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    // Committed corpse count on the quick-loot result (757, requires 98).
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1,
+    // Perfect-shot marker on ValueText field 7 (758, requires 23).
+    oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
 ];
 

@@ -726,6 +726,46 @@ impl<S: SessionStream> Session<S> {
             .ok_or(SessionError::SessionUnusable)
     }
 
+    /// Retain the original request and reply for a Highscores page or catalogue.
+    pub async fn capture_highscores_command(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<HighscoresExchange, SessionError> {
+        use oteryn_protocol_oteryn::{highscores, highscores_catalogue as catalogue};
+        self.ensure_usable()?;
+        if !matches!(
+            (capability, command_type),
+            (
+                highscores::CAPABILITY_HIGHSCORES_V1,
+                highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+            ) | (
+                catalogue::CAPABILITY,
+                catalogue::COMMAND_CATALOGUE | catalogue::COMMAND_QUERY
+            )
+        ) {
+            return Err(FoundationProtocolError::NotSupported.into());
+        }
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        self.exchange_capture = Some(HighscoresExchange {
+            game_session_id: self.join_snapshot.game_session_id,
+            request_frame: Vec::new(),
+            previous_server_sequence: self.last_server_sequence,
+            pushed_frames: Vec::new(),
+            result_frame: Vec::new(),
+            error_code: 0,
+        });
+        let result = self.send_and_read_result(command_type, payload).await;
+        let capture = self.exchange_capture.take();
+        let result = self.poison_on_error(result)?;
+        let mut capture = capture.ok_or(SessionError::SessionUnusable)?;
+        capture.error_code = result.error_code;
+        Ok(capture)
+    }
+
     /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
     pub(super) async fn send_and_read_result(
         &mut self,
@@ -758,6 +798,9 @@ impl<S: SessionStream> Session<S> {
             command_type,
             payload,
         })?;
+        if let Some(capture) = self.exchange_capture.as_mut() {
+            capture.request_frame.clone_from(&frame);
+        }
         let gate = &self.logout_gate;
         if let Err(denied) = bounded(
             self.deadline,
