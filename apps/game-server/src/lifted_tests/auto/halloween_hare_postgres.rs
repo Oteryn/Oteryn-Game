@@ -94,6 +94,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
         node: &h.node,
         runtime: &owner,
         map: None,
+        npc_talk: None,
         movement_cells: room.movement_cells(),
         world,
         channel,
@@ -276,6 +277,7 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
     );
     let scheduler = RaidScheduler {
         root: &h.root, character: &authority, node: &h.node, runtime: &runtime, map: None,
+        npc_talk: None,
         movement_cells: room.movement_cells(), world, channel,
         generation: assignment.ownership_generation, reset_epoch: epoch,
         bundle_digest: Some(server), active_layers_epoch: None, active_layers: Vec::new(),
