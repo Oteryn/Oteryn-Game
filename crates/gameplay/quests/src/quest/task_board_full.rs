@@ -843,9 +843,10 @@ fn fill_weekly(
         let index = usize::try_from(random(draw, 0, max)?)
             .map_err(|_| TaskBoardRefusal::InvalidRandomDraw)?;
         let item = available.swap_remove(index);
+        let (low, high) = catalogue::delivery_range(item);
         board.deliveries.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: item.amount,
+            required: random(draw, low, high)?,
             delivered: false,
         });
     }

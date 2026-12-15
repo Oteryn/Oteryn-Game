@@ -2253,3 +2253,42 @@ fn completed_bounty_reroll_scenario() -> Result<(), TaskBoardRefusal> {
     assert_eq!(balances.bounty_points, i64::from(selected.points));
     Ok(())
 }
+
+#[test]
+fn weekly_delivery_rolls_inclusive_endpoints() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let count =
+        u32::try_from(DELIVERY_ITEMS.len()).map_err(|_| TaskBoardRefusal::MissingCatalogue)?;
+    for (id, low, high) in [(811, 10, 20), (813, 100, 200), (35588, 50, 100)] {
+        let index = DELIVERY_ITEMS
+            .iter()
+            .position(|item| item.item_id == id)
+            .ok_or(TaskBoardRefusal::MissingCatalogue)?;
+        let index = u32::try_from(index).map_err(|_| TaskBoardRefusal::InvalidInput)?;
+        for (maximum, expected) in [(false, low), (true, high)] {
+            let mut data = TaskBoardData::default();
+            apply_action(
+                &mut data,
+                &mut TaskBoardBalances::default(),
+                &TaskBoardAction::StartWeekly { difficulty: 0 },
+                &ctx,
+                &mut |upper| {
+                    if upper == count {
+                        index
+                    } else if maximum {
+                        upper - 1
+                    } else {
+                        0
+                    }
+                },
+            )?;
+            let board = data.weekly.ok_or(TaskBoardRefusal::WrongState)?;
+            assert_eq!(
+                (board.deliveries[0].item_id, board.deliveries[0].required),
+                (id, expected)
+            );
+        }
+    }
+    Ok(())
+}
