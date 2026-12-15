@@ -146,7 +146,8 @@ async fn exercise(h: &Harness) -> TestResult {
         .root
         .prepare_operator_raid_trigger(&mut tx, &authority, &h.node, &catalogue, request())
         .await?;
-    let due_ms = prepared.firing()?.fired_at_ms + i64::from(selected.definition.waves[0].delay_ms);
+    let fired_at_ms = prepared.firing()?.fired_at_ms;
+    let due_ms = fired_at_ms + i64::from(selected.definition.waves[0].delay_ms);
     prepared.apply().await?;
     tx.commit().await?;
     connection.return_to_pool().await;
@@ -155,6 +156,22 @@ async fn exercise(h: &Harness) -> TestResult {
         h.root.due_raid_firings(channel).await?,
         vec![(firing_id, key)]
     );
+    // Claim the run before the first wave reaches the schedule deadline.
+    if fired_at_ms < due_ms {
+        assert!(
+            h.root
+                .advance_raid_run(
+                    &h.node,
+                    firing_id,
+                    channel,
+                    generation,
+                    selected.definition.clone(),
+                    fired_at_ms
+                )
+                .await?
+                .is_none()
+        );
+    }
     let step = h
         .root
         .advance_raid_run(

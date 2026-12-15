@@ -89,7 +89,7 @@ pub(super) async fn commit_and_observe(
             .is_empty()
     );
 
-    let due_ms = {
+    let (fired_at_ms, due_ms) = {
         let deadline = Instant::now() + DB_PASS_DEADLINE;
         let mut connection = loop {
             let now = Instant::now();
@@ -125,26 +125,30 @@ pub(super) async fn commit_and_observe(
             )
             .await?;
         let wave = selected.definition.waves.first().ok_or("catalog wave")?;
-        let due_ms = prepared.firing()?.fired_at_ms + i64::from(wave.delay_ms);
+        let fired_at_ms = prepared.firing()?.fired_at_ms;
+        let due_ms = fired_at_ms + i64::from(wave.delay_ms);
         prepared.apply().await?;
         tx.commit().await?;
         connection.return_to_pool().await;
-        due_ms
+        (fired_at_ms, due_ms)
     };
     let due = harness.root.due_raid_firings(owner.channel_id).await?;
     assert_eq!(due, [(firing_id, key.clone())]);
     let mut progress = RaidEffectProgress::default();
-    owner
-        .drive_raid_firing(
-            due[0].0,
-            &due[0].1,
-            catalogue,
-            bundle_digest,
-            due_ms,
-            &mut progress,
-        )
-        .await
-        .map_err(|()| "committed operator trigger did not reach the live driver")?;
+    // The live driver claims the firing before its first wave is due.
+    for now_ms in [fired_at_ms, due_ms] {
+        owner
+            .drive_raid_firing(
+                due[0].0,
+                &due[0].1,
+                catalogue,
+                bundle_digest,
+                now_ms,
+                &mut progress,
+            )
+            .await
+            .map_err(|()| "committed operator trigger did not reach the live driver")?;
+    }
     let runtime = owner.runtime.lock().await;
     let actors = runtime.raid_creatures(firing_id).map_err(debug)?;
     let expected: usize = selected.definition.waves[0]
