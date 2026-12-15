@@ -568,7 +568,7 @@ async fn committed(
     Ok(())
 }
 
-fn run(name: &'static str, case: Case) -> TestResult {
+fn run(case: Case) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -578,7 +578,7 @@ fn run(name: &'static str, case: Case) -> TestResult {
             runtime()
                 .map_err(debug)?
                 .block_on(async move {
-                    let h = Harness::create(admin, name, true).await?;
+                    let h = Harness::create(admin, "outfit_correction", true).await?;
                     let result = exercise(&h, case).await;
                     let cleanup = h.cleanup().await;
                     result.and(cleanup)
@@ -594,7 +594,7 @@ macro_rules! case {
     ($test:ident, $case:ident) => {
         #[test]
         fn $test() -> TestResult {
-            run(stringify!($case), Case::$case)
+            run(Case::$case)
         }
     };
 }
