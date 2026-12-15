@@ -56,8 +56,11 @@ fn run_case(
 ) -> TestResult {
     super::super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
         run(async move |_| {
+            let world = WorldId::decode(&id(42)).map_err(debug)?;
+            let (controller, pin) =
+                test_support::try_activate_input(world, &fixture_input(caster)?).map_err(debug)?;
             let harness = Harness::create_with_admission_seed(admin, tag, false, false).await?;
-            let result = scenario(&harness, caster, heal).await;
+            let result = scenario(&harness, caster, heal, world, controller, pin).await;
             let cleanup = harness.cleanup().await;
             result?;
             cleanup?;
@@ -149,7 +152,14 @@ fn fixture_input(caster: &str) -> TestResult<NativeGameplayInput> {
     Ok(input)
 }
 
-async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>) -> TestResult {
+async fn scenario(
+    harness: &Harness,
+    caster: &str,
+    heal: Option<(i32, i64, i64)>,
+    world: WorldId,
+    controller: crate::content::ContentActivationController,
+    pin: crate::content::NativeEntryContentPin,
+) -> TestResult {
     use crate::map::{boot::BundleCollisionIndexExt, facts::CreatureVisualKind};
 
     prepare_current_session(harness).await?;
@@ -159,9 +169,6 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) =
-        test_support::try_activate_input(world, &fixture_input(caster)?).map_err(debug)?;
     let active = controller.active().ok_or("active native generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let mut deps = Dependencies::new()?;
@@ -199,12 +206,16 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     let session = deps.admitted.game_session_id;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
     deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime.bind_attacker_lease(deps.actor, session,
+        crate::foundation::CharacterLease::new(crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?,
+    ).map_err(debug)?;
+    let offset = if heal.is_some() { 6 } else { 0 };
     let y = if heal.is_some() { 11 } else { 12 };
     runtime
         .initialize_source_pinned_lab_player_position(
             deps.actor,
             session,
-            MovementLocalPosition { x: 3, y, floor: 7 },
+            MovementLocalPosition { x: offset + 3, y, floor: 7 },
         )
         .map_err(debug)?;
     let far_wave_player = if heal.is_none() {
@@ -222,7 +233,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     } else {
         None
     };
-    let caster_x = if heal.is_some() { 0 } else { 1 };
+    let caster_x = if heal.is_some() { offset } else { 1 };
     let placements = [(caster_x, caster)];
     let spawns = placements
         .into_iter()
@@ -249,7 +260,7 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     if heal.is_some() {
         for x in [1, 5] {
             let actor = runtime.spawn_arena_opponent(
-                RECIPIENT, MovementLocalPosition { x, y, floor: 7 }, |_, _| Some(true),
+                RECIPIENT, MovementLocalPosition { x: offset + x, y, floor: 7 }, |_, _| Some(true),
             ).map_err(debug)?;
             runtime.set_test_creature_health(actor, 1).map_err(debug)?;
             recipients.insert(x, actor);

@@ -25,9 +25,11 @@ fn pale_count_raid_gates_entry_and_ejects_players_fifteen_minutes_after_the_warn
     };
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("pale-count-access", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async {
+            let (scene, bundle, entry_pin) = super::super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(EXIT)?;
+            drop(bundle);
             let h = Harness::create_with_admission_seed(admin, "pale_count_access", false, false)
                 .await?;
-            let result = exercise(&h).await;
+            let result = exercise(&h, scene, entry_pin).await;
             let cleanup = h.cleanup().await;
             result?;
             cleanup
@@ -39,8 +41,11 @@ fn pale_count_raid_gates_entry_and_ejects_players_fifteen_minutes_after_the_warn
     Ok(())
 }
 
-async fn exercise(h: &Harness) -> TestResult {
-    let (scene, bundle, entry_pin) = super::super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(EXIT)?;
+async fn exercise(
+    h: &Harness,
+    scene: super::super::srx3_activity_source_fixture::SourceScene,
+    entry_pin: crate::foundation::ChannelContentPin,
+) -> TestResult {
     let deps = Dependencies::with_content_and_capacity(
         scene.pin.clone(),
         scene.room.clone(),
@@ -70,7 +75,6 @@ async fn exercise(h: &Harness) -> TestResult {
     super::super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
         h, &entry_pin, &scene.pin, &revision,
     ).await?;
-    drop(bundle);
     let mut admitted = deps.admitted;
     super::super::srx3_activity_source_fixture::prepare_player(h, &owner, &mut admitted, 1999).await?;
 
