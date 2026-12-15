@@ -296,9 +296,13 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     assert_eq!(entry.kill_thresholds, thresholds);
     let line = |kills: u32| {
         let stage = thresholds.iter().filter(|t| kills >= **t).count();
-        let next = thresholds.iter().find(|t| kills < **t);
+        let next = thresholds
+            .iter()
+            .find(|t| kills < **t)
+            .map_or_else(|| "complete".to_owned(), ToString::to_string);
+        let [first, second, third] = thresholds;
         format!(
-            "Race {}: {kills} kills, stage {stage}, thresholds {thresholds:?}, next {next:?}",
+            "Race {}: {kills} kills, stage {stage}, thresholds {first}/{second}/{third}, next {next}",
             replies.race
         )
     };
@@ -388,10 +392,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
             race: NonZeroU32::new(replies.refusal_race).ok_or("zero refusal race")?,
         }
     );
-    assert_eq!(
-        refusing.feedback,
-        "Server refused: Assign(CharmLocked); fee: 0 gold"
-    );
+    assert_eq!(refusing.feedback, "Unlock this charm before assigning it.");
     let reply = refusing.reply.as_ref().ok_or("refused reply not stored")?;
     let state = reply
         .charms

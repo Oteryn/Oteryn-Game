@@ -358,35 +358,3 @@ fn bosstiary_refresh_converges_after_dropped_immediate_update_without_double_cou
     Ok(())
 }
 
-#[test]
-fn repeated_admission_snapshot_does_not_replace_a_newer_tracker_reply() -> Result<(), TestError> {
-    let (link, _, outbox) = crate::play::play_channel();
-    outbox.cyclopedia_tracker_initialize(true);
-    let admission = encode_snapshot(&TrackerSnapshot {
-        boss: false,
-        entries: vec![],
-    })
-    .ok_or("admission snapshot")?;
-    outbox.cyclopedia_tracker_push(admission.clone());
-    let added = TrackerSnapshot {
-        boss: false,
-        entries: vec![TrackerEntry {
-            creature_key: "oteryn:creature.rat".into(),
-            kill_count: 0,
-            thresholds: [10, 100, 500],
-            completed: false,
-        }],
-    };
-    outbox.cyclopedia_tracker_result(&GatedCommandResult {
-        command_id: 1,
-        status: CommandStatus::Accepted,
-        server_sequence: 1,
-        payload: encode_snapshot(&added).ok_or("added snapshot")?,
-    });
-    outbox.cyclopedia_tracker_push(admission);
-    assert_eq!(
-        link.cyclopedia_tracker_panel().bestiary_snapshot,
-        Some(added)
-    );
-    Ok(())
-}

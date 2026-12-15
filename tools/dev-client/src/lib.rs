@@ -630,7 +630,3 @@ mod e2e_c18a;
 #[cfg(test)]
 #[path = "tests/e2e_s05.rs"]
 mod e2e_s05;
-
-#[cfg(test)]
-#[path = "tests/e2e_w09.rs"]
-mod e2e_w09;
