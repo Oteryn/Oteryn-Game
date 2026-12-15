@@ -63,6 +63,7 @@ fn tinder_box_full_journey() -> TestResult {
 }
 
 async fn play(h: &Harness) -> TestResult {
+    h.root.set_test_quest_clock(1_775_001_600)?;
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let callbacks = world_callbacks::load_for(lowered.catalogue())?;
     let selector = |key| {
@@ -387,6 +388,16 @@ impl Checkpoint {
                 .iter()
                 .all(|entry| entry.quest_index as usize != index)
         }));
+        use sha2::{Digest, Sha256};
+        let cycle_track = "oteryn:quest-progress/chosen/tinder-box/claimed-at";
+        let claimed_at = state.tracks().get(cycle_track).copied();
+        assert_eq!(claimed_at, completed.then_some(1_775_001_600));
+        let cycle = serde_json::to_vec(&(CLAIM, cycle_track, 1_775_001_600_i64))?;
+        let digest = Sha256::new()
+            .chain_update(b"oteryn:quest-cycle:v1\0")
+            .chain_update(character.as_bytes())
+            .chain_update(cycle)
+            .finalize();
         let consumed: Vec<bool> = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_reward_claim_mint_receipts r
                             WHERE r.transaction_id = c.claimed_transaction_id
@@ -396,7 +407,13 @@ impl Checkpoint {
              WHERE c.character_id=encode($1,'hex')::uuid AND c.claim_production_key=$2",
         )
         .bind(character.as_bytes().as_slice())
-        .bind(CLAIM)
+        .bind(format!(
+            "oteryn:quest-cycle/{}",
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        ))
         .fetch_all(&h.pool)
         .await?;
         assert_eq!(
