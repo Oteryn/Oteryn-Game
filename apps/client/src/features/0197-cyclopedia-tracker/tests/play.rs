@@ -357,4 +357,3 @@ fn bosstiary_refresh_converges_after_dropped_immediate_update_without_double_cou
     assert_eq!(entry.kill_count, 1);
     Ok(())
 }
-
