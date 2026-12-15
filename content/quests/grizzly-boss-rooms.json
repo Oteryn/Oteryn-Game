@@ -666,7 +666,7 @@
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "ce6ec2373cb3f5c6a2d83f8f1b9bc840525d271fcf08ec48486838836de5aa8e",
+    "content/items/definitions/spell-native-profiles.json": "48625c9a19058d2d62e90f048f5266ab3c5968cc593e32f006ca7f0b8f2832d2",
     "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
@@ -699,7 +699,7 @@
     "content/world/objects/objects-12917-12931.json": "f261d0a2cc18309b9fb76b1b5f3970ef800586ae5d3562e885fb1a908b4cfb69",
     "content/world/objects/objects-12932-13108.json": "1e960f7a61eccfddbf2428c40924598e4641bbb9790b0cb35305b65a8c2b4877",
     "content/world/objects/objects-13109-13114.json": "17233fbd76cd7aada02d4bd1a8c72e265fa89afea153c3a48632bbd785796159",
-    "content/world/placements/index.json": "400fdd0191e9d920d09c1d11ebc44fff84bcd01eec51e9e7197265c7b0f9c932",
+    "content/world/placements/index.json": "84b06ee4c05ecb6323454f33cbfb0d4bb112465c76a80563079ceb6f7170d82e",
     "content/world/placements/region-z01-x129-y121.b3": "c11e0e3ea456fbee69b320b8f4e8cacf2240e142045dacec81c91c679560d2be",
     "content/world/placements/region-z02-x125-y121.b3": "5d704484eadabaad8beca02502b161149daee492591a3369b30a0866c311a520",
     "content/world/placements/region-z02-x129-y121.b3": "203006f5b15052cb12493a3b1e52047f3859b2e5bb186a58295f4868ea1da1bf",
@@ -713,7 +713,7 @@
     "content/world/placements/region-z08-x128-y126.b3": "4eddcde0c70b0107271e808fe22b2005515d776761dcd6145feef36da25d1ad5",
     "content/world/placements/region-z08-x128-y127.b3": "9310630ec986ec72f20a1ed121e7659e3a62ab51674cefbd08e3d78705309ccb",
     "content/world/placements/region-z08-x128-y128.b3": "87a420f93d73e369d11fb1af422923fabda2339e4b19e8f001abee6f30568100",
-    "content/world/placements/region-z08-x129-y121.b3": "7e7229454ec82323b3d085602e00a834b4a1bb5217cb6bece8cfb243842c4091",
+    "content/world/placements/region-z08-x129-y121.b3": "8913679cea1a2c88336f9234d0b6b3874437aa86a8ef110a0fd9fa0cf2ec138f",
     "content/world/placements/region-z09-x127-y122.b3": "07f3c79e4a45c7bf38843a082088a53c880488a3ea06309374d41a1fd0ed12f5",
     "content/world/placements/region-z09-x129-y121.b3": "9131b6489ceeaa78b57840e6be0b54e91d67ddc3d7971f8640d935cd1523559f",
     "content/world/placements/region-z09-x130-y121.b3": "207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
