@@ -1326,6 +1326,7 @@ mod connection {
             assert_eq!(
                 ItemViewContinuity {
                     view_commands: ViewCommandWindow::EMPTY,
+                    last_plain_use: None,
                     ..carried
                 },
                 view.continuity()

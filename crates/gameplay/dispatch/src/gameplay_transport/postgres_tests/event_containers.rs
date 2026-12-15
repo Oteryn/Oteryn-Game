@@ -396,7 +396,8 @@ fn scenario(
                     deps.actor,
                     command(fence),
                     &intent,
-                    Some(ItemKey::Instance(source))
+                    Some(ItemKey::Instance(source)),
+                    None,
                 )
                 .await
                 .map_err(debug)?

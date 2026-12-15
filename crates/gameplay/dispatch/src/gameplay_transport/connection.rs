@@ -687,6 +687,7 @@ impl SessionContinuity {
             open_corpse: None,
             views_revision: 0,
             view_commands: ViewCommandWindow::EMPTY,
+            last_plain_use: None,
         },
         quest_log: QuestLogContinuity::FRESH,
         look: LookWindow::EMPTY,
