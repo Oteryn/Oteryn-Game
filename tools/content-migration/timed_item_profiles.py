@@ -27,6 +27,8 @@ IDS = (
     | set(SKILL_RINGS)
     | set(SKILL_RINGS.values())
 )
+# Crystal 201189f8 data/items/items.xml:6317-6349.
+TORCH_STAGES = {2921: 500, 2922: 500, 2923: 450, 2924: 500, 2925: 400, 2926: 350}
 SKILL_RING_KEYS = {
     f"oteryn:item.tibia.i{i}" for i in set(SKILL_RINGS) | set(SKILL_RINGS.values())
 }
@@ -506,7 +508,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     # already admits its base, so use 3052 only as the source of wearable facts.
     life_ring_base = "oteryn:item.tibia.i3052"
     definitions = load_definitions(
-        root, {item_key(i) for i in IDS | PLASMA_IDS} | {life_ring_base}
+        root, {item_key(i) for i in IDS | PLASMA_IDS | TORCH_STAGES.keys()} | {life_ring_base}
     )
     plasma = plasma_profiles(
         root, definitions, {row["external_id"]: row for row in bindings}
@@ -520,7 +522,8 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     document["records"].extend(plasma)
     life_ring = definitions.pop(life_ring_base)["semantics"]
     for key, source in sorted(definitions.items()):
-        if int(key.rsplit(".i", 1)[1]) not in IDS:
+        item_id = int(key.rsplit(".i", 1)[1])
+        if item_id not in IDS | TORCH_STAGES.keys():
             continue
         if any(
             row["production_definition"]["production_key"] == key
@@ -592,6 +595,11 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
                     }
                 },
             }
+        if item_id in TORCH_STAGES:
+            # The physical torch clock owns every stage regardless of custody.
+            semantics["physical"]["value"]["weight"] = known(TORCH_STAGES[item_id])
+            semantics["temporal"] = {"state": "NOT_APPLICABLE"}
+            semantics["use_transform"] = {"state": "NOT_APPLICABLE"}
         semantics["container"] = {"state": "NOT_APPLICABLE"}
         semantics["stack"] = {
             "state": "KNOWN",
@@ -600,7 +608,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
                 "stack_max": {"state": "NOT_APPLICABLE"},
             },
         }
-        if key != "oteryn:item.tibia.i6530":
+        if key != "oteryn:item.tibia.i6530" and item_id not in TORCH_STAGES:
             for pattern in semantics["equipment"]["value"]["patterns"]["value"]:
                 if key not in ("oteryn:item.tibia.i3051", "oteryn:item.tibia.i3088"):
                     pattern["vocations"] = {"state": "KNOWN", "value": []}
