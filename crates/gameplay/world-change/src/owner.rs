@@ -142,6 +142,11 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     }
 }
 
+/// Crystal 201189f, npc/towncryer.lua:40. Use the same reset as the World Board.
+pub fn thawing_announcement(day: &DailyWorldChanges) -> Option<&'static str> {
+    is_active(day, "thawing").then_some("News from Svargrond! The retreating snow has uncovered ice flowers. Look for them before the thaw ends, and save any seeds you find for planting.")
+}
+
 /// Content admission is independent of a persisted progress counter. Held mechanics
 /// can accumulate test/upgrade state but cannot produce a physical activation.
 pub fn counter_admitted(kind: crate::counter::CounterKind) -> bool {
@@ -165,6 +170,18 @@ pub fn counter_admitted(kind: crate::counter::CounterKind) -> bool {
 #[cfg(test)]
 mod imported_layer_tests {
     use super::*;
+
+    #[test]
+    fn towncryer_requires_committed_thawing_day() {
+        let mut day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        day.thawing = true;
+        assert!(thawing_announcement(&day).is_some_and(|text| text.contains("ice flowers")));
+        day.thawing = false;
+        assert_eq!(thawing_announcement(&day), None);
+        day.thawing = true;
+        day.reset_epoch = 0;
+        assert_eq!(thawing_announcement(&day), None);
+    }
 
     #[test]
     fn m01b_exact_fury_entry_requires_selected_city_and_committed_epoch() {

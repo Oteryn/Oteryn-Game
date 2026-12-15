@@ -109,6 +109,7 @@ mod shared_trial;
 mod solid_repair_tests;
 pub use shared_trial::{SharedTrial, Trial, TrialWave};
 mod solid_repairs;
+pub mod stag_surface;
 mod state_operations;
 pub mod survey;
 mod treasure_source;

@@ -1,6 +1,7 @@
 //! Quest exchanges borrow the existing complete backpack MINT and custody owners.
 
 use super::*;
+mod progress_requirements;
 mod questpc7_counter_claim;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic};
 use crate::durability::account_achievement::{
@@ -458,6 +459,11 @@ pub(crate) async fn apply(
         if sex != expected {
             return Ok(Err(QuestRefusal::StageMismatch));
         }
+    }
+    if let Some(requirements) = &callback.progress_requirements
+        && !progress_requirements::hold(tx, fence, requirements, admission.native).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
     }
     if !super::quest_participants::apply(
         tx,

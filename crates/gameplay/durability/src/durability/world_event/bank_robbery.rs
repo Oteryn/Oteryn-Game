@@ -529,14 +529,14 @@ async fn carried_bag(
 
 impl DurabilityRoot {
     /// Read the current World announcement under the live Channel owner fence.
-    pub async fn bank_robbery_announcement(
+    pub async fn towncryer_announcements(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         epoch: u64,
-    ) -> Result<bool, DurabilityError> {
+    ) -> Result<Vec<&'static str>, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -544,9 +544,17 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                return Ok(false);
+                return Ok(Vec::new());
             }
-            announced(&mut tx, scope.world_id(), epoch).await
+            let mut lines = Vec::new();
+            if announced(&mut tx, scope.world_id(), epoch).await? {
+                lines.push(TOWNCRYER_LINE);
+            }
+            if epoch != 0 && let Some(day) = super::changes::load(&mut tx, scope.world_id(), epoch).await?
+                && let Some(line) = oteryn_gameplay_world_change::owner::thawing_announcement(&day) {
+                lines.push(line);
+            }
+            Ok(lines)
         })).await
     }
 

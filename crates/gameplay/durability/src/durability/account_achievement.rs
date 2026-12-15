@@ -392,7 +392,7 @@ impl BossDeathAchievementWork {
     }
 }
 
-async fn boss_earning_account(
+pub(super) async fn boss_earning_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     recipient: BossDeathAchievementRecipient,
 ) -> Result<Option<String>, DurabilityError> {
@@ -408,7 +408,7 @@ async fn boss_earning_account(
     .await?)
 }
 
-async fn qualify_boss_recipient(
+pub(super) async fn qualify_boss_recipient(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &super::runtime_scope_assignment::NodeIncarnationProof,
     scope: RuntimeScopeRefV1,

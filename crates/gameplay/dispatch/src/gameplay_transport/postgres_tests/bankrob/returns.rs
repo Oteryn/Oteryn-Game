@@ -781,14 +781,14 @@ async fn assert_other_channel_announcement(
     .await?;
     assert!(
         h.root
-            .bank_robbery_announcement(
+            .towncryer_announcements(
                 owner.character,
                 &h.node,
                 scope,
                 ScopeOwnershipGeneration::new(1).map_err(debug)?,
                 0,
             )
-            .await?
+            .await?.contains(&bank_robbery::TOWNCRYER_LINE)
     );
     Ok(())
 }

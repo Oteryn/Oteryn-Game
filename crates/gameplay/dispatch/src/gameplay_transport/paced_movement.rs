@@ -8,6 +8,7 @@ pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+mod step_in_effect;
 use special_movement::DoorClose;
 pub(super) use special_movement::door_east_enterable;
 pub(super) mod underwater_drown;
@@ -1413,6 +1414,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return None;
                             }
                         }
+                        self.apply_personal_step_in_effects(actor, session, step.at)
+                            .await;
                         StepCallback::SourceWorld
                     }
                     StepCallback::SourceWorld => {

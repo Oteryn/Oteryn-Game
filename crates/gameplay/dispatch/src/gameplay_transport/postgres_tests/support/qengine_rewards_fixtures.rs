@@ -1498,6 +1498,10 @@ pub(super) async fn exercise(
     if name == "qengine-rewards-forbidden-fruit" {
         return pin_reward_fixture!(forbidden_fruit(owner, admitted, h)).await;
     }
+    if name == super::quest_live_progress_fixtures::CASE {
+        return Box::pin(super::quest_live_progress_fixtures::exercise(owner, admitted, h))
+            .await;
+    }
     if name == "qengine-rewards-l13-rift-story" {
         return pin_reward_fixture!(super::qengine_endgame_stories_fixtures::rift(
             owner, admitted, h, authority,
