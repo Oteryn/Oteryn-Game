@@ -460,7 +460,7 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     let track = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
-    // Keep the journal open and show the hold for any saved opening stage.
+    // The mayor gives the defence assignment before the journey is complete.
     let end_value = track.max.checked_add(1)?;
     Some(QuestLogQuest {
         key: track.quest.clone(),
@@ -482,9 +482,16 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                     ),
                     (
                         2,
-                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
+                        "Wayland has briefed you. Take the storehouse passage to Thalassara.",
                     ),
-                    (3, "Passage to Thalassara is currently unavailable."),
+                    (
+                        3,
+                        "You reached Thalassara. Ask Mayor Pocaro how you can help.",
+                    ),
+                    (
+                        4,
+                        "Mayor Pocaro asked you to defend the town against the moonspawn.",
+                    ),
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))

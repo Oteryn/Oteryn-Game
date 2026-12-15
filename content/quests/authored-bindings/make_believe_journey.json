@@ -13,7 +13,7 @@
           "key": "oteryn:quest-progress/make-believe/story",
           "initial": 0,
           "minimum": 0,
-          "maximum": 3
+          "maximum": 4
         }
       ],
       "stages": [
@@ -218,6 +218,94 @@
                 ]
               }
             ]
+          }
+        },
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/make-believe/thalassara-arrival",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 34010,
+                  "y": 32470,
+                  "floor": -7
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 4597,
+                "native": {
+                  "position": {
+                    "x": 34010,
+                    "y": 32470,
+                    "floor": -7
+                  },
+                  "appearance": 4597,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/Thalassara_34010_32470_7_1530.otbm",
+                "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/mayor-defence",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "help"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "requires_premium": true,
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "When the moonspawn attack, hold your ground and return to me once it is done."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:54-69",
+                "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+              ]
+            }
           }
         }
       ],

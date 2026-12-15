@@ -419,3 +419,34 @@ fn nomads_cache_journey_registers_ordered_progress_rewards_and_journal() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn make_believe_arrival_and_mayor_advance_only_after_briefing() -> Result<(), String> {
+    let lowered = super::super::super::loader::load_embedded_quest_state("make-believe")
+        .map_err(|e| format!("{e:?}"))?;
+    let catalogue = lowered.catalogue();
+    let quest = "oteryn:quest.authored.make_believe_quest";
+    let previous = crate::quest::published_quest_pins::hash(
+        b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b",
+    );
+    assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &previous).is_some());
+    let track = "oteryn:quest-progress/make-believe/story";
+    for (key, before) in [
+        ("oteryn:quest-callback/make-believe/thalassara-arrival", 2),
+        ("oteryn:quest-reward/make-believe/mayor-defence", 3),
+    ] {
+        let transition = catalogue.transition(key).ok_or(key)?;
+        let prior = std::collections::BTreeMap::from([(track.to_owned(), before - 1)]);
+        assert!(catalogue.evaluate(transition, &prior, 0).is_err());
+        let ready = std::collections::BTreeMap::from([(track.to_owned(), before)]);
+        assert_eq!(
+            catalogue
+                .evaluate(transition, &ready, 0)
+                .map_err(|e| format!("{e:?}"))?[0]
+                .after,
+            before + 1
+        );
+        assert!(!transition.completes);
+    }
+    Ok(())
+}

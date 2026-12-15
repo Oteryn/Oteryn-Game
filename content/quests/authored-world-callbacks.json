@@ -28,7 +28,7 @@
         {
           "track": "oteryn:quest-progress/make-believe/story",
           "minimum": 2,
-          "maximum": 3,
+          "maximum": 4,
           "set": 2,
           "read_only": true
         }
@@ -73,7 +73,7 @@
         {
           "track": "oteryn:quest-progress/make-believe/story",
           "minimum": 2,
-          "maximum": 3,
+          "maximum": 4,
           "set": 2,
           "read_only": true
         }
