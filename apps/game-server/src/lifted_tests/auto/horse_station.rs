@@ -35,7 +35,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let world = WorldId::decode(&id(71))?;
     let node = NodeId::decode(&id(74))?;
     let epoch = 41_u64;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'horse-station',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-11-28T05:00:00Z','2026-11')")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'horse-station',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-11-28T09:00:00Z','2026-11')")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
     sqlx::query(
         "INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric)",

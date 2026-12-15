@@ -24,6 +24,6 @@ XDG_CONFIG_HOME="$profile" WGPU_BACKEND=vulkan xvfb-run -a \
   target/release/oteryn-client --ui-assets "$PWD/apps/client/installer/ui-assets"
 ```
 
-The sample stops after native admission. Append `await_snapshot` to wait for the desktop view to install the committed snapshot, then `logout` to wait for the server-confirmed logout. Each step declares its own positive `timeout_seconds`. TOML scenarios use `[[steps]]` tables with `kind` and `timeout_seconds`. JSON scenarios use a `steps` array with the same fields. Use `steps = []` for a login-screen smoke run.
+The sample stops after native admission. Append `await_snapshot` to wait for the desktop view to install the committed snapshot, optionally `move_one_tile` to send single steps (north, east, south, west, each after the server answered the previous one) until a server step reply is accepted and moved, then `logout` to wait for the server-confirmed logout. Each step declares its own positive `timeout_seconds`. TOML scenarios use `[[steps]]` tables with `kind` and `timeout_seconds`. JSON scenarios use a `steps` array with the same fields. Use `steps = []` for a login-screen smoke run.
 
 The exit code reflects scenario success or failure. Save the JSON-lines event log alongside the client and server logs. The event log records milestone names, step outcomes, and failure categories.

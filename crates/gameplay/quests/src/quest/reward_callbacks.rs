@@ -5433,7 +5433,7 @@ mod tests {
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
         // Q03 adds the Swamp Fever medicine donation.
-        assert_eq!(legacy.len(), 227);
+        assert_eq!(legacy.len(), 236);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))

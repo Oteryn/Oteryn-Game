@@ -8,7 +8,7 @@ Why rounds shrink: one reviewer with one prompt stops after its first strong
 findings, and a line cap cuts the rest. Each fix also adds new code that the
 next round reviews. The rules below remove those causes. They do not change
 the limits in `SKILL.md` §5: delta rounds until clean, the review never edits code, and
-the fix runs on `gpt-6.3-astra` at effort `low` (owner decision 2026-12-15).
+the fix runs on `gpt-6.2-sol` at effort `medium` (owner decision 2026-12-15).
 
 ## 1. One round = one holistic run over the same head
 
@@ -161,7 +161,7 @@ Use this text in the Codex Cloud review packet or a subagent prompt:
 ## 4. One batch fix, delta review until clean, then one CI cycle
 
 1. Write all confirmed P0/P1 findings, sweep instances included, to one file
-   and run one fix, model `gpt-6.3-astra` at effort `low` (owner decision
+   and run one fix, model `gpt-6.2-sol` at effort `medium` (owner decision
    2026-12-15), as one Codex Cloud fix packet with the same list, launched
    from the review owner's chat session (`SKILL.md` §5).
    Never one fix run per finding. The packet follows `SKILL.md` §7 (numbered

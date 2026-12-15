@@ -45,7 +45,7 @@ pub(super) async fn exercise(
         h,
         owner.world_id,
         "2002",
-        "2026-12-22 06:00:00 Europe/Berlin",
+        "2026-12-22 10:00:00 Europe/Berlin",
         "2026-12",
     )
     .await?;

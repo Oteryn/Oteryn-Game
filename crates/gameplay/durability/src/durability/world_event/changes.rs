@@ -238,7 +238,7 @@ pub(super) async fn record(
                 EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint
          FROM game_world_reset_epochs
          CROSS JOIN LATERAL (
-             SELECT (activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day
+             SELECT game_server_save_day(activated_at,legacy_six_am) AS save_day
          ) reset
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )

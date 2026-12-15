@@ -331,7 +331,7 @@ pub(super) async fn aqueduct_scenario(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp()-interval '201.5 seconds',to_char(((statement_timestamp()-interval '201.5 seconds') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM')) ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at,reset_month=EXCLUDED.reset_month")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp()-interval '201.5 seconds',to_char(game_server_save_day(statement_timestamp()-interval '201.5 seconds'),'YYYY-MM')) ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at,reset_month=EXCLUDED.reset_month")
         .bind(context.house().world_id().as_bytes().as_slice()).bind(bundle.as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0) ON CONFLICT(world_id) DO UPDATE SET reset_epoch=0")
         .bind(context.house().world_id().as_bytes().as_slice()).execute(&mut *tx).await?;

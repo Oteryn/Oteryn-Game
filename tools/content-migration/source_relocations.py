@@ -38,6 +38,11 @@ FROZEN_COMPRESSED_SOURCES = {
         "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
         "5ef32cfa01e7a319e4ef056592df1aa66e7fbff30b6d86604f5354316436aa3d",
     ): "tools/content-migration/historical-item-stats-promotion-v2-successor8-v17.json.gz",
+    # The v28 receipt's packet, before content train 3 refreshed the live promotion.
+    (
+        "docs/agents/evidence/OTV2-20260930-item-stats-promotion-v2.json",
+        "6a6d5b59f5757a5ff73b2587c8968f7fb559ccb23a4e8e4a60d081b85b8fa020",
+    ): "tools/content-migration/historical-item-stats-promotion-v2-successor8-v28.json.gz",
 }
 
 # The reviewed spawn map revisions preserve the bound quest placements.

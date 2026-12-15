@@ -390,10 +390,26 @@ impl ActiveGeneration {
     }
 }
 impl ActiveGeneration {
-    pub fn qualifies_primal_source_lobby(&self, room: &QualifiedNativeEntryRoom) -> bool {
+    /// The lobby must also hold the template's lever cells and exit as walkable
+    /// cells: the source lever reads its players there and returns them to the exit.
+    pub fn qualifies_primal_source_lobby(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        template: &QualifiedActivityRoomTemplate,
+    ) -> bool {
+        let cells = room.movement_cells();
         room.compiled().server_digest() == self.identity().server_artifact_digest()
             && room.compiled().client_digest() == self.identity().client_artifact_digest()
             && crate::content::project::native_spell_world::qualifies_primal_lobby_cells(room)
+            && template
+                .lever_positions()
+                .iter()
+                .copied()
+                .chain([template.exit_position()])
+                .all(|cell| {
+                    cells.index().lookup(cells.scope(), cell)
+                        == Ok(crate::content::CollisionClass::Walkable)
+                })
     }
     /// Primal's custom callbacks are implemented by the native W10 owners.
     /// The ordinary lever qualifier still refuses every other unknown hook.

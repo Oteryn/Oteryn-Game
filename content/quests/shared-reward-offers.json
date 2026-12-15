@@ -821,6 +821,26 @@
     {
       "npc": "oteryn:npc.barnabas_dee",
       "keywords": [
+        "seance"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission15",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah! Well done! Now we shall proceed with the seance, yes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "keywords": [
         "yes"
       ],
       "topic": 2,
@@ -6850,26 +6870,6 @@
       ]
     },
     {
-      "npc": "oteryn:npc.lurik",
-      "keywords": [
-        "mission"
-      ],
-      "topic": 0,
-      "next_topic": 3,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
-          "minimum": 33,
-          "maximum": 33,
-          "set": 33,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "Have you retrieved the memory crystal?"
-      ]
-    },
-    {
       "npc": "oteryn:npc.lynda",
       "keywords": [
         "angelina"
@@ -7875,18 +7875,6 @@
       ],
       "reply": [
         "Shall I teach you how to make a feather hat?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.ottokar",
-      "keywords": [
-        "donate medicine"
-      ],
-      "topic": 0,
-      "next_topic": 2,
-      "storage": [],
-      "reply": [
-        "Will you donate a medicine pouch to help prevent the next outbreak?"
       ]
     },
     {

@@ -123,7 +123,7 @@ pub(crate) fn m38_hoaxette_postgres_case() -> crate::bestiary_postgres_harness::
                     .with_seasonal(Some(&boot), &[], |_| true, None);
                 let mut april_actor = None;
                 for (epoch, month, day, present) in [(1u64, 3u8, 31u8, false), (2, 4, 1, true), (3, 4, 30, true), (4, 5, 1, false)] {
-                    let timestamp = format!("2026-{month:02}-{day:02} 06:00:00+00");
+                    let timestamp = format!("2026-{month:02}-{day:02} 08:00:00+00");
                     let digest = vec![38u8; 32];
                     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'m38-hoaxette',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,$4::text::timestamptz,$5)")
                         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(&digest)

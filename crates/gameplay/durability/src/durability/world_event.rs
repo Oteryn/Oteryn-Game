@@ -41,9 +41,9 @@ async fn seasonal_for_epoch(
     world: WorldId,
     epoch: u64,
 ) -> Result<Vec<String>, DurabilityError> {
-    // The reset owner already resolves 06:00 Europe/Berlin. Read its immutable
+    // The reset owner resolves the Europe/Berlin Server Save. Read its immutable
     // activated date rather than the process's clock or a client-supplied month.
-    let row = sqlx::query("SELECT extract(month FROM activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS month,extract(day FROM activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS day FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
+    let row = sqlx::query("SELECT extract(month FROM game_server_save_event_day(activated_at,legacy_six_am))::smallint AS month,extract(day FROM game_server_save_event_day(activated_at,legacy_six_am))::smallint AS day FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
     let month = u8::try_from(row.try_get::<i16, _>("month")?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -652,7 +652,7 @@ async fn capture_calendar(
         "SELECT EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint,
                 EXTRACT(MONTH FROM utc_day)::smallint,EXTRACT(DAY FROM utc_day)::smallint
          FROM (
-             SELECT (activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day,
+             SELECT game_server_save_day(activated_at,legacy_six_am) AS save_day,
                     activated_at AT TIME ZONE 'UTC' AS utc_day
              FROM game_world_reset_epochs
              WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
