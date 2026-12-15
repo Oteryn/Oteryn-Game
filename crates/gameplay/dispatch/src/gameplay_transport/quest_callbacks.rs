@@ -6,6 +6,7 @@ use super::{
 };
 mod admission;
 mod amphoras;
+mod annihilator;
 mod conditional_cells;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
@@ -20,6 +21,7 @@ pub(super) use court_warlock::{
 #[path = "daily_world_gates.rs"]
 mod daily_world_gates;
 mod definition_target;
+mod demon_helmet_plates;
 mod dreamer_carrot;
 mod effects;
 mod encounter;
@@ -1690,6 +1692,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         pending.selected_tool.as_ref(),
                         None,
                         None,
+                        None,
                         pending.ingress_settled,
                         None,
                         None,
@@ -2604,6 +2607,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            let stations = if annihilator::owns(callback) {
+                if map.facts.object_revision(resolved.placement_key) != target.expected_revision {
+                    return UseDisposition::StaleState;
+                }
+                if annihilator::lever_spent(map, callback, &resolved) {
+                    return UseDisposition::NothingToUse;
+                }
+                match self.observe_annihilator_stations(callback, (actor, command.game_session_id)).await {
+                    Ok(stations) => Some(stations),
+                    Err(disposition) => return disposition,
+                }
+            } else {
+                None
+            };
             let mut scene_publication = None;
             let mut source_boss_use = None;
             let original_use = CommandRef::new(command.game_session_id, id);
@@ -2677,6 +2694,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
                 read_only_gate.as_ref(),
                 selected_tool.as_ref(),
+                stations.as_ref(),
                 scene_items.as_ref().map(|_| &mut scene_publication),
                 Some(&publication),
                 false,
@@ -2888,17 +2906,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.tread_vintage_vat(permit, actor, session, entered)
                 .await;
         }
-        self.step_quest_trigger(
-            permit,
-            actor,
-            session,
-            origin,
-            entered,
-            Trigger::StepIn,
-            None,
-            false,
-        )
-        .await
+        let entered = self
+            .step_quest_trigger(
+                permit,
+                actor,
+                session,
+                origin,
+                entered,
+                Trigger::StepIn,
+                None,
+                false,
+            )
+            .await;
+        self.step_demon_helmet_plates(actor, session, origin, entered)
+            .await;
+        entered
     }
 
     #[allow(
@@ -3385,6 +3407,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         observation.as_ref(),
                         optional_pvp,
                         read_only_gate.as_ref(),
+                        None,
                         None,
                         None,
                         None,

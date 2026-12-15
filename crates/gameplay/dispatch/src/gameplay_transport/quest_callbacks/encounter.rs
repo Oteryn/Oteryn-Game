@@ -1736,6 +1736,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         }
         let party = participants;
+        let group_transfer = if annihilator::owns(callback) {
+            let Some(run) = super::timed_encounter::TimedEncounter::for_annihilator(
+                runtime,
+                map,
+                callback,
+                key,
+                expected_revision,
+                &party,
+                self.owner_now().get(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            let Ok(mut timed) = self.states.quest_callbacks.timed.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if timed.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
+                || timed.iter().any(|run| run.holds_source_key(key))
+                || timed.try_reserve_one().is_err()
+            {
+                return UseDisposition::Exhausted;
+            }
+            Some((run, timed))
+        } else {
+            None
+        };
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
             use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
             let bindings = catalogue.authored_bindings()?;
@@ -1948,6 +1973,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return UseDisposition::Rejected;
         };
+        if let Some((run, mut timed)) = group_transfer {
+            timed.enqueue(run.reset_at, run);
+            states.owner_wake.notify_one();
+        }
         if let (Some(capture), Some(prepared), Some(roster)) = (capture.as_mut(), prepared, roster)
         {
             capture.publish_encounter(prepared, roster);
