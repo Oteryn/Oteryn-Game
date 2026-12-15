@@ -52710,9 +52710,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27263",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -52817,13 +52814,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -52858,9 +52855,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27264",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -52965,13 +52959,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -53006,9 +53000,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27265",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -53113,13 +53104,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -53154,9 +53145,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27266",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -53261,13 +53249,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -53302,9 +53290,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27267",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Keys"
         }
       },
       "semantics": {
@@ -53409,13 +53394,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -53450,9 +53435,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27268",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Keys"
         }
       },
       "semantics": {
@@ -53557,13 +53539,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -53598,9 +53580,6 @@
           "family": "Item",
           "key": "oteryn:item.tibia.i27269",
           "revision": "definition-r1"
-        },
-        "taxonomy": {
-          "primary": "Keys"
         }
       },
       "semantics": {
@@ -53705,13 +53684,13 @@
         "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "field_condition": null,
-        "field_replaceable": null,
         "has_height": false,
         "immovable_block_solid": false,
-        "rune_consumption": null,
         "speed_bonus": null,
-        "spell_augments": []
+        "spell_augments": [],
+        "field_replaceable": null,
+        "field_condition": null,
+        "rune_consumption": null
       },
       "admission": {
         "materializable": true,
@@ -63763,9 +63742,6 @@
           "family": "Item",
           "key": "candidate:item/36810",
           "revision": "spell-p2-r21"
-        },
-        "taxonomy": {
-          "primary": "Containers"
         }
       },
       "semantics": {
@@ -63918,9 +63894,6 @@
           "family": "Item",
           "key": "candidate:item/36813",
           "revision": "spell-p2-r21"
-        },
-        "taxonomy": {
-          "primary": "Containers"
         }
       },
       "semantics": {

@@ -301,7 +301,7 @@ def capture(canary, crystal):
                        + [{'path': 'crystal-201189f/' + WORLD_DOOR_SOURCE,
                            'sha256': hashlib.sha256(door_raw).hexdigest()}] + loader_sources + layer_sources,
             'client_weight_override': CLIENT_WEIGHT_OVERRIDE,
-            'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
+            'world_layers_sha256': hashlib.sha256(world_donor_bytes(ROOT)).hexdigest(),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),

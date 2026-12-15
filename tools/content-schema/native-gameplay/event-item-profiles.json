@@ -103,7 +103,7 @@
     "client_read": "1.00 oz each (native Tibia client)",
     "decision": "Owner decision 2026-12-04 (Oteryn #3165 and #3164)"
   },
-  "world_layers_sha256": "14cf2b9f1daf019b4f91cfeb3bd81ac24fc785cfaed55fbc043da8f70e5f2823",
+  "world_layers_sha256": "e37e5c88a71e65b06776f447f31bf8cc8ca1f7c64140e078154dc3ad054106c7",
   "event_actions_sha256": "05d892cf95917dae958d556dc8c3aeeab0ed7a98f49168e9d1047b5c0cfe22fc",
   "novelty_actions_sha256": "e4d2196981394efbe137ce48a0c9e7517c389a044109d6a0515fb54c672929a3",
   "world_layer_item_ids": [

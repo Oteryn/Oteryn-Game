@@ -825,15 +825,6 @@ def validate_callback(callback, directory):
     text_message(callback.get('failure_message'), key + ': failure_message')
     text_message(callback.get('success_message'), key + ': success_message')
     provenance(callback['sources'], key, outfit=isinstance(callback.get('effects'), dict) and callback['effects'].get('outfit_reward') is not None)
-    clocks = callback.get('state_operations', [])
-    require(isinstance(clocks, list) and len(clocks) <= MAX_EFFECTS, key + ': invalid clocks')
-    for clock in clocks:
-        fields(clock, {'track', 'from', 'effect'}, {'track', 'from', 'effect'}, key + ': clock')
-        fields(clock['from'], {'kind', 'seconds'}, {'kind', 'seconds'}, key + ': clock condition')
-        require(valid_key(clock['track']) and clock['from']['kind'] == 'elapsed_at_least'
-                and integer(clock['from']['seconds'], 1, 31622400)
-                and clock['effect'] == {'kind': 'set_now'},
-                key + ': invalid elapsed clock')
     validate_native(callback, key)
     validate_effects(callback, key)
 

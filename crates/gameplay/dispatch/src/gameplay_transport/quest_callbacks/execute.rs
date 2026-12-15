@@ -856,7 +856,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     unlit.sub_type = before.sub_type;
                     unlit
                 } else {
-                    before
+                    restore
                 };
             if let Some(crate::map::facts::QuestCallbackProjection::Scene {
                 source_reset, ..
