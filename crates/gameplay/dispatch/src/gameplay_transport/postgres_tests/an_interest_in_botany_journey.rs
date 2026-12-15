@@ -1,3 +1,4 @@
+use super::alawars_vault_journey_fixtures::{hidden_journal, reconnect};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::{carried, stage};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -12,7 +13,9 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::quest_log::QuestLogLines;
-use crate::gameplay_transport::spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture};
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
@@ -85,7 +88,9 @@ fn an_interest_in_botany_full_journey() -> TestResult {
         return Ok(());
     };
     let started = Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("an-interest-in-botany", || journey(false))?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("an-interest-in-botany", || {
+        journey(false)
+    })?;
     println!(
         "POSTGRES_CASE_COMPLETED an_interest_in_botany_full_journey duration={:?}",
         started.elapsed()
@@ -218,7 +223,15 @@ fn journey(web_already_burned: bool) -> TestResult {
             let log_lines = QuestLogLines::new(journal.content).ok_or("Botany journal line bounds")?;
             owner.quest_log_content = Some(log_lines);
             deps.initialize(&owner).await;
-            admit(&mut owner, &mut admitted, Arc::clone(&talk_book)).await?;
+            admit(&mut owner, &mut admitted, talk_book).await?;
+            let quest_fence = owner.current_quest_fence(admitted.game_session_id)
+                .await.map_err(debug)?.ok_or("first admission quest fence")?;
+            assert!(owner.track_restored(
+                admitted.game_session_id, deps.actor,
+                &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+                quest_fence,
+            ));
+            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
             for (index, tool) in [KNIFE, FIRE_BUG].into_iter().enumerate() {
                 input_item(&owner, fence, &Offering {
                     position: START, item: format!("oteryn:item.tibia.i{tool}"), count: 1,
@@ -227,20 +240,25 @@ fn journey(web_already_burned: bool) -> TestResult {
             let initial_log = log(&owner, &mut admitted).await?;
             exercise(&mut owner, &mut admitted, &h, npc, web_already_burned).await?;
 
-            // Reopen the transport with the retained command ingress and rebuild
-            // the quest and dialogue projections from durable state.
-            let session = admitted.game_session_id;
-            owner.states.quest_sessions.lock().map_err(|_| "quest sessions")?.remove(&session);
-            owner.states.npc_conversations.forget(session);
-            admit(&mut owner, &mut admitted, talk_book).await?;
+            reconnect(&mut owner, &mut admitted, &h).await?;
+            deps.initialize_player(&owner, admitted.runtime_actor.ok_or("relog actor")?, admitted.game_session_id).await;
+            admit_chat(&owner, &admitted);
+            checkpoint(&h, Some(5), 0, 1, 1000).await?;
+            assert_eq!(finish_receipts(&h).await?, 1);
+            terminal_rewards(&h).await?;
+            assert_eq!(log(&owner, &mut admitted).await?, initial_log, "the completed quest stays hidden");
+
+            // Both reward owners must refuse a new command under the successor.
             conversation(
                 &mut owner, &mut admitted, npc, &h, (Some(5), 0, 1, 1000),
                 NpcIntentDisposition::Rejected,
             ).await?;
             checkpoint(&h, Some(5), 0, 1, 1000).await?;
             assert_eq!(finish_receipts(&h).await?, 1);
-            assert_eq!(quest_xp(&h).await?, (1, 3000), "reconnect preserves the single XP reward");
-            assert_eq!(log(&owner, &mut admitted).await?, initial_log, "the completed quest stays hidden");
+            walk_to_chest(&mut owner, &mut admitted, false).await?;
+            assert_eq!(use_object(&mut owner, &mut admitted, CHEST, 1, None).await?, UseDisposition::NothingToUse);
+            checkpoint(&h, Some(5), 0, 1, 1000).await?;
+            terminal_rewards(&h).await?;
             Ok(())
         }.await;
         h.cleanup().await?;
@@ -328,18 +346,29 @@ async fn admit(
     owner.admit_quest_session(admitted).await;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.states.chat.install_npc_talk(talk_book);
+    admit_chat(owner, admitted);
+    // World Interaction needs World Map View before any tool-on-map command can decode.
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[3, 4, 6, 11, 15, 16, 18],
+    )?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
+    );
+    Ok(())
+}
+
+fn admit_chat(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) {
     owner.states.chat.admit(
         admitted.game_session_id,
         "Botany witness",
         owner.owner_now(),
     );
     owner.states.chat.set_npc_service(admitted.game_session_id);
-    // World Interaction needs World Map View before any tool-on-map command can decode.
-    super::qd_world_fixtures::select_talk_capabilities(owner, admitted, &[3, 4, 6, 11, 15, 16, 18])?;
-    assert!(admitted.continuity.selected_capabilities.contains(
-        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1
-    ));
-    Ok(())
 }
 
 async fn exercise(
@@ -352,44 +381,26 @@ async fn exercise(
     checkpoint(h, None, 0, 0, 0).await?;
     assert_eq!(stage(h, DOOR_TRACK).await?, None);
     conversation(
-        owner, admitted, npc, h, (None, 0, 0, 0), NpcIntentDisposition::Ok,
+        owner,
+        admitted,
+        npc,
+        h,
+        (None, 0, 0, 0),
+        NpcIntentDisposition::Ok,
     )
     .await?;
     checkpoint(h, Some(1), 0, 0, 0).await?;
     assert_eq!(stage(h, DOOR_TRACK).await?, Some(0));
+    hidden_journal(owner, admitted).await?;
 
-    walk(
-        owner,
-        admitted,
-        &[StepDirection::South, StepDirection::South],
-    )
-    .await?;
-    assert_eq!(
-        use_object(owner, admitted, DOOR, 1, None).await?,
-        UseDisposition::Committed
-    );
-    checkpoint(h, Some(1), 0, 0, 0).await?;
-    walk(
-        owner,
-        admitted,
-        &[
-            StepDirection::West,
-            StepDirection::West,
-            StepDirection::West,
-            StepDirection::North,
-            StepDirection::North,
-            StepDirection::North,
-            StepDirection::North,
-            StepDirection::North,
-        ],
-    )
-    .await?;
+    walk_to_chest(owner, admitted, true).await?;
     checkpoint(h, Some(1), 0, 0, 0).await?;
     assert_eq!(
         use_object(owner, admitted, CHEST, 1, None).await?,
         UseDisposition::Committed
     );
     checkpoint(h, Some(1), 1, 0, 0).await?;
+    hidden_journal(owner, admitted).await?;
 
     arrive(
         owner,
@@ -405,6 +416,7 @@ async fn exercise(
         UseDisposition::Committed
     );
     checkpoint(h, Some(2), 1, 0, 0).await?;
+    hidden_journal(owner, admitted).await?;
 
     arrive(owner, admitted, Position { y: 31377, ..WEB }).await?;
     if web_already_burned {
@@ -412,6 +424,7 @@ async fn exercise(
         let key = crate::map::view::placement_key(tile(WEB), 4).ok_or("web placement")?;
         assert!(map.facts.transform_movement_item(key, 188));
         checkpoint(h, Some(2), 1, 0, 0).await?;
+        hidden_journal(owner, admitted).await?;
     } else {
         let before = target(owner, WEB, 4)?.expected_revision;
         assert_eq!(
@@ -423,6 +436,7 @@ async fn exercise(
             "the real web changed on the map"
         );
         checkpoint(h, Some(3), 1, 0, 0).await?;
+        hidden_journal(owner, admitted).await?;
 
         let burned = target(owner, WEB, 4)?.expected_revision;
         owner.clock_origin -= Duration::from_secs(61);
@@ -437,6 +451,7 @@ async fn exercise(
         );
         assert!(target(owner, WEB, 4)?.expected_revision > regrown);
         checkpoint(h, Some(3), 1, 0, 0).await?;
+        hidden_journal(owner, admitted).await?;
     }
 
     arrive(
@@ -453,6 +468,7 @@ async fn exercise(
         UseDisposition::Committed
     );
     checkpoint(h, Some(4), 1, 0, 0).await?;
+    hidden_journal(owner, admitted).await?;
 
     arrive(owner, admitted, START).await?;
     assert_eq!(quest_xp(h).await?, (0, 0));
@@ -482,6 +498,7 @@ async fn exercise(
         reward
     );
     checkpoint(h, Some(5), 0, 1, 1000).await?;
+    hidden_journal(owner, admitted).await?;
     assert_eq!(quest_xp(h).await?, (1, 3000), "replay cannot award more XP");
     assert_eq!(
         finish_receipts(h).await?,
@@ -572,6 +589,41 @@ async fn use_object(
     }
     let payload = encode_use_intent(&target).map_err(debug)?;
     decode_use_result(&wire(owner, admitted, command, 2, payload).await?).map_err(debug)
+}
+
+async fn walk_to_chest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    first_visit: bool,
+) -> TestResult {
+    walk(
+        owner,
+        admitted,
+        &[StepDirection::South, StepDirection::South],
+    )
+    .await?;
+    let map = owner.bundle_map().ok_or("Botany map")?;
+    if first_visit || map.facts.doors().blocks(tile(DOOR)) {
+        assert_eq!(
+            use_object(owner, admitted, DOOR, 1, None).await?,
+            UseDisposition::Committed
+        );
+    }
+    walk(
+        owner,
+        admitted,
+        &[
+            StepDirection::West,
+            StepDirection::West,
+            StepDirection::West,
+            StepDirection::North,
+            StepDirection::North,
+            StepDirection::North,
+            StepDirection::North,
+            StepDirection::North,
+        ],
+    )
+    .await
 }
 
 async fn walk(
@@ -739,4 +791,43 @@ async fn quest_xp(h: &Harness) -> TestResult<(i64, i64)> {
     .bind(FINISH)
     .fetch_one(&h.pool)
     .await?)
+}
+
+async fn terminal_rewards(h: &Harness) -> TestResult {
+    let xp: (i64, i64, i64) = sqlx::query_as(
+        "SELECT total_experience,
+                (SELECT count(*) FROM game_character_xp_receipts),
+                (SELECT count(*) FROM game_character_quest_xp_obligations WHERE transition_key=$1)
+         FROM game_character_progression_state",
+    )
+    .bind(FINISH)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(xp, (3000, 1, 0), "one settled Rabaz progression receipt");
+    let custody: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, sum(i.quantity)::bigint
+         FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+         JOIN game_item_instances i ON i.item_instance_id=c.item AND i.lifecycle=1
+         GROUP BY i.definition_production_key ORDER BY i.definition_production_key",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        custody,
+        [
+            ("oteryn:item.tibia.i11700".into(), 1),
+            ("oteryn:item.tibia.i2854".into(), 1),
+            ("oteryn:item.tibia.i3031".into(), 1000),
+            ("oteryn:item.tibia.i5467".into(), 1),
+            ("oteryn:item.tibia.i5908".into(), 1),
+        ]
+    );
+    let chest_receipts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1),
+                (SELECT count(*) FROM game_reward_claim_mint_receipts WHERE claim_production_key=$1)",
+    ).bind(CHEST_CLAIM).fetch_one(&h.pool).await?;
+    assert_eq!(chest_receipts, (1, 1));
+    Ok(())
 }
