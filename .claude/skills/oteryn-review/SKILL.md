@@ -33,7 +33,7 @@ review is requested on a head, the head has:
   PR that merges on its own, a train unit merged through its own PR included,
   is reviewed on its candidate head before CI (§5);
 - the author's self-review, at effort high for a Claude author (owner decision
-  2026-11-25) and at the packet effort (`gpt-6.2-sol` high) for a Codex worker: the
+  2026-11-25) and at the packet effort (`gpt-6.2-sol` medium) for a Codex worker: the
   whole diff against `docs/agents/review/CODEX-CHECKLIST.md` and, when it
   touches a subsystem, that subsystem's invariant file
   (`docs/architecture/subsystems/<id>.md`, consumers and guard tests
@@ -168,7 +168,7 @@ on the candidate's `-rv` branch (owner 2026-12-02, "review first, CI last").
   failure path`, to a file and hands
   them, with every instance the pattern sweep found, to one code-writing
   Codex run, model `gpt-6.2-sol` (one run for the whole batch, never one per
-  finding), at reasoning effort `high` (owner decision 2026-12-15), as one Codex Cloud
+  finding), at reasoning effort `medium` (owner decision 2026-12-15), as one Codex Cloud
   packet with the same list, launched from the review owner's chat session
   (owner rule 2026-11-25: never through the PC); when another session holds
   the branch as its writer, the list goes to that writer instead. Per finding it writes a red test first, reports `NOT

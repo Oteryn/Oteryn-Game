@@ -80,14 +80,14 @@ files (`AGENTS.md`, task card, README of a directory) instead of pasting them.
 State what to do rather than what to avoid; a prohibition belongs only in the
 limits below. Send Codex work (implementation packets, fix runs, any
 code-writing run or work session) to Codex Cloud with model `gpt-6.2-sol` at
-reasoning effort `high` (owner decision 2026-12-15). Start each packet with
-"Reasoning effort: high."; a Codex lane on the PC that writes code uses the same
+reasoning effort `medium` (owner decision 2026-12-15). Start each packet with
+"Reasoning effort: medium."; a Codex lane on the PC that writes code uses the same
 setting. Codex review runs in Codex Cloud, read-only, with `gpt-6.3-astra` only,
 at effort `low` for a simple PR and `medium` for a complex one as the
 run-selection table (`oteryn-review` `references/batch-review.md` §1) names,
 never `high` and never `codex exec` on the PC (`oteryn-review` §5). Its
 verified findings are fixed by a separate code-writing run (`oteryn-review` §5),
-`gpt-6.2-sol` at `high`.
+`gpt-6.2-sol` at `medium`.
 Owner rule 2026-11-17 moved review to Codex Cloud; the owner decision of
 2026-12-15 replaces every earlier Codex model and effort rule.
 
@@ -125,11 +125,11 @@ found"). It needs an existing `codex login` and the environment variable
 coordinator if it is missing). It reads the login file itself; never open that
 file. Commands: `node .claude/skills/oteryn-waves/scripts/codex-cloud.mjs`
 `check` (environment ready), `submit --prompt-file <packet> --branch <ref>
---title <tag> --model <gpt-6.2-sol|gpt-6.3-astra> --effort <high|low|medium>` (prints
-the thread id; always pass the model and effort explicitly: `gpt-6.2-sol` `high` to
+--title <tag> --model <gpt-6.2-sol|gpt-6.3-astra> --effort <low|medium>` (prints
+the thread id; always pass the model and effort explicitly: `gpt-6.2-sol` `medium` to
 write code, `gpt-6.3-astra` `low` or `medium` to review), `poll <thread>`, `status <thread>`,
 `send <thread> --prompt-file <follow-up> --model <model> --effort <effort>` (without
-`--model` or `--effort` a run defaults to `gpt-6.2-sol` at effort `high`, the
+`--model` or `--effort` a run defaults to `gpt-6.2-sol` at effort `medium`, the
 code-writing setting; a review always passes `--model gpt-6.3-astra --effort <low|medium>`), `list`. The `codex
 cloud exec` command cannot choose a model or effort, so it never starts a
 task; use it only for `list`, `status` and `diff`. It calls the desktop
@@ -154,7 +154,7 @@ compiled. Paste these into every risk-class packet and every fix packet:
   owner, never left silent.
 - Self-check before the push: review the diff against
   `docs/agents/review/CODEX-CHECKLIST.md` (a Codex worker at its packet
-  effort, `gpt-6.2-sol` high; a Claude worker at effort high) and put the result in the report
+  effort, `gpt-6.2-sol` medium; a Claude worker at effort high) and put the result in the report
   (`oteryn-coding` *Before you push*, item 5).
 - Never push an unbuilt crate. Route the pre-push build by dependency, not
   only by changed crate: `cargo check --tests` in Codex Cloud covers changed
