@@ -11,8 +11,8 @@ use oteryn_gameplay_entities::carrier::runtime_actor_periodic::CreatureFieldEntr
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FieldCase { Empty,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FieldCase {
     BundleZones,
     StepOff,
     NoField,
@@ -49,11 +49,6 @@ fn creature_field_fresh_entry_on_live_ground_field_stays_candidate_postgres() ->
 #[test]
 fn creature_field_bundle_installs_fresh_ground_field_condition_postgres() -> TestResult {
     run_case(FieldCase::BundleZones, true)
-}
-
-#[test]
-fn creature_without_field_or_conditions_skips_tile_and_zone_reads_postgres() -> TestResult {
-    run_case(FieldCase::Empty,false)
 }
 
 fn run_case(case: FieldCase, live_field: bool) -> TestResult {
@@ -156,7 +151,7 @@ async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestR
         FieldCase::BundleZones => if live_field { &actors[..0] } else { &actors[..] },
         FieldCase::StepOff => &actors[..1],
         FieldCase::Ordinals => &actors[1..],
-        FieldCase::Empty | FieldCase::NoField | FieldCase::FreshField => &actors[..0],
+        FieldCase::NoField | FieldCase::FreshField => &actors[..0],
     };
     for (ordinal, actor) in entered.iter().enumerate() {
         let field = CreatureFieldEntry {
@@ -282,23 +277,12 @@ async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestR
                 .map_err(|_| DurabilityError::Unavailable)?;
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
-            if case == FieldCase::Empty {
-                let stamp = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
-                owner.tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names).await?;
-                let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
-                assert_eq!(next.ordinal().get(), stamp.ordinal().get() + 3);
-                assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
-                assert!(map.validate_transaction(runtime).await);
-                drop(map);
-                tx.rollback().await?;
-                return Ok(());
-            }
             if case != FieldCase::BundleZones {
                 assert_eq!(runtime.visible_entities().creatures.len(), 2);
                 if case == FieldCase::FreshField {
                     assert!(actors.iter().all(|actor| !runtime.has_creature_periodic_state(*actor)));
                 }
-                let before_stamp = if case == FieldCase::Ordinals {
+                let before_stamp = if matches!(case, FieldCase::Ordinals | FieldCase::NoField) {
                     Some(runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?)
                 } else {
                     None
@@ -330,6 +314,9 @@ async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestR
                     }
                     FieldCase::NoField => {
                         assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
+                        let stamp = before_stamp.ok_or(DurabilityError::Unavailable)?;
+                        let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                        assert_eq!(next.ordinal().get(), stamp.ordinal().get() + 3);
                     }
                     FieldCase::Ordinals => {
                         assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
@@ -361,7 +348,7 @@ async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestR
                                 oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Field
                         ));
                     }
-                    FieldCase::Empty | FieldCase::BundleZones => {}
+                    FieldCase::BundleZones => {}
                 }
                 assert!(map.validate_transaction(runtime).await);
                 drop(map);
