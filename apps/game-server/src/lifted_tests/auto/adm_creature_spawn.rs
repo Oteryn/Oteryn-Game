@@ -1,7 +1,7 @@
 use super::adm_raid_node::{AGENT, NOW, completed, delivery, register, world_epoch};
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
 use crate::foundation::ChannelRuntimeV1;
-use crate::map::boot::tests::{door_items, door_world_in};
+use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
 use crate::node::{dispatch_spawn_fixture, uuid_text};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{ErrorCode as E, NodeAdminReply as Reply, Request};
@@ -37,7 +37,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let assignment = fixture::scope()?;
     let world = assignment.world_id();
     let channel = assignment.channel_id().ok_or("test channel missing")?;
-    let bundle = door_world_in(world, channel, door_items)?;
+    let (bytes, pins) = floor_bundle();
+    let bundle = crate::map::boot::boot(&bytes, &floor_pins(pins), world, channel, floor_items)?;
     let bundle_digest = bundle.base().digest();
     world_epoch(h, world, bundle_digest).await?;
     let (activation, pin) =
@@ -66,7 +67,7 @@ async fn exercise(h: &Harness) -> TestResult {
             pin.identity().client_artifact_digest(),
             bundle.frame_binding_digest(world),
             bundle.map_revision_digest(),
-            (2, 0, 7),
+            (2, 0, 8),
         ),
     )?;
     native
@@ -104,7 +105,7 @@ async fn exercise(h: &Harness) -> TestResult {
     request.target.world_id = Some(world_text);
     request.params = json!({"channel_id":channel_text, "count":2,
         "creature_key":"oteryn:creature.rat", "expected_bundle_digest":URL_SAFE_NO_PAD.encode(bundle_digest),
-        "position":{"x":2,"y":0,"z":7}});
+        "position":{"x":2,"y":0,"z":8}});
     let call = async |delivery| {
         dispatch_spawn_fixture(h, &runtime, &movement, bundle_digest, delivery).await
     };
