@@ -47,9 +47,9 @@ class Unavailable(RuntimeError):
 def recipe(role):
     if not re.fullmatch(r"dispatch-[1-6]", role):
         raise ValueError("invalid Dispatch archive role")
-    return {"version": 2, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
+    return {"version": 3, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
             "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/6", "mode": "dedicated",
-            "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
+            "units": "separate", "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
 
 
 def sha256(path):
@@ -118,6 +118,7 @@ def build_environment(env, role, root):
                 raise ValueError(f"unsupported build configuration: {name}")
             empty_overrides.append(name)
     fixed = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": recipe(role)["shard"],
+             "OTERYN_DISPATCH_PG_UNITS": recipe(role)["units"],
              "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
     if any(env.get(name, value) != value for name, value in fixed.items()):
         raise ValueError("conflicting canonical build configuration")
