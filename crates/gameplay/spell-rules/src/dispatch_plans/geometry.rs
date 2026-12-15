@@ -313,7 +313,7 @@ pub fn add_chain_search_tiles(
 }
 
 #[cfg(test)]
-mod chain_search_tests {
+mod chain_search_tile_tests {
     use super::*;
 
     #[test]
