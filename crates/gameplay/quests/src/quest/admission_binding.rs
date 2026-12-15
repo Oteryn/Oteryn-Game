@@ -259,6 +259,14 @@ fn shares_published_world_track(transition: &str, track: &str) -> bool {
                 | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics"
         ),
         super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
+        key if key.starts_with("oteryn:quest-reward/the-thieves-guild/")
+            || key.starts_with("oteryn:quest-callback/the-thieves-guild/") =>
+        {
+            matches!(
+                track.strip_prefix("oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/"),
+                Some("mission02" | "mission06" | "mission08")
+            )
+        }
         key if key.starts_with("oteryn:quest-reward/explorer-society/")
             || key.starts_with("oteryn:quest-callback/explorer-society/") =>
         {
@@ -282,6 +290,40 @@ fn shares_published_world_track(transition: &str, track: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thieves_guild_journey_requires_exact_operations_and_context() -> Result<(), String> {
+        use super::super::authored_bindings::Trigger;
+        let source = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        let guild = catalogue
+            .authored_bindings()
+            .and_then(|b| {
+                b.quests
+                    .iter()
+                    .find(|q| q.quest == "oteryn:quest.the_thieves_guild_quest")
+            })
+            .ok_or("guild binding")?;
+        let mut errors = Vec::new();
+        for stage in &guild.stages {
+            let world = matches!(
+                &stage.trigger,
+                Trigger::MapUse { .. } | Trigger::StepIn { .. }
+            );
+            for expected in stage.transitions(&guild.quest)? {
+                let transition = catalogue
+                    .transition(&expected.key)
+                    .ok_or("guild transition")?;
+                if let Err(error) = validate_for_catalogue(catalogue, transition, world) {
+                    errors.push((expected.key, error));
+                }
+                assert!(validate_for_catalogue(catalogue, transition, !world).is_err());
+            }
+        }
+        assert!(errors.is_empty(), "{errors:?}");
+        Ok(())
+    }
 
     #[test]
     fn koshei_tomb_seal_shares_the_active_reward_door_track_with_its_exact_owner()
