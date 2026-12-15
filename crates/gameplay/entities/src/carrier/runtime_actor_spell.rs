@@ -158,6 +158,7 @@ pub struct ActorCombatState {
     pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
     pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
+    pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     /// Additive source reflection on the exact Soul War monster incarnation.
     pub soul_war_reflection: u32,
     /// Source Hatred empowerment on this exact Instance boss incarnation.
@@ -195,6 +196,7 @@ impl ActorCombatState {
         self.reentry = None;
         self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.mimar_shield = None;
         self.encounter_health_floor = 0;
         self.encounter_hits = 0;
         self.encounter_hit_range = None;

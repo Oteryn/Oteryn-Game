@@ -185,10 +185,25 @@ where
     typing(stream, authority, session).await?;
     super::vip_presence::refresh(stream, authority, session).await?;
     private_echoes(stream, authority, session).await?;
-    // CHAT-WIRE-1: every heard line queued since the last tick is one domain 12
-    // delta; an empty queue sends nothing.
-    // At most one full queue per refresh: lines that keep arriving cannot hold the
-    // connection here, and the rest waits for the next tick.
+    chat_lines(stream, authority, session).await
+}
+
+pub(super) async fn chat_lines<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if !session
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_CHAT)
+    {
+        return Ok(());
+    }
+    // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
         let Some(line) = authority
@@ -239,14 +254,10 @@ where
 
 /// WU26: one domain 12 line delta (type 1) of an encoded line. With capability 496 the line
 /// carries field 13, the delta's own new revision, so it strictly increases per GameSession.
-async fn write_line<S>(
-    stream: &mut S,
-    session: &mut ServeState,
+pub(super) fn line_delta(
+    session: &ServeState,
     mut payload: Vec<u8>,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
+) -> Result<(u64, Vec<u8>, u64), ServeEnd> {
     if session
         .selected_capabilities
         .contains(line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1)
@@ -264,15 +275,25 @@ where
             )
         })?;
     }
-    let Some((delta_sequence, frame, chat_revision)) = chat_delta(
+    chat_delta(
         session.generation,
         session.sequence,
         session.admitted.continuity.chat_revision,
         DELTA_TYPE_CHAT_LINE_V1,
         &payload,
-    ) else {
-        return Err(command::disconnected("refresh.write_line.delta", "none"));
-    };
+    )
+    .ok_or_else(|| command::disconnected("refresh.write_line.delta", "none"))
+}
+
+async fn write_line<S>(
+    stream: &mut S,
+    session: &mut ServeState,
+    payload: Vec<u8>,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (delta_sequence, frame, chat_revision) = line_delta(session, payload)?;
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     session.admitted.continuity.chat_revision = chat_revision;

@@ -93,6 +93,28 @@ def refresh_colours(document):
     return document
 
 
+def refresh_trader(generated):
+    """Refresh the trader rows alongside later owners of the chosen shards."""
+    track = "oteryn:quest-progress/chosen/travelling-trader/stage"
+    for name, field in (
+        ("content/quests/chosen-reward-callbacks.json", "callbacks"),
+        ("content/quests/chosen-reward-offers.json", "offers"),
+    ):
+        document = json.loads((ROOT / name).read_text())
+
+        def trader(row):
+            return any(gate["track"] == track for gate in row["storage"])
+
+        rows = document[field]
+        positions = [i for i, row in enumerate(rows) if trader(row)]
+        if not positions or positions != list(range(positions[0], positions[-1] + 1)):
+            raise ValueError(f"non-contiguous trader rows in {name}")
+        rows[positions[0]:positions[-1] + 1] = [
+            row for row in generated[name][field] if trader(row)
+        ]
+        yield name, document
+
+
 if __name__ == "__main__":
     import sys
     if "--colours" in sys.argv:
@@ -104,6 +126,8 @@ if __name__ == "__main__":
         }
     else:
         outputs = generate()
+        if "--trader" in sys.argv:
+            outputs = dict(refresh_trader(outputs))
         if "--wrath" in sys.argv:
             # Other programmes in the shared registry have independent authors.
             name = "content/quests/chosen-reward-callbacks.json"

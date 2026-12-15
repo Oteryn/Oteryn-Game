@@ -17,6 +17,7 @@ mod source_speech;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -42,7 +43,7 @@ use crate::domain::premium::PremiumGate;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
-/// How often a connection drains the lines queued for its session.
+/// Chat state refresh and retry cadence. Relay delivery can wake a connection earlier.
 pub const CHAT_REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The result of an intent that changes nothing.
@@ -55,6 +56,41 @@ const fn result(disposition: ChatDisposition) -> ChatIntentResult {
 
 #[path = "mount_voices.rs"]
 mod mount_voices;
+
+/// The single fresh-login notice survives snapshot resets of ordinary chat lines.
+#[derive(Default)]
+struct ChatSessionEgress {
+    queue: ChatEgress,
+    relocation_notice: Option<ChatLine>,
+}
+
+impl ChatSessionEgress {
+    fn peek(&self) -> Option<&ChatLine> {
+        self.relocation_notice
+            .as_ref()
+            .or_else(|| self.queue.peek())
+    }
+
+    fn next_for_write(&mut self) -> Option<ChatLine> {
+        self.relocation_notice
+            .take()
+            .or_else(|| self.queue.next_for_write())
+    }
+}
+
+impl Deref for ChatSessionEgress {
+    type Target = ChatEgress;
+
+    fn deref(&self) -> &Self::Target {
+        &self.queue
+    }
+}
+
+impl DerefMut for ChatSessionEgress {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.queue
+    }
+}
 
 struct ChatSession {
     pending_greeting: Option<PendingLocalGreeting>,
@@ -70,7 +106,8 @@ struct ChatSession {
     /// The rooms the session has open, and the set its client was last told.
     rooms: ChatRoomSet,
     rooms_shown: ChatRoomSet,
-    egress: ChatEgress,
+    egress: ChatSessionEgress,
+    relay_wake: Arc<tokio::sync::Notify>,
     /// The NPC this session is in conversation with (NPC-TALK-1).
     engaged: Option<ExactActorRef>,
     /// When the session joined its NPC's customer queue: the newest customer has the highest
@@ -95,6 +132,7 @@ struct ChatSession {
 #[derive(Default)]
 pub struct ChatRuntime {
     sessions: Mutex<HashMap<GameSessionId, ChatSession>>,
+    pending_relocation_notices: Mutex<HashMap<GameSessionId, &'static str>>,
     pub(super) guild: super::guild_chat::GuildChatRuntime,
     pub(super) party: super::guild_chat::GuildChatRuntime,
     pub(super) typing: super::player_typing::TypingRuntime,
@@ -160,7 +198,7 @@ impl ChatRuntime {
             return false;
         }
         if let Some(mut held) = sessions.remove(&source) {
-            held.egress.clear();
+            held.egress = ChatSessionEgress::default();
             held.echoes.clear();
             held.engaged = None;
             held.joined = 0;
@@ -221,7 +259,8 @@ impl ChatRuntime {
                 level: 1,
                 rooms: ChatRoomSet::default(),
                 rooms_shown: ChatRoomSet::default(),
-                egress: ChatEgress::new(),
+                egress: ChatSessionEgress::default(),
+                relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
                 walked_away: Vec::new(),
@@ -241,6 +280,24 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            self.admit_relocation_notice(session, entry);
+        }
+    }
+
+    pub(super) fn stage_relocation_notice(&self, session: GameSessionId, text: &'static str) {
+        if let Ok(mut pending) = self.pending_relocation_notices.lock() {
+            pending.insert(session, text);
+        }
+    }
+
+    fn admit_relocation_notice(&self, session: GameSessionId, entry: &mut ChatSession) {
+        if let Ok(mut pending) = self.pending_relocation_notices.lock()
+            && let Some(text) = pending.remove(&session)
+        {
+            entry.egress.relocation_notice = Some(ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: text.into(),
+            });
         }
     }
 
@@ -328,6 +385,11 @@ impl ChatRuntime {
         self.deliver_relay(line);
     }
 
+    pub(super) fn relay_wake(&self, session: GameSessionId) -> Option<Arc<tokio::sync::Notify>> {
+        let sessions = self.sessions.lock().ok()?;
+        Some(Arc::clone(&sessions.get(&session)?.relay_wake))
+    }
+
     /// Installs the NPC talk of the Channel once; a second install is ignored.
     pub fn install_npc_talk(&self, book: Arc<NpcTalkBook>) {
         let _ = self.npc_talk.set(book);
@@ -405,6 +467,7 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            self.admit_relocation_notice(session, entry);
             if let Some(pending) = entry.pending_greeting.take() {
                 deliver_npc_lines(
                     &mut sessions,
@@ -669,6 +732,9 @@ impl ChatRuntime {
         self.forget_private_channels(session);
         if let Ok(mut sessions) = self.sessions.lock() {
             sessions.remove(&session);
+        }
+        if let Ok(mut pending) = self.pending_relocation_notices.lock() {
+            pending.remove(&session);
         }
     }
 
@@ -1292,8 +1358,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(|state| state.is_some())
             })
             .await;
-        if !matches!(saved, Ok(true)) {
+        // A House session is outside the Channel/Instance session fence: its mute stays
+        // in memory and release must not retry it forever (as `save_wheel_gift`).
+        let Ok(saved) = saved else {
             return false;
+        };
+        if !saved {
+            return true;
         }
         if let Ok(mut sessions) = self.states.chat.sessions.lock()
             && let Some(chat) = sessions.get_mut(&session)

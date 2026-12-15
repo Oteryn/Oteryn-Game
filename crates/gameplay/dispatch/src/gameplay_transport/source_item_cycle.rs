@@ -1,9 +1,12 @@
 //! Bounded source-owned world deadlines in the actual Channel owner cycle.
 use super::ComposedFreshAdmission;
+use crate::durability::spell_item_transaction::SpellItemError;
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
+
+const SOURCE_ITEM_HOLDER_RETRY_US: u64 = 50_000;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -66,6 +69,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         npc_voices
                             .as_ref()
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
+                    )
+                    // A held durability holder reschedules the Item deadline pass
+                    // on a short owner wake instead of the next ordinary sweep.
+                    .chain(
+                        (states.next_item_deadline_pass_us != 0)
+                            .then_some(states.next_item_deadline_pass_us),
                     )
                     .min()
                     .map_or(1_000_000, |due| {
@@ -451,9 +460,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
             .await;
-        if matches!(result, Ok(0)) {
+        let holder_unavailable = matches!(
+            &result,
+            Err(SpellItemError::Durability(error)) if error.is_holder_unavailable()
+        );
+        if matches!(result, Ok(0)) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
+        }
+        drop(change);
+        if holder_unavailable {
+            // A refused checkout did no work. Retry on a short owner wake, with
+            // fresh scope and lane checks, so a due corpse stage does not wait a
+            // whole sweep for a holder that another pass held. Other outcomes,
+            // including unknown commits, keep the ordinary sweep cadence.
+            let retry_at = self
+                .owner_now()
+                .get()
+                .saturating_add(SOURCE_ITEM_HOLDER_RETRY_US);
+            let mut states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(retry_at);
         }
     }
 }

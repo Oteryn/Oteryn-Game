@@ -16,6 +16,7 @@ pub mod interactions;
 mod library_finale;
 mod library_forms;
 mod library_oberon;
+pub mod mimar;
 pub mod secret_library;
 #[cfg(test)]
 mod tests;

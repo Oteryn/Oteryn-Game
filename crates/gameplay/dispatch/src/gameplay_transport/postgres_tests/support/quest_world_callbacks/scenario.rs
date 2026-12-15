@@ -793,7 +793,7 @@ fn scenario_case(
             name.strip_suffix("-level49").unwrap_or(name)
         } else if name == "giant-smithhammer-asymmetric" {
             "giant-smithhammer"
-        } else if name == "authored-trader" {
+        } else if name.starts_with("authored-trader") {
             "authored-trader-package"
         } else if elemental_pin
             || target_swap
@@ -1028,7 +1028,7 @@ fn scenario_case(
         super::super::questpc8_secret_library_fixtures::world()?
     } else if name == "authored-treasure-island" {
         super::super::questpc8_treasure_island_fixtures::world()?
-    } else if name == "authored-trader" {
+    } else if name.starts_with("authored-trader") {
         super::super::questpc8_trader::world()?
     } else if name == "authored-anniversary" {
         super::super::questpc8_anniversary_fixtures::world()?
@@ -2277,7 +2277,7 @@ fn scenario_case(
                 6
             } else if name == "authored-magic-sword" {
                 9
-            } else if name == "authored-trader" {
+            } else if name.starts_with("authored-trader") {
                 7
             } else if name == "authored-treasure-island" || curos {
                 3
@@ -4032,11 +4032,12 @@ fn scenario_case(
                 &h,
             ))
             .await?;
-        } else if name == "authored-trader" {
+        } else if name.starts_with("authored-trader") {
             pin_scenario_future!(super::super::questpc8_trader::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
+                name,
             ))
             .await?;
         } else if name == "authored-treasure-island" {

@@ -1,5 +1,4 @@
 use super::*;
-
 use std::time::Duration;
 
 pub(super) const REFRESH: Duration = Duration::from_secs(1);
@@ -16,10 +15,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1, PartyMembershipNotice,
         encode_party_membership_notice,
     };
-    let Some(notices) = crate::durability::DurabilityRoot::with_background_holder(
-        authority.take_party_membership_notices(session.admitted),
-    )
-    .await
+    // Let the bounded durability pass settle its DELETE before timing the wire write.
+    let Some(notices) = authority
+        .take_party_membership_notices(session.admitted)
+        .await
     else {
         if let Some(refresh) = session.party_notice_refresh.as_mut() {
             refresh.reset_after(RETRY);

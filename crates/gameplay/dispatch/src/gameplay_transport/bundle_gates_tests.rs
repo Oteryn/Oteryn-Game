@@ -201,6 +201,7 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Composed native callbacks retain the existing open monster gate.
             ("gameplay_transport/primal_callbacks/normal.rs", 1),
+            ("gameplay_transport/postgres_tests/creature_move.rs", 1),
             ("gameplay_transport/kill_reward.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),
@@ -1390,6 +1391,15 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     (
         "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
         2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/player_typing_relog.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/quest_skinning.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/step_personal_encounter.rs",
+        1,
     ),
     // q115 integration 2 PostgreSQL cases bind their test room; they never build a bundle World.
     ("gameplay_transport/postgres_tests/lion_drume.rs", 1),

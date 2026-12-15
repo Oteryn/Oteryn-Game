@@ -48,6 +48,11 @@ fn exploration_and_quest_milestones_unlock_exact_titles_and_restore_selection() 
                 // TibiaWiki https://tibia.fandom.com/wiki/Special:PermanentLink/1177498
                 // requires the final Planestrider dialogue after the fight.
                 let table = discovery_table()?;
+                let roster: crate::durability::character_cyclopedia::DiscoveryRoster = table
+                    .areas
+                    .iter()
+                    .filter_map(|area| area.parent.map(|main| (main, area.id)))
+                    .collect();
                 let titles = [CharacterTitle::Globetrotter, CharacterTitle::DedicatedEntrepreneur, CharacterTitle::Planegazer];
                 assert_eq!(titles.map(CharacterTitle::id), [3, 89, 91]);
                 let now = 1_800_000_000_000;
@@ -73,7 +78,7 @@ fn exploration_and_quest_milestones_unlock_exact_titles_and_restore_selection() 
                     }
                     for title in titles {
                         let outcome = h.root.qualify_and_unlock_character_title(
-                            &authority, &h.node, fence, title, now, None, Some(&table),
+                            &authority, &h.node, fence, title, now, None, Some(roster.clone()),
                         ).await;
                         if eligible.contains(&title.id()) {
                             assert!(outcome.is_ok(), "stage {stage}, {title:?}: {outcome:?}");
@@ -84,11 +89,11 @@ fn exploration_and_quest_milestones_unlock_exact_titles_and_restore_selection() 
                     }
                     if stage == 3 {
                         assert_eq!(h.root.select_character_title_at(
-                            &authority, &h.node, fence, Some(CharacterTitle::Planegazer), now,
+                            &authority, &h.node, fence, Some(CharacterTitle::Planegazer), now, Some(roster.clone()),
                         ).await.map_err(debug)?, 1);
                     }
                     let state = h.root.read_and_requalify_character_titles(
-                        &authority, &h.node, fence, fence.character_id, now, None, Some(&table),
+                        &authority, &h.node, fence, fence.character_id, now, None, Some(roster.clone()),
                     ).await.map_err(debug)?;
                     assert_eq!(state.earned.iter().map(|(title, _)| title.id()).collect::<Vec<_>>(), eligible);
                     assert_eq!(state.selected.map(CharacterTitle::id), (stage == 3).then_some(91));

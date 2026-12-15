@@ -2347,13 +2347,15 @@ never native ItemInstance UUIDs. Unresolvable selections produce retained refusa
 
 Inputs may be recursively carried but unequipped, with no imbuements. Materials reuse native
 carried items and the existing supply stash. Tier mutation preserves ItemInstance and custody;
-a consumed source is retired and loses its placement, with no Exaltation Chest. No extra slot
-is required for identity-preserving pairs. Fresh conversion outputs require original room before
+a consumed source is retired and loses its placement. A successful pair mints one Exaltation
+Chest in a free carried slot and moves its surviving ItemInstances into it (nested ordinals 1 and
+2) in the same transaction, after the fee; the pair is refused before spending when no slot or
+carried capacity is available ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). Fresh conversion outputs require original room before
 source consumption. Gold still uses the established fee owner's eligible direct-main-backpack
 coin stacks, then Account/World bank balance; its existing conservation and custody guards remain.
 
-The full Forge child admits at most109 touched items/location lines, three value lines, two tier
-state transitions,112 participants and331 effect work units. Its proof is bounded4096 bytes.
+The full Forge child admits at most109 touched items,113 location lines (four for the two chest
+moves), three value lines, two tier state transitions,112 participants and335 effect work units. Its proof is bounded4096 bytes.
 Zero-gold operation19 keeps the7936/9216 payload/envelope ceilings. The Forge fee child adds at
 most4096 bytes to the existing25398/25712 fee bounds:29494/29808, below the34816 SQL parent ceiling.
 Other fee shapes retain their original bounds. Native migration guards prove the exact same
