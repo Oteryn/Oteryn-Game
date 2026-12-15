@@ -833,6 +833,9 @@ NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
 BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
 WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
+# Log and database responses are prewritten; keep the Bash test clock fixed.
+unset SECONDS
+SECONDS=0
 node_field() { echo value; }
 remember() { printf '%s=%s\n' "$1" "$2"; }
 ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
