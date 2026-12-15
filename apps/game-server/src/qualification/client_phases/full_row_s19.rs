@@ -382,7 +382,7 @@ async fn drain_closed(
     let mut tail = prefix.chain(wire);
     // S19 selects no capacity sidecar, so the capacity check observes nothing.
     let mut capacity = CapacityAssertions::new(
-        &CAPABILITIES[..],
+        CAPABILITIES,
         oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
             capacity: 0,
             free: 0,
