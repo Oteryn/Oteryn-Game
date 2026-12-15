@@ -1085,7 +1085,7 @@ pub(super) fn prepare(
                             | "oteryn:quest-reward/threatened-dreams/swan-feather-return"
                     )
             });
-            let callback = matching.next()?;
+            let mut callback = matching.next()?;
             // Iriana greets normally until a wrong bridge has actually lost the pursuit.
             if callback.key == "oteryn:quest-reward/authored/top-of-the-city/restart-pursuit"
                 && !eligible(&callback.storage)
@@ -1108,7 +1108,21 @@ pub(super) fn prepare(
                         terminal.failure_topic.or(failure_topic),
                     );
                 }
-                return None;
+                // Dedoras has two branches per addon. If that addon's track
+                // is spent, send the terminal branch to the locked owner for
+                // a stage refusal, even after a fresh session has loaded it.
+                if let Some(other) = other
+                    && context.2 == "oteryn:npc.dedoras"
+                    && callback.quest == "oteryn:quest.battle_mage_outfits_quest"
+                    && other.quest == callback.quest
+                    && matching.next().is_none()
+                    && !eligible(&callback.storage)
+                    && !eligible(&other.storage)
+                {
+                    callback = [callback, other].into_iter().find(|c| c.completes)?;
+                } else {
+                    return None;
+                }
             }
             if (!meets_level(callback.minimum_level, callback.maximum_level)
                 || !callback
