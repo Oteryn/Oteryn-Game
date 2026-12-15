@@ -8,12 +8,14 @@ use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 
 use oteryn_protocol_oteryn::npc_service::{
-    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, decode_npc_intent_result,
+    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, STATE_DOMAIN_NPC_CONVERSATION,
+    decode_npc_conversation, decode_npc_intent_result,
     encode_npc_talk_intent, encode_npc_trade_intent,
 };
 
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+    ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
+    encode_client_command,
 };
 
 /// Capability 3 is offered only on a bundle World. Keep the native NPC test on
@@ -107,6 +109,26 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk(
         commands,
         Some(NpcIntentDisposition::Ok),
         None,
+        None,
+    )
+    .await
+}
+
+pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_with_final_reply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    commands: &[(u64, &str)],
+    reply: &str,
+) -> TestResult {
+    conversation(
+        owner,
+        admitted,
+        npc,
+        commands,
+        Some(NpcIntentDisposition::Ok),
+        None,
+        Some(reply),
     )
     .await
 }
@@ -123,6 +145,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_refus
         npc,
         commands,
         Some(NpcIntentDisposition::Rejected),
+        None,
         None,
     )
     .await
@@ -146,6 +169,7 @@ pub(super) async fn talk_refused_with_parked_confirmation(
         commands,
         Some(NpcIntentDisposition::Rejected),
         Some(*command_id),
+        None,
     )
     .await
 }
@@ -156,7 +180,7 @@ pub(super) async fn talk_interrupted(
     npc: EntityRef,
     commands: &[(u64, &str)],
 ) -> TestResult {
-    conversation(owner, admitted, npc, commands, None, None).await
+    conversation(owner, admitted, npc, commands, None, None, None).await
 }
 
 async fn conversation(
@@ -166,6 +190,7 @@ async fn conversation(
     commands: &[(u64, &str)],
     expected_last: Option<NpcIntentDisposition>,
     park_before: Option<u64>,
+    expected_reply: Option<&str>,
 ) -> TestResult {
     let fresh = commands
         .iter()
@@ -226,6 +251,8 @@ async fn conversation(
             )
             .map_err(debug)?;
             write_frame(&mut client, &frame).await?;
+            let mut result_received = false;
+            let mut lines = None;
             loop {
                 let frame = match read_frame(&mut client).await {
                     Err(error)
@@ -263,8 +290,24 @@ async fn conversation(
                         expected,
                         "{command_id}: {text}"
                     );
+                    result_received = true;
+                } else if expected_reply.is_some()
+                    && envelope.message_type() == MessageType::StateDelta
+                {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
+                        let reply = decode_npc_conversation(delta.payload).map_err(debug)?;
+                        if !reply.lines.is_empty() {
+                            lines = Some(reply.lines);
+                        }
+                    }
+                }
+                if result_received && (expected_reply.is_none() || lines.is_some()) {
                     break;
                 }
+            }
+            if let Some(expected) = expected_reply.filter(|_| last) {
+                assert_eq!(lines.ok_or("Grizzly reply")?, [expected], "{text}");
             }
         }
         client.shutdown().await?;

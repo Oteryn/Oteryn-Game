@@ -1,3 +1,4 @@
+use super::super::killing_in_the_name_of_journey_fixtures::journal_at;
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::cell::Cell;
@@ -20,6 +21,10 @@ pub(in super::super) enum Part {
 
 thread_local! {
     static CAMPAIGN_PART: Cell<Option<Part>> = const { Cell::new(None) };
+}
+
+pub(super) fn journey() -> bool {
+    CAMPAIGN_PART.get() == Some(Part::Journey)
 }
 
 pub(in super::super) fn run_part(part: Part) -> TestResult {
@@ -103,6 +108,9 @@ pub(super) async fn exercise(
     )
     .await?;
     if starts_fresh {
+        if part == Part::Journey {
+            journal_at(owner, admitted, journal, 1).await?;
+        }
         let permit: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_permit'",
         ).fetch_one(&h.pool).await?;
@@ -125,6 +133,9 @@ pub(super) async fn exercise(
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
+            if part == Part::Journey && repetition == 0 {
+                journal_at(owner, admitted, journal, if task == 1 { 2 } else { 5 }).await?;
+            }
             if verify {
                 assert_eq!(
                     value(owner, authority, quest::QUEST_STORAGE_BASE + task).await?,
@@ -189,8 +200,14 @@ pub(super) async fn exercise(
             }
             if repetition == 0 {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
+                if part == Part::Journey {
+                    journal_at(owner, admitted, journal, if task == 1 { 3 } else { 6 }).await?;
+                }
                 teleport(owner, admitted, origin).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
+                if part == Part::Journey {
+                    journal_at(owner, admitted, journal, if task == 1 { 4 } else { 6 }).await?;
+                }
                 if verify {
                     assert_eq!(
                         value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
@@ -231,6 +248,9 @@ pub(super) async fn exercise(
     // actual XP owner, never by changing a stored level or bypassing the guard.
     level_130(owner, admitted).await?;
     say(owner, admitted, npc, &mut command, &["hi", "hydras", "yes"]).await?;
+    if part == Part::Journey {
+        journal_at(owner, admitted, journal, 7).await?;
+    }
     assert_eq!(
         value(owner, authority, quest::QUEST_STORAGE_BASE + 32).await?,
         1
@@ -335,7 +355,13 @@ pub(super) async fn exercise(
     let before_xp = experience(h).await?;
     say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
     assert_eq!(experience(h).await? - before_xp, 30_000);
+    if part == Part::Journey {
+        journal_at(owner, admitted, journal, 8).await?;
+    }
     defeat_boss(owner, admitted, h, authority, 19, &mut command, true).await?;
+    if part == Part::Journey {
+        journal_at(owner, admitted, journal, 9).await?;
+    }
     teleport(owner, admitted, origin).await?;
     say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
     assert_eq!(
@@ -343,6 +369,9 @@ pub(super) async fn exercise(
         3
     );
     assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 18);
+    if part == Part::Journey {
+        journal_at(owner, admitted, journal, 10).await?;
+    }
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     let before_xp = experience(h).await?;
     // An extra report does not earn another achievement or another boss reward.

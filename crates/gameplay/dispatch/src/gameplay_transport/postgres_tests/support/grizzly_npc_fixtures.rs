@@ -465,8 +465,15 @@ pub(super) fn scenario(case: u8) -> TestResult {
                 0
             );
         } else if case == 5 {
+            let journey = questpc8_campaign::journey();
             questpc8_campaign::exercise(&mut owner, &mut admitted, npc, &h, &authority, &journal)
                 .await?;
+            if journey {
+                super::killing_in_the_name_of_journey_fixtures::relog(
+                    &mut owner, admitted, npc, &h, &journal,
+                )
+                .await?;
+            }
         } else if case == 4 {
             progression::live_level(&mut owner, &mut admitted, npc, &h, &authority, initial_xp)
                 .await?;
