@@ -2935,6 +2935,7 @@ fn scenario_case(
             .await?;
         } else if alawars_vault {
             pin_scenario_future!(super::super::alawars_vault_journey_fixtures::exercise(
+                &deps,
                 &mut owner,
                 &mut admitted,
                 &h,

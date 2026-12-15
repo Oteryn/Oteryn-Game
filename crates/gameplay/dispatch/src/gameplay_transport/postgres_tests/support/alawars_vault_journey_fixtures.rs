@@ -574,6 +574,7 @@ pub(super) async fn reconnect(
 }
 
 pub(super) async fn exercise(
+    deps: &super::Dependencies,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
@@ -791,6 +792,13 @@ pub(super) async fn exercise(
     hidden_journal(owner, admitted).await?;
 
     reconnect(owner, admitted, h).await?;
+    let actor = admitted.runtime_actor.ok_or("relogged vault actor")?;
+    deps.initialize_player(owner, actor, admitted.game_session_id)
+        .await;
+    owner.states.level_refresh.mark([fence.character_id]);
+    owner
+        .refresh_level_up_vitals(actor, admitted.game_session_id)
+        .await;
     assert_eq!(at(owner, admitted).await?, local(CASTLE));
     expected
         .assert(owner, h, "terminal vault state after fresh admission")
