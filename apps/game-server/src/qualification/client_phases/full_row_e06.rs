@@ -64,6 +64,11 @@ async fn at_market(client: &mut DevClientSession, world: &BundleWorld) -> TestRe
     walk(client, world, &path).await
 }
 
+/// Seed the disposable opening bank gold for a row that runs without E06 (idempotent).
+pub(super) async fn seed_opening_gold(clients: &SeamClients<'_>) -> TestResult {
+    scheduled_expiry::seed_gold(clients).await
+}
+
 pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> TestResult<u64> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let amount: i64 = sqlx::query_scalar(

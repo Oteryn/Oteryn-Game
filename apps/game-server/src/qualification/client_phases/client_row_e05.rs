@@ -255,7 +255,7 @@ fn e05_server_catalogue_selects_a_marketable_starter_rope() -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
-    use super::full_row_e06::bank_balance;
+    use super::full_row_e06::{bank_balance, seed_opening_gold};
 
     let capture_dir = required("E2E_ALL_CAPTURE_DIR")?;
     let capture = Capture(Path::new(&capture_dir));
@@ -295,6 +295,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         "first advertised book already has offers",
     )?;
 
+    // A rows-only selection skips E06, so fund the buyer here too.
+    seed_opening_gold(clients).await?;
     let buyer_before = bank_balance(clients, 1).await?;
     let buyer_after = buyer_before
         .checked_sub(2 * fee + PRICE)

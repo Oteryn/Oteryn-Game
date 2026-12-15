@@ -742,6 +742,8 @@ capture_s16a() {
     printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
     return 1
   fi
+  # The seam stage replays from its own capture directory; it copies this file in.
+  S16A_CAPTURE_FILE="$capture_dir/s16a-wire.bin"
 }
 capture_s16a
 
@@ -1390,6 +1392,9 @@ stage() { # name prerequisite... -- function
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
     capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
     local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+    if [[ -n "${S16A_CAPTURE_FILE:-}" ]]; then
+      cp -- "$S16A_CAPTURE_FILE" "$capture_dir/" || return 1
+    fi
   fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
@@ -1795,7 +1800,8 @@ capture_e01() {
     echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
     return 1
   fi
-  echo "SEAM_EVIDENCE e2e_capture scenario=E01.client status=CAPTURED seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
+  # The E01.client row reports the one indexed verdict; this dispatch proof is only evidence.
+  echo "SEAM_EVIDENCE e01_dispatch_capture status=PASS seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
 }
 
 seam_stages() { # §4.6 every #823 stage against the node's own port
