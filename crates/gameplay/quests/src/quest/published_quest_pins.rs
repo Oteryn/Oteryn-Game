@@ -33,18 +33,13 @@ const GRIMVALE_INVESTIGATION_UNIT: DefinitionHash =
 const GRIMVALE_SHAMAN_TREASURE_PIN: DefinitionHash =
     hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d");
 
-// The merged q115 train (int10 Grave Danger change); measured with
-// load_embedded_quest_state on fin-q115-train3. It succeeds d1cdf6655a94.
-const GRAVE_DANGER_Q115_TRAIN: DefinitionHash =
-    hash(b"7056b173cc302ba83366bb71ec04a8fca2b15b6cfd6b1ff7f08171f395a411f4");
-
-// The merged q115 train 3 composition changes these two further quests; measured
-// with load_embedded_quest_state on fin-q115-train3. Each succeeds the pin the
-// quest had before the composition.
+// q115 train 3 changes these two quests' gameplay on top of origin/staging (the
+// Replica gate entry clock; the four Ancient Feud room clocks and entries). Measured
+// with quest_definition_hashes on the train merged with origin/staging 9a08f65d7a.
 const FORGOTTEN_KNOWLEDGE_Q115_TRAIN: DefinitionHash =
-    hash(b"b8664ae4eb33046b13e408ea7c1b16c320e9eac68eb95d51fae79575d35c5265");
+    hash(b"850532fd328324e23b27f6ba9721b5286acdf85f6704db2808f75b05e565d504");
 const GRIMVALE_Q115_TRAIN: DefinitionHash =
-    hash(b"8d49626919540b3c78160c2deba3721c2f3b340e0cde43b37520d357494255cd");
+    hash(b"c5a835ee0a666569de1c94ce13a289dc464eef27dffb297ba7aebc412c067d84");
 
 const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
     hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e");
@@ -61,9 +56,10 @@ const HERO_OF_RATHLETON_SHARED_TRIALS: DefinitionHash =
     hash(b"0ba7b36bde5611b04e7c98ddacb31c03b6968c4978c715a540e20485d695fa20");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
-// q115 Druid Griffinclaw (16fbd31e55) adds one world transition; measured on #4030.
+// q115 Druid Griffinclaw (16fbd31e55) adds one world transition to the Dream Warden
+// definition; measured with quest_definition_hashes on train 3 merged with origin/staging.
 const OUTFITS_WITH_DRUID_GRIFFINCLAW: DefinitionHash =
-    hash(b"8cda89e00ef93db039243d2a73e122442a6d1f38a33e5519b49a1e2eccc328bc");
+    hash(b"f0b4cbc2acec82d985f26f7ce7da2cca5bd2cb2f28d6417fafef368a7b3d175d");
 // The Dream Warden commission makes Eruaran's two hand-ins addon-only (q115).
 const OUTFITS_WITH_DREAM_WARDEN: DefinitionHash =
     hash(b"b40b78f096d27ee064e94f40deee6290329842462c7ce42266dc5cc0bfb04c70");
@@ -84,6 +80,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"9ad8f0f7619b12fd88a12b9267f4b5a656d78cb4856507e14c48226dd2187d6c"),
             // q115 train 1: only the death- and World-plan keys differ from origin/staging.
             hash(b"bf49c963b23509910fc4225623acd4ce058eb9776437278aa2805f496d67cb3e"),
+            // q115 train 3 merge: only transition keys differ from origin/staging.
+            hash(b"17bcc365ca807c0fe4ec92a7d34967f8a44b2884f1eb0dac0dcfbcdce75adc63"),
         ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
@@ -151,6 +149,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"000531ecb7b5b406f4bed2de2262f8d42a785061401ed1ab05931f0e8e53d8d2"),
             // q115 train 1: only the death- and World-plan keys differ from origin/staging.
             hash(b"4314663038632105b2b8a5d4030131e877a2b42c8b605f1e2283e71fc2a919a1"),
+            // q115 train 3 merge: only transition keys differ from origin/staging.
+            hash(b"524f4066e3a145d86daa432c472a06e5088048d30e953db5f9956a5c532c8b14"),
         ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
@@ -189,9 +189,11 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     // measured at 74bb1e548c (q115 integration 6).
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        &[hash(
-            b"34e7d8f9e0a86cd77b71f3f7d813cabef3700aebb7511cf731e2d1c9c52739eb",
-        )],
+        &[
+            hash(b"34e7d8f9e0a86cd77b71f3f7d813cabef3700aebb7511cf731e2d1c9c52739eb"),
+            // q115 train 3 merge: only transition keys differ from origin/staging.
+            hash(b"6c52728a20bd3f0fd55c6e7b49a3cfc167834261e44a2d7ea0f43143a9557d61"),
+        ],
         HERO_OF_RATHLETON_SHARED_TRIALS,
     ),
     // Q115 integration 4 refreshed the definition-shard citations only.
@@ -238,6 +240,8 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
             hash(b"33e4204c86e90de6ca44586e2f57cc5ff12ff04a81aa7727a5a216bac49896af"),
             // q115 train 1: only the death- and World-plan keys differ from origin/staging.
             hash(b"10892f37ce05b8b173cd2c1895a8f7b8b6aacfdbdc3be2aa4f61d4a43f3b2b7e"),
+            // q115 train 3 merge: only transition keys differ from origin/staging.
+            hash(b"245f01f532c92bd1074db97443d5288205589763e5216acf132756ee1d65a9f1"),
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
@@ -728,6 +732,43 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
+    // q115 train 3 merged with origin/staging 9a08f65d7a: only transition keys differ
+    // from origin/staging (raw hashes measured with quest_definition_hashes).
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        &[hash(
+            b"1070b00ce8600517db6dac7c196b74f0f7ebc75f1b6a8f1ed7f3f8cc50657d78",
+        )],
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        &[hash(
+            b"ef6cd672f7472dc395ebceba7ec4d780479773e0460ca23f53572e4ed25a5347",
+        )],
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        &[hash(
+            b"525306b52ca8062cb4e382d57b7d8b26249944225cb99093e5e6df83f1433e9f",
+        )],
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        &[hash(
+            b"db8a80c78b9185145c0d044f86521ab5b87147c8abad7534b5e351e80ccee2d6",
+        )],
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        &[hash(
+            b"2fc6786572ad55922e01aeaae7ddedcc3241e7953cb42b5df4c8173b7db7b4f6",
+        )],
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
 ];
 
 type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionHash]);
@@ -753,10 +794,11 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 );
 
 // The staging survey and chamber tracks keep their previous save identity. The q115
-// merge with staging's raid-admission callbacks re-measured the current pin.
+// train 3 merge with origin/staging 9a08f65d7a re-measured the current pin with
+// quest_definition_hashes; dcc9003ce8ad is origin/staging's pin.
 const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
-    hash(b"2b27966a0185bc45081d1a8b97e0d1d864fa58666b890a84c679f1c05f8c70b4"),
+    hash(b"d69da53b079bf26162735e482602f5401c7acc75e0c82014d67fe4ae5a82479a"),
     &[
         hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4"),
         hash(b"8117124412f55078b97942eb7c7ecbc7796ffa2213019dd6f80fb5b8f453babf"),
@@ -778,6 +820,15 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         hash(b"021a5d4e5eb4ed4c59741405e143b76e071e9bcfdbfaa7163a5f2b14f3f1d73f"),
         &[hash(
             b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a",
+        )],
+    ),
+    // q115 train 3 enables the Isle of Evil journey; measured with quest_definition_hashes
+    // on train 3 merged with origin/staging 9a08f65d7a, which has 9721e8ec25ac.
+    (
+        "oteryn:quest.the_isle_of_evil_quest",
+        hash(b"063525d5b372fd2b4063fda23fedc59308e4bb5d155c286408c6cfcff58abf36"),
+        &[hash(
+            b"9721e8ec25ac03ff586884eca6d0e5ebbb3d1e283b7ec80167228030437b8bf2",
         )],
     ),
     (
@@ -1168,13 +1219,6 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     (
-        "oteryn:quest.grave_danger_quest",
-        GRAVE_DANGER_Q115_TRAIN,
-        &[hash(
-            b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a",
-        )],
-    ),
-    (
         "oteryn:quest.hand_of_the_inquisition_outfits_quest",
         hash(b"2524a17ebf71ea5d741672793c0152ef2c7cde8a0e0d858b8c0a424a13426441"),
         &[
@@ -1250,6 +1294,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         &[
             TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
             TIBIA_TALES_WITH_LIONS_ROCK,
+            TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
         ],
     ),
     (
@@ -1563,9 +1608,12 @@ const FORGOTTEN_KNOWLEDGE_PREMIUM: DefinitionHash =
 const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
     hash(b"97df564833d439d17ea75888b3cafc53c7551b489aa52f58b2dc4640f8c38362");
 
-// The production loader's Q115 definition adds one default-zero entrance track.
+// q115 train 3 adds the default-zero Arito entrance track and the Nomads Land
+// callbacks to staging's Physical Journeys definition. Measured without the
+// hidden-threats and fountain additions (tibia_tales_before_fountain) on train 3
+// merged with origin/staging 9a08f65d7a.
 const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
-    hash(b"c06c23035bfd664b9a1d51050532a281c0e963f92874a048c8c61737347a9385");
+    hash(b"7833094e0f295a6748662777c04c6c4c65330d97df278561552f17a3eaddc2a6");
 
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
@@ -1679,18 +1727,13 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
-        "oteryn:quest.grave_danger_quest",
-        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
-        GRAVE_DANGER_Q115_TRAIN,
-    ),
-    (
         "oteryn:quest.forgotten_knowledge_quest",
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
         FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
-        FORGOTTEN_KNOWLEDGE_PREMIUM,
+        hash(b"4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce"),
         FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
     ),
     (
@@ -1736,6 +1779,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        OUTFITS_WITH_DRUID_GRIFFINCLAW,
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        OUTFITS_WITH_DREAM_WARDEN,
         OUTFITS_WITH_DRUID_GRIFFINCLAW,
     ),
     // q115 Queen of the Banshees adds the fourth seal; measured on #4030.
@@ -1904,9 +1952,11 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             b"15af870df9b81d3059e7a8d44bd291d726f5ec7675c62e631252aa7d6d90dfdc",
         )],
     ),
+    // q115 train 3's Replica gate entry succeeds the authored premium pin, which
+    // GAMEPLAY_PREDECESSORS keeps; these earlier authored pins stay admitted.
     (
         "oteryn:quest.forgotten_knowledge_quest",
-        FORGOTTEN_KNOWLEDGE_PREMIUM,
+        FORGOTTEN_KNOWLEDGE_Q115_TRAIN,
         &[
             hash(b"7c8fb4db0fb8337f76845628b63801630f184e1f98105d1269b39adb9261015f"),
             hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
@@ -2007,7 +2057,7 @@ fn is_tibia_tales_addition_transition(key: &str) -> bool {
 const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.grave_danger_quest",
-        GRAVE_DANGER_Q115_TRAIN,
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
         GRAVE_DANGER_PRE_ZELOS,
         hash(b"62b1a9c525aea095845afd89a9bfa0d478b729b851dc86d006eacb3b5b405e2f"),
     ),
@@ -2017,32 +2067,19 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
         HERO_OF_RATHLETON_PRE_NPC,
         hash(b"aec1fbb66d6cbb19a6d3d9fa5c3a51999d1f159c8d1cee8d427ad3075adea0a5"),
     ),
-    // The q115 Spider Cult and Jack NPC snapshot replaces both Lion's Rock snapshots.
+    // The q115 train 3 NPC snapshot (quest_definition_hashes --npc-predecessor on train 3
+    // merged with origin/staging 9a08f65d7a) replaces both Lion's Rock snapshots.
     (
         "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
-        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
+        hash(b"634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"),
     ),
-    // The Lion's Rock NPC replacement pin before the Arito entrance track.
     (
         "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITH_ARITO_ENTRANCE,
         hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
-        hash(b"7dfe9fc4fafd3bd677d0588052a8b574f28f4f8e1aff971ae1cb7c43bb1e66f8"),
-    ),
-    // Staging's Physical Journeys snapshot replaces the same two NPC snapshots.
-    (
-        "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
-        hash(b"26e770c01a6deddd293cde040494caabee10def864f616bac7e8afa01b7d5dde"),
-        hash(b"660b1702650e2de8dbd4ac6eb56004f9f9bf0c58e267d49b3b635093cba178c9"),
-    ),
-    (
-        "oteryn:quest.tibia_tales",
-        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
-        hash(b"52cc0637ab01ee36326fbbd0f9f89aa45579e78d280cfea01ca44481eb27d64c"),
-        hash(b"660b1702650e2de8dbd4ac6eb56004f9f9bf0c58e267d49b3b635093cba178c9"),
+        hash(b"634a24dcd885224f9b05daebd0dcb64fa6f3c2b85007568345d604adb97970f6"),
     ),
 ];
 

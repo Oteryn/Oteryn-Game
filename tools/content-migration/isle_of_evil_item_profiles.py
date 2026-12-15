@@ -124,6 +124,14 @@ def bind_creatures(generated, creature_path, manifest_path, canonical):
             }
             if not details["system_eligibility"]["reward_boss"]:
                 raise ValueError(f"Isle of Evil rewardBoss flag drift: {name}")
+            # The attack closure repeats the Creature profile; the native loader
+            # requires both copies to be identical.
+            closure = record.get("attack_definitions")
+            if closure is not None:
+                closure["profiles"] = [
+                    profile if row["target"] == profile["target"] else row
+                    for row in closure["profiles"]
+                ]
     if found != CORPSES.keys():
         raise ValueError("Isle of Evil native creature set")
     raw = canonical(document)

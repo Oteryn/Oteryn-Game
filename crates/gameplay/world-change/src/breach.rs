@@ -6,7 +6,7 @@ pub(crate) struct Breach {
     pub hits: u64,
 }
 
-pub const NIMMERSATT_KEY: &str = "nimmersatts_lair";
+pub const NIMMERSATT_KEY: &str = crate::counter::CounterKind::Nimmersatt.key();
 
 // EN 1082105: approximately six months. The retained authored recipe uses
 // twenty snowballs; use that same budget for the entire World.

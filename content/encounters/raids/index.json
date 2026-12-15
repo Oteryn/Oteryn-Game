@@ -1,7 +1,7 @@
 {
-  "active_count": 159,
+  "active_count": 164,
   "apply_plan_sha256": "968ac099fa52114bcb2c80754d19128d811a8e028a8fdeceba238df4c0b53093",
-  "catalogue_sha256": "7c050dcc1610827e0b1e0a7386356ce76bbeb78c522ffbef262b5b5ba6e1a4c9",
+  "catalogue_sha256": "a3e2a043e55072f920d4eafdcf8efa08f899bcf00b4cc24d7e8e956bf4956259",
   "evidence_record_count": 122,
   "evidence_shards": [
     "content/encounters/raids/evidence-00000-00121.json"
@@ -9,7 +9,7 @@
   "family": "Encounter.Raid",
   "generator": "tools/content-migration/raid_catalogue.py",
   "population_state": "POPULATED",
-  "record_count": 241,
+  "record_count": 245,
   "schema": "OTERYN_FAMILY_INDEX/v1",
   "seasonal_source_capture_sha256": "2ca657c6f475b093923210e092d04e9ec38b8ed60c0d995671aae588403d261c",
   "shards": [

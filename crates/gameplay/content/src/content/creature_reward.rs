@@ -2764,6 +2764,26 @@ mod ordinary_corpse_slice2_tests {
         let source: SourceAdmission = serde_json::from_slice(SOURCE)?;
         assert_eq!(source.admissions.len(), 283);
         for (creature, id) in source.admissions {
+            if let Some(&(_, body)) = ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+            {
+                // The Isle of Evil quest binds its plain quest body in place of the source
+                // corpse (isle_of_evil_item_profiles.py CORPSES); the row keeps no loot.
+                let reward = rewards
+                    .row(&creature)
+                    .map_err(|reason| format!("{creature}: {reason:?}"))?;
+                assert_eq!(
+                    reward
+                        .corpse_item
+                        .as_ref()
+                        .map(|item| item.production_key.as_str()),
+                    Some(body),
+                    "{creature}"
+                );
+                assert!(reward.loot_table.entries.is_empty(), "{creature}");
+                continue;
+            }
             let captured_key = format!("oteryn:item.tibia.i{id}");
             let record = source
                 .records

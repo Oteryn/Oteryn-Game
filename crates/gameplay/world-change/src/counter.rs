@@ -50,7 +50,7 @@ impl CounterKind {
             Self::Roshamuul => "roshamuul",
             Self::PoacherCaves => "poacher_caves",
             Self::Thornfire => "thornfire",
-            Self::Nimmersatt => crate::breach::NIMMERSATT_KEY,
+            Self::Nimmersatt => "nimmersatts_lair",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {

@@ -1912,6 +1912,12 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
+        // q115 train 3: the Isle of Evil journey's World callbacks.
+        for callback in crate::quest::world_callbacks::parse(include_str!(
+            "../../../../../content/quests/world-callbacks/isle-of-evil.json"
+        ))? {
+            assert!(expected.insert(callback.key));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

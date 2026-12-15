@@ -992,8 +992,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     );
     // The distinct quest set counts Gnomus once; its second source programme
     // and the separately checked authored programmes each add a runtime owner.
-    // Kilmaresh binds a second programme (the q115 investigation handoff).
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 7);
+    // Kilmaresh binds a second programme (the q115 investigation handoff), and the
+    // Isle of Evil journey its own source programme (isle-of-evil.json).
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 8);
     assert_eq!(
         runtime
             .programs()
@@ -1433,6 +1434,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             Some("oteryn:quest-npc-program.draconia"),
         ),
         ("oteryn:quest.the_order_of_the_stag_quest", None),
+        // The Isle of Evil journey programme (isle-of-evil.json) has no program key.
+        (super::super::isle_of_evil::QUEST, None),
         (crate::quest::sea_serpent::QUEST, None),
         (
             questpc2_gnomus_source::QUEST,

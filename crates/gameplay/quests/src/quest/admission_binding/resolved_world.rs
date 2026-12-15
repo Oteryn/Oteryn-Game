@@ -200,8 +200,9 @@ mod tests {
         // the q115 integration 6 batch adds its own callbacks, and the
         // Q115 Tinder Box Chyllfroest and Pits of Inferno and Dreamer riddle and Spirit Grounds callbacks.
         // The q115 integration adds the callbacks of every merged lane on both branches.
-        // The published registry also includes fourteen Yalahar mechanisms.
-        assert_eq!(base.len(), 2_246);
+        // The published registry also includes fourteen Yalahar mechanisms. Merge base
+        // 1_843: q115 train 1 adds 403 callbacks and the merged q115 train 3 adds 175.
+        assert_eq!(base.len(), 2_421);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -211,12 +212,13 @@ mod tests {
             assert!(base.iter().any(|callback| callback.key == key));
         }
         // The authored bindings also admit train 9's two Temporal Tides lion statues
-        // and the eleven Podzilla journey callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 148);
+        // and the eleven Podzilla journey callbacks. Merge base 137: q115 train 1 adds
+        // 11 and q115 train 3 adds 3.
+        assert_eq!(bindings.world_callbacks().count(), 151);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own.
-        assert_eq!(callbacks.len(), 2_394);
+        assert_eq!(callbacks.len(), 2_572);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

@@ -700,8 +700,9 @@ mod main_native_contract {
         // Poacher Caves adds three journal tracks, the Oramond survey two and the
         // Horse Station its rental start.
         // Kilmaresh adds three investigation tracks; the q115 batches add their own.
-        // Lightbearer adds the mission and first deed claim tracks.
-        assert_eq!(before.tracks.len(), 2_692);
+        // Lightbearer adds the mission and first deed claim tracks. Merge base 2_551:
+        // q115 train 1 adds 141 tracks and q115 train 3 adds 53.
+        assert_eq!(before.tracks.len(), 2_745);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
