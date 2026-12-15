@@ -53,6 +53,8 @@ pub struct PartyKillXpAward {
     pub raw: i64,
     pub gained: i64,
     pub character: CharacterId,
+    /// The party whose shared-XP eligibility was committed for this member.
+    pub shared_party: Option<[u8; 16]>,
     /// Zero stamina can remove an award without redistributing it.
     pub xp: Option<ExperienceCommitOutcome>,
     pub forge_dust: Option<super::character_forge_dust::ForgeDustEntry>,
@@ -169,7 +171,7 @@ pub async fn reconcile_in_transaction(
     {
         return Err(CharacterProgressionError::ConflictingOccurrence);
     }
-    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
+    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
         .bind(death).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.is_empty()
         || rows.len() > 50
@@ -227,10 +229,17 @@ pub async fn reconcile_in_transaction(
                 return Err(DurabilityError::InvalidStoredState.into());
             }
         }
+        let shared_party = if row.try_get("shared").map_err(DurabilityError::from)? {
+            let party: String = row.try_get("party_id").map_err(DurabilityError::from)?;
+            Some(super::character_progression::uuid_text(&party)?)
+        } else {
+            None
+        };
         result.push(PartyKillXpAward {
             raw: base_xp,
             gained: row.try_get("xp_awarded").map_err(DurabilityError::from)?,
             character,
+            shared_party,
             xp,
             forge_dust,
         });
@@ -415,12 +424,14 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                 ForgeDustOutcome::AlreadyWritten(_) => bounty_dust_key = None,
             }
         }
-        let mut modifiers =
-            hunting_xp::read_in_transaction(tx, &member.fence, &input.creature, member.premium)
-                .await?;
-        if let Some(live) = member.live_stamina {
-            modifiers.stamina_minutes = modifiers.stamina_minutes.min(i32::from(live));
-        }
+        let modifiers = hunting_xp::read_in_transaction(
+            tx,
+            &member.fence,
+            &input.creature,
+            member.premium,
+            member.live_stamina,
+        )
+        .await?;
         let raw = member.request.amount.get();
         let neutral = neutral_shares.get(index).copied().unwrap_or(raw);
         // Crystal world_bonus.lua:5-9 rounds the bonus on the incoming share.
@@ -513,6 +524,7 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             raw: input.base_xp,
             gained: amount,
             character: member.fence.character_id,
+            shared_party: member.party_id.filter(|_| member.shared),
             xp,
             forge_dust,
         });

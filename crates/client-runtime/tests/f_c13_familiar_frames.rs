@@ -8,7 +8,7 @@ use oteryn_session::{
 };
 use std::num::NonZeroU32;
 use std::time::Duration;
-use support::{BoxError, envelope, field, joined, message, run, scalar};
+use support::{BoxError, GAME_SESSION, envelope, field, joined, message, run, scalar};
 use tokio::io::DuplexStream;
 
 const FAMILIAR: EntityRef = EntityRef {
@@ -29,7 +29,15 @@ fn familiar_cast_visibility_removes_departed_generation_and_installs_returned_ge
         let server = tokio::spawn(async move {
             assert_eq!(
                 read_frame(&mut peer).await?,
-                envelope(7, 1, 0, &[8, 7, 16, 3, 34, 4, 8, 23, 16, 1])
+                envelope(
+                    7,
+                    1,
+                    0,
+                    &message(&[
+                        vec![8, 7, 16, 3, 34, 4, 8, 23, 16, 1],
+                        field(16, &GAME_SESSION),
+                    ])
+                )
             );
             write_frame(&mut peer, &envelope(8, 1, 41, &[8, 7, 16, 1, 42, 2, 8, 1])).await?;
             // ActorVitalsV1 after payment, followed by the authoritative creature appearance.

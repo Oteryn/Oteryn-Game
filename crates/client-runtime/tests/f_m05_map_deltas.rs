@@ -11,7 +11,7 @@ use oteryn_session::{
     ActorPosition, Admission, CharacterId, Session, read_frame, world_map, write_frame,
 };
 use std::time::Duration;
-use support::{BoxError, OWN, envelope, field, message, run, scalar};
+use support::{BoxError, GAME_SESSION, OWN, envelope, field, message, run, scalar};
 use tokio::io::DuplexStream;
 
 const DOOR: ActorPosition = ActorPosition {
@@ -40,7 +40,12 @@ fn captured_door_deltas_refresh_the_native_use_target_and_reject_stale_selection
                 };
                 let payload = world_interaction::world_object::encode_use_intent(&target)
                     .map_err(|error| format!("use target: {error:?}"))?;
-                let request = message(&[scalar(1, ordinal), scalar(2, 2), field(4, &payload)]);
+                let request = message(&[
+                    scalar(1, ordinal),
+                    scalar(2, 2),
+                    field(4, &payload),
+                    field(16, &GAME_SESSION),
+                ]);
                 assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
                 let sequence = 41 + (ordinal - 7) * 2;
                 let reply = message(&[scalar(1, ordinal), scalar(2, 1), field(5, &[8, 1])]);
@@ -171,7 +176,7 @@ async fn admit_before_open(
         uuid
     };
     let mut accepted = message(&[
-        field(1, &uuid(1)),
+        field(1, &GAME_SESSION),
         field(2, &uuid(2)),
         field(3, &uuid(3)),
         scalar(4, 1),

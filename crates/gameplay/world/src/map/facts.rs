@@ -9,7 +9,8 @@
 //! - **Definitions.** Appearance comes from the palette key ([`view::appearance_id`]);
 //!   `blocks_projectile` and pickup eligibility come from the served item definition.
 //! - **Placements.** A top-level entry with an action, unique, door, depot, teleport, text or
-//!   description attribute, or a dropped teleport, is bound; `count` is its stack count in
+//!   description attribute, a dropped teleport or an exact native reward fixture is bound.
+//!   `count` is its stack count in
 //!   `1..=100`, else 1, and `sub_type` its charges, else 0. A placement whose compact id names both
 //!   an Item and a Terrain record keeps its palette index, because the base keeps the id alone.
 //! - **Pickup.** The original attributes and exact pickup-wrapper decision are retained
@@ -30,6 +31,9 @@ use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
 use super::{LoadError, TileView, palette_appearance};
+use oteryn_gameplay_content::content::world_reward_claims::{
+    BoundCell, is_fixed_native_reward_fixture,
+};
 use oteryn_protocol_oteryn::world_map::{MAX_BASE_ORDINAL, MapDefinition};
 use oteryn_world_bundle::bundle::{Family, Manifest, PaletteEntry, Sector, TerrainKind};
 use oteryn_world_bundle::sector::Attrs;
@@ -172,6 +176,7 @@ struct DoorPredicates {
 struct Placement {
     palette: u32,
     bound: bool,
+    fixed_reward: bool,
     dropped: bool,
     count: u8,
     sub_type: u16,
@@ -190,6 +195,7 @@ struct PlacedDoorEntry {
 /// The production map facts of one bundle World.
 #[derive(Debug, Default)]
 pub struct BundleFacts {
+    daily_variant_passages: BTreeSet<(u16, u16, i8)>,
     palette: Vec<PaletteFacts>,
     /// Movement targets may be unplaced; these are resolved by the same served Item index.
     movement_definitions: BTreeMap<u16, EntryFacts>,
@@ -218,6 +224,15 @@ pub struct BundleFacts {
 const AMBIGUOUS: u32 = u32::MAX;
 
 impl BundleFacts {
+    pub fn daily_variant_passage(&self, position: (u16, u16, i8)) -> bool {
+        self.daily_variant_passages.contains(&position)
+    }
+    pub(super) fn set_daily_variant_passages(
+        &mut self,
+        positions: impl Iterator<Item = (u16, u16, i8)>,
+    ) {
+        self.daily_variant_passages.extend(positions);
+    }
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn fresh_for_test(&self) -> Self {
         Self {
@@ -232,6 +247,7 @@ impl BundleFacts {
             map_source_children: self.map_source_children.clone(),
             unsupported_source_containers: self.unsupported_source_containers.clone(),
             houses: self.houses.clone(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self.house_doors.clone(),
             doors: self.doors.fresh_for_test(),
             ..Self::default()
@@ -340,6 +356,7 @@ impl BundleFacts {
                 .filter(|(pos, _)| inside(*pos))
                 .copied()
                 .collect(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
                 .iter()
@@ -388,6 +405,7 @@ impl BundleFacts {
                 .filter(|(pos, _)| inside(*pos))
                 .copied()
                 .collect(),
+            daily_variant_passages: self.daily_variant_passages.clone(),
             house_doors: self
                 .house_doors
                 .iter()
@@ -458,12 +476,12 @@ impl BundleFacts {
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 430, 435, 1025, 1772, 1841, 1949, 3145, 3146, 3514, 3682, 4851, 4996, 5022,
-            5858, 6473, 6474, 7175, 7177, 7181, 7252, 7845, 8524, 9043, 9125, 9126, 9929, 9933,
-            9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 12506, 12511,
-            13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163,
-            14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812,
-            22059, 22074, 26077, 26087, 26100, 49362,
+            167, 188, 430, 435, 1025, 1772, 1841, 1949, 2118, 2119, 2120, 3145, 3146, 3514, 3682,
+            4851, 4996, 5022, 5858, 6473, 6474, 7175, 7177, 7181, 7252, 7845, 8524, 9043, 9125,
+            9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189,
+            12369, 12506, 12511, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064, 14074,
+            14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213, 19379,
+            21804, 21805, 21812, 22059, 22074, 25051, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -530,6 +548,7 @@ impl BundleFacts {
             map_source_children: BTreeMap::new(),
             unsupported_source_containers: BTreeSet::new(),
             houses: Vec::new(),
+            daily_variant_passages: BTreeSet::new(),
             house_doors: Vec::new(),
             doors: DoorBook::default(),
             door_entry: BTreeMap::new(),
@@ -722,7 +741,19 @@ impl BundleFacts {
                 } else {
                     door
                 };
-                let closed_solid = self.blocks(item.palette);
+                let closed_solid = self.blocks(item.palette)
+                    && !(tile.house == 0
+                        && !dropped
+                        && self
+                            .palette
+                            .get(item.palette as usize)
+                            .is_some_and(|entry| {
+                                source_bindings::walkable_coal_basin_flame(
+                                    pos,
+                                    ordinal,
+                                    entry.facts.appearance_id,
+                                )
+                            }));
                 blocks |= closed_solid && door == PaletteDoor::No;
                 let Some(key) = key else {
                     // A door beyond the ordinal reach cannot be named, so it blocks as a wall.
@@ -777,9 +808,25 @@ impl BundleFacts {
                     }
                     PaletteDoor::No => {}
                 }
+                let ordinal = ordinal as u8;
+                let fixed_reward = tile.house == 0
+                    && item.attrs == Attrs::default()
+                    && self.palette.get(item.palette as usize).is_some_and(|p| {
+                        p.facts.pickupable
+                            && is_fixed_native_reward_fixture(
+                                BoundCell {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    floor: pos.floor,
+                                },
+                                ordinal,
+                                p.facts.appearance_id,
+                            )
+                    });
                 let placement = Placement {
                     palette: item.palette,
-                    bound: dropped || bound(&item.attrs),
+                    bound: dropped || bound(&item.attrs) || fixed_reward,
+                    fixed_reward,
                     dropped,
                     count: item
                         .attrs
@@ -791,7 +838,7 @@ impl BundleFacts {
                     pickup: pickup::eligibility(
                         tile,
                         sector.floor,
-                        ordinal as u8,
+                        ordinal,
                         self.palette
                             .get(item.palette as usize)
                             .is_some_and(|p| p.facts.pickupable),
@@ -811,6 +858,7 @@ impl BundleFacts {
                 let plain = Placement {
                     palette: item.palette,
                     bound: false,
+                    fixed_reward: false,
                     dropped: false,
                     count: 1,
                     sub_type: 0,
@@ -1148,6 +1196,7 @@ impl BundleFacts {
                 plain = Placement {
                     palette: self.unique_index(id)?,
                     bound: false,
+                    fixed_reward: false,
                     dropped: false,
                     count: 1,
                     sub_type: 0,
@@ -1164,6 +1213,7 @@ impl BundleFacts {
         let facts = EntryFacts {
             bound: placement.bound
                 && (entry.facts.appearance_id != 2969 || self.loose_source_key(key).is_none()),
+            pickupable: entry.facts.pickupable && !placement.fixed_reward,
             count: u32::from(placement.count),
             sub_type: u32::from(placement.sub_type),
             ..entry.facts
@@ -1233,14 +1283,39 @@ impl BundleFacts {
         ordinal: u8,
         id: u32,
     ) -> Result<pickup::EligibleEntry, pickup::Ineligible> {
+        self.pickup_entry_for(pos, ordinal, id, false)
+    }
+
+    /// Recover the former pickup facts of an exact reward fixture to verify a retained mint.
+    /// Only the receipt owner can authorize using those facts for a MOVE.
+    pub fn historical_reward_fixture_entry(
+        &self,
+        pos: TilePos,
+        ordinal: u8,
+        id: u32,
+    ) -> Option<pickup::EligibleEntry> {
+        self.pickup_entry_for(pos, ordinal, id, true).ok()
+    }
+
+    fn pickup_entry_for(
+        &self,
+        pos: TilePos,
+        ordinal: u8,
+        id: u32,
+        historical_fixture: bool,
+    ) -> Result<pickup::EligibleEntry, pickup::Ineligible> {
         let missing = pickup::Ineligible::NotTopLevel;
         let key = placement_key(pos, ordinal).ok_or(missing)?;
         let (palette, quantity) = match self.placements.binary_search_by_key(&key, |(key, _)| *key)
         {
             Ok(found) => {
                 let placement = &self.placements[found].1;
+                if placement.fixed_reward != historical_fixture {
+                    return Err(pickup::Ineligible::NotPickupable);
+                }
                 (placement.palette, placement.pickup?)
             }
+            Err(_) if historical_fixture => return Err(missing),
             Err(_) => {
                 let palette = self.unique_index(id).ok_or(missing)?;
                 if !self
@@ -2279,6 +2354,7 @@ mod tests {
             Placement {
                 palette: 0,
                 bound: true,
+                fixed_reward: false,
                 dropped: true,
                 count: 1,
                 sub_type: 0,
@@ -2341,6 +2417,7 @@ mod tests {
                 Placement {
                     palette: 0,
                     bound: true,
+                    fixed_reward: false,
                     dropped: false,
                     count: 1,
                     sub_type: 0,

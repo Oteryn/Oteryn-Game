@@ -42,11 +42,18 @@ The check can be reproduced against a local read-only donor Git object database:
 ```python
 import hashlib, json, re, subprocess, sys
 from pathlib import Path
-witness = json.loads(Path("crates/gameplay/content/src/content/native_monster_callback_witness.json").read_text())
+
+witness = json.loads(
+    Path(
+        "crates/gameplay/content/src/content/native_monster_callback_witness.json"
+    ).read_text()
+)
 checked = 0
 calls = []
 for event in witness["source_events"]:
-    raw = subprocess.check_output(["git", "-C", sys.argv[1], "show", event["revision"] + ":" + event["path"]])
+    raw = subprocess.check_output(
+        ["git", "-C", sys.argv[1], "show", event["revision"] + ":" + event["path"]]
+    )
     assert hashlib.sha256(raw).hexdigest() == event["sha256"], event["path"]
     checked += 1
     for line, text in enumerate(raw.decode().splitlines(), 1):

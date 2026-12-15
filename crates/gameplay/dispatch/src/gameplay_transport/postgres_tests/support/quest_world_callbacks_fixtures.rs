@@ -1550,7 +1550,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     }
 }
 
-pub(super) use scenario::scenario;
+pub(super) use scenario::{npc_scenario,scenario};
 
 #[allow(
     unused_imports,

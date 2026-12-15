@@ -16,13 +16,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<CurrentCharacterItemFence>,
         Option<last_position::AdmissionPosition>,
     ) {
+        // Start the authenticated account's pull before Wheel can restore saved pools.
+        let premium_entry = super::super::store::uuid_bytes(&request.binding().account_id)
+            .filter(|account| self.session_account(game_session_id) != Some(*account))
+            .map(|account| self.register_pending_premium(account, game_session_id));
         #[cfg(test)]
         if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.resolving.notify_one();
             barrier.writer_locked.notified().await;
         }
         let phase = EntryPhase::default();
-        enter_with_retry(budget, &phase, async || {
+        let result = enter_with_retry(budget, &phase, async || {
             self.initialize_first_entry_traced(
                 request,
                 game_session_id,
@@ -33,7 +37,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         })
-        .await
+        .await;
+        if let Some(entry) = premium_entry {
+            entry.retain();
+        }
+        result
     }
 
     #[cfg(test)]
@@ -297,6 +305,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.unavailable(format_args!("{error:?}"));
             }
         }
+        let account = super::super::store::uuid_bytes(&request.binding().account_id);
+        phase.set("wheel_vitals");
+        let Ok(Ok(wheel_bonus)) = tokio::time::timeout_at(
+            budget.deadline,
+            self.read_admission_wheel_vital_bonuses(
+                character_id,
+                account,
+                combat_build.build.vocation(),
+                facts.level,
+                true,
+            ),
+        )
+        .await
+        else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
         // Character facts, monk and stance loads are data reads, never current session authority.
         // Reject a changed root and resolve session, guard and assignment again after them.
         phase.set("revalidate_character");
@@ -361,7 +385,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return phase.unavailable("tutorial_position_unavailable");
         };
         // P20: check Crystal's hometown and special-tile rules before the owner places the actor.
-        let account = super::super::store::uuid_bytes(&request.binding().account_id);
         phase.set("premium_temple");
         let on_premium_tile = self.saved_premium_tile(&decided).await;
         let temple = match account {
@@ -465,12 +488,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = FAMILIAR_LOGIN_CHECKOUT.try_with(|probe| {
             probe.placement.set(probe.placement.get() + 1);
         });
-        let outcome = match self
+        let (outcome, position) = match self
             .initialize_admitted_position(&mut runtime, actor, game_session_id, placement)
             .await
         {
-            Ok(FirstEntryPosition::Initialized(_)) => FirstEntryOutcome::Positioned,
-            Ok(FirstEntryPosition::Reconciled(_)) => FirstEntryOutcome::Reconciled,
+            Ok(FirstEntryPosition::Initialized(position)) => {
+                (FirstEntryOutcome::Positioned, position)
+            }
+            Ok(FirstEntryPosition::Reconciled(position)) => {
+                (FirstEntryOutcome::Reconciled, position)
+            }
             Err(_) => return (FirstEntryOutcome::RefusedByChannel, None, None),
         };
         #[cfg(test)]
@@ -510,6 +537,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now(),
                 saved_vitals,
                 admitted_rest,
+                wheel_bonus,
             )
             .is_none()
         {
@@ -591,6 +619,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .resting_areas
             .install(game_session_id, actor, daily_streak);
+        // Crystal Tile::postAddNotification runs StepIn on placement. Use the
+        // admitted cell, including a fallback or relocation, after equipment
+        // suppression is installed. A reconciled live actor already entered it.
+        if gourmet_created && let Some(map) = self.bundle_map() {
+            use super::super::paced_movement::underwater_drown::underwater;
+            let destination = position.position();
+            let now = self.owner_now().get();
+            let mut states = self.states.spell_states.lock().await;
+            states.stage_special_movement_step(
+                &runtime,
+                map,
+                actor,
+                game_session_id,
+                now,
+                None,
+                destination,
+                None,
+            );
+            states.stage_underwater_step(
+                &runtime,
+                actor,
+                game_session_id,
+                now,
+                false,
+                underwater(map, destination),
+            );
+        }
         let relocation = if temple.is_some() {
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);

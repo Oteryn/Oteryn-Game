@@ -242,6 +242,7 @@ pub(super) struct RangedLoadout {
     pub(super) range: u8,
     consumption: Consumption,
     pub(super) projectile_min_level: u16,
+    pub(super) ammunition_selection_level: Option<u32>,
     pub(super) damage: RangedDamage,
 }
 
@@ -429,6 +430,9 @@ pub(super) fn loadout(
                 weapon: weapon.clone(),
                 projectile,
                 projectile_min_level,
+                ammunition_selection_level: (!quiver_entries.is_empty()
+                    && matches!(profile, ProjectV2RangedWeapon::Distance { .. }))
+                .then_some(level),
                 range,
                 consumption: match profile {
                     ProjectV2RangedWeapon::Distance { .. } => Consumption::Always,
@@ -759,12 +763,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         entry: &mut ActorAttack,
         selected: &super::drain::SelectedSwing,
+        equipment: Option<&super::super::pvp_live::StagedPvpEquipment>,
     ) -> Option<ShotImpact> {
         let attempt = self
             .prepare_ranged_shot(
                 permit, runtime, states, objects, room, content, entry, selected,
             )
             .await?;
+        // The projectile read may have waited behind another writer. Recheck
+        // live trade reservations and timed PvP restrictions before either cost.
+        let ranged = selected.weapon.ranged.as_ref()?;
+        let items = std::iter::once(ranged.weapon.item_instance_id)
+            .chain(ranged.projectile.iter().map(|item| item.item_instance_id));
+        if !self
+            .states
+            .player_trades
+            .allows_combat_write(entry.session, items)
+        {
+            return None;
+        }
+        if !runtime.contains_live_creature(selected.target) {
+            let (session, _) = runtime.present_player_lease(selected.target).ok()?;
+            if !self.states.player_trades.allows_combat_write(session, []) {
+                return None;
+            }
+            self.pvp_target_legal(
+                permit,
+                runtime,
+                states,
+                room,
+                objects,
+                entry.actor,
+                selected.target,
+                selected.swing.lineage,
+                oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                    modes: entry.modes,
+                    expert: entry.expert_mode,
+                },
+                equipment,
+                #[cfg(test)]
+                super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
+            )
+            .await
+            .ok()??;
+        }
         if attempt.request.operations.is_empty() {
             return states
                 .commit(runtime, attempt.actor, attempt.session, attempt.paid)
@@ -1634,6 +1676,7 @@ mod tests {
             .map_err(|e| format!("{e:?}"))?
             .state;
         let item = |slot, production_key: &str| EquippedItem {
+            wear: None,
             tier: 0,
             slot,
             item_instance_id: [slot; 16],

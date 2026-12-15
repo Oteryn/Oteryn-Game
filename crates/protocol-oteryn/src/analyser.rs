@@ -603,6 +603,11 @@ impl AnalyserPendingQueue {
         self.facts.is_empty() && self.dropped == 0
     }
 
+    /// Records facts lost by a bounded delivery queue before they reach this stream.
+    pub fn record_dropped(&mut self, count: u32) {
+        self.dropped = self.dropped.saturating_add(count);
+    }
+
     /// Queues one fact; a fact outside the bounds is refused and nothing changes.
     pub fn push(&mut self, fact: &AnalyserFact) -> WireResult<()> {
         self.push_attributed(fact, None)
@@ -631,7 +636,7 @@ impl AnalyserPendingQueue {
     fn push_encoded(&mut self, encoded: Vec<u8>) {
         if self.facts.len() == MAX_ANALYSER_PENDING_FACTS {
             self.facts.pop_front();
-            self.dropped = self.dropped.saturating_add(1);
+            self.record_dropped(1);
         }
         self.facts.push_back(encoded);
     }

@@ -940,16 +940,17 @@ async fn two_player_encounter(
         assert_eq!(step.disposition, StepDisposition::Blocked);
         {
             let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
             let pad = MovementLocalPosition {
                 x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 1, floor: 14,
             };
             let outside = MovementLocalPosition {
                 x: i32::from(ARENA_EXIT.x), y: i32::from(ARENA_EXIT.y), floor: 14,
             };
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, pad, false));
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, false));
-            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, true));
-            assert!(!owner.staff_relocate(&mut runtime, first, session, outside, true));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, pad, false));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, ARENA_ENTRY, false));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, other, other_session, ARENA_ENTRY, true));
+            assert!(!owner.staff_relocate(&mut runtime, &mut states, first, session, outside, true));
 
             use crate::durability::character_last_position::{
                 LastPositionCell, LastPositionKey, LastPositionRecord, StoredLastPosition,

@@ -1,0 +1,42 @@
+{
+  "operation": "economy.gold.correct",
+  "operation_version": 1,
+  "dry_run": false,
+  "target": {
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28"
+  },
+  "reason": {
+    "code": "VERIFIED_BANK_DISCREPANCY",
+    "text": "Reconcile the independently verified ledger discrepancy.",
+    "ticket_ref": "GAME-812"
+  },
+  "params": {
+    "currency": "GOLD",
+    "delta_gold": 12,
+    "expected_bank_revision": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "discrepancy_id": "69020304-0506-7008-800a-0b0c0d0e0f69",
+    "expected_discrepancy_revision": "1",
+    "source_ledger_entry_ref": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "correction_line_id": "6a020304-0506-7008-800a-0b0c0d0e0f6a"
+  },
+  "issuer": "oteryn-game-adm-fixture",
+  "admin_operation_id": "019a8203-0405-7008-800a-0b0c0d0e0f01",
+  "intent_digest": "441c181f066cd0a5ac6adf5b3ada0048b6f39332592a32b3e6cdc315830ff289",
+  "authorization_ref": "decision:case-812",
+  "approved_preview": {
+    "bank_revision": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "discrepancy_id": "69020304-0506-7008-800a-0b0c0d0e0f69",
+    "discrepancy_revision": "1",
+    "source_ledger_entry_ref": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "correction_line_id": "6a020304-0506-7008-800a-0b0c0d0e0f6a",
+    "classification": "CORRECTION_CREDIT",
+    "delta_gold": 12,
+    "balance_before": 100,
+    "balance_after": 112,
+    "held_gold": 0,
+    "credit_headroom": 8999999999999900,
+    "remaining_allowance_before": 40,
+    "remaining_allowance_after": 28
+  }
+}

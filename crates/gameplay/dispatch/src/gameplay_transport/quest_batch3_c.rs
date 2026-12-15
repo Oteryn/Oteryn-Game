@@ -1,7 +1,7 @@
 //! Source boss-death quest continuations on the existing captured lethal queue.
 //! Crystal 201189f HeartBossDeath:26-138; CourtWarlock:323-329;
 //! MagmaBubbleDeath:12-23 and GoblinLeaderDeath:3-8.
-//! Herald's qualified local recipient is the present most-damage player only.
+//! Herald shares credit through the present most-damage player's World party.
 use super::{kill_reward::PendingKillSettlement, quest_kills::Recipient};
 use crate::durability::quest_state::{
     native_kills::{NativeDeathSource, NativeQuestDeath},
@@ -52,6 +52,24 @@ pub(super) fn capture(
     let Ok(damage_shares) = runtime.all_source_player_damage_shares(entry.target) else {
         return Vec::new();
     };
+    let herald = entry.creature == "oteryn:creature.herald_of_fire";
+    let herald_party = herald
+        .then(|| match runtime.herald_periodic_parties(entry.target) {
+            Some(views) => views
+                .iter()
+                .find(|party| party.character == *principal.character.as_bytes()),
+            None => runtime
+                .cached_world_party(principal.actor, principal.session)
+                .ok()
+                .flatten(),
+        })
+        .flatten()
+        .filter(|party| {
+            party.character == *principal.character.as_bytes()
+                && party.world == *scope.world_id().as_bytes()
+                && party.party_id.is_some()
+                && party.is_well_formed()
+        });
     let mut recipients = Vec::new();
     for snapshot in snapshots {
         if snapshot.observed_revision == 0
@@ -85,6 +103,8 @@ pub(super) fn capture(
                 // Party rules retain only actors and quest starts seen at death.
                 // The World owner supplies the ordered roster before settlement.
                 || !rule.recipient_with_party(position, damaged, principal_present)
+                || (herald && snapshot.character != *principal.character.as_bytes()
+                    && !herald_party.is_some_and(|party| party.members.iter().any(|member| member.character == snapshot.character)))
                 || (rule.top_damage_only
                     && (!principal_present
                         || principal.actor != snapshot.actor
@@ -121,6 +141,18 @@ pub(super) fn capture(
                             callback: callback.clone(),
                             death: entry.facts.death,
                         },
+                        None if rule.creature == "oteryn:creature.herald_of_fire"
+                            && matches!(
+                                scope,
+                                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+                            ) =>
+                        {
+                            NativeDeathSource::HeraldInstance {
+                                source,
+                                death: entry.facts.death,
+                                died_at_unix_ms: entry.facts.died_at_unix_ms,
+                            }
+                        }
                         None => NativeDeathSource::Source(source),
                     },
                 },

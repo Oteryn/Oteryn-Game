@@ -129,6 +129,8 @@ mod fixtures;
 
 mod forge_creature;
 mod hazard;
+#[path = "carrier/jail.rs"]
+mod jail;
 
 pub mod mimar;
 #[path = "carrier/monster_summon_admission.rs"]
@@ -1025,6 +1027,7 @@ pub struct ChannelActorCarrier {
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
     /// the iteration order is the canonical (source, point ordinal) order.
     spawns: Vec<SpawnRealization>,
+    spawn_kill_gates: Vec<spawn_realization::SpawnKillGate>,
     native_summons: NativeSummonLinks,
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
     native_summon_death_cursor: usize,
@@ -1058,6 +1061,7 @@ pub struct ChannelActorCarrier {
     /// HOUSE-TRANSFER-1 custody metadata only; all actor state stays in `slots`.
     house_custody: Vec<house_custody::HouseResident>,
     activity_transfers: Vec<activity_transfer::ActivityFrozenPlayer>,
+    jail_cells: Vec<jail::JailGuard>,
     cloak_blood_events: Vec<soul_war_native_health_events::CommittedCloakBloodEvent>,
     movement_latest: Vec<native_translation_events::CommittedMovementOccurrence>,
     movement_observed_us: u64,
@@ -1552,6 +1556,7 @@ impl ChannelRuntimeV1 {
                 // the free list itself, so other owner work between windows is never undone.
                 // One pass over the occupied index for all of them (Codex 4242270322).
                 let spawns = std::mem::take(&mut self.carrier.spawns);
+                self.carrier.spawn_kill_gates.clear();
                 self.carrier.remove_all(
                     &self.continuity,
                     spawns
@@ -1864,6 +1869,7 @@ impl ChannelActorCarrier {
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
             spawns: Vec::new(),
+            spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
             native_summon_deaths: [None; 64],
             native_summon_death_cursor: 0,
@@ -1880,6 +1886,7 @@ impl ChannelActorCarrier {
             house_custody: Vec::new(),
             encounter_reservation: None,
             activity_transfers: Vec::new(),
+            jail_cells: Vec::new(),
             cloak_blood_events: Vec::new(),
             movement_latest: Vec::new(),
             movement_observed_us: 0,
@@ -2263,6 +2270,7 @@ impl ChannelActorCarrier {
         // here (SPAWN-CEILINGS-1: that would cost every removal O(spawn points)); every reader
         // of `SpawnCellState::live` checks the exact generation (`creature_alive`, `remove`),
         // so the stale reference reads as gone.
+        self.jail_cells.retain(|guard| guard.actor != actor_ref);
         Ok((actor, index))
     }
 

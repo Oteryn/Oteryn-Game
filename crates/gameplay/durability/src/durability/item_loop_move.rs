@@ -2932,7 +2932,7 @@ impl DurabilityRoot {
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
+            super::CheckoutOutcome::Acquired((replay, _, _)) => Ok(replay),
             super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
@@ -2945,7 +2945,7 @@ impl DurabilityRoot {
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>)> {
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, bool)> {
         let Ok(record) = recovery.record_for(self) else {
             return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
                 DurabilityError::Unavailable,
@@ -2969,6 +2969,9 @@ impl DurabilityRoot {
                     lock_loop_command(&mut tx, command).await?;
                     let row = sqlx::query(
                         "SELECT r.character_id::text,
+                            (EXISTS(SELECT 1 FROM game_parchment_removals p
+                                    WHERE p.move_transaction_id=r.transaction_id AND p.reset_at>statement_timestamp())
+                            ) AS map_trigger,
                             CASE WHEN r.scope_kind=2
                                 THEN convert_from(r.intent, 'UTF8')::jsonb ? 'house'
                                 ELSE false
@@ -2999,7 +3002,7 @@ impl DurabilityRoot {
                     let row = match row {
                         Some(row) => Some(row),
                         None => sqlx::query(
-                            "SELECT character_id::text, false AS named_house, NULL::text AS corpse_item_instance_id
+                            "SELECT character_id::text, false AS named_house, false AS map_trigger, NULL::text AS corpse_item_instance_id
                                FROM game_depot_search_retrieve_receipts
                               WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
                                 AND found AND retrieved>0 AND CASE WHEN octet_length(request)=16
@@ -3011,15 +3014,15 @@ impl DurabilityRoot {
                         .await?,
                     };
                     let replay = match row {
-                        None => (LoopMoveReplay::Absent, None),
+                        None => (LoopMoveReplay::Absent, None, false),
                         Some(row) => {
                             if !row.try_get::<bool, _>("named_house")?
                                 && uuid_text(row.try_get("character_id")?)? == *character_id.as_bytes()
                             {
                                 let corpse = row.try_get::<Option<String>, _>("corpse_item_instance_id")?;
-                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?)
+                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?,row.try_get("map_trigger")?)
                             } else {
-                                (LoopMoveReplay::Conflicting, None)
+                                (LoopMoveReplay::Conflicting, None, false)
                             }
                         }
                     };

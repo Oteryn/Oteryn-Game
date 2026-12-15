@@ -1,5 +1,5 @@
-use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::DurabilityError;
+use crate::durability::item_mint_audit::Type2Transaction;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
 use sqlx::postgres::{
@@ -19,6 +19,11 @@ use tokio::sync::Notify;
 use tokio::time::Instant as TokioInstant;
 
 mod foreground;
+pub(super) mod holder_metrics;
+use holder_metrics::{Hold, Refusal, Tag};
+pub fn report_holder_tag_summary() {
+    holder_metrics::summarize();
+}
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
@@ -63,6 +68,7 @@ const SLOW_PASS_REPORT: Duration = Duration::from_millis(1_000);
 /// Diagnostic identity of one checkout, including maintenance and pool cleanup.
 #[derive(Clone, Copy)]
 struct HolderOwner {
+    generations: (Option<u64>, Option<u64>),
     id: u64,
     key: holder_queue::OwnerKey,
     site: Site,
@@ -103,7 +109,9 @@ type Site = &'static std::panic::Location<'static>;
 tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
-    static HOLDER_TRACE: [u8; 16];
+    static HOLDER_TRACE: [u8;16];
+    static HOLDER_GENERATIONS: std::cell::Cell<(Option<u64>,Option<u64>)>;
+    static CHECKOUT_REFUSAL: std::cell::Cell<Option<HolderCheckoutRefusal>>;
     // The outer option records a refusal even if no owner was available.
     static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
@@ -248,6 +256,47 @@ pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Optio
         .await
 }
 
+/// The most recent refused semantic checkout observed in one operation.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutRefusal {
+    pub waiter: Site,
+    pub owner: Option<HolderCheckoutOwner>,
+}
+
+/// Evidence sampled at refusal, before later reconciliation can return the holder.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutOwner {
+    pub caller: Site,
+    pub held: Duration,
+    pub trace: Option<[u8; 16]>,
+    pub connection_generation: Option<u64>,
+    pub lease_generation: Option<u64>,
+}
+
+
+pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
+    HOLDER_GENERATIONS
+        .scope(std::cell::Cell::new((None, None)), future)
+        .await
+}
+pub fn set_holder_session_generations(connection: u64, lease: Option<u64>) {
+    let _ = HOLDER_GENERATIONS.try_with(|g| g.set((Some(connection), lease)));
+}
+fn holder_generations() -> (Option<u64>, Option<u64>) {
+    HOLDER_GENERATIONS
+        .try_with(std::cell::Cell::get)
+        .unwrap_or_default()
+}
+pub async fn observe_holder_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<HolderCheckoutRefusal>) {
+    CHECKOUT_REFUSAL
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, CHECKOUT_REFUSAL.with(std::cell::Cell::get))
+        })
+        .await
+}
 fn holder_trace() -> Option<[u8; 16]> {
     HOLDER_TRACE.try_with(|trace| *trace).ok()
 }
@@ -401,10 +450,20 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
 
 /// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C).
 fn record_refused_checkout(slot: &StdMutex<Option<HolderOwner>>, waiter: Site) {
-    let owner = slot
-        .lock()
-        .ok()
-        .and_then(|owner| owner.map(|owner| owner.site));
+    let snapshot = slot.lock().ok().and_then(|slot| *slot);
+    let _ = CHECKOUT_REFUSAL.try_with(|observed| {
+        observed.set(Some(HolderCheckoutRefusal {
+            waiter,
+            owner: snapshot.map(|o| HolderCheckoutOwner {
+                caller: o.site,
+                held: o.since.elapsed(),
+                trace: o.trace,
+                connection_generation: o.generations.0,
+                lease_generation: o.generations.1,
+            }),
+        }))
+    });
+    let owner = snapshot.map(|o| o.site);
     let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
@@ -638,6 +697,7 @@ fn millis(duration: Duration) -> oteryn_error_codes::FieldValue<'static> {
 struct PassOwner {
     caller: &'static std::panic::Location<'static>,
     issued: Instant,
+    measurement: Option<Hold>,
     finished: bool,
     /// The connection trace of the issuing task, when it has one (LOGDBG-C).
     trace: Option<[u8; 16]>,
@@ -648,6 +708,7 @@ impl PassOwner {
         Self {
             caller,
             issued,
+            measurement: None,
             finished: false,
             trace: holder_trace(),
         }
@@ -666,6 +727,9 @@ impl PassOwner {
 
 impl Drop for PassOwner {
     fn drop(&mut self) {
+        if let Some(hold) = &self.measurement {
+            holder_metrics::released(hold, self.issued.elapsed());
+        }
         if !self.finished {
             self.emit(
                 oteryn_error_codes::Line::new(
@@ -1537,6 +1601,9 @@ pub struct DurabilityRoot {
     relay_options: Option<Arc<PgConnectOptions>>,
     /// A separate bounded holder used by retained receipt publication and detached map reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
+    /// Recent acknowledged equipment placements, for databases without commit timestamps.
+    pub(super) equipment_placements:
+        Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
@@ -1711,6 +1778,7 @@ impl DurabilityRoot {
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
             relay_options: Some(Arc::new(relay_options)),
             retained_receipt_publisher_pool: Arc::default(),
+            equipment_placements: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
         })
@@ -1775,7 +1843,8 @@ impl DurabilityRoot {
                     .bind(command.game_session_id().as_bytes().as_slice())
                     .bind(command.command_id().get().to_string())
                     .fetch_one(&mut *connection),
-            ).await;
+            )
+            .await;
             match result {
                 Ok(result) => result.map_err(DurabilityError::from),
                 Err(_) => {
@@ -1854,6 +1923,7 @@ impl DurabilityRoot {
                 .ok()
                 .map(Arc::new),
             retained_receipt_publisher_pool: Arc::default(),
+            equipment_placements: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })
@@ -1909,6 +1979,7 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
+        let future = HOLDER_GENERATIONS.scope(std::cell::Cell::new(holder_generations()), future);
         match holder_trace() {
             Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
             None => self.spawn_untraced(future),
@@ -2029,13 +2100,22 @@ impl DurabilityRoot {
     }
 
     fn checkout_ready_at(&self, site: Site) -> super::CheckoutResult<PoolConnection<Postgres>> {
+        self.checkout_ready_measured(site, &mut Refusal::Deadline)
+    }
+
+    fn checkout_ready_measured(
+        &self,
+        site: Site,
+        refusal: &mut Refusal,
+    ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
-            return self.checkout_background_ready(site);
+            return self.checkout_background_measured(site, refusal);
         }
+        *refusal = Refusal::QueueLock;
         let owner = holder_queue::current_owner();
         let now = Instant::now();
         let Ok(mut queue) = self.holder_queue.lock() else {
@@ -2045,10 +2125,19 @@ impl DurabilityRoot {
         };
         note_holder_contention(false);
         let reserved = queue.turn(owner, TokioInstant::now()) == Turn::Kept;
+        *refusal = if reserved {
+            Refusal::OlderTicket
+        } else {
+            Refusal::ForegroundPriority
+        };
         if !reserved
-            && let Some((holder, tracked)) = self
-                .holder_priority
-                .foreground_checkout(now, || self.checkout_idle_holder(site))
+            && let Some((holder, tracked)) = self.holder_priority.foreground_checkout(now, || {
+                let holder = self.checkout_idle_holder(site);
+                if holder.is_none() {
+                    *refusal = self.pool_refusal();
+                }
+                holder
+            })
         {
             queue.served(owner);
             drop(queue);
@@ -2083,6 +2172,7 @@ impl DurabilityRoot {
         let mut connection = connection?;
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
+            generations: holder_generations(),
             id: NEXT_CHECKOUT.fetch_add(1, Ordering::Relaxed),
             key: holder_queue::current_owner(),
             site,
@@ -2506,7 +2596,22 @@ impl DurabilityRoot {
         &self,
         caller: Site,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
+        self.checkout_background_measured(caller, &mut Refusal::Deadline)
+    }
+    fn pool_refusal(&self) -> Refusal {
+        if self.pool.size() == 0 || self.pool.is_closed() {
+            Refusal::NoLiveHolder
+        } else {
+            Refusal::HolderBusy
+        }
+    }
+    fn checkout_background_measured(
+        &self,
+        caller: Site,
+        refusal: &mut Refusal,
+    ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        *refusal = Refusal::ForegroundPriority;
         note_holder_contention(false);
         let outcome = self
             .holder_priority
@@ -2515,6 +2620,7 @@ impl DurabilityRoot {
                 // queue must not reserve an idle holder against that grant.
                 let holder = self.checkout_idle_holder(caller);
                 if holder.is_none() {
+                    *refusal = self.pool_refusal();
                     self.request_ready();
                 }
                 holder
@@ -2557,13 +2663,49 @@ impl DurabilityRoot {
         self.checkout_semantic_pass_at(std::panic::Location::caller())
     }
 
+    #[track_caller]
+    pub(super) fn try_issue_tagged_semantic_pass(
+        &self,
+        tag: Tag,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        self.issue_tagged_semantic_pass(tag, std::panic::Location::caller())
+    }
+    pub(super) fn issue_tagged_semantic_pass(
+        &self,
+        tag: Tag,
+        caller: Site,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let start = Instant::now();
+        let mut reason = Refusal::Deadline;
+        match Self::legacy_checkout(self.checkout_semantic_measured(caller, &mut reason)) {
+            Ok(mut pass) => {
+                pass.owner.measurement =
+                    Some(Hold::new(tag, pass.owner.issued.duration_since(start)));
+                Ok(pass)
+            }
+            Err(error) => {
+                holder_metrics::refused(tag, start.elapsed(), reason);
+                Err(error)
+            }
+        }
+    }
     fn checkout_semantic_pass_at(&self, caller: Site) -> super::CheckoutResult<IssuedSemanticPass> {
+        self.checkout_semantic_measured(caller, &mut Refusal::Deadline)
+    }
+    fn checkout_semantic_measured(
+        &self,
+        caller: Site,
+        reason: &mut Refusal,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
         use super::{CheckoutOutcome, CheckoutResult};
         let deadline = match self.semantic_deadline() {
             Ok(deadline) => deadline,
             Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
         };
-        let holder = match self.checkout_ready_at(caller).checkout_outcome() {
+        let holder = match self
+            .checkout_ready_measured(caller, reason)
+            .checkout_outcome()
+        {
             CheckoutOutcome::Acquired(holder) => holder,
             CheckoutOutcome::Busy(busy) => {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
@@ -2755,12 +2897,17 @@ impl IssuedSemanticPass {
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
     {
-        let result = match tokio::time::timeout_at(
+        let future = tokio::time::timeout_at(
             self.deadline,
             operation(&mut self.holder, self.deadline, context),
-        )
-        .await
-        {
+        );
+        let completed = if let Some(hold) = &mut self.owner.measurement {
+            hold.dispatch = self.owner.issued.elapsed();
+            hold.observe(future).await
+        } else {
+            future.await
+        };
+        let result = match completed {
             Ok(result) => result,
             Err(_) => Err(DurabilityError::RootPassDeadlineExceeded),
         };
@@ -2819,6 +2966,7 @@ impl IssuedSemanticPass {
                 .deadline
                 .saturating_duration_since(TokioInstant::now())
                 .max(HOLDER_RELEASE_FLOOR);
+        let started = Instant::now();
         let cleanup = self.holder.return_to_pool_observed_until(release_deadline);
         let returned = {
             let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
@@ -2828,10 +2976,11 @@ impl IssuedSemanticPass {
                 cleanup,
             )
         };
-        match returned
-            .await
-            .map_err(|_| DurabilityError::RootTaskFailed)?
-        {
+        let disposition = returned.await;
+        if let Some(hold) = &mut self.owner.measurement {
+            hold.return_time = started.elapsed();
+        }
+        match disposition.map_err(|_| DurabilityError::RootTaskFailed)? {
             PoolConnectionReturnDisposition::ReturnedToIdle => result,
             PoolConnectionReturnDisposition::RetiredClosed => {
                 eprintln!(
@@ -3581,3 +3730,19 @@ const ADMISSION_RELATIONS_LOCK: &str = "LOCK TABLE \
      game_durability_session_use_memberships, \
      game_durability_transport_ref_reservations \
      IN EXCLUSIVE MODE";
+
+#[test]
+fn soulpit_retry_measurements_reset_after_acquisition() {
+    let mut retry = holder_metrics::SoulpitHolderRetry::new("test_owner");
+    retry.outcome(false);
+    retry.attempt();
+    retry.outcome(false);
+    retry.attempt();
+    retry.outcome(true);
+    retry.attempt();
+    retry.outcome(true);
+    assert_eq!(
+        holder_metrics::retry_totals_for_test(retry.tag()),
+        (1, 2, 2)
+    );
+}

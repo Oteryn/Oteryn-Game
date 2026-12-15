@@ -24,6 +24,7 @@ struct HouseNoticeAuthority {
     messages: Mutex<VecDeque<ServerMessage>>,
     observed: Cell<Option<GameplayIdleState>>,
     left: Cell<bool>,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
 impl FreshAdmissionAuthority for HouseNoticeAuthority {
@@ -32,6 +33,25 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
         _attempt: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Rejected)
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
+
+    fn house_podium_available(&self) -> bool {
+        true
+    }
+
+    async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
+        if let Ok(mut messages) = self.messages.lock() {
+            messages.push_back(ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ));
+        }
+        Approach::Walk(vec![StepDirection::East])
     }
 
     async fn house_scope_ack(
@@ -97,7 +117,13 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
     }
 }
 
-async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> TestResult {
+async fn house_connection(
+    selected: bool,
+    fresh: bool,
+    already_joined: bool,
+    backpressure: bool,
+    pending_podium: bool,
+) -> TestResult {
     let now = tokio::time::Instant::now();
     let authority = HouseNoticeAuthority {
         now: Cell::new(now),
@@ -107,6 +133,7 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
         messages: Mutex::new(VecDeque::new()),
         observed: Cell::new(None),
         left: Cell::new(false),
+        commands: Default::default(),
     };
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
@@ -120,15 +147,35 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
         item_fence: None,
         continuity: SessionContinuity::FRESH,
     };
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+    let offered = crate::gameplay_transport::house_podium::offered(
         PRODUCTION_OFFERED_CAPABILITIES,
-        if selected {
+        pending_podium,
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
+        if pending_podium {
+            &[
+                49,
+                86,
+                CAPABILITY_ZONES_NOLOGOUT_V1,
+                oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1,
+            ]
+        } else if selected {
             &[86, CAPABILITY_ZONES_NOLOGOUT_V1]
         } else {
             &[86]
         },
     )
     .ok_or("House capability selection")?;
+    if pending_podium {
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .command_selected(COMMAND_QUERY)
+        );
+    }
+    authority.commands.admit(admitted.game_session_id);
     admitted.continuity.server_message_revision = 4;
     if !fresh {
         admitted
@@ -141,7 +188,20 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
     } else {
         now - Duration::from_secs(600)
     };
-    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    let policy = LivenessPolicy {
+        interval: Duration::from_secs(3_600),
+        missed_limit: 3,
+    };
+    let (mut server, mut client) = tokio::io::duplex(if backpressure { 1 } else { 1 << 16 });
+    if backpressure && !pending_podium {
+        authority
+            .messages
+            .lock()
+            .map_err(|_| "notice queue")?
+            .push_back(ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ));
+    }
     let serving = async {
         let mut integrity = integrity::Integrity::default();
         let mut server_messages = if already_joined {
@@ -156,10 +216,7 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
             &authority,
             &mut server_messages,
             Join {
-                policy: LivenessPolicy {
-                    interval: Duration::from_secs(3_600),
-                    missed_limit: 3,
-                },
+                policy,
                 integrity: &mut integrity,
                 require_session_binding: false,
                 deadline: None,
@@ -192,6 +249,21 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
             }
         }
         assert_eq!(has_message_snapshot, selected);
+        if pending_podium {
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: admitted.continuity.next_command_id,
+                    command_type: COMMAND_QUERY,
+                    payload: &id(4),
+                },
+            )?;
+            write_frame(&mut client, &frame).await?;
+        }
+        if backpressure {
+            // Leave the peer open after the House snapshot, without reading the notice.
+            return Ok(());
+        }
         authority.now.set(now + Duration::from_secs(60));
         let messages = [
             ServerMessage::Warning("Raid warning".into()),
@@ -222,7 +294,7 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
     };
     let (mut serving, mut reading) = (std::pin::pin!(serving), std::pin::pin!(reading));
     let (mut ended, mut read) = (None, None);
-    std::future::poll_fn(|context| {
+    let drive = std::future::poll_fn(|context| {
         if ended.is_none()
             && let std::task::Poll::Ready(result) = serving.as_mut().poll(context)
         {
@@ -238,12 +310,40 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
         } else {
             std::task::Poll::Pending
         }
-    })
-    .await;
+    });
+    if backpressure {
+        tokio::time::timeout(policy.interval + Duration::from_millis(1), drive).await?;
+    } else {
+        drive.await;
+    }
     read.ok_or("House reader unfinished")??;
     let Err(end) = ended.ok_or("House server unfinished")? else {
         return Err("unexpected House transfer".into());
     };
+    if backpressure {
+        let ConnectionEnd::AdmittedThenControlLost(mut ended) = *end else {
+            return Err(format!("unexpected House end under backpressure: {end:?}").into());
+        };
+        assert_eq!(ended.continuity.server_message_revision, 4);
+        assert!(
+            authority
+                .messages
+                .lock()
+                .map_err(|_| "notice queue")?
+                .is_empty()
+        );
+        if pending_podium {
+            authority
+                .commands
+                .recover_trade_continuity(&mut ended)
+                .ok_or("recover podium cancellation")?;
+            assert!(
+                authority.commands.resumable(&ended),
+                "a notice timeout must release the original podium query"
+            );
+        }
+        return Ok(());
+    }
     let ConnectionEnd::AdmittedThenDisconnected(ended) = *end else {
         return Err("unexpected House connection end".into());
     };
@@ -269,23 +369,57 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
 
 #[test]
 fn raids_global_house_connection_wakes_and_keeps_idle_without_input() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            for selected in [false, true] {
-                for fresh in [false, true] {
-                    for already_joined in [false, true] {
-                        tokio::time::timeout(
-                            Duration::from_secs(2),
-                            house_connection(selected, fresh, already_joined),
-                        )
-                        .await??;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    for selected in [false, true] {
+                        for fresh in [false, true] {
+                            for already_joined in [false, true] {
+                                tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    house_connection(selected, fresh, already_joined, false, false),
+                                )
+                                .await
+                                .map_err(|error| error.to_string())?
+                                .map_err(|error| error.to_string())?;
+                            }
+                        }
                     }
-                }
-            }
-            Ok(())
-        })
+                    Ok::<(), String>(())
+                })
+        })?
+        .join()
+        .map_err(|_| "House raid scenario panicked")??;
+    Ok(())
+}
+
+#[test]
+fn house_quest_notice_respects_server_message_deadline_under_backpressure() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    tokio::time::pause();
+                    for pending_podium in [false, true] {
+                        house_connection(true, true, true, true, pending_podium)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                    }
+                    Ok::<(), String>(())
+                })
+        })?
+        .join()
+        .map_err(|_| "House notice scenario panicked")??;
+    Ok(())
 }
 
 #[test]
