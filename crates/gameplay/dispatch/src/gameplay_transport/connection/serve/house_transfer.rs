@@ -145,16 +145,19 @@ async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
 ) -> Result<(), ServeEnd> {
-    let notices = crate::durability::DurabilityRoot::with_background_holder(
+    // A busy holder keeps the notices queued for the next delivery.
+    let Some(notices) = crate::durability::DurabilityRoot::with_background_holder(
         authority.take_party_membership_notices(*admitted),
     )
-    .await;
+    .await
+    else {
+        return Ok(());
+    };
     let mut sequence = admitted.continuity.server_sequence;
     for notice in notices {
-        let Some(member_handle) = crate::gameplay_transport::party_command::party_member_handle(
-            *admitted,
-            notice.character,
-        ) else {
+        let Some(member_handle) =
+            crate::gameplay_transport::party_command::party_notice_handle(*admitted, &notice)
+        else {
             continue;
         };
         let payload = encode_party_membership_notice(PartyMembershipNotice {
@@ -299,6 +302,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .ok_or(ServeEnd::Disconnected)?
             .map_err(|_| ServeEnd::Disconnected)?;
         staged.continuity.server_sequence = sequence;
+        let motd_was_sent = staged.continuity.server_motd_sent;
         zones_nologout_transport::delivered(&mut staged);
         let npc_active = item_domains
             .iter()
@@ -317,6 +321,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 ServerMessageConnection::join(root_authority, staged)
                     .ok_or(ServeEnd::Disconnected)?,
             );
+            // A login recovered into House custody joins here first; the
+            // Channel join after the House exit no longer sees an unsent MOTD.
+            if !motd_was_sent {
+                root_authority.server_modal_login_notice(staged);
+            }
         }
         Ok::<_, ServeEnd>((services, npc_active))
     };

@@ -4900,6 +4900,7 @@ dependencies = [
  "oteryn-renderer",
  "oteryn-session",
  "oteryn-session-tcp",
+ "proptest",
  "rcgen",
  "rodio",
  "rustix 1.1.6",
@@ -5466,6 +5467,7 @@ dependencies = [
 name = "oteryn-gameplay-quests"
 version = "0.1.0"
 dependencies = [
+ "oteryn-gameplay-world-change",
  "serde",
  "serde_json",
  "sha2",

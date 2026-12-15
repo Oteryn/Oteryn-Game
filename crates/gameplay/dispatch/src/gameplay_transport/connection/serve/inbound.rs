@@ -266,6 +266,10 @@ where
                 party_skull::refresh(stream, authority, session, true).await?;
                 return Ok(None);
             }
+            Next::PartyNotice => {
+                super::party_membership::refresh(stream, authority, session).await?;
+                return Ok(None);
+            }
             Next::Serene => {
                 refresh::serene(stream, authority, session).await?;
                 return Ok(None);
@@ -436,9 +440,6 @@ where
                     )
                     .await
                     .ok_or(ServeEnd::Disconnected)?;
-                    super::party_membership::refresh(stream, authority, session)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?;
                     super::native_cues::refresh(stream, authority, session).await?;
                     achievement_notices::refresh(stream, authority, session).await
                 };

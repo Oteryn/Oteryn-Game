@@ -1,0 +1,4552 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/foolish-carina-mouse",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.carina",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_carina",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cat_basket",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i123",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Take that mouse away from me!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carina.lua:66-89:sha256:fbcf368bddf995d0b0af70fbb4ee7dc02017ad150f7ab71db10f55a277619ba7"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-carina-mouse-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.carina",
+      "keywords": [
+        "mouse"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cat_basket",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Are you sure you saw a mouse here?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/carina.lua:66-89:sha256:fbcf368bddf995d0b0af70fbb4ee7dc02017ad150f7ab71db10f55a277619ba7"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cigar",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.theodore_loveless",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 240,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cigar",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i141",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "What was in that cigar?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/theodore_loveless.lua:69-75:sha256:588116a8bc6b0075b70df240894f24bc2dfa2569663774ecb00fad8b95af1a40"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cigar-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.theodore_loveless",
+      "keywords": [
+        "cigar"
+      ],
+      "topic": 0,
+      "next_topic": 240,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cigar",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cigar for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/theodore_loveless.lua:69-75:sha256:588116a8bc6b0075b70df240894f24bc2dfa2569663774ecb00fad8b95af1a40"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-ariella",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.ariella",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/ariella",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ariella.lua:67-87:sha256:90cd51edf9d8829e054e2bfa38cbf61aa3bece945b56ceb60e9cb9a346c95a56"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-ariella-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.ariella",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/ariella",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ariella.lua:67-87:sha256:90cd51edf9d8829e054e2bfa38cbf61aa3bece945b56ceb60e9cb9a346c95a56"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-avar_tar",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.avar_tar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/avar_tar",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:65-87:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-avar_tar-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.avar_tar",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/avar_tar",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:65-87:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-hairycles",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.hairycles",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hairycles",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:206-473:sha256:b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-hairycles-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.hairycles",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hairycles",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:206-473:sha256:b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-hjaern",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hjaern",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:167-219:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-hjaern-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.hjaern",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hjaern",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:167-219:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-lorbas",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.lorbas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/lorbas",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lorbas.lua:60-78:sha256:79aa66b35fb61fa256f5a40667ddce451102210850e690733a1594df63e66642"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-lorbas-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.lorbas",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/lorbas",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lorbas.lua:60-78:sha256:79aa66b35fb61fa256f5a40667ddce451102210850e690733a1594df63e66642"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-markwin",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.markwin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/markwin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:94-117:sha256:7d00de2d3af78f0d31a3ad3b355bc3031d7a077be09fdd2dd7fc6fb8aebf76c6"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-markwin-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.markwin",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/markwin",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:94-117:sha256:7d00de2d3af78f0d31a3ad3b355bc3031d7a077be09fdd2dd7fc6fb8aebf76c6"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-nah_bob",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.nah_bob",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nah_bob.lua:89-107:sha256:7598ed6c02bba9fe6705c56d9b63601d3727259ead8561a4f0db3e3ca8acdb83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-nah_bob-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.nah_bob",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nah_bob.lua:89-107:sha256:7598ed6c02bba9fe6705c56d9b63601d3727259ead8561a4f0db3e3ca8acdb83"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-simon_the_beggar",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.simon_the_beggar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/simon_the_beggar",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/simon_the_beggar.lua:231-252:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-simon_the_beggar-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.simon_the_beggar",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/simon_the_beggar",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/simon_the_beggar.lua:231-252:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-the_orc_king",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.the_orc_king",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/orc_king",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-the_orc_king-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.the_orc_king",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/orc_king",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-wyda",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.wyda",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/wyda",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-wyda-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.wyda",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/wyda",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-yaman",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.yaman",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 310,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i130",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "That cookie was full of confetti!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yaman.lua:104-136:sha256:83953a0c7968d7dc81b5a56c00e843dc7f73ab2bd188f40c9dd9f30c5829a351"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-cookie-yaman-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.yaman",
+      "keywords": [
+        "cookie"
+      ],
+      "topic": 0,
+      "next_topic": 310,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Is that cookie for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yaman.lua:104-136:sha256:83953a0c7968d7dc81b5a56c00e843dc7f73ab2bd188f40c9dd9f30c5829a351"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-flour",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.mirabell",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 51,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_buying",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3603",
+          "count": 24
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "I can bake the pies now."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-flour-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.mirabell",
+      "keywords": [
+        "flour"
+      ],
+      "topic": 0,
+      "next_topic": 51,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_buying",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought enough flour to bake twelve pies?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-join",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 100,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring me a flower from the Whiteflower Temple."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-join-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "join"
+      ],
+      "topic": 0,
+      "next_topic": 100,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Would you like to join the fools' guild?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-blue",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 201,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5912",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Ask me about the next piece of cloth."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-blue-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "jester outfit"
+      ],
+      "topic": 0,
+      "next_topic": 201,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought the blue cloth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-green",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 202,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5910",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Ask me about the next piece of cloth."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-green-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "jester outfit"
+      ],
+      "topic": 0,
+      "next_topic": 202,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought the green cloth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-red",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 200,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5911",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Ask me about the next piece of cloth."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-red-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "jester outfit"
+      ],
+      "topic": 0,
+      "next_topic": 200,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought the red cloth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-yellow",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 203,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5914",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": {
+        "outfit": "oteryn:outfit.jester",
+        "addons": 0
+      },
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Your jester outfit is ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-outfit-yellow-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "jester outfit"
+      ],
+      "topic": 0,
+      "next_topic": 203,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/jester_outfit",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought the yellow cloth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-pies",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.mirabell",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 52,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_buying",
+          "minimum": 0,
+          "maximum": 0,
+          "set": -1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i119",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Here are the pies. Deliver them while they are fresh."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
+      ],
+      "fee": {
+        "gold": 240,
+        "include_bank": true
+      },
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-pies-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.mirabell",
+      "keywords": [
+        "pies"
+      ],
+      "topic": 0,
+      "next_topic": 52,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_buying",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Twelve pies cost 240 gold. Will you buy them?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sam-order",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 291,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i129",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Read and sign this contract before I begin work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sam-order-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "2000 steel shields"
+      ],
+      "topic": 0,
+      "next_topic": 291,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You want two thousand shields?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sam-signature",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 292,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i128",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The order is confirmed."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sam-signature-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "contract"
+      ],
+      "topic": 0,
+      "next_topic": 292,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you signed the contract?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sample-quara_constrictor",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "sample"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_quara_constrictor",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i9149",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You collect the ink."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "carried_item": "oteryn:item.tibia.i135",
+      "creature_target": "oteryn:creature.quara_constrictor",
+      "fresh_corpse": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sample-slime",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "sample"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_slime",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i107",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You collect the noxious fumes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "carried_item": "oteryn:item.tibia.i135",
+      "creature_target": "oteryn:creature.slime",
+      "fresh_corpse": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sample-stalker",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "sample"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_stalker",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i125",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You collect a sample of warm blood."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "carried_item": "oteryn:item.tibia.i135",
+      "creature_target": "oteryn:creature.stalker",
+      "fresh_corpse": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sign-contract",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "sign contract"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/signed_contract",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i127",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i129",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i128",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You sign the contract with disappearing ink."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/action_contract.lua:1-21:sha256:62442e81719f3a5e475a9dca49944a3d02b6226adfa1386eed4f60ae9ef62157"
+      ],
+      "carried_item": "oteryn:item.tibia.i127",
+      "carried_target": "oteryn:item.tibia.i129",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-01",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i102",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-01-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 101,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring me the flower from the temple."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-02",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i135",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Fill this vial with fumes from a freshly slain slime."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-03",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 103,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i107",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-03-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 103,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the slime fumes?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-04",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Ask Mirabell in Edron for twelve pies."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-05",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 105,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i119",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 1200
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-05-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 105,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the box of pies?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-06",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring eighteen vials of wine for a prank on Xodet."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-07",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 107,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission4",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i2874",
+          "count": 18,
+          "fluid_subtype": 2
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i117",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-07-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 107,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the wine?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-08",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 108,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission4",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i118",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-08-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 108,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you swapped Xodet's crate?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-09",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission5",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/triangle_tower_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Look for a magical watch in Triangle Tower."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-10",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 110,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission5",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i112",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-10-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 110,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you found the magical watch?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-11",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission5",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i113",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Ask me about the jester outfit."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-11-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 111,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 11,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you shave the emperor's beard?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-13",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission6",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring four pieces of minotaur leather."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-14",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 114,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 15,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission6",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5878",
+          "count": 4
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-14-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 114,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 14,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you brought the leather?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-15",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 115,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 16,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission6",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5879",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-15-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 115,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have spider silk for the cushion?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-16",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 16,
+          "maximum": 16,
+          "set": 17,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission6",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i121",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Put this cushion on the target seat."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-17",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 117,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission6",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/whoopee_cushion",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-17-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 117,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/whoopee_cushion",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you put the cushion on the seat?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-18",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 19,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission7",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/queen_eloise_cat_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Find the queen's cat basket, then take what you find to Carina."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-19",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 119,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 20,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission7",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_carina",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-19-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 119,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_carina",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you frighten Carina with the toy mouse?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-20",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 20,
+          "maximum": 20,
+          "set": 21,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission8",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring me sulphur from an inactive lava hole."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-21",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 121,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission8",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i124",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-21-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 121,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you collected the sulphur?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-22",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 122,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 23,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission8",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3129",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-22-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 122,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 22,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the roll of paper?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-23",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 23,
+          "maximum": 23,
+          "set": 24,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission8",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i141",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Offer this cigar to Theodore Loveless."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-24",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 124,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission8",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cigar",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i895",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": {
+        "outfit": "oteryn:outfit.jester",
+        "addons": 1
+      },
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-24-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 124,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 24,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cigar",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did Theodore accept the cigar?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-25",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 25,
+          "maximum": 25,
+          "set": 26,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission9",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i135",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Collect warm blood from a freshly slain stalker."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-26",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 126,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 27,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission9",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i125",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i135",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-26-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 126,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the stalker blood?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-27",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 127,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 28,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission9",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9149",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-27-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 127,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you collect ink from a fresh quara constrictor?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-28",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 28,
+          "maximum": 28,
+          "set": 29,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission9",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i127",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Take this contract to Sam."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-29",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 129,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 30,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission9",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-29-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 129,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did Sam sign the contract?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-30",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 130,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 30,
+          "maximum": 30,
+          "set": 31,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission10",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i130",
+        "count": 10,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-30-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 130,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 30,
+          "maximum": 30,
+          "set": 30,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Deliver these confetti cookies to the ten recipients."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-31",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 131,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 32,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/wyda",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/ariella",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/avar_tar",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hairycles",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hjaern",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/lorbas",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/markwin",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/orc_king",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/simon_the_beggar",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-31-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 131,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/ariella",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/avar_tar",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hairycles",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/hjaern",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/lorbas",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/markwin",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/orc_king",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/simon_the_beggar",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Have you delivered all ten cookies?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-32",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 32,
+          "maximum": 32,
+          "set": 33,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission11",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Bring five pieces of white cloth."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-33",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 133,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 34,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission11",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i5909",
+          "count": 5
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i142",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The guild has recorded your work."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-33-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 133,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 33,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Do you have the white cloth?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-34",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 134,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 34,
+          "maximum": 34,
+          "set": 35,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission11",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i143",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i144",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Use this mummy disguise by Kazzan's seat, then report back."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-34-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 134,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 34,
+          "maximum": 34,
+          "set": 34,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you age the cloth at the altar on the Plague Spike?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-35",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 135,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 36,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission11",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i894",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": {
+        "outfit": "oteryn:outfit.jester",
+        "addons": 2
+      },
+      "completes": true,
+      "achievement": null,
+      "reply": [
+        "You have finished the guild's final test. Here is your second jester addon."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-stage-35-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 135,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Did you frighten Kazzan in your mummy disguise?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cookie_delivery/djinn",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_box_timer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/signed_contract",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_slime",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_stalker",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_quara_constrictor",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    }
+  ]
+}

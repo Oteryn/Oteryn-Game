@@ -844,18 +844,24 @@ impl ChannelRuntimeV1 {
         )
     }
 
-    /// Named summons use the source registration order when the active catalog includes aliases.
+    /// Named summons prefer the active `oteryn:` registration among duplicate aliases, then
+    /// the source registration order.
     pub fn summon_companion_policy(
         &self,
         name_or_key: &str,
     ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
         match self.companion_policy(name_or_key) {
-            Err(CarrierError::InvalidCreatureTarget) => self
-                .current_companion_policies()?
-                .matching_registration_name(name_or_key)
-                .next()
-                .cloned()
-                .ok_or(CarrierError::InvalidCreatureTarget),
+            Err(CarrierError::InvalidCreatureTarget) => {
+                let table = self.current_companion_policies()?;
+                // Legacy source profiles can share the display name of the active
+                // production registration; the active `oteryn:` key wins over them.
+                table
+                    .matching_registration_name(name_or_key)
+                    .find(|policy| policy.definition_key.starts_with("oteryn:creature."))
+                    .or_else(|| table.matching_registration_name(name_or_key).next())
+                    .cloned()
+                    .ok_or(CarrierError::InvalidCreatureTarget)
+            }
             result => result,
         }
     }

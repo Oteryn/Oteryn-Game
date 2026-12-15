@@ -55,8 +55,33 @@ pub(super) fn party_notice_fence(
     .then_some((fence, None))
 }
 
+#[cfg(test)]
 pub(super) fn party_member_handle(admitted: AdmittedSession, id: [u8; 16]) -> Option<u64> {
     party_handle(admitted, 1, id)
+}
+
+/// The recipient-local handle of a membership notice, or `None` when this connection does not
+/// receive it. Invitation and disband notices need capability 754, whose decoder knows them; an
+/// invitation names the Party by the invitation handle that query 46 returns to the invitee.
+pub(super) fn party_notice_handle(
+    admitted: AdmittedSession,
+    notice: &crate::durability::world_party::MembershipNotice,
+) -> Option<u64> {
+    use oteryn_protocol_oteryn::party::{
+        CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2, PartyMembershipChange,
+    };
+    let v2 = admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2);
+    match notice.change {
+        PartyMembershipChange::Joined | PartyMembershipChange::Left => {
+            party_handle(admitted, 1, notice.character)
+        }
+        PartyMembershipChange::Invited if v2 => party_handle(admitted, 2, notice.character),
+        PartyMembershipChange::Disbanded if v2 => party_handle(admitted, 1, notice.character),
+        PartyMembershipChange::Invited | PartyMembershipChange::Disbanded => None,
+    }
 }
 
 fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64> {

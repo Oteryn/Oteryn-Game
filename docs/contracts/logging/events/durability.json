@@ -177,7 +177,7 @@
         "count"
       ],
       "codes": [],
-      "note": "World reset census found the World not yet drained: reason channel_not_assigned|stale_generation|guard_ready|live_reconnect_session, with the World and Channel scope and a count of open reconnect sessions; no session or character identities."
+      "note": "World reset census found the World not yet drained: reason channel_not_assigned|reset_not_current|stale_generation|guard_ready|live_reconnect_session, with the World and Channel scope and a count of open reconnect sessions; no session or character identities."
     }
   ]
 }

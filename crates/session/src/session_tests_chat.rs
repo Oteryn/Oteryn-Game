@@ -199,6 +199,8 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             // Exact depot search locations add 751.
             751,
             752,
+            // Party invitation and disband notices add 754.
+            754,
         ]
     );
 }

@@ -1085,6 +1085,9 @@ async fn capacity_refusal(
     Ok(())
 }
 
+#[path = "qengine_rewards/rathleton_civic.rs"]
+mod rathleton_civic;
+
 // Lane futures stay on the heap: adding a story must not enlarge every scenario frame.
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -1118,6 +1121,15 @@ pub(super) async fn exercise(
     }
     if name == super::afflicted_loot_fixtures::HUNT {
         return pin_reward_fixture!(super::afflicted_loot_fixtures::hunt(owner, admitted, h)).await;
+    }
+    if name.starts_with("qengine-rewards-civic-rathleton-") {
+        return pin_reward_fixture!(rathleton_civic::exercise(
+            owner,
+            admitted,
+            h,
+            name.ends_with("-replay"),
+        ))
+        .await;
     }
     if name == "qengine-rewards-black-bert-arthei" {
         return pin_reward_fixture!(questl2_djinn_journeys::black_bert(owner, admitted, h)).await;

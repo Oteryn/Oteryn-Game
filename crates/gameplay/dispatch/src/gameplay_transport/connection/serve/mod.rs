@@ -220,6 +220,7 @@ struct ServeState {
     combat_unlock_due: Option<tokio::time::Instant>,
     npc_shown: Option<WireEntityRef>,
     npc_refresh: Option<tokio::time::Interval>,
+    party_notice_refresh: Option<tokio::time::Interval>,
     chat_refresh: Option<tokio::time::Interval>,
     quest_log_refresh: Option<tokio::time::Interval>,
     serene: Option<tokio::time::Interval>,
@@ -710,6 +711,7 @@ where
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
+        let motd_was_sent = admitted.continuity.server_motd_sent;
         let setup = setup::start(
             stream,
             &mut admitted,
@@ -764,6 +766,9 @@ where
                 );
             if server_messages.is_none() {
                 return ServeEnd::Disconnected.finish(session.admitted);
+            }
+            if !motd_was_sent {
+                root_authority.server_modal_login_notice(session.admitted);
             }
         }
         // Seed capacity after the snapshot and any mandatory activity acknowledgement.

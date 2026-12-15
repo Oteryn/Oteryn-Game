@@ -24,6 +24,7 @@ pub(in crate::durability) enum WorldResetDrain {
 
 enum CensusWait {
     ChannelNotAssigned(Option<ChannelId>),
+    ResetNotCurrent,
     StaleGeneration(ChannelId),
     GuardReady(ChannelId),
     LiveReconnectSession { count: i64 },
@@ -35,6 +36,7 @@ impl CensusWait {
             Self::ChannelNotAssigned(channel) => {
                 ("channel_not_assigned", channel, u64::from(channel.is_some()))
             }
+            Self::ResetNotCurrent => ("reset_not_current", None, 0),
             Self::StaleGeneration(channel) => ("stale_generation", Some(channel), 1),
             Self::GuardReady(channel) => ("guard_ready", Some(channel), 1),
             Self::LiveReconnectSession { count } => {
@@ -82,7 +84,7 @@ pub(in crate::durability) async fn drained_channels(
     .await?;
     if !current || !prove_current_incarnation(tx, node).await? {
         // No Channel assignment can be qualified until the reset and node are current.
-        return Ok(CensusWait::ChannelNotAssigned(None).report(reset.world));
+        return Ok(CensusWait::ResetNotCurrent.report(reset.world));
     }
     let rows = sqlx::query(
         "SELECT a.channel_id::text,a.ownership_generation::text,a.state, \
@@ -171,14 +173,21 @@ pub(in crate::durability) async fn drained_channels(
                 .map_err(|_| DurabilityError::InvalidStoredState)?,
         });
     }
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_durability_reconnect_sessions \
-         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3",
+    let live: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions \
+         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3)",
     )
     .bind(reset.world.as_bytes().as_slice())
     .fetch_one(&mut **tx)
     .await?;
-    if count > 0 {
+    if live {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_durability_reconnect_sessions \
+             WHERE world_id=encode($1,'hex')::uuid AND session_state<>3",
+        )
+        .bind(reset.world.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
         // The line carries the count only; a session identifier is player-linked.
         return Ok(CensusWait::LiveReconnectSession { count }.report(reset.world));
     }

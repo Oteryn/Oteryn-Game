@@ -9,7 +9,8 @@ use std::sync::OnceLock;
 mod r4a3_offer_entries;
 
 // Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
-const MAX_OFFERS: usize = 784;
+// Gravedigger of Drefia adds 31 offers to the 761 already bound.
+const MAX_OFFERS: usize = 832;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -26,6 +27,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
     include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/gravedigger-of-drefia.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),

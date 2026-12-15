@@ -188,7 +188,7 @@ pub struct NpcServiceEntry {
     pub routes: Vec<ProjectV2TravelRoute>,
 }
 
-/// The actual admitted Dialogue messages needed by the bounded Bank conversation consumer.
+/// Authored focus, trade and keyword messages from an admitted Dialogue.
 /// This carries authored data only; it executes neither Lua callbacks nor quest state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NpcBankDialogue {

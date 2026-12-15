@@ -50,7 +50,9 @@ impl TimedEncounter {
     }
 
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
-        (self.key == key && self.merchant_loot.is_none())
+        (self.key == key
+            && self.merchant_loot.is_none()
+            && self.callback.effects.transient_spawn.is_none())
             || self
                 .latch
                 .as_ref()
@@ -241,6 +243,103 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         UseDisposition::Committed
     }
 
+    pub(super) fn prepare_transient_spawn(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        source: Position,
+    ) -> Result<(MovementLocalPosition, i64), UseDisposition> {
+        let spawn = callback
+            .effects
+            .transient_spawn
+            .as_ref()
+            .ok_or(UseDisposition::Rejected)?;
+        let position = spawn.position(source).ok_or(UseDisposition::NotPossible)?;
+        let at = local(position);
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or(UseDisposition::Rejected)?;
+        native
+            .install_companion_policies(runtime)
+            .map_err(|_| UseDisposition::Rejected)?;
+        let policy = runtime
+            .companion_policy(&spawn.creature)
+            .map_err(|_| UseDisposition::Rejected)?;
+        if map.facts.house_tile(tile(source))
+            || map.facts.house_tile(tile(position))
+            || map
+                .facts
+                .quest_callback_blocked(map.overlay.base(), tile(position), false)
+            || self.movement_cells.index().lookup(
+                self.movement_cells.scope(),
+                LogicalCell {
+                    x: at.x,
+                    y: at.y,
+                    z: i32::from(at.floor),
+                },
+            ) != Ok(CollisionClass::Walkable)
+            || runtime.positioned_melee_census().map_or(true, |census| {
+                census
+                    .iter()
+                    .any(|(_, position, _)| position.position() == at)
+            })
+        {
+            return Err(UseDisposition::Occupied);
+        }
+        let mut pending = self
+            .states
+            .quest_callbacks
+            .timed
+            .lock()
+            .map_err(|_| UseDisposition::Rejected)?;
+        if pending.len() >= MAX_TIMED_ENCOUNTERS || pending.try_reserve_one().is_err() {
+            return Err(UseDisposition::Exhausted);
+        }
+        Ok((at, policy.maximum_health))
+    }
+
+    pub(super) fn publish_transient_spawn(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        map: &BundleMap,
+        callback: &Callback,
+        prepared: (MovementLocalPosition, i64),
+    ) {
+        let Some(spawn) = &callback.effects.transient_spawn else {
+            return;
+        };
+        let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
+            return;
+        };
+        let now = self.owner_now().get();
+        let Ok(spawned) =
+            runtime.commit_quest_creature_spawn(&[(&spawn.creature, prepared.1, prepared.0)])
+        else {
+            return;
+        };
+        let reset_at = now.saturating_add(u64::from(spawn.lifetime_ms) * 1_000);
+        pending.enqueue(
+            reset_at,
+            TimedEncounter {
+                callback: callback.clone(),
+                key: 0,
+                revision: 0,
+                content: runtime.content_pin().server_artifact_digest(),
+                map: map.overlay.base().digest(),
+                scope: runtime.encounter_owner_scope(),
+                participant: None,
+                reset_at,
+                spawned,
+                latch: None,
+                merchant_loot: None,
+            },
+        );
+        states.owner_wake.notify_one();
+    }
+
     pub(in crate::gameplay_transport) async fn drain_quest_encounter_deadlines(&self) {
         let Some(_permit) = self.optional_spell_lane_permit().await else {
             return;
@@ -267,6 +366,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scope = runtime.encounter_owner_scope();
         let base = map.overlay.base().digest();
         let is_current = |memo: &TimedEncounter| {
+            // A transient spawn owns only its exact actors until its lifetime ends.
+            if memo.callback.effects.transient_spawn.is_some() {
+                return memo.scope == scope;
+            }
             memo.content == content
                 && memo.map == base
                 && memo.scope == scope
@@ -280,6 +383,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return None;
                 }
                 return memo.latch_due_us();
+            }
+            if memo.callback.effects.transient_spawn.is_some() {
+                super::personal_trial::cleanup(&mut runtime, &mut memo.spawned);
+                return None;
             }
             let encounter = memo.callback.effects.encounter.as_ref()?;
             if let Some(loot) = &mut memo.merchant_loot {

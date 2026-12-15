@@ -1,0 +1,5693 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/rathleton/rank",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/rathleton/spent",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/rathleton/journal",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for catacombs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for fungi were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for minotaur were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for wrath were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for golem were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for glooth fairy were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for bullwark were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/boss/lisa/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for lisa were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for minotaurs were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for mechanical creatures were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/1",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 1 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/10",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 10 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483637
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 10,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -10
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/50",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 50 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "effect": {
+            "kind": "add",
+            "value": 50
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 50,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -50
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/100",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 100 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483547
+          },
+          "effect": {
+            "kind": "add",
+            "value": 100
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 100,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -100
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/150",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 150 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483497
+          },
+          "effect": {
+            "kind": "add",
+            "value": 150
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 150,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -150
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/200",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 200 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483447
+          },
+          "effect": {
+            "kind": "add",
+            "value": 200
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 200,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -200
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/500",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your 500 vote(s) for wild life were counted."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 2147483147
+          },
+          "effect": {
+            "kind": "add",
+            "value": 500
+          }
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 500,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -500
+              }
+            }
+          ]
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/journal",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/journal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You can now check your civic rank in the quest log."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/commoner",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_commoner",
+      "reply": [
+        "You have been promoted to Commoner."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "minimum": 50,
+          "maximum": 2147483647
+        }
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/inhabitant",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_inhabitant",
+      "reply": [
+        "You have been promoted to Inhabitant."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "minimum": 150,
+          "maximum": 2147483647
+        }
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/citizen",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_citizen",
+      "reply": [
+        "You have been promoted to Citizen."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "minimum": 300,
+          "maximum": 2147483647
+        }
+      ],
+      "completes": false
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/squire",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 413,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_squire",
+      "reply": [
+        "You have been promoted to Squire."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889",
+        "https://tibia.fandom.com/index.php?curid=68051&oldid=1141625",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marvin.lua:58-84"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/spent",
+          "minimum": 500,
+          "maximum": 2147483647
+        }
+      ],
+      "completes": true
+    }
+  ]
+}

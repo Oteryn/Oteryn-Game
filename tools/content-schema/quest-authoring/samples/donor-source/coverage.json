@@ -198,11 +198,11 @@
   "outputs": [
     {
       "path": "npc.json.gz",
-      "sha256": "998731100042a786f8ad33cad350fa456ad08196db4c1506c90e5192f7eabf92"
+      "sha256": "44adf195ba56b58f0fc8ac596b6a6a3473b25de6f9738f69b8ae39f73e828560"
     },
     {
       "path": "npc-index.json",
-      "sha256": "ad25b634b8f4fbc672e62b00b9d364d14505ec9c7decdd6a458e1a69ae3e96f6"
+      "sha256": "d6f6756e76ce5739bf02b184008490f300355c2e5b164369fb1ebe35b0dbd877"
     },
     {
       "path": "rewards.json.gz",
@@ -210,7 +210,7 @@
     },
     {
       "path": "npc-dependencies.json",
-      "sha256": "18c8fbe8cbb5d7f0ae5eeabdd45e83b9a621c8d9e3d0cca674a96d3bb97f9e40"
+      "sha256": "f43d5adf7c6a3dec03ce519477be000a432b0b2b141466a2cdde6df34b00d67e"
     },
     {
       "path": "gap-triage.json",

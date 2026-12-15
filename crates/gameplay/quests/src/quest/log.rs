@@ -25,6 +25,7 @@
 //!
 //! The projection uses `std` only; the pure content loader also uses serde and SHA-256.
 
+mod civic;
 mod journal_source;
 pub mod loader;
 mod source_texts;

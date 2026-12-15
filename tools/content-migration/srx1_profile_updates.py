@@ -212,6 +212,7 @@ def generate(
 ):
     import dispenser_item_profiles
     import equipment_eligibility
+    import foolish_item_profiles
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
@@ -244,6 +245,8 @@ def generate(
     house_decoration_actions.apply_top_order(
         original_document["records"], house_overlay
     )
+    for provider in (original_document, enriched):
+        foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
     eligibility = equipment_eligibility.load_facts(root)

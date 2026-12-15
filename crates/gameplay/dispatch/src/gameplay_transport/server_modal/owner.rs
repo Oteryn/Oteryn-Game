@@ -27,6 +27,7 @@ struct Entry {
     initial_selection: Option<super::rules::Selection>,
     bed_deadline: Option<Instant>,
     notification: Option<Dialog>,
+    login_notice: Option<Dialog>,
     submitted: Option<Answer>,
     /// Capability 490: dialog replies carry their input block on this connection.
     input_replies: bool,
@@ -332,6 +333,17 @@ impl ModalHub {
         Some(())
     }
 
+    pub(super) fn queue_login_notice(&self, root: Root, dialog: Dialog) {
+        if !dialog.valid() {
+            return;
+        }
+        if let Ok(mut state) = self.state.lock()
+            && (state.entries.contains_key(&root) || state.entries.len() < 256)
+        {
+            state.entries.entry(root).or_default().login_notice = Some(dialog);
+        }
+    }
+
     pub(super) fn release_store_submission(&self, root: Root, answer: Answer) {
         if let Ok(mut state) = self.state.lock()
             && let Some(entry) = state.entries.get_mut(&root)
@@ -445,7 +457,10 @@ impl ModalHub {
                     .get_mut(&root)
                     .and_then(|entry| entry.notification.take());
                 let notice = notification.is_none();
-                let Some(mut dialog) = notification.or_else(|| offer.take()) else {
+                let Some(mut dialog) = notification
+                    .or_else(|| state.entries.get_mut(&root)?.login_notice.take())
+                    .or_else(|| offer.take())
+                else {
                     return Reply::None.encode().ok();
                 };
                 dialog.id = 1;

@@ -35,6 +35,7 @@ from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
+ORAMOND_VOTING_POINTS = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points"
 GOLDEN_NPC_SOURCE = "data-global/npc/king_tibianus.lua"
 PROVENANCE = "crystal-9f5a72c-quest-rewards-v1"
 DECISION = "owner:QENGINE-2:canonical-donor-outfit-and-atomic-quest-grants:2026-11-06"
@@ -1754,7 +1755,7 @@ def build():
             }
         )
     dark = prefix + "u10_50/dark_trails/"
-    votes = prefix + "u10_50/oramond_quest/voting_points"
+    votes = ORAMOND_VOTING_POINTS
     glooth = prefix + "u10_50/glooth_engineer_outfits/"
     add(
         "l3-glooth-engineer-base",
@@ -4998,7 +4999,13 @@ def validate_callbacks(document, world_callbacks=()):
         r["track"] for c in document["callbacks"] for r in c.get("requires", [])
     }
     owners = {}
-    for c in document["callbacks"]:
+    callbacks = document["callbacks"]
+    if any(track["key"] == ORAMOND_VOTING_POINTS for track in declarations):
+        roots = json.loads(
+            (ROOT / "content/quests/npc-callbacks/oramond-native-roots.json").read_bytes()
+        )
+        callbacks = [*callbacks, *roots["callbacks"]]
+    for c in callbacks:
         for owner, states in [(c["quest"], c["storage"] + c.get("state_ops", []))] + [
             (p["quest"], p["storage"] + p.get("state_ops", []))
             for p in c.get("participants", [])

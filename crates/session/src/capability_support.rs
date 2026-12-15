@@ -285,6 +285,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+    // Party invitation and disband notices on the same delta (754, requires 576).
+    party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

@@ -1246,7 +1246,36 @@ jobs:
             exit 0
           fi
           mapfile -t package_args < "$RUNNER_TEMP/rust-fast-package-args.txt"
-          cargo +1.100.1 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
+          # The dispatch test harness needs about 18 GB in one rustc process, more than a hosted
+          # runner has. Lint its test targets per PG shard (peak about 11.7 GB); each shard sees
+          # only its own test families, so the `unused` lints are allowed there. The rest of the
+          # selection, and dispatch's non-test targets, keep the full lint.
+          dispatch=oteryn-gameplay-dispatch
+          other_args=()
+          with_dispatch=false
+          for (( i = 0; i < ${#package_args[@]}; i++ )); do
+            if [[ "${package_args[i]}" == '-p' && "${package_args[i+1]:-}" == "$dispatch" ]]; then
+              with_dispatch=true; i=$((i + 1))
+            else
+              other_args+=("${package_args[i]}")
+            fi
+          done
+          if [[ "${package_args[*]}" == '--workspace' ]] \
+              && cut -f1 "$RUNNER_TEMP/rust-fast-packages.tsv" | grep -qx "$dispatch"; then
+            with_dispatch=true; other_args=(--workspace --exclude "$dispatch")
+          fi
+          if [[ "$with_dispatch" != true ]]; then
+            cargo +1.100.1 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
+          else
+            if (( ${#other_args[@]} )); then
+              cargo +1.100.1 clippy --locked "${other_args[@]}" --all-targets -- -D warnings
+            fi
+            cargo +1.100.1 clippy --locked -p "$dispatch" --lib --bins --examples -- -D warnings
+            for shard in 1 2 3 4; do
+              OTERYN_DISPATCH_PG_SHARD="$shard/4" OTERYN_DISPATCH_PG_UNITS=separate \
+                cargo +1.100.1 clippy --locked -p "$dispatch" --tests -- -D warnings -A unused
+            done
+          fi
           echo 'completed=true' >> "$GITHUB_OUTPUT"
 
       - name: Read the collector from this exact workflow revision for older heads

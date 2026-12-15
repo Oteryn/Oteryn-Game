@@ -97,6 +97,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/player_death_items.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback.rs", "apply_input_in_scope"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/definition_target.rs", "require"),
+    ("crates/gameplay/durability/src/durability/quest_world_callback/floor_reward.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "read_requirements"),

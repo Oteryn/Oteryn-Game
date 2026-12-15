@@ -21,10 +21,10 @@ Platform stream transport	crates/gameplay/social/src/platform_streams.rs:771	Nee
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:257	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:40	Needs two retained audit envelopes and a production acknowledgement consumer.
-read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:589	Needs eligible and refused supplementary source records in one snapshot cut.
+read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
 read paid scroll scenes	crates/gameplay/durability/src/durability/quest_world_callback/paid_projection.rs:146	Reads scenes for a single projection. Needs a composed pagination case.
-read phosphorus	crates/gameplay/durability/src/durability/highscore_snapshot.rs:869	Needs mixed character source rows under the Phosphorus category.
-read tibiadrome characters	crates/gameplay/durability/src/durability/highscore_snapshot.rs:909	Needs mixed eligible source rows under a Drome rotation.
+read phosphorus	crates/gameplay/durability/src/durability/highscore_snapshot.rs:898	Needs mixed character source rows under the Phosphorus category.
+read tibiadrome characters	crates/gameplay/durability/src/durability/highscore_snapshot.rs:938	Needs mixed eligible source rows under a Drome rotation.
 read world catalogue	crates/gameplay/durability/src/durability/highscores_catalogue.rs:29	Reads a request-scoped world catalogue. No scheduled worker case covers its paging.
 recall lost houses	crates/gameplay/dispatch/src/gameplay_transport/hireling.rs:301	Needs two hireling recall records with independent House ownership fences.
 recover departed activity pass	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:27	Needs isolated participant and Ground retirement failures in the same owner pass.

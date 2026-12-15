@@ -265,6 +265,40 @@ fn house_ownership_first_rent_settlement_and_restart_replay() -> TestResult {
     })
 }
 
+/// HOUSE-1: buying a private House needs its admitted `game_house_properties` row; the
+/// catalogue capture is the only writer, so a World whose capture never admitted the House
+/// refuses the bid and writes nothing.
+#[test]
+fn house_ownership_private_bid_without_admitted_property_is_unavailable() -> TestResult {
+    run("house_ownership_unadmitted", |h| async move {
+        let root = runtime_root(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = root.open_character_authority(&seal).await.map_err(debug)?;
+        assert_eq!(h.count("game_house_properties").await?, 0);
+        assert!(matches!(
+            root.house_bid(
+                &authority,
+                &h.node,
+                &gate(&root),
+                fixture::item_fence()?,
+                request(83, 300)?
+            )
+            .await,
+            Err(HouseOwnershipError::CatalogueUnavailable)
+        ));
+        for table in [
+            "game_house_properties",
+            "game_house_auctions",
+            "game_house_bids",
+            "game_house_operations",
+            "game_account_bank_entries",
+        ] {
+            assert_eq!(h.count(table).await?, 0, "{table}");
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn house_ownership_catalogue_and_premium_fail_closed() -> TestResult {
     run("house_ownership_gates", |h| async move {

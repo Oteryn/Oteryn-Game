@@ -1553,7 +1553,9 @@ where
             ),
         )
         .await;
-        if !matches!(publication, Ok(Some(()))) || view.inventory_refresh_pending {
+        // A pending refresh keeps its retry on the next tick, as the other refresh callers
+        // do. A failed refresh, or one cut off mid-write by the deadline, ends the serve.
+        if !matches!(publication, Ok(Some(()))) {
             return Err(ServeEnd::Disconnected);
         }
     }
