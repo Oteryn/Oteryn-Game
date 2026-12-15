@@ -1099,6 +1099,12 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     name: &str,
 ) -> TestResult {
+    if name.starts_with("qengine-rewards-quest-slice-") {
+        return pin_reward_fixture!(super::quest_completion_slice_fixtures::exercise(
+            owner, admitted, h, authority, name,
+        ))
+        .await;
+    }
     // Keep each route's future state out of this shared dispatcher's inline state.
     if matches!(
         name,

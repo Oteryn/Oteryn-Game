@@ -90,6 +90,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             vec!["To Blind the Enemy"]
         } else if key == "oteryn:quest.berserker_treasure_quest" {
             vec!["Orc Berserkers"]
+        } else if key == "oteryn:quest.between_the_lines_quest" {
+            vec!["Inkwing"]
+        } else if key == "oteryn:quest.feral_trappers_quest" {
+            vec!["Crocodile Hunt"]
         } else if key == "oteryn:quest.black_knight_quest" {
             vec!["Black Knight Villa", "Black Knight"]
         } else if key == "oteryn:quest.hidden_threats_quest" {
