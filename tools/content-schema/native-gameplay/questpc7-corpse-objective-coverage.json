@@ -3,6 +3,28 @@
   "objective_document": "content/quests/questpc7-death-objectives.json",
   "objectives": [
     {
+      "objective": "oteryn:quest-death/berserker-treasure",
+      "creature": "oteryn:creature.orc_berserker",
+      "corpse": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i5980",
+        "revision": "definition-r1"
+      },
+      "disposition": "existing",
+      "reason": "Existing native corpse profile for the quest death objective."
+    },
+    {
+      "objective": "oteryn:quest-death/black-knight",
+      "creature": "oteryn:creature.black_knight",
+      "corpse": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i18074",
+        "revision": "definition-r1"
+      },
+      "disposition": "existing",
+      "reason": "Existing native corpse profile for the quest death objective."
+    },
+    {
       "objective": "oteryn:quest-death/questpc7-hidden-charlatan",
       "creature": "oteryn:creature.corym_charlatan",
       "corpse": {
