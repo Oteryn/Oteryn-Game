@@ -185,7 +185,7 @@ async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::Positi
     }
     let loot = verdict::indexed_timeout(
         Duration::from_secs(45),
-        full_row_w22a::kill_and_open(&mut client, GORE_HORN_NAME),
+        full_row_w22a::kill_and_open(&mut client, clients, GORE_HORN, GORE_HORN_NAME),
     )
     .await
     .map_err(|error| failed_error(4, error, "a completable Hazard-area combat target"))?
