@@ -369,23 +369,33 @@ async fn house_connection(
 
 #[test]
 fn raids_global_house_connection_wakes_and_keeps_idle_without_input() -> TestResult {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(async {
-            for selected in [false, true] {
-                for fresh in [false, true] {
-                    for already_joined in [false, true] {
-                        tokio::time::timeout(
-                            Duration::from_secs(2),
-                            house_connection(selected, fresh, already_joined, false, false),
-                        )
-                        .await??;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    for selected in [false, true] {
+                        for fresh in [false, true] {
+                            for already_joined in [false, true] {
+                                tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    house_connection(selected, fresh, already_joined, false, false),
+                                )
+                                .await
+                                .map_err(|error| error.to_string())?
+                                .map_err(|error| error.to_string())?;
+                            }
+                        }
                     }
-                }
-            }
-            Ok(())
-        })
+                    Ok::<(), String>(())
+                })
+        })?
+        .join()
+        .map_err(|_| "House raid scenario panicked")??;
+    Ok(())
 }
 
 #[test]

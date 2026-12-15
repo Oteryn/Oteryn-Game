@@ -3791,9 +3791,11 @@ mod tests {
         // (roshamuul_journey.py, Crystal actions_bone.lua:9-31).
         // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
         // profiles, 29 of them portable Items.
+        // The Herald field custody port adds two boss-movement profiles (i6383 and i25051,
+        // boss_movement_item_profiles.py).
         assert_eq!(
             state.item_profiles().count(),
-            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29
+            10_818 + admitted.len() + 9 + 2 + 2 + 3 + 10 + 29 + 2
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

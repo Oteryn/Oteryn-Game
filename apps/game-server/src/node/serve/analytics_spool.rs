@@ -33,7 +33,12 @@ pub(super) fn start(
         .acquire_timeout(REQUEST_TIMEOUT)
         .connect_lazy_with(root.chat_relay_connect_options()?);
     let (spool, drain) = AnalyticsSpool::bounded(scope)?;
-    Some((Arc::new(spool), tokio::spawn(publish(pool, drain))))
+    let publisher = oteryn_task_supervisor::spawn_lifecycle_supervised(
+        "node.analytics_spool",
+        None,
+        publish(pool, drain),
+    );
+    Some((Arc::new(spool), publisher))
 }
 
 pub(super) async fn finish(mut publisher: JoinHandle<()>) {

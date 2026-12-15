@@ -87,6 +87,8 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/composed_admission/combat.rs", 2),
+            // b46-cmb-069: trade acceptance revalidates the attack-target room.
+            ("gameplay_transport/player_trade/command.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
             ("gameplay_transport/player_trade/ports.rs", 1),
             (
@@ -1169,6 +1171,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/magic2_conjure.rs", 2),
+    // The map-trigger fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/map_item_triggers.rs", 1),
     ("gameplay_transport/postgres_tests/newhaven_corruptor.rs", 1),
     (
         "gameplay_transport/postgres_tests/novelty_items/scenario.rs",
@@ -1255,6 +1259,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/threatened_dreams_journey.rs",
         1,
     ),
+    // The torch lifecycle fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/torch_lifecycle.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs",
         2,

@@ -1,6 +1,6 @@
 use oteryn_analytics_worker::{Worker, WorkerError};
 use sqlx::postgres::PgPoolOptions;
-use std::{env, process::ExitCode, time::Duration};
+use std::{env, time::Duration};
 
 fn setting(name: &str) -> Result<String, WorkerError> {
     env::var(name).map_err(|_| WorkerError::Configuration)
@@ -34,13 +34,8 @@ async fn run() -> Result<(), WorkerError> {
     }
 }
 
+// The runtime reports a returned error on stderr and exits with a failure status.
 #[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("analytics worker stopped: {error:?}");
-            ExitCode::FAILURE
-        }
-    }
+async fn main() -> Result<(), WorkerError> {
+    run().await
 }

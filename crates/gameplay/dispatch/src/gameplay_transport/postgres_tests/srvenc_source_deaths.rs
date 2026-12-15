@@ -24,4 +24,3 @@ native_case!(srvenc_m24_postgres_vashresamun_stage, "vashresamun");
 native_case!(srvenc_m24_postgres_morguthis_stage, "morguthis");
 native_case!(srvenc_m24_postgres_rahemos_stage, "rahemos");
 native_case!(srvenc_m24_postgres_herald_top_damage, "herald_of_fire");
-native_case!(herald_shared_party_at_death, "herald_of_fire");

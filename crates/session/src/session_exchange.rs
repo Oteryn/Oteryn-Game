@@ -1,4 +1,5 @@
 //! Session session exchange.
+pub(super) use super::replacement_snapshot::terminal_protocol_error;
 use super::*;
 
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
@@ -248,77 +249,6 @@ impl<S: SessionStream> Session<S> {
         envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
     ) -> Result<Option<SessionError>, SessionError> {
         terminal_protocol_error(envelope, &self.selected_capabilities)
-    }
-    pub(super) async fn resolve_protocol_control(
-        &mut self,
-        envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
-    ) -> Result<Option<u64>, SessionError> {
-        let Some(terminal) = terminal_protocol_error(envelope, &self.selected_capabilities)? else {
-            return Ok(None);
-        };
-        let control = decode_protocol_error(envelope.payload())?;
-        let domain = oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW;
-        let Some(revision) = self.gated_snapshot(domain).map(|map| map.revision) else {
-            return Err(terminal);
-        };
-        if control.error_code != FoundationProtocolError::StateRevisionMismatch.code()
-            || control.disposition != ProtocolDisposition::ResyncRequired
-            || control.related_command_id < self.first_command_id
-            || control.related_command_id >= self.next_command_id
-            || control.expected_command_id != 0
-            || control.expected_server_sequence != 0
-        {
-            return Err(terminal);
-        }
-        let request = oteryn_protocol_oteryn::encode_resync_request(
-            self.connection_generation,
-            self.last_server_sequence,
-            &[(domain, revision)],
-        )?;
-        bounded(
-            self.deadline,
-            "map resync",
-            self.recover_map(&request, revision),
-        )
-        .await?;
-        Ok(Some(control.related_command_id))
-    }
-
-    async fn recover_map(&mut self, request: &[u8], revision: u64) -> Result<(), SessionError> {
-        write_frame(&mut self.stream, request).await?;
-        loop {
-            let frame = read_frame(&mut self.stream).await?;
-            self.last_received = tokio::time::Instant::now();
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            match envelope.message_type() {
-                MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
-                MessageType::StateDelta => {
-                    let sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(sequence, envelope.payload())?;
-                    self.queue_event(event)?;
-                }
-                MessageType::SnapshotBegin => {
-                    // ID 1 is reserved for admission. Ordinary map snapshots use the
-                    // same sequence boundary, including the first replacement at 2.
-                    let expected = self
-                        .last_server_sequence
-                        .checked_add(1)
-                        .ok_or(FoundationProtocolError::ServerSequenceGap)?
-                        .max(2);
-                    self.replace_resynced_map(envelope.payload(), expected, revision)
-                        .await?;
-                    return Ok(());
-                }
-                actual => {
-                    return Err(SessionError::UnexpectedMessage {
-                        expected: MessageType::SnapshotBegin,
-                        actual,
-                    });
-                }
-            }
-        }
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
@@ -1063,28 +993,6 @@ impl<S: SessionStream> Session<S> {
             self.answer_probe(envelope.payload()).await?;
         }
     }
-}
-
-/// A post-admission `ProtocolError` as the terminal `ServerProtocolError`; `None` for any other
-/// message. A trace without the selected trace capability fails closed.
-pub(super) fn terminal_protocol_error(
-    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
-    selected_capabilities: &[u32],
-) -> Result<Option<SessionError>, SessionError> {
-    if envelope.message_type() != MessageType::ProtocolError {
-        return Ok(None);
-    }
-    let error = decode_protocol_error(envelope.payload())?;
-    if error.connection_trace.is_some()
-        && !selected_capabilities
-            .contains(&oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
-    {
-        return Err(FoundationProtocolError::MalformedEnvelope.into());
-    }
-    Ok(Some(SessionError::ServerProtocolError {
-        code: error.error_code,
-        connection_trace: error.connection_trace,
-    }))
 }
 
 #[cfg(test)]

@@ -6,7 +6,9 @@ use oteryn_client_runtime::world_interaction::{self, Action, Command, Selection,
 use oteryn_session::{ActorPosition, container_tree, read_frame, write_frame};
 use tokio::io::AsyncReadExt;
 
-use support::{BoxError, ORIGIN, OWN, envelope, field, handle, joined, message, run, scalar};
+use support::{
+    BoxError, GAME_SESSION, ORIGIN, OWN, envelope, field, handle, joined, message, run, scalar,
+};
 
 #[test]
 fn client_admitted_then_disconnected_keeps_pending_command_unconfirmed() -> Result<(), BoxError> {
@@ -69,6 +71,7 @@ fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Res
                     scalar(1, 7),
                     scalar(2, u64::from(stash::COMMAND_TYPE_STASH_INTENT)),
                     field(4, &sent),
+                    field(16, &GAME_SESSION),
                 ]);
                 assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
                 let result = message(&[scalar(1, 7), scalar(2, 1), field(5, &payload)]);
@@ -148,7 +151,12 @@ async fn accepted_with_equipment(command: Command, equipped: Option<u64>) -> Res
             7,
             1,
             0,
-            &message(&[scalar(1, 7), scalar(2, 2), field(4, &payload)]),
+            &message(&[
+                scalar(1, 7),
+                scalar(2, 2),
+                field(4, &payload),
+                field(16, &GAME_SESSION),
+            ]),
         );
         assert_eq!(read_frame(&mut peer).await?, expected);
         let result = message(&[scalar(1, 7), scalar(2, 1), field(5, &[8, 1])]);
@@ -333,6 +341,7 @@ fn rejected_party_invite_preserves_foundation_receipt_without_query() -> Result<
                 scalar(1, 7),
                 scalar(2, u64::from(party::COMMAND_TYPE_PARTY_INTENT)),
                 field(4, &invite.payload),
+                field(16, &GAME_SESSION),
             ]),
         );
         let server = tokio::spawn(async move {

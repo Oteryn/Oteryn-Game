@@ -251,10 +251,12 @@ pub(super) async fn source_peer(mut peer: DuplexStream) -> Result<(), ScopeError
         let envelope = wire::decode_wire_envelope(&frame)?;
         let command = envelope.client_command(1)?;
         let expected_binding = id(10);
+        // Every command now carries the admitted GameSession (field 16); stage 3 rebinds it.
+        let admitted_session = id(1);
         assert_eq!(
             envelope.client_command_session_id()?,
             if stage == 2 {
-                None
+                Some(admitted_session.as_slice())
             } else {
                 Some(expected_binding.as_slice())
             }

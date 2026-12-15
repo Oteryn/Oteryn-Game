@@ -1168,10 +1168,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(turn);
         drop(tickets);
-        if herald.is_some()
-            && let Some(permit) = self.optional_spell_lane_permit().await
-        {
-            let _ = Box::pin(self.drain_herald_floor_reset(&permit)).await;
+        // The committed STEP stands: a lane still busy after the queued retries leaves the
+        // floor reset to the next Herald STEP's fail-closed drain; a failed checkout is
+        // reported, never erased.
+        if herald.is_some() {
+            match self.spell_lane_permit().await {
+                Ok(permit) => {
+                    let _ = Box::pin(self.drain_herald_floor_reset(&permit)).await;
+                }
+                Err(crate::durability::DurabilityError::HolderBusy(_)) => {}
+                Err(error) => crate::gameplay_transport::report_checkout_failure(&error),
+            }
         }
         // A busy or active drain leaves the publication pending for the next STEP's
         // FIFO-queued drain; this committed STEP's outcome stands.

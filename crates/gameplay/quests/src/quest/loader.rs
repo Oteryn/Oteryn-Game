@@ -1810,7 +1810,12 @@ mod tests {
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
         }
-        for key in ["shadows-m02-cannon", "shadows-m02-dispenser"] {
+        for key in [
+            "shadows-m02-cannon",
+            "shadows-m02-dispenser",
+            // Seasonal gate derived from the Tinder Box summit (world_callbacks/seasonal.rs).
+            "tinder-box-summit-entry",
+        ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{key}")));
         }
         for callback in crate::quest::world_callbacks::parse(include_str!(

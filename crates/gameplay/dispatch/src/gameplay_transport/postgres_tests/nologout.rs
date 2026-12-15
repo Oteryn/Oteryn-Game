@@ -754,7 +754,16 @@ mod refused_logout {
         let (end, outcome) = tokio::time::timeout(Duration::from_secs(3), async {
             tokio::join!(
                 async {
-                    let end = serve_admitted(&mut server, source, owner, IDLE_LIVENESS).await;
+                    // `LogoutRead` releases the owner on the first pending read. Keep the
+                    // coop budget from yielding a pending read while frames are still queued
+                    // (a 64-frame stale flood costs about 130 reads).
+                    let end = tokio::task::unconstrained(serve_admitted(
+                        &mut server,
+                        source,
+                        owner,
+                        IDLE_LIVENESS,
+                    ))
+                    .await;
                     drop(server);
                     end
                 },

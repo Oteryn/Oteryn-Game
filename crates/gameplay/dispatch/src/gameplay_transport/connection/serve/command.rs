@@ -708,7 +708,7 @@ where
             }
             return tokio::time::timeout(
                 session.policy.interval,
-                super::refresh::resync_map(stream, authority, session),
+                Box::pin(super::refresh::resync_map(stream, authority, session)),
             )
             .await
             .map_err(|_| ServeEnd::Disconnected)?;
@@ -2131,7 +2131,8 @@ pub(super) fn busy_guard_reply(
 /// The busy refusal for a selected command deferred by a busy input-guard holder.
 /// A command with its own typed unavailable refusal keeps that contract; Item Forge
 /// answers without detail unless Refusal Detail is selected, and Forge world open
-/// keeps its typed status.
+/// keeps its typed status. A spell cast's typed Rejected is its non-busy unavailable
+/// refusal; a busy holder answers it with the generic busy refusal, as on a Channel.
 pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) -> Option<Vec<u8>> {
     (selected.command_selected(command_type)
         && !crate::gameplay_transport::item_forge::is_command(command_type)
@@ -2143,7 +2144,10 @@ pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) ->
         ) || route::REGISTERED_ROUTES
             .iter()
             .any(|&(kind, _)| kind == command_type))
-        && result::unavailable_payload(command_type, selected).is_ok_and(|typed| typed.is_empty()))
+        && (command_type
+            == oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            || result::unavailable_payload(command_type, selected)
+                .is_ok_and(|typed| typed.is_empty())))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 

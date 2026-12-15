@@ -32,7 +32,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:17",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3795-3797",
-        "content/world/placements/region-z07-x128-y121.b3:sha256:74b12475d1840a36790d39fbfdcd695c69459d97678eb82497d84b5fcfc5b877"
+        "content/world/placements/region-z07-x128-y121.b3:sha256:977f485e7fcc2d5bfdd4852d0f6c6d17976d88cccb8a87a918db223f0d525032"
       ],
       "effects": {
         "teleport_effect": 11,
@@ -70,7 +70,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3800-3802",
-        "content/world/placements/region-z07-x128-y121.b3:sha256:74b12475d1840a36790d39fbfdcd695c69459d97678eb82497d84b5fcfc5b877"
+        "content/world/placements/region-z07-x128-y121.b3:sha256:977f485e7fcc2d5bfdd4852d0f6c6d17976d88cccb8a87a918db223f0d525032"
       ],
       "effects": {
         "teleport_effect": 11,
@@ -208,7 +208,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:4",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4303-4305",
-        "content/world/placements/region-z05-x128-y122.b3:sha256:5bd8bb80a2079378ae35a63b88879343c11617d0af126270ce872fa86c1f629f"
+        "content/world/placements/region-z05-x128-y122.b3:sha256:bf9297b4a23a0bd141008f57c4cce3b272ea40e865bd5fbb13f97926cddd8300"
       ],
       "effects": {
         "teleport_effect": 11,
@@ -254,7 +254,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4308-4310",
-        "content/world/placements/region-z05-x128-y122.b3:sha256:5bd8bb80a2079378ae35a63b88879343c11617d0af126270ce872fa86c1f629f"
+        "content/world/placements/region-z05-x128-y122.b3:sha256:bf9297b4a23a0bd141008f57c4cce3b272ea40e865bd5fbb13f97926cddd8300"
       ],
       "effects": {
         "teleport_effect": 11,
@@ -576,7 +576,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:12",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4336-4338",
-        "content/world/placements/region-z05-x128-y122.b3:sha256:5bd8bb80a2079378ae35a63b88879343c11617d0af126270ce872fa86c1f629f"
+        "content/world/placements/region-z05-x128-y122.b3:sha256:bf9297b4a23a0bd141008f57c4cce3b272ea40e865bd5fbb13f97926cddd8300"
       ],
       "effects": {
         "teleport_effect": 11,
@@ -622,7 +622,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:13",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4340-4342",
-        "content/world/placements/region-z05-x128-y122.b3:sha256:5bd8bb80a2079378ae35a63b88879343c11617d0af126270ce872fa86c1f629f"
+        "content/world/placements/region-z05-x128-y122.b3:sha256:bf9297b4a23a0bd141008f57c4cce3b272ea40e865bd5fbb13f97926cddd8300"
       ],
       "effects": {
         "teleport_effect": 11,
