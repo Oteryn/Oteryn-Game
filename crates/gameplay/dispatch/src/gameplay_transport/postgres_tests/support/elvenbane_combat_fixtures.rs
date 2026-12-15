@@ -130,7 +130,17 @@ pub(super) async fn fight(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
-    fight_and_locate(owner,member,target,generation,potion,heal_at_missing,chase).await.map(|_| ())
+    fight_and_locate(
+        owner,
+        member,
+        target,
+        generation,
+        potion,
+        heal_at_missing,
+        chase,
+    )
+    .await
+    .map(|_| ())
 }
 
 pub(super) async fn fight_and_locate(
@@ -287,14 +297,20 @@ async fn fight_using_owner_turns(
         let state = states
             .get(&runtime, player, member.game_session_id)
             .ok_or("player state")?;
-        let heal = state.character_facts().max_health - state.health >= heal_at_missing;
+        let max_health = state.character_facts().max_health;
+        let heal = max_health - state.health >= heal_at_missing.max(max_health / 2);
         drop(states);
         let remaining = runtime
             .companion_snapshot(target)
             .map(|s| s.health)
             .unwrap_or(0);
         if remaining == 0 {
-            death_position = Some(runtime.read_actor_position(target).map_err(debug)?.position());
+            death_position = Some(
+                runtime
+                    .read_actor_position(target)
+                    .map_err(debug)?
+                    .position(),
+            );
         }
         drop(runtime);
         if remaining == 0 {
@@ -311,6 +327,10 @@ async fn fight_using_owner_turns(
             break;
         }
         if heal {
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("potion cooldown")?;
             super::annihilator_combat::heal(owner, member, potion).await?;
         }
         owner.clock_origin = owner
