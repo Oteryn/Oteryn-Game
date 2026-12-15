@@ -664,7 +664,14 @@ impl PreparedMagnitudeOwner {
                 )
                 .ok_or(Error::InvalidCondition)?,
         )
-        .map_err(|_| Error::InvalidMagnitude)
+        .ok()
+        .and_then(|percent| {
+            percent.checked_add(
+                self.caster
+                    .divine_empowerment_percent(self.now_ms.saturating_mul(1000)),
+            )
+        })
+        .ok_or(Error::InvalidMagnitude)
     }
     /// Retain the damage buffs sampled when the strike was planted.
     /// `attributes` and `caster` remain intact for commit-time owner validation.

@@ -26,6 +26,7 @@ struct PreviewPhase {
 }
 
 struct PaidPreparation {
+    item_operations: Vec<crate::durability::spell_items_abi::SpellItemOperation>,
     paid: crate::spell::cast::PaidNativeCast,
     lowered: crate::spell::combat_batch::LoweredNativeCombat,
     training: PreparedPlayerTraining,
@@ -113,6 +114,7 @@ pub async fn prepare_from_owners(
                 | "mass_spirit_mend"
                 | "mana_shield_capacity"
                 | "delayed_strike"
+                | "owned_field_buff"
         ))
         || (!targeted_equipment
             && key != "delayed_strike"
@@ -208,7 +210,7 @@ pub async fn prepare_from_owners(
     } else {
         None
     };
-    let stage = if key == "delayed_strike"
+    let stage = if matches!(key, "delayed_strike" | "owned_field_buff")
         && spell
             .authored
             .as_ref()
@@ -331,6 +333,7 @@ pub async fn prepare_from_owners(
         refusal_detail,
     )?;
     let PaidPreparation {
+        item_operations,
         paid,
         lowered,
         training,
@@ -389,7 +392,7 @@ pub async fn prepare_from_owners(
         direct_companion: None,
         field_policy_revision: None,
         carried_target: None,
-        item_operations: Vec::new(),
+        item_operations,
         item_creations: Vec::new(),
         party,
         before: before.clone(),
@@ -478,6 +481,7 @@ async fn prepare_spatial(
             Direction::North
         }),
     };
+    let is_owned_field = parameters.get("field_item").is_some();
     let is_delayed = parameters.get("delay_ms").is_some();
     let is_divine_grenade = parameters["spell_name"] == "divine grenade";
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
@@ -586,6 +590,13 @@ async fn prepare_spatial(
     } else {
         area_candidates(geometry_parameters, origin, facing_direction)?
     };
+    if is_owned_field {
+        for y in -1..=1 {
+            for x in -1..=1 {
+                candidates.insert(offset(position, x, y)?);
+            }
+        }
+    }
     candidates.insert(position);
     candidates.insert(origin);
     let TargetPhase {
@@ -800,7 +811,7 @@ async fn prepare_spatial(
         parameters["element"].as_str(),
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let delayed = if is_delayed {
+    let mut delayed = if is_delayed || is_owned_field {
         Some(delayed_strikes::facts(
             runtime,
             owned,
@@ -816,6 +827,22 @@ async fn prepare_spatial(
     } else {
         None
     };
+    if is_owned_field && let Some(field) = delayed.as_mut() {
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let position = offset(position, x, y)?;
+                let tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
+                field
+                    .field_tiles
+                    .push(crate::spell::native_delayed::FieldTileSnapshot {
+                        position,
+                        exists: tile.present,
+                        immovable_block_solid: tile.solid,
+                        floor_change: tile.floor_change,
+                    });
+            }
+        }
+    }
     Ok(SpatialPhase {
         position,
         bindings,
@@ -1073,7 +1100,10 @@ fn prepare_preview(
     {
         return reject();
     }
-    let needs_magnitude = matches!(
+    let needs_magnitude = !matches!(
+        delayed_plan,
+        Some(crate::spell::native_delayed::NativeDelayedPlan::CreateField { .. })
+    ) && matches!(
         preview_plan.as_ref(),
         NativeCombatPlan::Combat(_) | NativeCombatPlan::MassSpiritMend { .. }
     );
@@ -1325,6 +1355,31 @@ fn prepare_payment(
         *refusal_detail = refusal.detail;
         refusal.disposition
     })?;
+    if let Some(crate::spell::native_delayed::NativeDelayedPlan::CreateField {
+        positions,
+        expires_ms,
+        bonus_percent,
+        evaluation_interval_ms,
+        ..
+    }) = delayed_plan.as_ref()
+    {
+        let expiry = expires_ms
+            .checked_sub(facts.now_ms)
+            .and_then(|lifetime| lifetime.checked_mul(1000))
+            .and_then(|lifetime| now.get().checked_add(lifetime))
+            .ok_or(SpellCastDisposition::Rejected)?;
+        let interval = evaluation_interval_ms
+            .checked_mul(1000)
+            .ok_or(SpellCastDisposition::Rejected)?;
+        paid.next.install_divine_empowerment(
+            positions.clone(),
+            position,
+            expiry,
+            interval,
+            *bonus_percent,
+            now.get(),
+        );
+    }
     let Plan::Combat(plan) = &paid.plan else {
         return reject();
     };
@@ -1482,7 +1537,14 @@ fn prepare_payment(
             stamp.ok_or(SpellCastDisposition::Rejected)?,
         )?)
     };
+    let item_operations = match delayed_plan.as_ref() {
+        Some(field @ crate::spell::native_delayed::NativeDelayedPlan::CreateField { .. }) => {
+            empowerment::operations(room, runtime, content, &lowered.batch, field)?
+        }
+        _ => Vec::new(),
+    };
     Ok(PaidPreparation {
+        item_operations,
         paid,
         lowered,
         training,

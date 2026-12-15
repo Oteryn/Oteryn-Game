@@ -848,6 +848,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     continue;
                 };
+                let Ok(bonus) = i32::try_from(player.divine_empowerment_percent(now.get())) else {
+                    continue;
+                };
+                let Some(retained) = retained.checked_add(bonus) else {
+                    continue;
+                };
                 if !runtime.contains_live_creature(target) {
                     // An area target can require a DB read after ammunition has changed.
                     // Queue the rolled impact first, then qualify it at the landing boundary.

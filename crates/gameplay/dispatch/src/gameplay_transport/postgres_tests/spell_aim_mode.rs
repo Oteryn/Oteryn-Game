@@ -67,6 +67,14 @@ fn shield_bash_hits_the_selected_creature_and_halves_only_its_next_bite() -> Tes
     run_case("shield_bash", false, Some(false))
 }
 
+#[test]
+fn divine_empowerment_mints_owned_ground_items_that_expire_after_five_seconds() -> TestResult {
+    if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() {
+        return Ok(());
+    }
+    run_case("divine_empowerment", false, None)
+}
+
 fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -83,6 +91,7 @@ fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>)
 }
 
 async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
+    let field = tag == "divine_empowerment";
     let shield_slam = shield_slam_bite.is_some();
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
@@ -146,7 +155,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
     let progression = owner.progression_binding(session).ok_or("progression")?;
     let formula = native.training_formula().ok_or("training")?;
     let bash = tag == "shield_bash";
-    let (vocation, spell_key, mana) = if bash {
+    let (vocation, spell_key, mana) = if field {
+        ("paladin", "candidate:spell/divine_empowerment", 500)
+    } else if bash {
         ("knight", "candidate:spell/shield_bash", 30)
     } else if shield_slam {
         ("knight", "candidate:spell/shield_slam", 110)
@@ -178,7 +189,7 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(6_000_000),
+                amount: oteryn_simulation_determinism::ExactI64::new(if field { 30_000_000_000 } else { 6_000_000 }),
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -187,6 +198,71 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
         )
         .await
         .map_err(debug)?;
+    if field {
+        owner.states.test_owner_time.store(20_000_001, std::sync::atomic::Ordering::Relaxed);
+        let data =
+            oteryn_gameplay_progression::wheel_gem_data::WheelGemData::embedded().map_err(debug)?;
+        let rules = std::sync::Arc::new(
+            crate::durability::character_wheel::WheelRuleset::from_catalogue(
+                data.revision(),
+                data.wheel(),
+            )
+            .map_err(debug)?,
+        );
+        owner.wheel_ruleset = Some(rules.clone());
+        let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+        let fence = current_fence(&owner, session).await?;
+        assert!(matches!(
+            owner
+                .revision_sequencer
+                .acquire(fence.character_id)
+                .await
+                .commit_npc_purchase(&h.root, &authority, &h.node, fence, purchase, &premium)
+                .await
+                .map_err(debug)?,
+            crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
+        ));
+        let mut points = [0; 36];
+        for (index, slot) in data.wheel()["topology"]
+            .as_array()
+            .ok_or("Wheel topology")?
+            .iter()
+            .enumerate()
+        {
+            if slot["domain"] == "blue" {
+                points[index] =
+                    u16::try_from(slot["capacity"].as_u64().ok_or("Wheel slot capacity")?)?;
+            }
+        }
+        let fence = current_fence(&owner, session).await?;
+        assert!(matches!(
+            owner
+                .revision_sequencer
+                .acquire(fence.character_id)
+                .await
+                .commit_wheel(
+                    &h.root,
+                    &authority,
+                    &h.node,
+                    fence,
+                    crate::durability::character_wheel::WheelChangeRequest {
+                        occurrence:
+                            crate::durability::character_wheel::WheelOccurrence::from_bytes(id(92))
+                                .map_err(debug)?,
+                        expected_wheel_revision: 0,
+                        slots: crate::durability::character_wheel::WheelSlots::new(points)
+                            .map_err(debug)?,
+                        vessels: None,
+                    },
+                    rules,
+                    crate::durability::character_wheel::WheelChangeFacts { at_temple: false },
+                    &premium,
+                )
+                .await
+                .map_err(debug)?,
+            crate::durability::character_wheel::WheelCommitOutcome::Committed(_)
+        ));
+    }
     let CastFactsLoad::Ready { facts, .. } = load_character_cast_facts(
         &h.root,
         &authority,
@@ -327,7 +403,7 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
         y: caster.y,
         floor: caster.floor.abs(),
     });
-    let payload = if shield_slam {
+    let payload = if shield_slam || field {
         actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
             spell,
             target: if bash {
@@ -411,6 +487,7 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
         actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
         actor_spell::SpellCastDisposition::Cast
     );
+    if !field {
     let hit = deps
         .runtime
         .lock()
@@ -421,6 +498,9 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
         hit < u64::try_from(RAT_HEALTH)?,
         "the aimed wave must damage the creature next to the caster: {hit}"
     );
+    } else {
+        assert_known_field_lifetime(&h, &owner, session).await?;
+    }
     let after = owner
         .observe_vitals(actor, session)
         .await
@@ -576,5 +656,56 @@ async fn assert_shield_slam_bites(
         assert_eq!(health - after, expected, "auto-attack {sequence} damage");
         health = after;
     }
+    Ok(())
+}
+
+async fn assert_known_field_lifetime(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    let lifetimes: Vec<i64> = sqlx::query_scalar(
+        "SELECT l.expires_at_unix_ms-r.occurred_at_unix_ms
+           FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert!(!lifetimes.is_empty() && lifetimes.len() <= 9);
+    assert!(lifetimes.iter().all(|lifetime| *lifetime == 5000));
+
+    // Advance only the fixture's recorded expiry. The real item owner performs the removal.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_spell_item_lines l SET expires_at_unix_ms=1
+           FROM game_spell_item_receipts r WHERE l.transaction_id=r.transaction_id
+            AND r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.root.await_ready().await?;
+    owner.drain_source_item_deadlines().await;
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(remaining, 0);
     Ok(())
 }

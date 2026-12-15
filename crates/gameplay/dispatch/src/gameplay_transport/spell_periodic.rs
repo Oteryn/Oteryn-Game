@@ -401,6 +401,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
             .ok()?;
+        if let Ok(position) = runtime.read_actor_position(actor) {
+            states
+                .get_mut(&runtime, actor, session)?
+                .poll_divine_empowerment(position.position(), now.get());
+        }
         if (cake_deadline.is_some() || seasonal_deadline.is_some())
             && runtime.owner_fence().is_ok()
             && runtime

@@ -1699,3 +1699,41 @@ fn retained_exact_field_attacker_still_proves_attribution_after_overflow() {
         None
     );
 }
+
+#[test]
+fn divine_empowerment_samples_the_owner_tile_until_expiry_or_death() {
+    use crate::foundation::MovementLocalPosition;
+    let mut state = PlayerSpellState::new(
+        CharacterCastFacts {
+            vocation: Vocation::Paladin,
+            ..druid(400)
+        },
+        0,
+        0,
+    )
+    .expect("paladin");
+    let tile = TilePosition {
+        x: 5,
+        y: 8,
+        floor: 7,
+    };
+    let inside = MovementLocalPosition {
+        x: tile.x,
+        y: tile.y,
+        floor: tile.floor,
+    };
+    let outside = MovementLocalPosition { floor: 6, ..inside };
+    state.install_divine_empowerment(vec![tile], tile, 5_000_000, 1_000_000, 10, 0);
+    state.poll_divine_empowerment(outside, 999_999);
+    assert_eq!(state.divine_empowerment_percent(999_999), 10);
+    state.poll_divine_empowerment(outside, 1_000_000);
+    assert_eq!(state.divine_empowerment_percent(1_000_000), 0);
+    state.poll_divine_empowerment(inside, 2_000_000);
+    assert_eq!(state.divine_empowerment_percent(4_999_999), 10);
+    assert_eq!(state.divine_empowerment_percent(5_000_000), 0);
+    state.install_divine_empowerment(vec![tile], tile, 10_000_000, 1_000_000, 10, 5_000_000);
+    state.health = 0;
+    state.poll_divine_empowerment(inside, 5_000_001);
+    state.health = 1;
+    assert_eq!(state.divine_empowerment_percent(5_000_002), 0);
+}
