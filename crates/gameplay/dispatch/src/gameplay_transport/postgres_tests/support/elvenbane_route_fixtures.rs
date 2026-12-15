@@ -52,6 +52,9 @@ pub(super) async fn exploration(
         Some(1),
         "source basement exploration must earn phase1"
     );
+    if journal_negotiated(member) {
+        super::elvenbane_journey_fixtures::journal(owner, member, 1, 0).await?;
+    }
     let defender_phase = &oteryn_gameplay_quests::quest::native_kill_goals::load()
         .map_err(debug)?
         .iter()
@@ -204,9 +207,19 @@ pub(super) async fn exploration(
         Some(2),
         "only earned basement and poison crossing admit the Dragon stage"
     );
+    if journal_negotiated(member) {
+        super::elvenbane_journey_fixtures::journal(owner, member, 2, 0).await?;
+    }
     eprintln!(
         "ELVENBANE_EXPLORATION POSTGRES_CASE_COMPLETED basement=earned poison=earned dragon_floor=earned elapsed_ms={}",
         started.elapsed().as_millis()
     );
     Ok(())
+}
+
+
+fn journal_negotiated(member: &AdmittedSession) -> bool {
+    member.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+    )
 }

@@ -83,6 +83,9 @@ pub(super) async fn scenario(
         ],
         "wire lethal damage must earn both exact-origin and recipe Dragon progress"
     );
+    if complete {
+        super::elvenbane_journey_fixtures::journal(owner, member, 3, 0).await?;
+    }
     if all_defenders {
         upper_defenders(owner, member).await?;
         let goals = oteryn_gameplay_quests::quest::native_kill_goals::load().map_err(debug)?;
@@ -108,6 +111,7 @@ pub(super) async fn scenario(
         );
     }
     if complete {
+        super::elvenbane_journey_fixtures::journal(owner, member, 3, 4).await?;
         super::elvenbane_treasure_fixtures::complete(owner, member, pool).await?;
     }
     eprintln!(
@@ -126,7 +130,19 @@ pub(super) async fn fight(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
-    fight_until_lethal(
+    fight_and_locate(owner,member,target,generation,potion,heal_at_missing,chase).await.map(|_| ())
+}
+
+pub(super) async fn fight_and_locate(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: crate::foundation::ExactActorRef,
+    generation: u64,
+    potion: &str,
+    heal_at_missing: u32,
+    chase: ChaseMode,
+) -> TestResult<MovementLocalPosition> {
+    let position = fight_until_lethal(
         owner,
         member,
         target,
@@ -144,7 +160,7 @@ pub(super) async fn fight(
         ),
         "ordinary native XP/corpse/loot settlement: {outcome:?}"
     );
-    Ok(())
+    Ok(position)
 }
 
 pub(super) async fn fight_until_lethal(
@@ -155,7 +171,7 @@ pub(super) async fn fight_until_lethal(
     potion: &str,
     heal_at_missing: u32,
     chase: ChaseMode,
-) -> TestResult {
+) -> TestResult<MovementLocalPosition> {
     ComposedFreshAdmission::with_fixture_attack_turns(Box::pin(fight_using_owner_turns(
         owner,
         member,
@@ -176,7 +192,7 @@ async fn fight_using_owner_turns(
     potion: &str,
     heal_at_missing: u32,
     chase: ChaseMode,
-) -> TestResult {
+) -> TestResult<MovementLocalPosition> {
     let player = member.runtime_actor.ok_or("player")?;
     let initial = owner
         .runtime
@@ -210,7 +226,7 @@ async fn fight_using_owner_turns(
         encode_attack_target_intent(Some(&entity)).map_err(debug)?,
     )
     .await?;
-    let mut killed = false;
+    let mut death_position = None;
     let mut dealt_damage = false;
     for _ in 0..512 {
         if chase == ChaseMode::Stand {
@@ -277,6 +293,9 @@ async fn fight_using_owner_turns(
             .companion_snapshot(target)
             .map(|s| s.health)
             .unwrap_or(0);
+        if remaining == 0 {
+            death_position = Some(runtime.read_actor_position(target).map_err(debug)?.position());
+        }
         drop(runtime);
         if remaining == 0 {
             assert!(
@@ -289,7 +308,6 @@ async fn fight_using_owner_turns(
                     .has_session(member.game_session_id),
                 "native lethal damage must emit the real reward occurrence"
             );
-            killed = true;
             break;
         }
         if heal {
@@ -303,10 +321,10 @@ async fn fight_using_owner_turns(
             .ok_or("clock")?;
     }
     assert!(
-        killed && dealt_damage,
+        death_position.is_some() && dealt_damage,
         "actual wire attacks must kill the full-health source defender"
     );
-    Ok(())
+    death_position.ok_or_else(|| "native lethal position".into())
 }
 
 async fn upper_defenders(

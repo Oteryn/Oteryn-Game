@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_object::*;
 
 pub(super) const PREFIX: &str = "oteryn:reward-claim.quest.u8_1.to_blind_the_enemy.";
 
-fn target(
+pub(super) fn target(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     x: u16,
     y: u16,
@@ -146,6 +146,7 @@ pub(super) async fn complete(
         children, expected,
         "both filled source bags own all five source children in each root's physical transaction"
     );
+    super::elvenbane_journey_fixtures::journal(owner, member, 3, 4).await?;
     exit(owner, member).await?;
     let phase: Option<i64> = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
         .bind(fence.character_id.as_bytes().as_slice()).bind(rules::PHASE).fetch_optional(pool).await?;
@@ -182,7 +183,7 @@ pub(super) async fn complete(
 
 async fn journal_via_wire(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    member: &AdmittedSession,
+    member: &mut AdmittedSession,
 ) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
@@ -212,7 +213,11 @@ async fn journal_via_wire(
         framed.extend(u32::try_from(command.len())?.to_be_bytes());
         framed.extend(command);
     }
-    let (_, output) = super::weather_wire_fixtures::fixture_access::serve_input(owner, *member, &framed).await?;
+    let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *member, &framed).await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("Elvenbane log transport ended with {end:?}").into());
+    };
+    *member = next;
     let mut reader = output.as_slice();
     let mut views = Vec::new();
     let mut accepted = 0;
@@ -316,7 +321,7 @@ async fn assert_incomplete(
     Ok(())
 }
 
-async fn return_to_chests(
+pub(super) async fn return_to_chests(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     member: &mut AdmittedSession,
 ) -> TestResult {

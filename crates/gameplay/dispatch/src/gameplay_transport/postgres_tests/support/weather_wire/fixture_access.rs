@@ -10,7 +10,9 @@ use oteryn_protocol_oteryn as wire;
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
-use crate::gameplay_transport::connection::{AdmittedSession, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{
+    AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
+};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -19,6 +21,15 @@ pub(crate) async fn serve_input(
     admitted: AdmittedSession,
     input: &[u8],
 ) -> TestResult<(String, Vec<u8>)> {
+    let (end, output) = serve_input_session(owner, admitted, input).await?;
+    Ok((format!("{end:?}"), output))
+}
+
+pub(in super::super) async fn serve_input_session(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    input: &[u8],
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
     let (mut server, mut client): (DuplexStream, DuplexStream) = tokio::io::duplex(1 << 20);
     client.write_all(input).await?;
     client.shutdown().await?;
@@ -26,7 +37,7 @@ pub(crate) async fn serve_input(
     drop(server);
     let mut output = Vec::new();
     client.read_to_end(&mut output).await?;
-    Ok((format!("{end:?}"), output))
+    Ok((end, output))
 }
 
 /// Join the fixture's committed lease through Session, then exchange live dispatch frames.
