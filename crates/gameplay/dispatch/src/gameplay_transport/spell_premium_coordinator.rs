@@ -608,6 +608,24 @@ impl SpellPremiumCoordinator {
     ) -> PremiumStatus<'static> {
         self.delivery.delivered_status(&self.consumer, account, now)
     }
+    /// A fresh decision for restoring saved Wheel vitals. A cold or temporarily
+    /// unavailable consumer leaves the decision pending within the entry budget.
+    pub(super) async fn restoration_premium_current(&self, account: [u8; 16]) -> Option<bool> {
+        let Some(activation) = &self.delivery.activation else {
+            return Some(false);
+        };
+        let now = self.read_now()?;
+        if now.lower_us() < activation.switch_over_us {
+            return Some(false);
+        }
+        // Settle the activation latch through the existing gate.
+        if self.delivery.held.get().is_none() {
+            let _ = self.premium_gate(account).await;
+        }
+        let now = self.delivery.delivered_now(self.read_now())?;
+        self.consumer.resolved_premium_current(account, now)
+    }
+
     /// Recheck from memory after the route has settled activation, without
     /// borrowing the database holder again from inside a deciding transaction.
     pub(super) fn current_premium(&self, account: [u8; 16]) -> bool {

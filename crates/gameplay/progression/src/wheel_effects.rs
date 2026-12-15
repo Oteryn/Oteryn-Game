@@ -319,6 +319,20 @@ impl WheelRuntimeEffects {
                 );
         }
         let grades_current = state.grade_ruleset_revision.as_deref() == Some(current);
+        if grades_current {
+            // CipSoft's Winter Update Workshop grants each stat per completed upgrade.
+            // The stored grade is the number of upgrades, even without a socketed gem.
+            let bonus = state
+                .grades
+                .values()
+                .copied()
+                .map(u32::from)
+                .sum::<u32>()
+                .checked_mul(5)?;
+            self.max_health = self.max_health.checked_add(bonus)?;
+            self.max_mana = self.max_mana.checked_add(bonus)?;
+            self.capacity = self.capacity.checked_add(bonus)?;
+        }
         self.sockets.grade_iv_points = if grades_current {
             state.grades.values().filter(|grade| **grade == 3).count() as u32
         } else {
@@ -1028,6 +1042,9 @@ mod atelier_tests {
             .contribute_gems(&state, &data, &allocation)
             .expect("grade bonus");
         assert_eq!(effects.sockets.grade_iv_points, 1);
+        assert_eq!(effects.max_health, base.max_health + 15);
+        assert_eq!(effects.max_mana, base.max_mana + 15);
+        assert_eq!(effects.capacity, base.capacity + 15);
         assert_eq!(effects.revelation_stages.len(), 4);
         assert!(effects.revelation_stages.values().all(|stage| *stage == 1));
         state.grade_ruleset_revision = Some("old".into());

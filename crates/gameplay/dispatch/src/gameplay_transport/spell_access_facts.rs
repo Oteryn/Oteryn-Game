@@ -166,7 +166,7 @@ impl<A: CurrentSpellAccessOwner> CurrentSpellAccessOwner for WheelCastAccess<'_,
     }
 }
 
-fn project_wheel_effects(
+pub(super) fn project_wheel_effects(
     allocation: &crate::durability::character_wheel::WheelAllocation,
     atelier: Option<&oteryn_gameplay_progression::atelier::AtelierState>,
     vocation: &str,
