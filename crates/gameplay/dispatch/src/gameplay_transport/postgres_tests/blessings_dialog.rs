@@ -130,10 +130,12 @@ fn scenario() -> TestResult {
         let value = protection::Forecast::decode(&bytes).ok_or("forecast codec")?;
         let stored:i64=sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(u64::from(value.level), u64::try_from(stored)?);
-        let expected = crate::domain::death::death_experience_loss(
+        let expected = crate::domain::death::death_experience_loss_for_experience(
             value.level,
+            oteryn_simulation_determinism::ExactI64::new(i64::try_from(value.experience)?),
             value.regular_blessings,
             value.promotion_benefit,
+            0,
         )
         .map_err(debug)?
         .min(u128::from(value.experience));
