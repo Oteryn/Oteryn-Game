@@ -340,6 +340,45 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .position(),
         temple
     );
+
+    // The previous release is complete. Only the scheduled stream can block handoff.
+    command.operation_id = uuid(813);
+    command.sanction_stream_id = uuid(814);
+    command.intent = Intent::Apply;
+    command.decision_revision = 1;
+    command.prior_decision_revision = None;
+    command.effective_at_ms = Some(until + 2000);
+    command.expires_at_ms = Some(until + 3000);
+    let scheduled = decide(h, &authority, &command).await?;
+    assert_eq!(
+        (scheduled.state, scheduled.stream_state),
+        (State::AcceptedPending, StreamState::Pending)
+    );
+    let unconfined: bool = sqlx::query_scalar(
+        "SELECT NOT game_platform_enforcement_jail_active($1::uuid, $2::uuid,
+             game_platform_enforcement_now_ms())
+         AND NOT EXISTS (SELECT FROM game_platform_enforcement_jail_releases
+                         WHERE character_id = $1::uuid AND account_id = $2::uuid)",
+    )
+    .bind(&command.character_id)
+    .bind(&command.account_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(unconfined);
+
+    // Both House and Activity entry transfer the live session to private scope.
+    let error = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET runtime_scope_kind = 2
+         WHERE character_id = $1::uuid AND account_id = $2::uuid AND session_state IN (1, 2)",
+    )
+    .bind(&command.character_id)
+    .bind(&command.account_id)
+    .execute(&h.pool)
+    .await
+    .expect_err("scheduled JAIL must prevent private handoff");
+    let refusal = error.as_database_error().ok_or("expected database refusal")?;
+    assert_eq!(refusal.code().as_deref(), Some("23514"));
+    assert_eq!(refusal.message(), "private custody unavailable while jailed");
     Ok(())
 }
 

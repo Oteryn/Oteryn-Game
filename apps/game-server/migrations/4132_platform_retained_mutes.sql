@@ -78,6 +78,11 @@ BEGIN
     IF NEW.runtime_scope_kind = 2 AND NEW.session_state IN (1, 2)
        AND (public.game_platform_enforcement_jail_active(
            NEW.character_id, NEW.account_id, public.game_platform_enforcement_now_ms())
+           -- Scheduled confinement also needs the Channel owner at activation.
+           OR EXISTS (SELECT FROM public.game_platform_enforcement_streams
+                     WHERE character_id = NEW.character_id AND account_id = NEW.account_id
+                       AND profile = 'JAIL' AND state IN ('PENDING', 'ACTIVE')
+                       AND expires_at_ms > public.game_platform_enforcement_now_ms())
            OR EXISTS (SELECT FROM public.game_platform_enforcement_jail_releases
                      WHERE character_id = NEW.character_id AND account_id = NEW.account_id))
        THEN RAISE EXCEPTION 'private custody unavailable while jailed' USING ERRCODE = '23514';
