@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "4108d46423bd86e71ffef7e800c5e80eac51cdcc39a592b6017862c41d5fcb12"
+          "sha256": "41c759c5405e6eeb437cd91e68c1f18981cc07e6550c83a72c64fe981104960b"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12011,
+          "record_count": 12018,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "1e24e05b8a11ceda760846168edc614746b1439ffed274e83ad9fbb7e4b520dd"
+          "sha256": "13c5a510d494f4f6369b572809b323a911b38610032e39bcf2f7084e37ae23eb"
         },
         {
           "creates_canonical_identities": false,

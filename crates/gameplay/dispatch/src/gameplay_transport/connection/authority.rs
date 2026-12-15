@@ -804,6 +804,16 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    fn use_quest_corpse_item(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,

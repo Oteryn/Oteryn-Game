@@ -1816,6 +1816,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.offer_multi_training(admitted, target).await
     }
 
+    async fn use_quest_corpse_item(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        item: item_view::ItemKey,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_quest_corpse(actor, command, item, intent).await
+    }
+
     async fn use_map_item(
         &self,
         actor: ExactActorRef,

@@ -1036,6 +1036,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/ape-city.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/isle-of-evil.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/beginning.json"
     ))?);
     callbacks.extend(parse(include_str!(

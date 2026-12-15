@@ -134,7 +134,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_ITEM_USE_V1);
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -158,6 +158,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             != Some(true)
         {
             return Ok(Dispatch::Use(UseOutcome::rejected()));
+        }
+        if let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_quest_corpse_item(actor, use_command, key, intent),
+        ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
+            return Ok(Dispatch::Use(outcome));
         }
         // Sessions that previously reached the map owner still give its direct
         // encounter action precedence over opening the ordinary container view.
@@ -301,7 +307,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // Direct corpse USE reaches the encounter before any container view opens.
     // Other map items retain their existing item-use capability gate.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -318,21 +324,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 .continuity
                 .selected_capabilities
                 .contains(CAPABILITY_ITEM_USE_V1))
-        && let Some(outcome) = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            authority.use_map_item(
-                actor,
-                *admitted,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: command.command_id,
-                    item_fence: admitted.item_fence,
-                },
-                key,
-            ),
-        )
-        .await
-        .map_err(|_| issued_unknown)?
+        && let Some(outcome) = {
+            let use_command=UseCommand {game_session_id:admitted.game_session_id,command_id:command.command_id,item_fence:admitted.item_fence};
+            let timeout=std::time::Duration::from_secs(10);
+            if matches!(key, ItemKey::Instance(_)) && let Some(outcome)=tokio::time::timeout(timeout,authority.use_quest_corpse_item(actor,use_command,key,intent)).await.map_err(|_|issued_unknown)?.map_err(|()|issued_unknown)? {
+                Some(outcome)
+            } else {
+                tokio::time::timeout(timeout,authority.use_map_item(actor,*admitted,use_command,key)).await.map_err(|_|issued_unknown)?
+            }
+        }
     {
         return Ok(Dispatch::Use(outcome));
     }

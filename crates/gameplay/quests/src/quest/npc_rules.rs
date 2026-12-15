@@ -554,6 +554,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil-travel.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),

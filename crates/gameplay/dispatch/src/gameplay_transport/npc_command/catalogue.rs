@@ -362,7 +362,13 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
-        } else if context.2 == super::isle_of_evil::BOAT {
+        } else if matches!(
+            context.2.as_str(),
+            super::isle_of_evil::BOAT
+                | "oteryn:npc.rapanaio"
+                | "oteryn:npc.scutty"
+                | "oteryn:npc.rapanaio_isle_of_evil"
+        ) {
             // The authored Isle dialogue owns the seven preceding confirmations.
             i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == crate::durability::quest_state::carlos_trade::NPC
