@@ -1,6 +1,6 @@
-use super::chat_world_fixture as world;
-use super::fixture::{Harness, debug, id, join_two, run};
-use super::{Dependencies, TestResult, prepare_current_session, reset};
+use super::super::chat_world_fixture as world;
+use super::super::fixture::{Harness, debug, id, join_two, run};
+use super::super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::chat::relay::{RelayKey, RelayKeyRing};
 use crate::durability::guild_chat_fixture as characters;
 use crate::gameplay_transport::{
@@ -24,7 +24,7 @@ use oteryn_protocol_oteryn::{
 use std::{sync::Arc, time::Duration};
 use tokio::time::Instant;
 
-use super::vip_presence::{commands, progression};
+use super::{commands, progression};
 
 #[test]
 fn sw2_vip_presence_renews_online_and_only_legacy_gets_chat_notice() -> TestResult {
@@ -53,7 +53,7 @@ async fn scenario(admin: String) -> TestResult {
                 .await
                 .map_err(debug)?;
             let mut deps = Dependencies::new()?;
-            let mut fence = super::fixture::fence(1)?.item_fence();
+            let mut fence = super::super::fixture::fence(1)?.item_fence();
             fence.character_lease_generation = 2;
             deps.admitted.item_fence = Some(fence);
             {
