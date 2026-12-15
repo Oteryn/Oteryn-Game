@@ -952,11 +952,13 @@ async fn panpipe(
         .await?;
     }
 
-    walk_to(owner, admitted, PANPIPE_KEY, 1).await?;
+    // Use the native interactions from safe approaches so incidental field
+    // damage on the surface cannot end the fixture before it reaches the cave.
+    relocate(owner, admitted, p(PANPIPE_KEY.x, PANPIPE_KEY.y - 1, 7)).await?;
     reward(owner, admitted, PANPIPE_KEY, 1).await?;
     assert!(!completed(owner, admitted, QUEST).await?);
 
-    walk_to(owner, admitted, start("panpipe-journey")?, 0).await?;
+    relocate(owner, admitted, start("panpipe-journey")?).await?;
     assert!(has(owner, PANPIPE_ENTRANCE, 606)?);
     step(owner, admitted, StepDirection::South).await?;
     assert_eq!(at(owner, admitted).await?, PANPIPE_ENTRANCE);

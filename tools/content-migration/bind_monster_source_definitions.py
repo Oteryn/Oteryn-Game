@@ -154,6 +154,34 @@ def bind_nibblemaw_wave(root: Path, creatures):
             closure[section][index] = authored
 
 
+def bind_marapur_foam_stalker(creatures):
+    rows = {
+        row["profile"]["target"]["key"]: row
+        for row in creatures["records"]
+    }
+    venerable = rows.get("oteryn:creature.venerable_foam_stalker")
+    if venerable is None:
+        return
+    ordinary = rows["oteryn:creature.foam_stalker"]["profile"]
+    profile = venerable["profile"]
+    (attack_profile,) = (
+        candidate for candidate in venerable["attack_definitions"]["profiles"]
+        if candidate["target"] == profile["target"]
+    )
+    # Crystal 201189f8 items.xml:72786-72791 gives the ordinary Foam Stalker
+    # body. Global supplies no distinct corpse for its Marapur variant.
+    corpse = ordinary["data"]["profile"]["details"]["corpse_item"]
+    if corpse["key"] != "oteryn:item.tibia.i39344":
+        raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
+    for entry in (profile, attack_profile):
+        details = entry["data"]["profile"]["details"]
+        if details.get("corpse_item") not in (None, corpse):
+            raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
+        details["corpse_item"] = corpse.copy()
+    if profile != attack_profile:
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
+
+
 def bind_definitions(root: Path, generated: dict[str, bytes]):
     result = dict(generated)
     creatures = json.loads(result[CREATURES])
@@ -180,6 +208,7 @@ def bind_definitions(root: Path, generated: dict[str, bytes]):
             native_profiles[key][override["field"]] = canonical_profiles[key][override["field"]]
     explicit_reference_levels(creatures)
     bind_attack_definitions(root, creatures)
+    bind_marapur_foam_stalker(creatures)
     bind_nibblemaw_wave(root, creatures)
     creatures["source_definitions_sha256"] = definition_digest(root)
     result[CREATURES] = canonical(creatures) + b"\n"

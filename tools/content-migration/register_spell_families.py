@@ -166,6 +166,7 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
@@ -179,6 +180,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
         questpc7_slug_loot,
         questpc7_smith_corpse_loot,
         questpc7_hot_corpse_loot,
+        phosphorus_radiant_loot,
     ):
         overlay.apply(
             root, generated, item_path, NATIVE_MANIFEST, spell_import.canonical_bytes
