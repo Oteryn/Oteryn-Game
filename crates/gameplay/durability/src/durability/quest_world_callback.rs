@@ -12,6 +12,7 @@ pub(crate) mod ground_stack;
 mod npc_input;
 pub mod paid_projection;
 mod selected_tool;
+mod skinning;
 mod tool_reads;
 mod vampire_coffin;
 pub(crate) use selected_tool::SelectedQuestTool;
@@ -1108,6 +1109,19 @@ async fn consume_inputs(
             inputs.push(input);
         } else if required.selected_instance
             && !tool_reads::record(tx, fence, request, callback, context, &input).await?
+        {
+            return Ok(false);
+        }
+        if let Some(target) = callback.skinning_target()
+            && !skinning::apply(
+                tx,
+                fence,
+                command,
+                context,
+                target,
+                required.target_replacement,
+            )
+            .await?
         {
             return Ok(false);
         }

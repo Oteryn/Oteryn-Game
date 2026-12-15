@@ -334,8 +334,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let binding = runtime.binding();
         let activation = runtime.content_pin().activation_sequence();
+        let skinning = callback.skinning_target();
         let accepted_revision = map.facts.object_revision(key);
-        if accepted_revision != expected_revision {
+        let skinning_already_projected = skinning.is_some()
+            && expected_revision.checked_add(1) == Some(accepted_revision)
+            && callback
+                .item_on_target
+                .as_ref()
+                .and_then(|tool| tool.target_replacement)
+                == Some(after.appearance_id)
+            && self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .is_ok_and(|pending| {
+                    pending.get(&session).is_some_and(|record| {
+                        record.ingress_settled
+                            && record.cause == cause
+                            && record.key == key
+                            && record.callback == callback.key
+                            && record.revision == expected_revision
+                    })
+                });
+        if accepted_revision != expected_revision && !skinning_already_projected {
             // A known-commit source visual batch may have published its first
             // fixed object before a retry. Only that retained exact post-CAS
             // revision is replayable; a later party's revision never aliases it.
@@ -409,7 +431,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
         }
-        if !source_is_ready(callback, after.appearance_id) {
+        if !skinning_already_projected && !source_is_ready(callback, after.appearance_id) {
             return UseDisposition::NothingToUse;
         }
         if callback.effects.shared_latch.is_some() {
@@ -606,6 +628,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::StaleState;
         }
         let before = after;
+        if skinning.is_some()
+            && !selected_tool
+                .is_some_and(|(tool, _)| self.states.player_trades.physical(session, Some(*tool)))
+        {
+            return UseDisposition::Rejected;
+        }
+        if let Some(source) = &skinning
+            && (tile(source.position) != pos
+                || crate::map::view::placement_of(key)
+                    .is_none_or(|(_, ordinal)| ordinal != source.ordinal)
+                || (!skinning_already_projected && before.appearance_id != source.appearance)
+                || before.bound
+                || before.count != 1
+                || before.sub_type != 0
+                || map.facts.house_tile(pos))
+        {
+            return UseDisposition::NothingToUse;
+        }
+
         if let Some(pair) = callback.lever {
             let appearance = pair[usize::from(!close && !lever_on)];
             if callback.effects.paired_transform.is_some() {
@@ -2844,7 +2885,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
-            let personal_use_preserves_object = (callback.has_item_reward()
+            let personal_use_preserves_object = (skinning.is_some()
+                || callback.has_item_reward()
                 || callback.effects.transient_spawn.is_some()
                 || matches!(
                     callback.key.as_str(),
@@ -2957,6 +2999,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_use_preserves_object
+                && !skinning_already_projected
                 && callback.effects.timed_obstruction.is_none()
             {
                 if let Some(proof) = teleport.take() {

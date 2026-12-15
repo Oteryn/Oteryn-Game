@@ -293,7 +293,7 @@ fn callback(
         "storage":[{"track":TRACK,"minimum":before,"maximum":before,"set":before+1}],
         "offerings":[], "present":[{"item":BOOK,"count":1}],
         "item_on_target":{"item":KNIFE,"count":1,"selected_instance":true,"reusable":true},
-        "return_on_failure":false, "sources":[DONOR]
+        "return_on_failure":false, "sources":[DONOR, "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua"]
     }))?)
 }
 
