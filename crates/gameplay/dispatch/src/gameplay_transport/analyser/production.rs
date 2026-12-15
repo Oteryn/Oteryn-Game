@@ -346,7 +346,7 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
 
 impl AnalyserStreams {
     fn loot_generation(&self, principal: &CapturedRewardPrincipal) -> Option<u64> {
-        let streams = self.0.lock().ok()?;
+        let streams = self.streams.lock().ok()?;
         let stream = streams.get(&principal.session)?;
         (stream.actor == principal.actor).then_some(stream.generation)
     }
