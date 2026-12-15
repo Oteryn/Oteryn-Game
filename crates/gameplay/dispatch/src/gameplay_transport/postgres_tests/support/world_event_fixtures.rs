@@ -74,7 +74,10 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         } else if clock.is_some() {
             // Fixture clock set before the real reset writer creates its epoch;
             // admission, publication and mutation guards remain enabled.
-            if clock == Some("A Piece of Cake") {
+            if clock == Some("Flower Month") {
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=CASE NEW.reset_epoch WHEN 0 THEN TIMESTAMPTZ '2026-06-29 06:00 Europe/Berlin' WHEN 1 THEN TIMESTAMPTZ '2026-06-30 06:00 Europe/Berlin' ELSE TIMESTAMPTZ '2026-07-01 06:00 Europe/Berlin' END; NEW.reset_month=to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM'); RETURN NEW; END $$")
+                    .execute(&h.pool).await?;
+            } else if clock == Some("A Piece of Cake") {
                 // Business clock matches the historical epoch fixture. T94's
                 // actual observation clock remains current: terminal native
                 // evidence must not claim a future decision (native.rs:483-484).
@@ -387,6 +390,37 @@ fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, nati
         }
         let fresh = admitted;
 
+        if seasonal == Some("Flower Month") {
+            // Both decisions came from reset finalization. Move only the active
+            // pointer so the same fenced session can observe both epochs.
+            set_flower_month_test_epoch(&h, world, 1).await?;
+            owner.reset_epoch = 1;
+            assert_eq!(h.root.world_change_calendar(world, 1).await?, (6, 30));
+            let june = exchange(&owner, &mut admitted, &[(1, &[])]).await?;
+            let june_state = flower_month_state(&june)?;
+            assert_eq!(june_state.reset_epoch, 1);
+            assert!(june_state.active);
+            assert!(june_state.announcement.contains("Flower Month"));
+
+            set_flower_month_test_epoch(&h, world, 2).await?;
+            assert_eq!(h.root.world_change_calendar(world, 2).await?, (7, 1));
+            drop(owner);
+            owner = deps.owner(&h, &authority);
+            owner.active_generation = controller.active();
+            owner.reset_epoch = 2;
+            admitted = fresh;
+            assert_eq!(exchange(&owner, &mut admitted, &[(1, &[])]).await?, june);
+            let july = exchange(&owner, &mut admitted, &[(2, &[])]).await?;
+            let july_state = flower_month_state(&july)?;
+            assert_eq!(july_state.reset_epoch, 2);
+            assert!(!july_state.announcement.contains("Flower Month"));
+            assert_eq!(receipt_count(&h).await?, 2);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+
         // Malformed query never reaches storage. A valid query commits its exact result.
         let results = exchange(&owner, &mut admitted, &[(1, &[0]), (2, &[])]).await?;
         assert_eq!(results.len(), 2);
@@ -689,6 +723,19 @@ async fn client_panel(
         Ok(())
     }).await?;
     Ok(())
+}
+
+async fn set_flower_month_test_epoch(h: &Harness, world: WorldId, epoch: u64) -> TestResult {
+    sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&h.pool).await?;
+    Ok(())
+}
+
+fn flower_month_state(results: &[(CommandStatus, Vec<u8>)]) -> TestResult<wire::WorldEventState> {
+    let [(CommandStatus::Accepted, bytes)] = results else {
+        return Err(format!("expected one accepted World Event response, got {results:?}").into());
+    };
+    wire::decode_world_event_state(bytes).map_err(debug)
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

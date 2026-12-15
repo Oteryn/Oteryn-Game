@@ -9,6 +9,8 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
+use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
+use std::sync::LazyLock;
 use oteryn_gameplay_world_change::owner::SeasonalWindow;
 use oteryn_gameplay_world_change::scheduled::announcement_for_epoch;
 use oteryn_protocol_oteryn::world_event::{
@@ -26,6 +28,15 @@ pub mod competition;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
+
+// Crystal flower_month.lua:49-65 starts the June dryad cycle.
+static DRYAD_INVASION_ACTIVE: LazyLock<bool> = LazyLock::new(|| {
+    RaidCatalogue::embedded().is_ok_and(|catalogue| {
+        catalogue
+            .active()
+            .any(|raid| raid.key == "oteryn:raid.raid.dryad_invasion")
+    })
+});
 
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
@@ -480,11 +491,14 @@ impl DurabilityRoot {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             };
             if state.reset_epoch != 0 {
-                occurrence::load(&mut tx, world, state.reset_epoch).await?;
+                let bound = occurrence::load(&mut tx, world, state.reset_epoch).await?;
                 let decisions: Vec<(String, bool)> = sqlx::query_as("SELECT change_key,active FROM game_world_change_states WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND change_key IN ('fury_gates','grimvale','their_masters_voice') ORDER BY change_key LIMIT 3")
                     .bind(world.as_bytes().as_slice()).bind(state.reset_epoch.to_string()).fetch_all(&mut *tx).await?;
                 if decisions.len() != 3 { return Err(DurabilityError::InvalidStoredState); }
                 let mut names = Vec::new();
+                if bound.native.flower_month && *DRYAD_INVASION_ACTIVE {
+                    names.push("Flower Month");
+                }
                 for (key, active) in decisions {
                     if active {
                         names.push(match key.as_str() {
