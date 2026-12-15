@@ -207,7 +207,7 @@ fn reconciled_local_dialogue_retains_the_chat_ack() -> Result<(), Box<dyn std::e
     Ok(())
 }
 
-fn session() -> Result<AdmittedSession, Box<dyn std::error::Error>> {
+pub(super) fn session() -> Result<AdmittedSession, Box<dyn std::error::Error>> {
     fn id(seed: u8) -> [u8; 16] {
         let mut bytes = [seed; 16];
         bytes[6] = 0x70;

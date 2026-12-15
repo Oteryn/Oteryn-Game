@@ -18,6 +18,11 @@ pub(super) async fn dispatch(
     authority.world_event(command).await
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_QUERY_COMMIT: std::cell::Cell<bool>;
+}
+
 pub(super) async fn query(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
@@ -31,17 +36,16 @@ pub(super) async fn query(
     {
         return Some(Err(()));
     }
-    match owner
-        .root
-        .query_world_event(
-            owner.character,
-            owner.holder,
-            fence,
-            command.command_id,
-            owner.reset_epoch,
-        )
-        .await
-    {
+    let query = owner.root.query_world_event(
+        owner.character,
+        owner.holder,
+        fence,
+        command.command_id,
+        owner.reset_epoch,
+    );
+    #[cfg(test)]
+    let query = stall_commit(&STALL_QUERY_COMMIT, query);
+    match query.await {
         Ok(bytes) => Some(Ok(bytes)),
         Err(CharacterProgressionError::Unavailable(_)) => None,
         Err(_) => Some(Err(())),
@@ -174,4 +178,18 @@ pub(super) async fn use_board(
         disposition,
         ..UseOutcome::rejected()
     })
+}
+
+#[cfg(test)]
+pub(super) async fn stall_commit<F: std::future::Future>(
+    fault: &'static tokio::task::LocalKey<std::cell::Cell<bool>>,
+    commit: F,
+) -> F::Output {
+    if fault.try_with(|_| ()).is_ok() {
+        let (result, stalled) = crate::durability::with_stalled_commit_response(commit).await;
+        fault.with(|reached| reached.set(stalled));
+        result
+    } else {
+        commit.await
+    }
 }
