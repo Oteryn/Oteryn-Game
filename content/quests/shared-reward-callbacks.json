@@ -504,6 +504,48 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/dark-trails-doubleday-probe-report",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "npc": "oteryn:npc.doubleday",
+      "keywords": [
+        "probe"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/oramond_task_probing",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+        "Feel free to help me deploy more probes whenever you like."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/doubleday.lua:115-122:sha256:c0dff3c79ef282bbffb5594f4bab8aea5a2bb86a89f27774404d6969fabddf6c"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+              "minimum": 2,
+              "maximum": 2,
+              "set": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/dark-trails-elliott-sewers-permission",
       "quest": "oteryn:quest.dark_trails_quest",
       "npc": "oteryn:npc.elliott",

@@ -192,6 +192,7 @@ def donor_inputs():
             "barazbaz",
             "sholley",
             "barnabas_dee",
+            "doubleday",
             "irmana",
             "percybald",
             "raymond_striker",
@@ -2033,6 +2034,23 @@ def build():
         requirement(dark + "mission10", -1, 0),
         requirement(dark + "oramond_task_probing", 1),
     ]
+    # Doubleday's probe report (Probing.Mission 2 -> 3) is what marks the
+    # Dark Trails probing task that Jondrin asks about. Crystal keeps the
+    # detector despite the text, so nothing is taken.
+    dark_reward(
+        "doubleday-probe-report",
+        "doubleday",
+        ["probe"],
+        [storage(dark + "oramond_task_probing", -1, 1, 1)],
+        [
+            "Very good, these readings do tell me a lot - the coloured glooth may be instable but it has some... 'interesting' effects on its surroundings. Oh - no worries, you will be perfectly safe. I will also take back my detector now, thanks. ..",
+            "Feel free to help me deploy more probes whenever you like.",
+        ],
+        "115-122",
+    )
+    callbacks[-1]["participants"] = oramond_write(
+        [storage(oramond + "probing/mission", 2, 3)]
+    )
     dark_offer(
         "jondrin",
         ["necrometer"],
@@ -2091,7 +2109,11 @@ def build():
         ["seance"],
         0,
         1,
-        [requirement(powder, 1), requirement(dark + "mission16", -1, 0)],
+        [
+            requirement(powder, 1),
+            requirement(dark + "mission15", -1, 1),
+            requirement(dark + "mission16", -1, 0),
+        ],
         ["Ah! Did you bring me the peppermoon bell pollen I asked for?"],
     )
     dark_offer(
@@ -2119,6 +2141,18 @@ def build():
     ]
     callbacks[-1]["failure_topic"] = 0
     seance = [requirement(dark + "mission15", 2)]
+    # Crystal barnabas_dee.lua:74-82 keeps the paid seance only in the talk
+    # topic, so a player who leaves after handing over the pollen could never
+    # finish Mission 15. The durable paid state (mission15 = 2) resumes the
+    # seance at its first step without taking the pollen again.
+    dark_offer(
+        "barnabas_dee",
+        ["seance"],
+        0,
+        2,
+        seance,
+        ["Ah! Well done! Now we shall proceed with the seance, yes?"],
+    )
     for topic, reply in [
         (2, ["Splendid. Let me make the final preparations... There. Are you ready, too?"]),
         (
@@ -5550,6 +5584,70 @@ def build():
         i for i, row in enumerate(authored["callbacks"])
         if row["key"] == "oteryn:quest-callback/authored-mastermind"
     )
+    # Dark Trails Missions 5 and 14 (Crystal 201189f8): the aid 25001 ritual
+    # tiles start Mission 5 and Quandon's uid 20001 corpse moves Mission 14 to
+    # its report. Both bind the retained native placement.
+    dark_track = "oteryn:quest-progress/quest/u10_50/dark_trails/"
+    dark_crystal = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/"
+    dark_rows = [
+        {
+            "key": f"oteryn:quest-callback/authored-dark-trails-ritual-site-{x}",
+            "quest": "oteryn:quest.dark_trails_quest",
+            "trigger": "step_in",
+            "actor_kind": "player",
+            "selector": {
+                "position": None, "unique": None, "action": None, "appearance": None,
+                "native": {"position": {"x": x, "y": 32108, "floor": -10}, "appearance": 599, "ordinal": 0},
+            },
+            "reversible": False,
+            "passages": [],
+            "storage": [
+                {"track": dark_track + "mission04", "minimum": 1, "maximum": 1, "set": 1, "preserve": True},
+                {"track": dark_track + "mission05", "minimum": -1, "maximum": 0, "set": 1},
+            ],
+            "requires_world_admission": True,
+            "offerings": [],
+            "return_on_failure": False,
+            "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+            "sources": [
+                dark_crystal + "scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+                dark_crystal + "startup/tables/tile.lua:736-742",
+                "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3",
+            ],
+        }
+        for x in (33418, 33419)
+    ]
+    dark_rows.append({
+        "key": "oteryn:quest-callback/authored-dark-trails-quandon-corpse",
+        "quest": "oteryn:quest.dark_trails_quest",
+        "trigger": "use",
+        "actor_kind": "player",
+        "selector": {
+            "position": None, "unique": None, "action": None, "appearance": None,
+            # Source stack [20658, 6292, 6293, 20721, 2701, 21123]: the corpse 21123 is the sixth entry (ordinal 5).
+            "native": {"position": {"x": 33574, "y": 31952, "floor": -6}, "appearance": 21123, "ordinal": 5},
+        },
+        "reversible": False,
+        "passages": [],
+        "storage": [{"track": dark_track + "mission14", "minimum": 1, "maximum": 1, "set": 2}],
+        "requires_world_admission": True,
+        "offerings": [],
+        "return_on_failure": False,
+        "success_message": "Quandon has been murdered! You should report to Sholley about it!.",
+        "sources": [
+            dark_crystal + "scripts/quests/dark_trails/actions_corpse.lua:3-6",
+            dark_crystal + "startup/tables/corpse.lua:76-79",
+            "oteryn-authored:dark-trails:quandon-corpse:region-z06-x131-y124.b3",
+        ],
+    })
+    dark_keys = {row["key"] for row in dark_rows}
+    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in dark_keys]
+    before_mastermind = next(
+        i for i, row in enumerate(authored["callbacks"])
+        if row["key"] == "oteryn:quest-callback/authored-mastermind"
+    )
+    authored["callbacks"][before_mastermind:before_mastermind] = dark_rows
+    before_mastermind += len(dark_rows)
     authored["callbacks"].insert(before_mastermind, {
         "key": plans_key,
         "quest": "oteryn:quest." + machinery,

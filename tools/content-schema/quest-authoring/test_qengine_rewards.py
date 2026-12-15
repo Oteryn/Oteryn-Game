@@ -1544,8 +1544,8 @@ class QuestRewards(unittest.TestCase):
         }
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        # q115 train 2 adds the Swamp Fever donation (202 before).
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 203)
+        # q115 train 2 adds the Swamp Fever donation (202 before) and Dark Trails adds the Doubleday probe report (203 before).
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 204)
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])
