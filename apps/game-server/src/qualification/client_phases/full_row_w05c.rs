@@ -105,11 +105,11 @@ fn compact(value: &str) -> String {
         .collect()
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
         Duration::from_secs(W05C_BUDGET_SECONDS),
-        verdict::observe(journey(&mut row, clients)),
+        verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;
     row.finish(match result {
@@ -465,24 +465,13 @@ async fn observe_day_night_transition(
     ).into())
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(row: &mut Row, clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult {
     let world = qualification_world(clients)?;
     let mut client = connect_world(clients, 0xe5).await?;
     let target = destination_tile(today()?);
-    // A missing weekday destination does not prevent observing the timed NPC.
-    if world.base().tile(target.x, target.y, target.floor).is_none() {
-        let weekday = approach(&mut client, world, target).await;
-        let timed = observe_day_night_transition(&mut client, world).await;
-        if timed.is_ok() {
-            row.pass(DAY_NIGHT_ACTION);
-        } else if let Err(error) = timed {
-            evidence(&format!("W05c_GAP step={DAY_NIGHT_ACTION} observed={error}"));
-        }
-        if let Err(error) = logout(&mut client).await {
-            evidence(&format!("W05c_GAP step=logout observed={error}"));
-        }
-        return weekday.map(|_| ());
-    }
+    let start = character_prep::interaction_start(world, target, 3)
+        .ok_or("step=weekday-fixture observed=no-walkable-approach-to-scheduled-Rashid")?;
+    fixture.relocate(clients, &mut client, start, "rashid-weekday").await?;
     let first_session = client.join_snapshot().game_session_id;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
@@ -498,9 +487,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh-admission observed=reused-game-session need=new-session".into());
     }
     let fresh_target = destination_tile(today()?);
+    if fresh_target != target {
+        let start = character_prep::interaction_start(world, fresh_target, 3)
+            .ok_or("step=weekday-fixture observed=no-approach-after-weekday-change")?;
+        fixture.relocate(clients, &mut fresh, start, "rashid-new-weekday").await?;
+    }
     let actor = approach(&mut fresh, world, fresh_target).await?;
     open_trade(&mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
+    let start = character_prep::interaction_start(world, FITZMAURICE, 3)
+        .ok_or("step=day-night-fixture observed=no-walkable-approach-to-Fitzmaurice")?;
+    fixture.relocate(clients, &mut fresh, start, "fitzmaurice").await?;
     let timed = observe_day_night_transition(&mut fresh, world).await;
     let cleanup = logout(&mut fresh).await;
     timed?;

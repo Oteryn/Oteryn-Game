@@ -13,16 +13,19 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 
+const NPC: &str = "oteryn:npc.stan";
 const TRUMPET: u32 = 6572;
 const PLAYED_TRUMPET: u32 = 6573;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result = character_prep::from_npc_fixture(
+        clients, fixture, NPC, Duration::from_secs(180),
+        async |client| journey(clients, client).await,
+    ).await;
     let (status, detail) = match result {
-        Ok(Ok(note)) => ("PASS", compact(&note)),
-        Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
+        Ok(note) => ("PASS", compact(&note)),
+        Err(error) => ("FAIL", compact(&error.to_string())),
     };
     evidence(&format!(
         "e2e_all scenario=W19c.full status={status} seconds={:.3} evidence={detail}",
@@ -234,7 +237,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -246,7 +249,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let index = provisioning::item_index()?;
     let trumpet = provisioning::item_reference(&index, TRUMPET)?;
     let played = provisioning::item_reference(&index, PLAYED_TRUMPET)?;
-    let mut client = connect_world(clients, 0xe6).await?;
     let trumpet_base = quantity(&client, trumpet)?;
     let played_base = quantity(&client, played)?;
     let bought = acquire(&mut client, world, TRUMPET, 1).await?;

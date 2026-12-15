@@ -34,9 +34,9 @@ fn summer_placements_match(mayor: usize, wayland: usize) -> bool {
     mayor == 1 && wayland == 2
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients, fixture))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -57,7 +57,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -94,13 +94,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .find(|npc| npc.key == key)
             .ok_or_else(|| format!("step=compiled-placement observed=missing-{key}"))?;
         for placement in &npc.placements {
+            let at = TilePos { x: placement.x, y: placement.y, floor: placement.floor };
+            let start = character_prep::interaction_start(world, at, 3)
+                .ok_or_else(|| format!("step=summer-fixture observed=no-approach-to-{key} at={at:?}"))?;
+            fixture.relocate(clients, &mut client, start, key).await?;
             client.take_events();
             let target = ActorPosition {
                 x: i32::from(placement.x),
                 y: i32::from(placement.y),
                 floor: -i16::from(placement.floor),
             };
-            let reply = client.session_mut().target_walk(target).await?;
+            let path = route(world, start, |pos| npc_speech_range(pos, at))
+                .ok_or("step=summer-fixture observed=no-route-to-speech-range")?;
+            let approach = path.into_iter().try_fold(start, |pos, step| destination(world, pos, step))
+                .ok_or("step=summer-fixture observed=invalid-route-landing")?;
+            let basis = spatial_basis::current(&mut client)?;
+            let reply = client.session_mut().target_walk(basis.position(approach)).await?;
             if reply.status != CommandStatus::Accepted {
                 return Err(format!(
                     "step=target-walk-{key} observed=status-{:?}-payload-{:?}",
@@ -108,7 +117,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 )
                 .into());
             }
-            wait_for_destination(&mut client, target, key).await?;
+            wait_for_destination(&mut client, basis.position(approach), key).await?;
             reached[index] += 1;
             talk(&mut client, key, target).await?;
         }
@@ -146,6 +155,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     for &(suffix, name) in SUMMER_ACTORS {
         let key = format!("oteryn:creature.{suffix}");
+        let start = character_prep::spawn_start(world, &metadata.spawns, &key, |_| true)
+            .ok_or_else(|| format!("step=summer-fixture observed=no-approach-to-{key}"))?;
+        fixture.relocate(clients, &mut fresh, start, &key).await?;
         super::full_row_w22a::travel_to_named_spawn(&mut fresh, world, &metadata.spawns, &key, name)
             .await
             .map_err(|error| format!("step=summer-population-route need={key} observed={error}"))?;
@@ -168,6 +180,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Err("step=summer-boss-encounters observed=no-authored-player-entry need=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia".into())
 }
 
+fn npc_speech_range(at: TilePos, target: TilePos) -> bool {
+    at.floor == target.floor && (1..=3).contains(&at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)))
+}
+
 async fn wait_for_destination(
     client: &mut DevClientSession,
     target: ActorPosition,
@@ -176,7 +192,7 @@ async fn wait_for_destination(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let at = client.world_spatial().actor_position;
-        if at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 3 {
+        if at == target {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {

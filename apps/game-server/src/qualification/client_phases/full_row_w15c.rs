@@ -8,7 +8,7 @@
 //! 3. Log out, obtain a fresh admission, walk back and say `hi`; the durable join must answer
 //!    `Welcome back`, and an accepted task must still be listed by `status`.
 //! 4. PASS only when a task was started and survived the fresh admission; a refusal reports FAIL
-//!    naming the precondition. Never writes state outside the real conversation.
+//!    naming the precondition. Quest state is written through the real conversation.
 use super::*;
 use oteryn_dev_client::client_runtime::npc_shop as runtime;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -21,26 +21,28 @@ const REFUSALS: [&str; 2] = [
     "That task is outside your level range.",
 ];
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result = character_prep::from_npc_fixture(
+        clients, fixture, NPC, Duration::from_secs(150),
+        async |client| journey(clients, client).await,
+    ).await;
     let (status, detail) = match result {
-        Ok(Ok(Outcome::Started(task))) => (
+        Ok(Outcome::Started(task)) => (
             "PASS",
             format!(
                 "task-started-and-durable-after-fresh-admission:{}",
                 compact(&task)
             ),
         ),
-        Ok(Ok(Outcome::Refused(line))) => (
+        Ok(Outcome::Refused(line)) => (
             "FAIL",
             format!(
                 "needed:character-eligible-for-a-task(level-and-premium);join-durable;refusal={}",
                 compact(&line)
             ),
         ),
-        Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
+        Err(error) => ("FAIL", compact(&error.to_string())),
     };
     evidence(&format!(
         "e2e_all scenario=W15c.full status={status} seconds={:.3} evidence={detail}",
@@ -196,7 +198,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
+async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult<Outcome> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -206,7 +208,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let task = first_task()?;
-    let mut client = connect_world(clients, 0xe5).await?;
     let actor = reach(&mut client, world, &bytes).await?;
     expect(&say(&mut client, actor, "hi").await?, "join", "hi")?;
     expect(&say(&mut client, actor, "join").await?, "Welcome", "join")?;

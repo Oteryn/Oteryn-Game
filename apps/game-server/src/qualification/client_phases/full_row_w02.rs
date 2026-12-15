@@ -57,9 +57,9 @@ fn lever_route_gap(from: TilePos) -> String {
     format!("step-2-lever-walk:observed=no-route-from-{from:?};need=walk-to-authored-Faceless-Bane-lever;source=tools/qualification/node_boot/run.sh:139")
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients, fixture))).await;
     match result {
         Ok(Ok(())) => evidence(&format!(
             "e2e_all scenario=W02.full status=PASS seconds={:.3} evidence=lever-instance-defeat-cooldown-participation-reward-fresh-admission",
@@ -117,7 +117,7 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     Ok(reply.payload)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult {
     let mut client = connect_world(clients, 0xb2).await?;
     let before = cooldowns(&mut client).await?;
     if contains_key(&before, BOSS) {
@@ -128,6 +128,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence("W02_CHECK step=1 status=PASS observed=accepted-empty-target-cooldown");
 
+    let world = lever_world(clients)?;
+    let start = LEVERS.iter().find_map(|&lever| {
+        character_prep::placement_start(world, lever, |at| LEVERS.contains(&at))
+    }).ok_or("step=faceless-bane-fixture observed=no-walkable-approach-to-authored-pads")?;
+    fixture.relocate(clients, &mut client, start, "faceless-bane-lever").await?;
     defeat_faceless_bane(&mut client, clients).await?;
     evidence("W02_CHECK step=3 status=PASS observed=native-boss-removal-and-channel-return");
 
@@ -226,14 +231,7 @@ pub(super) async fn defeat_faceless_bane(
 ) -> TestResult {
     // Make the real walking attempt before operating the lever. `route` uses the
     // same immutable production map facts and bound as the other full-row phases.
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
+    let world = lever_world(clients)?;
     let from = tile(client.world_spatial().actor_position)?;
     let path =
         route(world, from, |at| LEVERS.contains(&at)).ok_or_else(|| lever_route_gap(from))?;
@@ -448,6 +446,17 @@ fn varint_field(payload: &[u8], field: u64) -> TestResult<Option<u64>> {
         }
     }
     Ok(None)
+}
+
+fn lever_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )
 }
 
 #[cfg(test)]

@@ -25,9 +25,9 @@ struct CitizenTile {
     town: u32,
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients, fixture))).await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout-after-240s need=reachable-citizen-route".into()),
@@ -109,6 +109,15 @@ fn approach(
     })
 }
 
+fn citizen_fixture_start(world: &BundleWorld, trigger: TilePos) -> Option<TilePos> {
+    character_prep::placement_start(world, trigger, |at| {
+        [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
+            .into_iter().any(|direction| {
+                enters_citizen_tile(at, direction, trigger, destination(world, at, direction))
+            })
+    })
+}
+
 fn shortest_approach(
     mut route_for: impl FnMut(StepDirection) -> Option<Vec<StepDirection>>,
 ) -> Option<(Vec<StepDirection>, StepDirection)> {
@@ -157,7 +166,7 @@ async fn home_town(database: &mut sqlx::PgConnection, character: &[u8; 16]) -> T
     ).bind(character.as_slice()).fetch_optional(database).await?)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -172,12 +181,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let previous_home = home_town(&mut database, &clients.characters[1]).await?;
+    let eligible = |entry: &&CitizenTile| {
+        entry.unique != SVARGROND_UNIQUE
+            && previous_home.and_then(|town| u32::try_from(town).ok()) != Some(entry.town)
+    };
     let from = tile(client.world_spatial().actor_position)?;
-    let (selected, path, direction) = tiles.iter()
-        .filter(|entry| entry.unique != SVARGROND_UNIQUE && previous_home.and_then(|town| u32::try_from(town).ok()) != Some(entry.town))
+    let near = tiles.iter().filter(eligible)
+        .filter(|entry| map_journey::in_town(entry.at, from))
         .filter_map(|entry| approach(world, from, entry.at).map(|(path, direction)| (*entry, path, direction)))
-        .min_by_key(|(_, path, _)| path.len())
-        .ok_or("step=citizenship-route observed=no-walking-route need=reachable-shipped-citizen-tile-for-different-home-town")?;
+        .min_by_key(|(_, path, _)| path.len());
+    let (selected, path, direction) = if let Some(near) = near {
+        near
+    } else {
+        let mut candidates: Vec<_> = tiles.iter().filter(eligible).collect();
+        candidates.sort_by_key(|entry| (
+            entry.at.x.abs_diff(TOWN.x).max(entry.at.y.abs_diff(TOWN.y)),
+            entry.at.floor.abs_diff(TOWN.floor),
+        ));
+        let (entry, start) = candidates.into_iter()
+            .find_map(|entry| citizen_fixture_start(world, entry.at).map(|start| (*entry, start)))
+            .ok_or("step=citizenship-route observed=no-fixture-approach-to-different-town")?;
+        fixture.relocate(clients, &mut client, start, "citizen-tile").await?;
+        let (path, direction) = approach(world, start, entry.at)
+            .ok_or("step=citizenship-route observed=no-fixture-route")?;
+        (entry, path, direction)
+    };
     walk(&mut client, world, &path).await?;
     client.take_events();
     let outcome = step_onto(&mut client, direction).await?;
@@ -209,7 +237,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let svargrond = tiles.iter().find(|entry| entry.unique == SVARGROND_UNIQUE)
         .ok_or("step=svargrond-content observed=unique-9066-absent need=shipped-citizen-tile")?;
-    let from = tile(fresh.world_spatial().actor_position)?;
+    let from = citizen_fixture_start(world, svargrond.at)
+        .ok_or("step=svargrond-route observed=no-fixture-approach-to-unique-9066")?;
+    fixture.relocate(clients, &mut fresh, from, "svargrond-citizen-tile").await?;
     let (path, direction) = approach(world, from, svargrond.at)
         .ok_or("step=svargrond-route observed=no-walking-route need=legitimate-player-route-to-unique-9066")?;
     walk(&mut fresh, world, &path).await?;

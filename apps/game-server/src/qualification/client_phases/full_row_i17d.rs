@@ -1,19 +1,23 @@
 //! I17d: hotkey equip, jewelry delay and the feared gate.
-//! Buys an amulet (3572), equips it (Moved, Necklace) and immediately repeats the hotkey: the
-//! server must refuse `Rejected` during the jewelry delay and keep it worn; once the delay has
+//! Buys a scarf (3572) from Rudolph, equips it (Moved, Necklace) and immediately repeats
+//! the hotkey. The server must refuse `Rejected` during the jewelry delay and keep it worn; once the delay has
 //! passed the toggle must succeed. The feared gate needs the feared condition, which no player
 //! route in this run applies, so the row ends FAIL `needed:feared-condition` after the proven legs.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+const SELLER: &str = "oteryn:npc.rudolph";
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
+    let result = character_prep::from_npc_fixture(
+        clients, fixture, SELLER, Duration::from_secs(300),
+        async |client| journey(clients, client).await,
+    ).await;
     let (status, detail) = match result {
-        Ok(Ok(detail)) => ("PASS", token(&detail)),
-        Ok(Err(error)) => ("FAIL", token(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
+        Ok(detail) => ("PASS", token(&detail)),
+        Err(error) => ("FAIL", token(&error.to_string())),
     };
     evidence(&format!(
         "e2e_all scenario=I17d.full status={status} seconds={:.3} evidence={detail}",
@@ -285,11 +289,10 @@ async fn wait_for(client: &mut DevClientSession, window: Duration) -> TestResult
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> TestResult<String> {
     let world = open_world(clients).await?;
     use oteryn_dev_client::ItemMoveOutcome as Out;
     let amulet = reference(3572)?;
-    let mut client = connect_world(clients, 0xe4).await?;
     buy(&mut client, world, 3572, 1).await?;
     expect(&mut client, amulet, "equip-amulet", Out::Moved).await?;
     settle(&mut client, amulet, true).await?;

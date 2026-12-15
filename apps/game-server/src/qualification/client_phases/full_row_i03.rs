@@ -5,8 +5,8 @@
 //!    accepted exact item text, including the server-computed look-distance description.
 //! 3. Send LOOK for a non-existent carried-item handle; expect an accepted reply containing the
 //!    fact-free `NotAvailable` refusal, proving the negative path does not disclose item facts.
-//! 4. After acquiring a readable sign, book/document, and spellbook by ordinary play, LOOK at
-//!    each real handle; expect exact authored sign/book text and the vocation-filtered spell list
+//! 4. Buy a spellbook before walking to an authored readable placement. LOOK at the readable
+//!    and the carried spellbook; expect exact authored text and the vocation-filtered spell list
 //!    grouped by level (words, name, and fixed or percentage mana cost).
 //! 5. Log out normally, obtain a genuinely fresh admission, LOOK at the same durable carried
 //!    items again, and require byte-identical book/document and spellbook content.
@@ -88,6 +88,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes.clone(), &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    // Buy before the reading walk, which can take the character underground.
+    let spellbook = provisioning::item_reference(&provisioning::item_index()?, 3059)?;
+    super::full_row_i14::acquire(&mut client, world, 3059, 1).await
+        .map_err(|error| verdict::context(format!("step=spellbook-purchase observed={error}"), error))?;
     let start = tile(client.world_spatial().actor_position)?;
     let mut readable = Vec::new();
     oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
@@ -136,9 +140,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if far.0 != CommandStatus::Accepted || !matches!(&far.1, wire::ItemLookResult::Text(value) if value.contains("\nYou are too far away to read it") && !value.contains("\nYou read: ")) {
         return Err(format!("step=far-map-reading position={at:?} observed={far:?}").into());
     }
-    let spellbook = provisioning::item_reference(&provisioning::item_index()?, 3059)?;
-    super::full_row_i14::acquire(&mut client, world, 3059, 1).await
-        .map_err(|error| verdict::context(format!("step=spellbook-purchase observed={error}"), error))?;
     let handle = carried_handle(&client, spellbook)?;
     let expected = expected_spellbook(&mut client).await?;
     let book = look(&mut client, wire::ItemLookTarget::Item(handle)).await?;

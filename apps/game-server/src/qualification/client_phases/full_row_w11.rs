@@ -11,11 +11,33 @@ mod live;
 
 const CHARACTER: usize = 0;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+    let setup: TestResult<_> = async {
+        let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
+        let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
+        Ok((accounts, characters))
+    }.await;
+    let (accounts, characters) = match setup {
+        Ok(ready) => ready,
+        Err(error) => {
+            verdict::indexed(row, async { Err(error) }).await;
+            return Ok(());
+        }
+    };
+    let dedicated = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    character_prep::indexed_with_position_restore(
+        row, &dedicated, CHARACTER,
+        async |fixture| report(&dedicated, fixture).await,
+    ).await
+}
+
+pub(super) use live::enter_and_defeat;
+
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(3600),
-        verdict::observe(journey(clients)),
+        verdict::observe(journey(clients, fixture)),
     )
     .await;
     let (status, detail) = match result {
@@ -74,14 +96,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
-    let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
+async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult<String> {
     let client = connect_character(clients, 0xb1, CHARACTER).await?;
     let mut client =
         provisioning::provision_profile(client, clients, CHARACTER, W11_BOSS_LEVEL, W11_BOSS_PROFILE)
@@ -102,7 +117,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    let rewards = live::complete(clients, &mut client).await?;
+    let rewards = live::complete(clients, fixture, &mut client).await?;
     let completed = taints(&mut client).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;

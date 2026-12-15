@@ -1,10 +1,12 @@
 //! I18c: browse field, move up from a ground container.
-//! Buys a bag (2853), drops it on the character's tile, browses the tile, opens the bag from the
-//! browse view in place and expects the bag view's parent to be the browse view's container,
-//! then sends `Up` and expects the browse view of that tile back. The bag is picked up again.
+//! Buys a basket (2855), drops it on the character's tile and opens it from the browse view.
+//! It checks that the basket view has the browse view's container as its parent, then sends
+//! `Up` to return to the browse view and picks the basket up again.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::{BTreeMap, BTreeSet};
+
+const BASKET: u32 = 2855;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -371,16 +373,16 @@ fn has(
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
     let mut client = connect_world(clients, 0xf3).await?;
-    let bag = reference(2853)?;
-    acquire(&mut client, world, 2853, 1)
+    let basket = reference(BASKET)?;
+    acquire(&mut client, world, BASKET, 1)
         .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step=buy-bag observed={error};needed:player-gold-and-reachable-seller"), error) })?;
+        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step=buy-basket observed={error};needed:player-gold-and-reachable-seller"), error) })?;
     let at = here(&client);
-    drop_first(&mut client, Some(bag)).await?;
+    drop_first(&mut client, Some(basket)).await?;
     let (outcome, view) = browse_open(&mut client, at).await?;
     let browse_view =
         view.ok_or_else(|| format!("step=browse observed={outcome:?};needed=Opened-with-view"))?;
-    let entry = has(&browse_view, bag).ok_or("step=browse observed=bag-not-listed")?;
+    let entry = has(&browse_view, basket).ok_or("step=browse observed=basket-not-listed")?;
     let (opened, views) = view_intent(
         &mut client,
         tree::ContainerViewIntent::Open {
@@ -392,12 +394,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let inner = views
         .iter()
         .find(|view| view.container_handle == entry.handle)
-        .ok_or_else(|| format!("step=open-bag observed={opened:?};needed=bag-view"))?;
+        .ok_or_else(|| format!("step=open-basket observed={opened:?};needed=basket-view"))?;
     if opened != tree::ContainerViewOutcome::Opened
         || inner.parent_handle != Some(browse_view.container_handle)
     {
         return Err(format!(
-            "step=open-bag observed={opened:?}-parent:{:?};needed=Opened-with-browse-parent",
+            "step=open-basket observed={opened:?}-parent:{:?};needed=Opened-with-browse-parent",
             inner.parent_handle
         )
         .into());
@@ -419,8 +421,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let entry = restored
-        .and_then(|view| has(view, bag))
-        .ok_or("step=up observed=bag-not-listed-in-restored-view")?;
+        .and_then(|view| has(view, basket))
+        .ok_or("step=up observed=basket-not-listed-in-restored-view")?;
     take_entry(&mut client, &entry).await?;
     logout(&mut client).await?;
     Ok("up-returned-to-browse-view-of-the-tile".to_owned())

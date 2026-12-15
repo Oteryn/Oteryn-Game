@@ -30,6 +30,7 @@ pub(super) struct Rewards {
 
 pub(super) async fn complete(
     clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
 ) -> TestResult<Rewards> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -43,7 +44,7 @@ pub(super) async fn complete(
     )?;
 
     speak(
-        client,
+        clients, fixture, client,
         world,
         &metadata.npcs,
         "oteryn:npc.flickering_soul",
@@ -51,11 +52,11 @@ pub(super) async fn complete(
     )
     .await?;
     check_access(clients, true).await?;
-    chain(clients, client, world, SOUL, true).await?;
-    let soul_item = claim_soul_reward(client, world).await?;
+    chain(clients, fixture, client, world, SOUL, true).await?;
+    let soul_item = claim_soul_reward(clients, fixture, client, world).await?;
 
     speak(
-        client,
+        clients, fixture, client,
         world,
         &metadata.npcs,
         "oteryn:npc.bloodshade_sacrifice",
@@ -63,7 +64,7 @@ pub(super) async fn complete(
     )
     .await?;
     check_access(clients, false).await?;
-    chain(clients, client, world, ROTTEN, false).await?;
+    chain(clients, fixture, client, world, ROTTEN, false).await?;
     let rewards = Rewards {
         soul_item,
         boss_chest: rewards_page(client).await?,
@@ -97,6 +98,8 @@ async fn check_access(clients: &SeamClients<'_>, soul: bool) -> TestResult {
 }
 
 async fn speak(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -108,6 +111,10 @@ async fn speak(
         .iter()
         .find(|npc| npc.key == key)
         .ok_or_else(|| format!("missing published NPC {key}"))?;
+    let start = npc.placements.iter().find_map(|p| character_prep::interaction_start(
+        world, TilePos { x: p.x, y: p.y, floor: p.floor }, 3,
+    )).ok_or_else(|| format!("no fixture approach to published NPC {key}"))?;
+    fixture.relocate(clients, client, start, key).await?;
     walk_to(client, world, key, |at| {
         npc.placements.iter().any(|p| {
             let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
@@ -163,56 +170,62 @@ async fn walk_to(
 }
 
 async fn lever(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
     key: &str,
-) -> TestResult<(CommandStatus, wire::BossActivityReply)> {
+) -> TestResult<(CommandStatus, wire::BossActivityReply, oteryn_protocol_oteryn::GameSessionId)> {
     let candidates = crate::content::bosses::activity_template::captured_boss_levers()
         .map_err(|error| format!("pinned lever capture: {error:?}"))?;
     let pads = candidates
         .iter()
         .filter(|row| row.creature_key.as_deref() == Some(key))
         .flat_map(|row| row.lever_positions.iter())
+        .filter_map(|&[x, y, z]| Some(TilePos {
+            x: u16::try_from(x).ok()?,
+            y: u16::try_from(y).ok()?,
+            floor: -i8::try_from(z).ok()?,
+        }))
         .collect::<Vec<_>>();
-    if pads.is_empty() {
-        return Err(format!("no pinned lever pads for {key}").into());
-    }
-    walk_to(client, world, key, |at| {
-        pads.iter()
-            .any(|p| **p == [i32::from(at.x), i32::from(at.y), -i32::from(at.floor)])
-    })
-    .await?;
+    let start = pads.iter().find_map(|&pad| {
+        character_prep::placement_start(world, pad, |at| pads.contains(&at))
+    }).ok_or_else(|| format!("no fixture approach to pinned lever pads for {key}"))?;
+    fixture.relocate(clients, client, start, key).await?;
+    walk_to(client, world, key, |at| pads.contains(&at)).await?;
     let payload =
         wire::encode_boss_key(key).map_err(|error| format!("{key} encoding: {error:?}"))?;
+    let source = client.join_snapshot().game_session_id;
     let reply = command(client, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
     let result = wire::decode_boss_activity_reply(&reply.payload)
         .map_err(|error| format!("{key} lever result {:?}: {error:?}", reply.status))?;
-    Ok((reply.status, result))
+    Ok((reply.status, result, source))
 }
 
 async fn chain(
     clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
     keys: &[&str],
     soul: bool,
 ) -> TestResult {
     let final_key = *keys.last().ok_or("W11 final boss")?;
-    let before = client.join_snapshot().game_session_id;
-    let refusal = lever(client, world, final_key).await?;
+    let (status, reply, source) = lever(clients, fixture, client, world, final_key).await?;
+    let refusal = (status, reply);
     if refusal
         != (
             CommandStatus::Rejected,
             wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected),
         )
-        || client.join_snapshot().game_session_id != before
+        || client.join_snapshot().game_session_id != source
     {
         return Err(
             format!("{final_key}: expected premature chain refusal, got {refusal:?}").into(),
         );
     }
     for (index, &key) in keys.iter().enumerate() {
-        enter_and_defeat(clients, client, world, key).await?;
+        enter_and_defeat(clients, fixture, client, world, key).await?;
         let state = taints(client).await?;
         let final_boss = key == final_key;
         let count = if final_boss {
@@ -234,14 +247,15 @@ async fn chain(
     Ok(())
 }
 
-async fn enter_and_defeat(
+pub(in super::super) async fn enter_and_defeat(
     clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
     key: &str,
 ) -> TestResult {
-    let origin = client.join_snapshot().game_session_id;
-    let result = lever(client, world, key).await?;
+    let (status, reply, origin) = lever(clients, fixture, client, world, key).await?;
+    let result = (status, reply);
     let (
         CommandStatus::Accepted,
         wire::BossActivityReply::Accepted {
@@ -374,6 +388,8 @@ async fn attack(
 }
 
 async fn claim_soul_reward(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<std::num::NonZeroU32> {
@@ -383,6 +399,9 @@ async fn claim_soul_reward(
         y: 31400,
         floor: -10,
     };
+    let start = character_prep::interaction_start(world, chest, 1)
+        .ok_or("no fixture approach to Brass-Shod Chest")?;
+    fixture.relocate(clients, client, start, "soul-war-chest").await?;
     walk_to(client, world, "Brass-Shod Chest", |at| {
         at.floor == chest.floor && at.x.abs_diff(chest.x).max(at.y.abs_diff(chest.y)) == 1
     })

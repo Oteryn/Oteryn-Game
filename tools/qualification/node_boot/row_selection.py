@@ -34,7 +34,8 @@ def selected_rows():
     for index, premium, scenario, direct_client in re.findall(
         r'e2e_row_selected\((\d+)\) \{\s*'
         r'(// Requires current Premium\.\s*)?'
-        r'(?:verdict::indexed\("([^"]+)"|client_row_(\w+)::run_client_packet)',
+        r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w11::run_packet)'
+        r'\(\s*"([^"]+)"|client_row_(\w+)::run_client_packet)',
         dispatch,
     ):
         if start <= int(index) < start + length:

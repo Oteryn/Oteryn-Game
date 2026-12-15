@@ -11,11 +11,12 @@ use oteryn_protocol_oteryn::condition_status::{
     CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY, ConditionStatus,
 };
 
+const SELLER: &str = "oteryn:npc.alexander";
+const PARALYSE_RUNE: u32 = 3165;
 const PARALYSED_ICON: u8 = 14;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients, world))).await;
-    match result.unwrap_or_else(|_| Err("C16b.client journey timeout".into())) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld, fixture: &mut character_prep::PositionFixture) {
+    match verdict::observe(journey(clients, world, fixture)).await {
         Ok(()) => evidence(
             "e2e_all scenario=C16b.client status=PASS evidence=paralyze-condition-status-reply",
         ),
@@ -25,24 +26,36 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     }
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
-    let mut caster = connect_world(clients, 0x16).await?;
-    let outcome = verdict::observe(capture(&mut caster, clients, world)).await;
-    let cleanup = verdict::observe(full_e2ef5::rune_cleanup(&mut caster, world)).await;
-    outcome?;
-    cleanup
+async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, fixture: &mut character_prep::PositionFixture) -> TestResult {
+    let budget = Duration::from_secs(240);
+    let started = std::time::Instant::now();
+    let reference = character_prep::from_npc_fixture(
+        clients, fixture, SELLER, budget,
+        async |mut buyer| {
+            let (reference, _) = full_e2ef5::acquire_rune(&mut buyer, world, PARALYSE_RUNE).await?;
+            full_e2ef5::player_logout(&mut buyer).await?;
+            Ok(reference)
+        },
+    ).await?;
+    verdict::indexed_timeout(budget.saturating_sub(started.elapsed()), async {
+        let mut caster = connect_world(clients, 0x16).await?;
+        let outcome = verdict::observe(capture(&mut caster, clients, world, reference)).await;
+        let cleanup = verdict::observe(full_e2ef5::rune_cleanup(&mut caster, world)).await;
+        outcome?;
+        cleanup
+    }).await?
 }
 
 async fn capture(
     caster: &mut oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    reference: std::num::NonZeroU32,
 ) -> TestResult {
     let book = native_spell_book()?;
     let spell = book
-        .rune(3165)
+        .rune(PARALYSE_RUNE)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, _) = full_e2ef5::acquire_rune(caster, world, 3165).await?;
     let mut target = connect_character(clients, 0x17, 0).await?;
     let result = verdict::indexed_timeout(Duration::from_secs(120), async {
         let path = route(world, tile(target.world_spatial().actor_position)?, |at| {
