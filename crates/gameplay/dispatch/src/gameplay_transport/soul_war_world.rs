@@ -1,23 +1,40 @@
 //! Literal Soul War World triggers after the canonical physical STEP commits.
-use super::ComposedFreshAdmission;
+use super::paced_movement::PendingStepPublication;
+use super::{ComposedFreshAdmission, HolderBusy};
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::raid_schedule::ClaustrophobicRaidStart;
-use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::source_claustrophobic::{Position, Raid, spec};
 use sha2::{Digest, Sha256};
 
+const REWARD_GATE: [i32; 3] = [33621, 31416, 10];
+const REWARD_LANDING: [i32; 3] = [33621, 31411, 10];
+
+pub(super) fn is_reward_gate_cell(at: MovementLocalPosition) -> bool {
+    // The published World frame uses Global z. This only selects which
+    // ordinary STEP needs a relocation acknowledgement.
+    [at.x, at.y, i32::from(at.floor)] == REWARD_GATE
+}
+
 pub(super) async fn committed_step(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    origin: Option<MovementPositionSnapshot>,
-    committed: MovementPositionSnapshot,
-    _now: u64,
-) {
-    let Some(origin) = origin else { return };
-    if hunt_entry(owner, actor, session, origin, committed).await {
-        return;
+    step: &mut PendingStepPublication,
+) -> Result<(), HolderBusy> {
+    if let Some(origin) = step.origin
+        && !hunt_entry(owner, origin, step).await?
+    {
+        raid_entry(owner, origin, step).await;
     }
+    Ok(())
+}
+
+async fn raid_entry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    origin: MovementPositionSnapshot,
+    step: &PendingStepPublication,
+) {
+    let (actor, session, committed) = (step.actor, step.session, step.at);
     let Some(room) = owner.effective_rooms().gate_monster_ai() else {
         return;
     };
@@ -119,24 +136,28 @@ pub(super) async fn committed_step(
     }
 }
 
-/// Crystal 201189f moveevent-soul_war_entrances.lua:1-49. These are
-/// position registrations in the published World, independent of boss rooms.
+/// Hunt entries (Crystal 201189f moveevent-soul_war_entrances.lua:1-49) and the
+/// reward gate (Soul War evidence element 296) are independent of boss rooms.
 async fn hunt_entry(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    session: GameSessionId,
     origin: MovementPositionSnapshot,
-    committed: MovementPositionSnapshot,
-) -> bool {
+    step: &mut PendingStepPublication,
+) -> Result<bool, HolderBusy> {
+    enum Entrance {
+        Hunt([i32; 3]),
+        Reward,
+    }
+
+    let (actor, session, committed) = (step.actor, step.session, step.at);
     let Some(room) = owner.rooms().gate_monster_ai() else {
-        return false;
+        return Ok(false);
     };
     let Some(active) = owner.active_generation else {
-        return false;
+        return Ok(false);
     };
     let runtime = owner.runtime.lock().await;
     let Some(context) = active.qualify_published_world_context(room, runtime.content_pin()) else {
-        return false;
+        return Ok(false);
     };
     if !matches!(
         runtime.binding().runtime_scope(),
@@ -144,28 +165,45 @@ async fn hunt_entry(
     ) || runtime.read_actor_position(actor) != Ok(committed)
         || runtime.player_control_facts(actor, session).is_err()
     {
-        return false;
+        return Ok(false);
     }
     let at = committed.position();
     let frame = context.source_frame();
-    let destination = match frame.source_position((at.x, at.y, at.floor)) {
-        Some([33615, 31422, 10]) => [34009, 31014, 9],
-        Some([33618, 31422, 10]) => [33972, 31041, 11],
-        Some([33621, 31422, 10]) => [33894, 31019, 8],
-        Some([33624, 31422, 10]) => [33858, 31831, 3],
-        Some([33627, 31422, 10]) => [33887, 31188, 10],
-        _ => return false,
+    let entrance = match frame.source_position((at.x, at.y, at.floor)) {
+        Some([33615, 31422, 10]) => Entrance::Hunt([34009, 31014, 9]),
+        Some([33618, 31422, 10]) => Entrance::Hunt([33972, 31041, 11]),
+        Some([33621, 31422, 10]) => Entrance::Hunt([33894, 31019, 8]),
+        Some([33624, 31422, 10]) => Entrance::Hunt([33858, 31831, 3]),
+        Some([33627, 31422, 10]) => Entrance::Hunt([33887, 31188, 10]),
+        Some(REWARD_GATE) if step.translated == committed => Entrance::Reward,
+        _ => return Ok(false),
     };
+    let reward = matches!(entrance, Entrance::Reward);
+    if reward {
+        let states = owner.states.spell_states.lock().await;
+        if !step.reward_is_current(owner, &states) {
+            return Ok(true);
+        }
+    }
     drop(runtime);
-    let Ok(Some(fence)) = owner.current_quest_fence(session).await else {
-        return true;
+    let fence = match owner.current_quest_fence_durable(session).await {
+        Ok(Some(fence)) => fence,
+        Err(error) if reward => return super::checkout_outcome(&error).map_or(Ok(true), Err),
+        _ => return Ok(true),
     };
-    let Ok(state) = owner
+    if reward && fence.connection_generation.get() != step.generation {
+        return Ok(true);
+    }
+    let state = match owner
         .root
         .read_soul_war_state(owner.character, owner.holder, fence)
         .await
-    else {
-        return true;
+    {
+        Ok(state) => state,
+        Err(CharacterProgressionError::Unavailable(error)) if reward => {
+            return super::checkout_outcome(&error).map_or(Ok(true), Err);
+        }
+        Err(_) => return Ok(true),
     };
     let mut runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
@@ -183,30 +221,59 @@ async fn hunt_entry(
             })
         || states.is_dead(actor)
     {
-        return true;
+        return Ok(true);
     }
     let Some(player) = states.get(&runtime, actor, session) else {
-        return true;
+        return Ok(true);
     };
-    let message = if player.character_facts().level < 250 {
-        Some("You need level 250 to enter here.")
-    } else if !state.access() {
-        Some("Your soul does not yet resonate with the frequency required to enter here.")
-    } else {
-        None
+    let (message, destination) = match entrance {
+        Entrance::Hunt(destination) => {
+            let message = if player.character_facts().level < 250 {
+                Some("You need level 250 to enter here.")
+            } else if !state.access() {
+                Some("Your soul does not yet resonate with the frequency required to enter here.")
+            } else {
+                None
+            };
+            (message, message.is_none().then_some(destination))
+        }
+        Entrance::Reward => {
+            if runtime.binding().runtime_scope() != fence.runtime_scope
+                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            {
+                return Ok(true);
+            }
+            (None, state.completed().then_some(REWARD_LANDING))
+        }
     };
-    let destination = if message.is_some() {
-        origin.position()
-    } else {
+    let reward_return = reward && destination.is_none();
+    let destination = if let Some(destination) = destination {
         let Some((x, y, floor)) = frame.physical_position(destination) else {
-            return true;
+            return Ok(true);
         };
-        crate::foundation::MovementLocalPosition { x, y, floor }
+        MovementLocalPosition { x, y, floor }
+    } else {
+        origin.position()
     };
     let Some(map) = owner.bundle_map() else {
-        return true;
+        return Ok(true);
     };
     let closed = crate::map::floor::BundleDoors(&map.facts);
+    if reward_return {
+        if let Ok(proof) = crate::map::floor::prepare_quest_step_return(
+            &runtime,
+            owner.movement_cells(),
+            actor,
+            session,
+            committed,
+            origin.position(),
+            &closed,
+            committed.facing(),
+        ) {
+            step.commit_reward(owner, &mut runtime, &states, proof);
+        }
+        return Ok(true);
+    }
     let blocked = super::pvp_live::pz_blocked(&states, actor, session, owner.owner_now());
     let Ok(proof) = crate::map::floor::prepare_scripted_quest_teleport_facing(
         &runtime,
@@ -218,12 +285,16 @@ async fn hunt_entry(
         blocked,
         &closed,
         committed.facing(),
-        true,
+        !reward,
     ) else {
-        return true;
+        return Ok(true);
     };
+    if reward {
+        step.commit_reward(owner, &mut runtime, &states, proof);
+        return Ok(true);
+    }
     if runtime.commit_source_step(proof).is_err() {
-        return true;
+        return Ok(true);
     }
     if let Some(message) = message {
         owner.states.server_messages.send_current(
@@ -245,5 +316,5 @@ async fn hunt_entry(
         effect(origin.position());
     }
     effect(destination);
-    true
+    Ok(true)
 }
