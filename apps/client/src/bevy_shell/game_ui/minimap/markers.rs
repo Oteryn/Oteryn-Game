@@ -163,7 +163,7 @@ fn project(
             label.clone_from(&mark.label);
         }
     }
-    if label.is_empty() {
+    if !existing {
         label = "Mark".into();
     }
     let mut text = EditableText::new(label);
@@ -189,10 +189,10 @@ fn project(
     if !remembered {
         icon_choices(&mut commands, &skin, root, key, editor.color);
     }
-    for (action, label) in [
-        (Action::Save, "Save mark"),
-        (Action::Remove, "Remove mark"),
-        (Action::Cancel, "Cancel"),
+    for (action, name, label) in [
+        (Action::Save, "Save mark", "Save mark"),
+        (Action::Remove, "Remove mark", "Remove mark"),
+        (Action::Cancel, "Cancel mark", "Cancel"),
     ] {
         if matches!(action, Action::Remove) && !existing {
             continue;
@@ -200,6 +200,7 @@ fn project(
         let button = commands
             .spawn((
                 source::button(skin.buttons.clone(), 110.),
+                Name::new(name),
                 Control { key, action },
             ))
             .observe(activate)
@@ -409,7 +410,7 @@ fn finish(
         let mut preferences = owner.settings.preferences.clone();
         preferences.minimap.marks[index].label = label;
         if !preferences.minimap.valid() {
-            owner.status = "Invalid marker: use a label of 1–64 bytes and a valid floor".into();
+            owner.status = "Invalid marker: use a label of up to 64 bytes and a valid floor".into();
             return;
         }
         owner

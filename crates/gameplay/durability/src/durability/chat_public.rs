@@ -233,6 +233,31 @@ async fn record_result(
     Ok(())
 }
 
+/// The Character's spam offence history and mute deadline, with the database clock in µs.
+pub(super) async fn read_chat_spam_mute(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8],
+) -> Result<(u64, Vec<u64>, Option<u64>), DurabilityError> {
+    let (now, offences, until): (i64, Vec<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint, \
+         COALESCE(m.offence_times,ARRAY[]::bigint[]),m.muted_until \
+         FROM (SELECT encode($1,'hex')::uuid AS character_id) c \
+         LEFT JOIN game_character_chat_mutes m USING(character_id)",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?;
+    let read_time = |t| u64::try_from(t).map_err(|_| DurabilityError::InvalidStoredState);
+    Ok((
+        read_time(now)?,
+        offences
+            .into_iter()
+            .map(read_time)
+            .collect::<Result<_, _>>()?,
+        until.map(read_time).transpose()?,
+    ))
+}
+
 impl DurabilityRoot {
     /// Reads the Character's spam state and database clock, or saves an offence under the
     /// current session fence. The write is idempotent when a commit response is lost.
@@ -278,25 +303,7 @@ impl DurabilityRoot {
                         .execute(&mut *tx)
                         .await?;
                     }
-                    let (now, offences, until): (i64, Vec<i64>, Option<i64>) = sqlx::query_as(
-                        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint, \
-                 COALESCE(m.offence_times,ARRAY[]::bigint[]),m.muted_until \
-                 FROM (SELECT encode($1,'hex')::uuid AS character_id) c \
-                 LEFT JOIN game_character_chat_mutes m USING(character_id)",
-                    )
-                    .bind(character)
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    let read_time =
-                        |t| u64::try_from(t).map_err(|_| DurabilityError::InvalidStoredState);
-                    let state = (
-                        read_time(now)?,
-                        offences
-                            .into_iter()
-                            .map(read_time)
-                            .collect::<Result<_, _>>()?,
-                        until.map(read_time).transpose()?,
-                    );
+                    let state = read_chat_spam_mute(&mut tx, character).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Some(state))
                 })

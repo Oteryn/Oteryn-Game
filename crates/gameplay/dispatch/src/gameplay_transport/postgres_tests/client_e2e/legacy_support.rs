@@ -590,7 +590,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if market_premium {
             owner.admit_premium(id(40), deps.admitted.game_session_id);
             owner
-                .admit_promotion(deps.admitted.game_session_id)
+                .admit_promotion(deps.admitted.game_session_id, deps.admitted.item_fence)
                 .await
                 .map_err(debug)?;
             assert!(

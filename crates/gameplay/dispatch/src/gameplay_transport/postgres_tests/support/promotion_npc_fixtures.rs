@@ -294,7 +294,7 @@ fn run_promotion(npc_stem: &'static str, verify_capacity: bool) -> TestResult {
             Some(h.root.clone()),
         );
         owner.premium_coordinator = Some(&current);
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states
@@ -318,7 +318,7 @@ fn run_promotion(npc_stem: &'static str, verify_capacity: bool) -> TestResult {
             Some(&true)
         );
         // Re-admission projects the current entitlement rather than retaining the old display.
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states
@@ -337,7 +337,7 @@ fn run_promotion(npc_stem: &'static str, verify_capacity: bool) -> TestResult {
                 .map_err(debug)?
         );
         consumer.prove_for_test(proof.clone());
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states

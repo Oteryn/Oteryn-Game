@@ -57,15 +57,6 @@ const fn result(disposition: ChatDisposition) -> ChatIntentResult {
 #[path = "mount_voices.rs"]
 mod mount_voices;
 
-/// A speaker read for chat admission: name, CharacterId, level and the saved spam mute
-/// (database clock, offence times, deadline).
-pub(super) struct ChatAdmission {
-    name: String,
-    character: [u8; 16],
-    level: u32,
-    mute: (u64, Vec<u64>, Option<u64>),
-}
-
 /// The single fresh-login notice survives snapshot resets of ordinary chat lines.
 #[derive(Default)]
 struct ChatSessionEgress {
@@ -244,7 +235,7 @@ impl ChatRuntime {
         self.admit_limiter(session, name, character, ChatLimiter::new(now));
     }
 
-    fn admit_limiter(
+    pub(in crate::gameplay_transport) fn admit_limiter(
         &self,
         session: GameSessionId,
         name: &str,
@@ -1384,49 +1375,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    /// Reads the speaker and its saved spam mute for a session that is not yet admitted.
-    pub(super) async fn read_chat_admission(
-        &self,
-        session: GameSessionId,
-    ) -> Result<ChatAdmission, super::connection::AdmissionRefusal> {
-        use super::connection::AdmissionRefusal;
-        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
-            .map_err(|_| AdmissionRefusal::Unavailable)?;
-        let (name, fence, level) = self.chat_speaker_details(session, &retry).await?;
-        let (db_now, offences, until) = retry
-            .retry_command_guard(async || {
-                self.root
-                    .chat_spam_mute(self.character, self.holder, fence.item_fence(), None)
-                    .await
-            })
-            .await
-            .map_err(|_| AdmissionRefusal::Unavailable)?
-            // The speaker read above already proved the session; a House session fails only
-            // the Channel/Instance mute fence and opens chat without a saved mute.
-            .unwrap_or_default();
-        Ok(ChatAdmission {
-            name,
-            character: *fence.character_id.as_bytes(),
-            level,
-            mute: (db_now, offences, until),
-        })
-    }
-
-    /// Admits `session` with the speaker and restored mute read by [`Self::read_chat_admission`].
-    pub(super) fn apply_chat_admission(&self, session: GameSessionId, admission: ChatAdmission) {
-        let now = self.owner_now();
-        let mut limiter = ChatLimiter::new(now);
-        let (db_now, offences, until) = admission.mute;
-        limiter.restore_mute(now, db_now, offences, until);
-        self.states.chat.admit_limiter(
-            session,
-            &admission.name,
-            Some(admission.character),
-            limiter,
-        );
-        self.states.chat.admit_level(session, admission.level);
-    }
-
     /// The speaker name, CharacterId and level of `session`'s Character from the durable root,
     /// read once per session. A Character without a progression row is level 1; a failed read
     /// leaves the session unadmitted, so its next open reads again.
@@ -1447,32 +1395,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
-        let (name, fence, level) = self.chat_speaker_details(session, retry).await?;
-        Ok((name, *fence.character_id.as_bytes(), level))
+        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        Ok((
+            facts.name.as_str().to_owned(),
+            *facts.character.as_bytes(),
+            facts.level,
+        ))
     }
 
-    async fn chat_speaker_details(
+    async fn chat_speaker_facts_with_budget(
         &self,
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<
-        (
-            String,
-            crate::durability::character_progression::CurrentCharacterGameplayFence,
-            u32,
-        ),
+        crate::durability::character_chat_name::SessionChatSpeaker,
         super::connection::AdmissionRefusal,
     > {
         use super::connection::AdmissionRefusal;
         use crate::durability::character_authority::CharacterAuthorityError;
-        use crate::durability::character_progression::CharacterProgressionError;
 
-        // Entity visibility also uses this name. Resolve its session from an
-        // observation snapshot so a reconnect writer cannot stall that tick.
-        let fence = retry
+        retry
             .retry_unavailable(async || {
                 self.root
-                    .observe_current_gameplay_fence(self.character, session, true)
+                    .observe_session_chat_speaker(self.character, session)
                     .await
                     .map_err(|error| match error {
                         CharacterAuthorityError::Unavailable(error) => {
@@ -1489,41 +1434,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             })
             .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let character_id = fence.character_id;
-        let name = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_chat_name(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(error)
-                            if super::transient_preparation(&error) =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let level = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_progression(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(error)
-                            if super::transient_preparation(&error) =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .map_or(1, |progression| progression.level);
-        Ok((name.as_str().to_owned(), fence, level))
+            .ok_or(AdmissionRefusal::Rejected)
     }
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
@@ -1541,12 +1452,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Result<(), super::connection::AdmissionRefusal> {
         if !self.states.chat.knows(session) {
-            // A failed read leaves the session unadmitted. Its next open retries.
-            let admission = self.read_chat_admission(session).await?;
-            self.apply_chat_admission(session, admission);
+            let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
+                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
+            let (facts, limiter) = self.chat_admission_details(session, &retry).await?;
+            self.states.chat.admit_limiter(
+                session,
+                facts.name.as_str(),
+                Some(*facts.character.as_bytes()),
+                limiter,
+            );
+            self.states.chat.admit_level(session, facts.level);
         }
         Ok(())
     }
+
+    /// The speaker details plus a spam limiter restored from the Character's durable
+    /// offence history and mute deadline (CHAT-0 §6: a mute survives a fresh relog).
+    pub(super) async fn chat_admission_details(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        (
+            crate::durability::character_chat_name::SessionChatSpeaker,
+            ChatLimiter,
+        ),
+        super::connection::AdmissionRefusal,
+    > {
+        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        let (db_now, offences, until) = facts.spam_mute.clone();
+        let now = self.owner_now();
+        let mut limiter = ChatLimiter::new(now);
+        limiter.restore_mute(now, db_now, offences, until);
+        Ok((facts, limiter))
+    }
+
     pub(super) async fn chat_speak(
         &self,
         actor: ExactActorRef,

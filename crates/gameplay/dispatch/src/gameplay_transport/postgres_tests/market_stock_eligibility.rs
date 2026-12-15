@@ -259,7 +259,7 @@ fn scenario(route: Route) -> TestResult {
             );
         owner.premium_coordinator = Some(&coordinator);
         owner.admit_premium(id(40), session);
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         deps.initialize(&owner).await;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;

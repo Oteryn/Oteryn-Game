@@ -397,6 +397,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let Some(spoken) = spoken else {
             let result = self.chat_speak(actor, session, command_id, intent).await;
+            if result.disposition == ChatDisposition::Muted
+                && !self.persist_chat_mute(session).await
+            {
+                return None;
+            }
             if result.disposition == ChatDisposition::ChatUnavailable
                 && (self
                     .states

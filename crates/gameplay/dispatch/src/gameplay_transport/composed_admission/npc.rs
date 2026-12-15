@@ -9,15 +9,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         npc: bool,
     ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
         let session = admitted.game_session_id;
-        let speaker = if self.states.chat.knows(session) {
-            None
+        let (speaker, sex) = if self.states.chat.knows(session) {
+            let sex = if npc {
+                self.npc_speaker_sex(session).await
+            } else {
+                None
+            };
+            (None, sex)
         } else {
-            Some(self.read_chat_admission(session).await?)
-        };
-        let sex = if npc {
-            self.npc_speaker_sex(session).await
-        } else {
-            None
+            let retry = AdmissionRetryBudget::for_foreground_command(self.root)
+                .map_err(|_| AdmissionRefusal::Unavailable)?;
+            let (facts, limiter) = Box::pin(self.chat_admission_details(session, &retry))
+                .await
+                .map_err(|_| AdmissionRefusal::Unavailable)?;
+            let sex = if npc { facts.sex } else { None };
+            (
+                Some((
+                    facts.name.as_str().to_owned(),
+                    *facts.character.as_bytes(),
+                    facts.level,
+                    limiter,
+                )),
+                sex,
+            )
         };
         // Keep the generation owner through every synchronous mutation. Recovery
         // publishes its successor generation under this same lock.
@@ -26,8 +40,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok_or(AdmissionRefusal::Rejected)?;
         if !self.states.chat.knows(session) {
-            let admission = speaker.ok_or(AdmissionRefusal::Unavailable)?;
-            self.apply_chat_admission(session, admission);
+            let (name, character, level, limiter) = speaker.ok_or(AdmissionRefusal::Unavailable)?;
+            self.states
+                .chat
+                .admit_limiter(session, &name, Some(character), limiter);
+            self.states.chat.admit_level(session, level);
         }
         if chat {
             self.states.chat.refresh(session);

@@ -61,6 +61,7 @@ use super::{ComposedFreshAdmission, operator_event};
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
+pub(super) mod loot_notice;
 mod orc_sam_backpack;
 pub(super) use boss_reward_settlement::personal_death_id;
 
@@ -4722,7 +4723,12 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         if let Ok(outcome) = &outcome {
             admission
-                .analyser_loot(&permit, &entry, &outcome.rewards.committed_loot)
+                .analyser_loot(
+                    &permit,
+                    &entry,
+                    &outcome.rewards.committed_loot,
+                    matches!(outcome.rewards.loot, Ok(Some(_))),
+                )
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
@@ -5160,19 +5166,24 @@ mod party_loot_tests {
 
     #[test]
     fn party_kill_loot_notice_reaches_members() {
-        check_party_kill_loot(false);
+        check_party_kill_loot(false, true);
     }
 
     #[test]
     fn party_kill_loot_does_not_change_a_peers_personal_totals() {
-        check_party_kill_loot(true);
+        check_party_kill_loot(true, true);
+    }
+
+    #[test]
+    fn solo_kill_loot_notice_reaches_only_the_owner() {
+        check_party_kill_loot(false, false);
     }
 
     #[allow(
         clippy::expect_used,
         reason = "fixture and wire assertions name the failed step"
     )]
-    fn check_party_kill_loot(accounting: bool) {
+    fn check_party_kill_loot(accounting: bool, in_party: bool) {
         use crate::gameplay_transport::raid_notices::ServerMessageHub;
         use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
         let messages = ServerMessageHub::default();
@@ -5272,7 +5283,7 @@ mod party_loot_tests {
                 &receipts,
                 &index,
                 (&principal, creature),
-                Some((&messages, &party, None)),
+                Some((&messages, in_party.then_some(&party), None)),
                 &committed,
             )
         };
@@ -5311,13 +5322,17 @@ mod party_loot_tests {
         for (actor, session, _) in [member, other_member] {
             assert!(streams.next(actor, session, 1).is_none());
         }
+        let notified = if in_party {
+            vec![players[0], member, other_member]
+        } else {
+            vec![players[0]]
+        };
         for (_, session, _) in [players[0], member, other_member] {
-            assert_eq!(
-                messages.take(session, 1),
-                Some(ServerMessage::StatusText(format!(
-                    "Loot of {creature}: 1 {key}."
-                )))
-            );
+            let expected = notified
+                .iter()
+                .any(|player| player.1 == session)
+                .then(|| ServerMessage::StatusText(format!("Loot of {creature}: a gold coin.")));
+            assert_eq!(messages.take(session, 1), expected);
         }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());
         assert!(messages.take(outsider.1, 1).is_none());

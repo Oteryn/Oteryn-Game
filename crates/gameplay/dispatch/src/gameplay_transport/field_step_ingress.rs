@@ -795,7 +795,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // The holder is already checked out. Resume the lane without waiting
             // before minting a standing read, then revalidate at publication.
-            let permit = owner.spell_lane.try_resume_read(&lane).ok_or(DurabilityError::Unavailable)?;
+            let Some(permit) = owner.spell_lane.try_resume_read(&lane) else {
+                if let Some(publication) = step_publication.as_deref_mut() {
+                    publication.recollect_from_origin();
+                }
+                return Err(DurabilityError::Unavailable);
+            };
             let prepared = if source_profile {
                 match crate::movement::source_floor_change::collect_current_source_step(
                     &mut tx, &permit, &step, owner.root, owner.character, owner.holder, &fence,
@@ -878,7 +883,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await.map_err(|_| DurabilityError::Unavailable)?;
             // The holder and its transaction are ours. Never wait for a
             // Channel owner that may itself need that holder.
-            let current = FieldStepTurn::try_resume(owner, &lane, object_revision)?;
+            let current = match FieldStepTurn::try_resume(owner, &lane, object_revision) {
+                Ok(current) => current,
+                Err(error) => {
+                    if let Some(publication) = step_publication.as_deref_mut() {
+                        publication.recollect_from_origin();
+                    }
+                    return Err(error);
+                }
+            };
             let (runtime, states) = (&current.runtime, &current.states);
             if !step.matches_current(runtime)
                 || witness.is_some_and(|witness| {

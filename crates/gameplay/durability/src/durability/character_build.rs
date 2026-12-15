@@ -27,10 +27,14 @@
 //! computes it (f64 `pow`, truncated), and cumulative sums in checked 128-bit arithmetic that
 //! saturate at the storage bound and never wrap.
 
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    CharacterAuthorityRecord, ReconciledCharacterAuthority, assert_recovery_fence,
+    read_current_character_in_transaction,
+};
 use super::character_progression::{
-    CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root, uuid_text, valid_revision,
+    CharacterProgressionError, CharacterProgressionState, CurrentCharacterGameplayFence,
+    assert_gameplay_fence, numeric_u64, read_current_progression, state_matches_root, uuid_text,
+    valid_revision,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -73,6 +77,14 @@ pub struct DurableBuildState {
     magic: (u16, u64),
     legacy_mana: bool,
     skills: [(u16, u64); 7],
+}
+
+/// Build and progression reads bracketed by their Character authority records.
+pub struct CharacterCastInputs {
+    pub before: CharacterAuthorityRecord,
+    pub build: DurableBuildState,
+    pub progression: Option<CharacterProgressionState>,
+    pub after: CharacterAuthorityRecord,
 }
 
 /// The current Platform-owned loyalty row, or revision zero if none exists.

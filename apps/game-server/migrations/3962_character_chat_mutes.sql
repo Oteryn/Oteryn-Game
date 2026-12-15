@@ -8,8 +8,10 @@ CREATE TABLE game_character_chat_mutes (
     ),
     muted_until BIGINT NOT NULL CHECK (muted_until > offence_times[cardinality(offence_times)])
 );
-REVOKE ALL ON game_character_chat_mutes FROM PUBLIC, oteryn_game_runtime;
+-- Writes go through the fenced SECURITY DEFINER function below.
+REVOKE ALL ON game_character_chat_mutes FROM PUBLIC;
 GRANT SELECT ON game_character_chat_mutes TO oteryn_game_runtime;
+GRANT SELECT ON game_character_chat_mutes TO oteryn_game_control;
 
 CREATE FUNCTION game_save_character_chat_mute(
     p_character UUID, p_session UUID, p_connection NUMERIC, p_lease NUMERIC,

@@ -578,6 +578,110 @@ tokio::task_local! {
     )>>;
 }
 
+/// The newly admitted Channel carries an exact item fence. Use it for the
+/// single-transaction snapshot; House and activity use their existing owners.
+pub(super) async fn observe_join_inventory(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    admitted: super::connection::AdmittedSession,
+    view: &super::item_view::SessionItemView,
+) -> Option<InventoryItems> {
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    let session = admitted.game_session_id;
+    let fallback = || super::item_move::observe_inventory(admission, actor, session, view);
+    let Some(fence) = admitted.item_fence else {
+        return fallback().await;
+    };
+    if fence.game_session_id != session
+        || fence.connection_generation.get() != admitted.continuity.connection_generation
+    {
+        return None;
+    }
+    if !matches!(
+        fence.runtime_scope,
+        crate::foundation::RuntimeScopeRefV1::Channel { .. }
+    ) {
+        return fallback().await;
+    }
+    let digest = {
+        let runtime = admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await;
+        if runtime.house_player_for_session(session).ok()?.is_some() {
+            drop(runtime);
+            return fallback().await;
+        }
+        if runtime.player_control_facts(actor, session).is_err()
+            || runtime.binding().runtime_scope() != fence.runtime_scope
+            || runtime.binding().scope_generation() != fence.scope_ownership_generation
+        {
+            return None;
+        }
+        pinned_index(&runtime, admission.active_generation)?;
+        let digest = runtime.content_pin().server_artifact_digest();
+        if view.equip_drop()
+            && admission
+                .active_generation?
+                .native_gameplay()?
+                .source_digest()
+                != digest
+        {
+            return None;
+        }
+        digest
+    };
+    let (carried, equipment) = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            match admission
+                .root
+                .checkout_initial_carried_view(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    view.equip_drop().then_some(digest),
+                )
+                .await
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(snapshot) => Ok(snapshot),
+                CheckoutOutcome::Busy(_) => Err(Unavailable),
+                CheckoutOutcome::Failed(
+                    crate::durability::item_use::ItemUseError::Unavailable(error),
+                ) if error.is_holder_unavailable() => Err(Unavailable),
+                CheckoutOutcome::Failed(error) => {
+                    if let crate::durability::item_use::ItemUseError::Unavailable(error) = &error {
+                        super::report_checkout_failure(error);
+                    }
+                    Err(Rejected)
+                }
+            }
+        })
+        .await
+        .ok()?;
+    let index = {
+        let runtime = admission.runtime.lock().await;
+        pinned_index(&runtime, admission.active_generation)?
+    };
+    let backpack = carried.into_backpack();
+    let mut inventory = inventory_from_backpack(backpack.as_ref(), |definition| {
+        definition_ref(index, definition)
+    })?;
+    if let Some(equipment) = equipment {
+        inventory.equipment = super::equipment_move::equipment_view(admission, equipment).await?;
+        if inventory.equipment.iter().any(|(_, worn)| {
+            inventory
+                .main_backpack
+                .iter()
+                .chain(&inventory.entries)
+                .any(|entry| entry.key == worn.key)
+        }) {
+            return None;
+        }
+    }
+    Some(inventory)
+}
+
 pub(super) async fn observe_character_inventory(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     game_session_id: GameSessionId,
