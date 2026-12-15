@@ -59,6 +59,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 )
     }
 
+    async fn reconcile_jail(&self, admitted: AdmittedSession, joining: bool) -> bool {
+        self.sync_jail(admitted, joining).await
+    }
+
     async fn replay_or_fence(
         &self,
         admitted: AdmittedSession,

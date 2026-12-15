@@ -53,6 +53,14 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    fn reconcile_jail(
+        &self,
+        _admitted: AdmittedSession,
+        _joining: bool,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     /// Returns only the proof durably bound to this admitted controller.
     fn reconnect_controller_current(
         &self,

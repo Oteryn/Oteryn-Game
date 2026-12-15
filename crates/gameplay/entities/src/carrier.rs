@@ -129,6 +129,8 @@ mod fixtures;
 
 mod forge_creature;
 mod hazard;
+#[path = "carrier/jail.rs"]
+mod jail;
 
 pub mod mimar;
 #[path = "carrier/monster_summon_admission.rs"]
@@ -1058,6 +1060,7 @@ pub struct ChannelActorCarrier {
     /// HOUSE-TRANSFER-1 custody metadata only; all actor state stays in `slots`.
     house_custody: Vec<house_custody::HouseResident>,
     activity_transfers: Vec<activity_transfer::ActivityFrozenPlayer>,
+    jail_cells: Vec<jail::JailGuard>,
     cloak_blood_events: Vec<soul_war_native_health_events::CommittedCloakBloodEvent>,
     movement_latest: Vec<native_translation_events::CommittedMovementOccurrence>,
     movement_observed_us: u64,
@@ -1881,6 +1884,7 @@ impl ChannelActorCarrier {
             house_custody: Vec::new(),
             encounter_reservation: None,
             activity_transfers: Vec::new(),
+            jail_cells: Vec::new(),
             cloak_blood_events: Vec::new(),
             movement_latest: Vec::new(),
             movement_observed_us: 0,
@@ -2264,6 +2268,7 @@ impl ChannelActorCarrier {
         // here (SPAWN-CEILINGS-1: that would cost every removal O(spawn points)); every reader
         // of `SpawnCellState::live` checks the exact generation (`creature_alive`, `remove`),
         // so the stale reference reads as gone.
+        self.jail_cells.retain(|guard| guard.actor != actor_ref);
         Ok((actor, index))
     }
 

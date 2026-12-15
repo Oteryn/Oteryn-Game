@@ -119,7 +119,6 @@ local account-ban authority for that case. Deployment of the negotiated
 results depends on the Platform consumer accepting revision 2 and the
 pending code.
 
-The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The fresh
-stream regression checks that refusal, immutable replay, and the absence of a
-restriction. The `adm-mj` lane owns the Game-defined confinement area and its
-runtime enforcement.
+JAIL requires a configured World policy. The current Channel verifies the
+destination, applies confinement and reconciles release. See the
+[MUTE and JAIL runtime contract](../../OTERYN_GAME_ENFORCEMENT_TRANSPORT_V1.md#mute-and-jail-runtime).

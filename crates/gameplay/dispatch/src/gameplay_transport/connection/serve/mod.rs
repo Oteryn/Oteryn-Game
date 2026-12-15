@@ -532,6 +532,8 @@ where
     // Staff visibility shares the view cadence; input/timer ticks must not turn
     // best-effort reads into continuous contention for the gameplay DB holder.
     let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+    let jail_poll_interval = std::time::Duration::from_secs(1);
+    let mut next_jail_refresh = tokio::time::Instant::now() + jail_poll_interval;
     let mut integrity = integrity::Integrity::default();
     let root_authority = authority;
     // Keep one guard across owner changes. It must also drop the transferred
@@ -697,6 +699,15 @@ where
                 start_hold_refused(stream, admitted, policy).await
             };
         };
+        if join_stage(
+            join_deadline,
+            Box::pin(authority.reconcile_jail(admitted, true)),
+        )
+        .await
+            != Some(true)
+        {
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
+        }
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = join_stage(join_deadline, Box::pin(authority.observe(actor))).await
         else {
@@ -887,6 +898,10 @@ where
             } else {
                 None
             };
+            if tokio::time::Instant::now() >= next_jail_refresh {
+                let _ = authority.reconcile_jail(session.admitted, false).await;
+                next_jail_refresh = tokio::time::Instant::now() + jail_poll_interval;
+            }
             if staff_due
                 && !replayed
                     .as_ref()
