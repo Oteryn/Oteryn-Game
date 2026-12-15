@@ -102,6 +102,7 @@ fn scenario() -> TestResult {
             .0;
         let mut admitted = deps.admitted;
         let fence = item_fence_of(current).ok_or("item fence")?;
+        deps.bind_lease(fence).await?;
         h.root
             .initialize_admission_equipment(
                 &authority,
