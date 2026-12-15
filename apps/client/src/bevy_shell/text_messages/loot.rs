@@ -64,16 +64,21 @@ pub(super) fn project(
             state.dismissals = dismissals;
             state.expires = Duration::ZERO;
         }
-        if owner.settings.preferences.game_window.messages
+        let show_loot = owner.settings.preferences.game_window.messages
             && owner.settings.preferences.game_window.loot_messages
-            && clock.elapsed() < state.expires
+            && clock.elapsed() < state.expires;
+        if state
+            .last_query
+            .is_none_or(|last| clock.elapsed().saturating_sub(last) >= Duration::from_millis(500))
         {
-            if state.last_query.is_none_or(|last| {
-                clock.elapsed().saturating_sub(last) >= Duration::from_millis(500)
-            }) {
+            if show_loot {
                 play.link.analyser_resolve_items();
-                state.last_query = Some(clock.elapsed());
+            } else {
+                play.link.analyser_resolve_pending_drops();
             }
+            state.last_query = Some(clock.elapsed());
+        }
+        if show_loot {
             values = play.link.loot_values();
         }
     } else {
