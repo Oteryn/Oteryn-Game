@@ -2018,6 +2018,8 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            // Senja’s trapped corridor damages the walker before the lever.
+            _ if alawars_vault => Some(150),
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
