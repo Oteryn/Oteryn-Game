@@ -215,6 +215,7 @@ def complete_world_project(
         if include_world_successors:
             from authored_world_contacts import install as install_authored_contacts
             from drift_watch_world_authoring import install as install_drift_watch
+            from npc_walk_source_repairs import install as install_walk_profiles
             from questpc7_world_seal import refresh
             from regional_npc_dialogue import install as install_dialogue
             from regional_npc_prices import install as install_prices
@@ -230,6 +231,7 @@ def complete_world_project(
                 install_ctgap_creatures(repo_root, staging_root)
             install_authored_contacts(repo_root, staging_root)
             install_drift_watch(repo_root, staging_root)
+            install_walk_profiles(repo_root, staging_root)
             sort_staged_definitions(repo_root, staging_root)
             refresh(repo_root, staging_root)
         authored_extent = source_cohort_extent(staging_root)
