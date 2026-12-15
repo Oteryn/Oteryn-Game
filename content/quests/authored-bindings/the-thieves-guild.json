@@ -19,49 +19,49 @@
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/door",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 1
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission01",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 2
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission02",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 3
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission03",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 3
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission05",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 2
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission06",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 4
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission08",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 3
         },
         {
           "key": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/questline",
           "initial": 0,
-          "minimum": 0,
+          "minimum": -1,
           "maximum": 9
         }
       ],
