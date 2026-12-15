@@ -370,7 +370,17 @@ pub(super) async fn exercise_other_reconnect(
     assert!(owner.server_messages_joined(*admitted));
     let [npc] = install(owner, admitted, [npc_key]).await?;
     talk(owner, admitted, npc, 2200, "hi").await?;
-    talk(owner, admitted, npc, 2201, offer).await?;
+    owner.reload_quest_copy(admitted.game_session_id).await;
+    let offered = talk(owner, admitted, npc, 2201, offer).await?;
+    if family == "liquid-black" {
+        use oteryn_gameplay_quests::quest::liquid_black::{Reply, reply};
+        assert_eq!(offered, reply(Reply::ScrutinonQuirefang).ok_or("Scrutinon offer")?);
+    }
+    owner.clock_origin = owner.clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let current = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|()| "fence")?.ok_or("fence")?;
     let original = admitted.continuity.next_command_id;
     let reference = CommandRef::new(admitted.game_session_id, CommandId::new(original).map_err(debug)?);
     let ingress = &owner.states.command_ingress;
@@ -386,12 +396,12 @@ pub(super) async fn exercise_other_reconnect(
         UseCommand {
             game_session_id: admitted.game_session_id,
             command_id: original,
-            item_fence: admitted.item_fence,
+            item_fence: Some(current.item_fence()),
         },
         NpcTalkIntent { npc_actor: npc, text: answer.into() },
     )).await;
     drop(stream);
-    assert!(lost.unknown, "{family} lost the reply after the SQL commit");
+    assert!(lost.unknown, "{family} expected lost acknowledgement, got {:?}", lost.disposition);
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1")
         .bind(transition).fetch_one(&h.pool).await?;
     assert_eq!(receipts, 1);
