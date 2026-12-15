@@ -269,7 +269,7 @@ async fn call(h: &Harness, request: &Request) -> TestResult<NodeAdminReply> {
         {
             return Ok(reply);
         }
-        tokio::task::yield_now().await;
+        h.root.await_ready_by(deadline).await?;
     }
 }
 
@@ -361,6 +361,14 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     use crate::durability::guild::{GuildDisbandJobRequest, GuildDisbandOutcome};
     use oteryn_admin_contracts::{GuildDisbandImpact, GuildDisbandParams};
 
+    // Reconcile the fresh store before installing the scenario's live state.
+    h.root.await_ready().await?;
+    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(fixture::debug)?;
     seed(h).await?;
     let world = uuid_text(&id(WORLD));
     let guild = uuid_text(&id(GUILD));
@@ -462,12 +470,7 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     conflict.signature = sign(&conflict, &key).map_err(fixture::debug)?;
     assert_refused(call(h, &conflict).await?, ErrorCode::AdmIdempotencyConflict)?;
 
-    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(fixture::debug)?;
+    h.root.await_ready().await?;
     let job = GuildDisbandJobRequest {
         world_id: WorldId::decode(&id(WORLD)).map_err(fixture::debug)?,
         guild_id: GuildId::from_bytes(id(GUILD)).map_err(fixture::debug)?,

@@ -45,6 +45,14 @@ fn qualify(operation: Operation) -> TestResult {
 }
 
 async fn exercise(h: &Harness, operation: Operation) -> TestResult {
+    // Reconcile the fresh store before installing the scenario's live state.
+    h.root.await_ready().await?;
+    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(fixture::debug)?;
     seed(h).await?;
     let transfer = operation == Operation::HouseTransfer;
     let world = uuid_text(&id(WORLD));
@@ -165,12 +173,7 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     assert_refused(call(h, &conflict).await?, ErrorCode::AdmIdempotencyConflict)?;
 
     let scope = fixture::scope()?;
-    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
-    let authority = h
-        .root
-        .open_character_authority(&seal)
-        .await
-        .map_err(fixture::debug)?;
+    h.root.await_ready().await?;
     let permit = SpellLanePermit::of_fresh_scope(scope)
         .await
         .map_err(fixture::debug)?;
