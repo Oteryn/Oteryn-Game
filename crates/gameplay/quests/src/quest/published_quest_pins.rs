@@ -2356,6 +2356,33 @@ mod tests {
     }
 
     #[test]
+    fn new_frontier_native_and_authored_routes_keep_saved_progress() -> Result<(), String> {
+        let quest = "oteryn:quest.the_new_frontier_quest";
+        let native = loader::lower_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let native = native.catalogue();
+        assert_eq!(native.definition_hash(quest), Some(NEW_FRONTIER_NATIVE_PIN));
+        for pin in [
+            NEW_FRONTIER_SOURCE_PIN,
+            NEW_FRONTIER_NATIVE_PREDECESSORS.1,
+            hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0"),
+        ] {
+            assert!(npc_rules::legacy_defaults(native, quest, &pin).is_some());
+        }
+        let authored =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let authored = authored.catalogue();
+        assert_eq!(
+            authored.definition_hash(quest),
+            Some(NEW_FRONTIER_AUTHORED_PIN)
+        );
+        for pin in [NEW_FRONTIER_PRE_HORIZONS_PIN, NEW_FRONTIER_PRE_ARENA_PIN] {
+            assert!(npc_rules::legacy_defaults(authored, quest, &pin).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reviewed_package_keeps_exact_published_definition_pins() -> Result<(), String> {
         let loaded =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
