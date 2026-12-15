@@ -46,6 +46,12 @@ pub enum HouseTransferOutcome {
     Failed(DurabilityError),
 }
 
+#[derive(Clone, Copy)]
+pub enum HouseEntranceDoor {
+    AuthoredOpen,
+    RequiresAcl(i8),
+}
+
 impl DurabilityRoot {
     /// PREPARE and COMMIT share the source freeze and one transaction. Exit has
     /// its own direction in 0215 and never relaxes 0074's direction CHECK.
@@ -56,8 +62,12 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
+        entrance_door: Option<HouseEntranceDoor>,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<HouseTransferOutcome, DurabilityError> {
+        if request.ack.house.is_some() != entrance_door.is_some() {
+            return Err(DurabilityError::Unavailable);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -73,7 +83,9 @@ impl DurabilityRoot {
                     if !prove_current_incarnation(&mut tx, &node).await? {
                         return Err(DurabilityError::Unavailable);
                     }
-                    if let Some(refusal) = prepare(&mut tx, &node, &mut request).await? {
+                    if let Some(refusal) =
+                        prepare(&mut tx, &node, &mut request, entrance_door).await?
+                    {
                         return Ok(HouseTransferOutcome::Refused(refusal));
                     }
                     let payload = encode_house_transfer_ack(&request.ack)
@@ -101,6 +113,7 @@ async fn prepare(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
     request: &mut HouseTransferRequest,
+    entrance_door: Option<HouseEntranceDoor>,
 ) -> Result<Option<HouseEntryRefusal>, DurabilityError> {
     if request.ack.house.is_none() {
         return Ok(None);
@@ -137,6 +150,19 @@ async fn prepare(
         return Ok(Some(HouseEntryRefusal::HouseClosed));
     }
     let acl: String = access.try_get("acl_revision")?;
+    // The access read keeps the named House property locked through handoff.
+    // Saved admission instead validates its arbitrary placement in its native owner.
+    if let Some(HouseEntranceDoor::RequiresAcl(floor)) = entrance_door {
+        let [x, y, _] = request.ack.position;
+        let x = u16::try_from(x).map_err(|_| DurabilityError::Unavailable)?;
+        let y = u16::try_from(y).map_err(|_| DurabilityError::Unavailable)?;
+        let doors =
+            super::house_interior::read_house_door_access(tx, &request.house, &request.fence)
+                .await?;
+        if !doors.permits(x, y, floor) {
+            return Ok(Some(HouseEntryRefusal::NoAccess));
+        }
+    }
     let prepared_at: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&mut **tx)

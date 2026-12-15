@@ -479,6 +479,10 @@ fn plan_round_in_order(
     (steps, None)
 }
 
+fn group_round_budget(routes: &[GroupRoute]) -> usize {
+    routes.iter().map(|route| route.remaining.len()).sum()
+}
+
 /// One confirmed step per bot per round, with a distinct unoccupied landing for each step.
 pub(super) async fn walk_group(
     bots: &mut [Bot<'_, '_>],
@@ -492,6 +496,7 @@ pub(super) async fn walk_group(
             remaining: path.into(),
         })
         .collect();
+    let budget = group_round_budget(&routes);
     let mut seen = BTreeSet::new();
     loop {
         let positions = positions(bots)?;
@@ -501,6 +506,11 @@ pub(super) async fn walk_group(
             .all(|(route, &at)| route.goal == at)
         {
             return Ok(());
+        }
+        if seen.len() >= budget {
+            return Err(
+                format!("MP group route exhausted {budget} rounds at {positions:?}").into(),
+            );
         }
         let remaining: Vec<Vec<u8>> = routes
             .iter()
@@ -991,6 +1001,7 @@ mod movement_tests {
                 remaining: VecDeque::from([StepDirection::West; 2]),
             },
         ];
+        assert_eq!(group_round_budget(&routes), 3);
         for expected in [
             (1, StepDirection::West),
             (1, StepDirection::West),

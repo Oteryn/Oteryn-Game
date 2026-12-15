@@ -57,6 +57,20 @@ pub struct CreaturePeriodicImpact {
     pub healing: u64,
 }
 impl ChannelRuntimeV1 {
+    /// Read the exact slot without cloning its conditions or committed field entry.
+    /// An entry needs cleanup even when its initial tick was already consumed or refused.
+    pub fn has_creature_periodic_state(&self, actor: ExactActorRef) -> bool {
+        let Ok(index) = self.carrier.validate_ref(&self.continuity, actor.0) else {
+            return false;
+        };
+        matches!(
+            &self.carrier.slots[index],
+            Slot::CreatureOccupied { generation, committed, companion: Some(state), .. }
+                if *generation == actor.0.actor_local_generation.0
+                    && (committed.field_entry.is_some() || state.conditions.has_periodic_state())
+        )
+    }
+
     /// Install entry once per actual position successor, before its due HP
     /// turn. Cancellation between these synchronous owner turns leaves the
     /// initial tick pending in the sole native condition store.
@@ -208,14 +222,48 @@ impl ChannelRuntimeV1 {
         self.commit_creature_periodic_turn(prepared)
     }
 
-    fn stage_creature_periodic_turn_inner(
+    /// Preserve the empty turn's shared work stamp and condition clock without
+    /// staging damage or copying the complete slot and contributor ledger.
+    pub fn advance_empty_creature_periodic_turn(
         &mut self,
         actor: ExactActorRef,
         now_us: u64,
-        facts: TickFacts,
-        mut player_source: Option<&mut CurrentPlayerPeriodicSource<'_>>,
-        observations: &[super::native_health_change::NativeHealthChangeObservation],
-    ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
+        observation: Option<&super::native_health_change::NativeHealthChangeObservation>,
+    ) -> Result<(), CarrierError> {
+        let before = self.creature_periodic_predecessor(actor, now_us)?;
+        if before.state.conditions.has_periodic_state() {
+            return Err(CarrierError::PlanConflict);
+        }
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        let stamp = self.issue_owner_work()?;
+        self.soul_war_health_callback(actor)?;
+        if !self.owner_fence()?.accepts_stamp(stamp) {
+            return Err(CarrierError::PlanConflict);
+        }
+        if let Some(observation) = observation {
+            self.validate_native_health_change_observation(observation)?;
+        }
+        if let Some(master) = before.state.master {
+            self.carrier
+                .player_slot_index(&self.continuity, master.actor.0, master.session)?;
+        }
+        let Slot::CreatureOccupied {
+            companion: Some(state),
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::NotCreature);
+        };
+        // No instances or cleanse immunities remain and only the pass clock advances.
+        let _ = state.conditions.take_due(now_us, TickFacts::default());
+        Ok(())
+    }
+
+    fn creature_periodic_predecessor(
+        &self,
+        actor: ExactActorRef,
+        now_us: u64,
+    ) -> Result<CompanionSnapshot, CarrierError> {
         if self.actor_spell_reserved(actor) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
@@ -232,12 +280,25 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        let minimum_health = self
-            .encounter_hooks()
-            .map_or(0, |hooks| hooks.minimum_health(actor));
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
+        Ok(before)
+    }
+
+    fn stage_creature_periodic_turn_inner(
+        &mut self,
+        actor: ExactActorRef,
+        now_us: u64,
+        facts: TickFacts,
+        mut player_source: Option<&mut CurrentPlayerPeriodicSource<'_>>,
+        observations: &[super::native_health_change::NativeHealthChangeObservation],
+    ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
+        let before = self.creature_periodic_predecessor(actor, now_us)?;
+
+        let minimum_health = self
+            .encounter_hooks()
+            .map_or(0, |hooks| hooks.minimum_health(actor));
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied {
             committed,
@@ -1107,6 +1168,55 @@ mod tests {
             )
             .unwrap();
         runtime.compare_companion_state(&before, after).unwrap();
+    }
+    #[test]
+    fn empty_creature_turn_preserves_clock_and_rejects_dot() {
+        let (mut runtime, _, _) = owner();
+        let creature = runtime
+            .admit_pinned_monster_lab_creature(
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                "creature:rat",
+                812,
+            )
+            .unwrap();
+        runtime
+            .install_creature_policy(creature, "creature:rat")
+            .unwrap();
+        assert!(!runtime.has_creature_periodic_state(creature));
+        runtime
+            .advance_empty_creature_periodic_turn(creature, 1, None)
+            .unwrap();
+        assert!(
+            runtime
+                .advance_empty_creature_periodic_turn(creature, 0, None)
+                .is_err()
+        );
+        let (mut runtime, _, _) = owner();
+        let creature = runtime
+            .admit_pinned_monster_lab_creature(
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                "creature:rat",
+                812,
+            )
+            .unwrap();
+        runtime
+            .install_creature_policy(creature, "creature:rat")
+            .unwrap();
+        install_dot(&mut runtime, creature, 100, 1);
+        assert!(runtime.has_creature_periodic_state(creature));
+        assert!(
+            runtime
+                .advance_empty_creature_periodic_turn(creature, 1, None)
+                .is_err()
+        );
     }
     fn retired_dot_source(reused: bool) {
         let (mut runtime, source, session) = owner();

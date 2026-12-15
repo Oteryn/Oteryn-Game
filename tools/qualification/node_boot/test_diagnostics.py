@@ -550,6 +550,11 @@ stage seam_stages -- blocked
                 # then demonstrate the lost diagnostics rather than a fixture failure.
                 until(b"NODE_BOOT_RUNTIME_MONITOR state=watching", 2)
                 with (work / "node.log").open("a") as log:
+                    for phase in ("initial", "sessions", "items", "world", "trade_open"):
+                        for _ in range(2):
+                            log.write(f"oteryn-game-server event=join_progress phase={phase}\n")
+                    log.write("oteryn-game-server event=join_progress phase=spell_repair_returned_false "
+                              "entry_stage=spell_lane cause=repair_returned_false first_entry=AwaitingSpellRepair\n")
                     # Slow-pass noise must not consume the slots for the later cause.
                     for index in range(2000):
                         log.write(
@@ -643,6 +648,9 @@ stage seam_stages -- blocked
                 if line.startswith("NODE_BOOT_RUNTIME ")
             ]
             self.assertLessEqual(len(records), 128, text)
+            self.assertIn("phase=spell_repair_returned_false", text)
+            self.assertIn("entry_stage=spell_lane", text)
+            self.assertIn("cause=repair_returned_false", text)
             self.assertIn("NODE_BOOT_RUNTIME_LIMIT", text)
             self.assertIn("world_bundle=1", text)
             self.assertFalse(work.exists(), text)

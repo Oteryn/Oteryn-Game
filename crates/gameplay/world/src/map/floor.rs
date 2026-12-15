@@ -272,6 +272,10 @@ pub type Cell = (i32, i32, i32);
 pub trait CellBlocker: Sync {
     fn blocks(&self, cell: LogicalCell) -> bool;
     /// Player door predicates default to fail-closed without admitted Character facts.
+    fn permits_house_door(&self, _cell: LogicalCell) -> bool {
+        false
+    }
+
     fn admits_door_entry(&self, _requirement: super::door::DoorEntryRequirement) -> bool {
         false
     }
@@ -818,12 +822,14 @@ fn destination(
     let entry_blocked = |cell| {
         let at = logical(cell);
         closed.blocks(at)
-            || player_door_entry_blocked(cells, at, closed)
+            || (!closed.permits_house_door(at) && player_door_entry_blocked(cells, at, closed))
             || (!doomforge_open && is_doomforge_portal(cells, cell))
     };
     let ground = |cell| {
         if entry_blocked(cell) {
             Ground::Blocked
+        } else if closed.permits_house_door(logical(cell)) {
+            Ground::Walkable
         } else {
             base_ground(cell)
         }

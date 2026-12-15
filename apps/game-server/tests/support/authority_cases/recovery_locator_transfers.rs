@@ -221,6 +221,7 @@ async fn house_transfer(
                 },
                 last_position: position(scope),
             },
+            (!exit).then_some(oteryn_gameplay_durability::durability::house_transfer::HouseEntranceDoor::RequiresAcl(-7)),
             Arc::new(|_, _, _| true),
         )
         .await?
