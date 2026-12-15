@@ -239,6 +239,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
                         &mut map,
                         runtime,
                         states,
+                        &mut *owner.states.attack.lock().await,
                         native,
                         1_000_000,
                         native_health_names,
@@ -283,7 +284,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
             );
             for now in [1_000_000, 2_000_000] {
                 owner
-                    .tick_creature_fields(&mut map, runtime, states, native, now, native_health_names)
+                    .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, now, native_health_names)
                     .await?;
                 assert!(map.validate_transaction(runtime).await);
                 for (ordinal, actor) in actors.iter().enumerate() {
@@ -537,7 +538,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "a hooked guardian aborted the field pass: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -754,7 +755,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "a reserved DOT source aborted the field pass: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -763,6 +764,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
                 health(runtime, plain)? < plain_before,
                 "the creature after the deferred one still ticks"
             );
+            assert!(owner.states.attack.lock().await.in_fight_until(player, session, oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1_000_000)).is_none());
             assert_eq!(health(runtime, sourced)?, sourced_before, "the reserved source's DOT waits");
             assert_eq!(remaining(runtime, sourced)?, Some(10), "no due tick is consumed while reserved");
             runtime
@@ -772,7 +774,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 2_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 2_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "the released source's DOT pass failed: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -781,6 +783,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
                 health(runtime, sourced)? < sourced_before,
                 "the deferred DOT ticks once the source is released"
             );
+            assert!(owner.states.attack.lock().await.in_fight_until(player, session, oteryn_simulation_determinism::SemanticTimeMicros::from_micros(2_000_000)).is_some());
             assert!(remaining(runtime, sourced)?.is_none_or(|left| left < 10));
             tx.rollback().await?;
             Ok(())

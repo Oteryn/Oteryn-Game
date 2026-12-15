@@ -147,6 +147,7 @@ pub(super) fn pull(
         return match target.kind {
             SceneActorKind::Npc => Err(impossible),
             SceneActorKind::Creature => {
+                let mut attack = channel.attack.try_lock().map_err(|_| impossible)?;
                 let moved = landings()
                     .find_map(|tile| {
                         let destination = position(tile);
@@ -181,6 +182,7 @@ pub(super) fn pull(
                 crate::gameplay_transport::paced_movement::monster_trap::apply_monster_trap_steps(
                     runtime,
                     states,
+                    &mut attack,
                     map,
                     now.get(),
                 );
