@@ -59,6 +59,14 @@ fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> Test
     run_case("shield_slam_conditions", false, Some(true))
 }
 
+#[test]
+fn shield_bash_hits_the_selected_creature_and_halves_only_its_next_bite() -> TestResult {
+    if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() {
+        return Ok(());
+    }
+    run_case("shield_bash", false, Some(false))
+}
+
 fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -137,7 +145,10 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
     let formula = native.training_formula().ok_or("training")?;
-    let (vocation, spell_key, mana) = if shield_slam {
+    let bash = tag == "shield_bash";
+    let (vocation, spell_key, mana) = if bash {
+        ("knight", "candidate:spell/shield_bash", 30)
+    } else if shield_slam {
         ("knight", "candidate:spell/shield_slam", 110)
     } else {
         ("sorcerer", SPELL, MANA)
@@ -319,7 +330,15 @@ async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: 
     let payload = if shield_slam {
         actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
             spell,
-            target: actor_spell::SpellTarget::None,
+            target: if bash {
+                actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+                    x: caster.x + 1,
+                    y: caster.y,
+                    floor: caster.floor.abs(),
+                })
+            } else {
+                actor_spell::SpellTarget::None
+            },
             aim_at_target: false,
         })
     } else if negotiated {

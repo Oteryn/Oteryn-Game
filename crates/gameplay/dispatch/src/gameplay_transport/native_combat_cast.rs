@@ -2026,8 +2026,11 @@ fn presentation_requests(
         spell["execution"]["native_behavior"]["parameters"]["effect_asset_binding"].as_str()
     });
     let Some(effect) = effect else {
-        // Shield Slam has an authored cast cue and no qualified impact cue.
-        return if spell["identity"]["key"] == monk_equipment::SHIELD_SLAM {
+        // Shield attacks have an authored cast cue and no qualified impact cue.
+        return if matches!(
+            spell["identity"]["key"].as_str(),
+            Some(monk_equipment::SHIELD_SLAM | monk_equipment::SHIELD_BASH)
+        ) {
             Ok(cast_cue().into_iter().collect())
         } else {
             reject()

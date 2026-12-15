@@ -5,13 +5,14 @@ use oteryn_gameplay_spell_rules::native_actor_states::{
     ActorSkill, AttackArea, DamageElement, EquipmentAttackPlan, EquipmentFacts, HandItem, HandKind,
 };
 
+pub(super) const SHIELD_BASH: &str = "candidate:spell/shield_bash";
 pub(super) const SHIELD_SLAM: &str = "candidate:spell/shield_slam";
 
 pub(super) fn applies(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(profile)
         if profile.spell()["execution"]["native_behavior"]["key"] == "equipment_attack"
             && matches!(spell.key.as_str(),
-                "candidate:spell/flurry_of_blows" | "candidate:spell/sweeping_takedown" | SHIELD_SLAM))
+                "candidate:spell/flurry_of_blows" | "candidate:spell/sweeping_takedown" | SHIELD_SLAM | SHIELD_BASH))
 }
 
 pub(super) fn facts(
@@ -22,7 +23,7 @@ pub(super) fn facts(
     now: SemanticTimeMicros,
 ) -> Result<EquipmentFacts, SpellCastDisposition> {
     use crate::content::{ReferenceItemField as F, ReferenceWeaponType as W};
-    if spell.key == SHIELD_SLAM {
+    if matches!(spell.key.as_str(), SHIELD_SLAM | SHIELD_BASH) {
         let mut shield = None;
         for slot in [6, 5] {
             let Some(item) = owned
@@ -59,7 +60,7 @@ pub(super) fn facts(
             right: None,
             effective_skills: BTreeMap::from([(ActorSkill::Shielding, caster.shielding_skill)]),
             flurry_enlarged: false,
-            shield_slam_grade: if owned.has_current_wheel(now.get()) {
+            shield_slam_grade: if spell.key == SHIELD_SLAM && owned.has_current_wheel(now.get()) {
                 owned
                     .wheel_stage("augmented_shield_slam", now.get())
                     .map_err(|_| SpellCastDisposition::Rejected)?
@@ -130,6 +131,26 @@ pub(super) fn apply_parity(
         rows: rows.iter().map(|row| (*row).to_owned()).collect(),
         directional: true,
     };
+    if spell.key == SHIELD_BASH {
+        let [bash] = plan.components.as_mut_slice() else {
+            return reject();
+        };
+        let defense = i64::from(
+            facts
+                .left
+                .ok_or(SpellCastDisposition::NotAvailable)?
+                .defense,
+        );
+        let skill = i64::from(caster.shielding_skill);
+        let base = i64::from(
+            oteryn_gameplay_content::content::spell_data::formula::level_base_damage_healing(
+                caster.level,
+            ),
+        ) + i64::from(spell.base_power.ok_or(SpellCastDisposition::Rejected)?);
+        // Crystal shield_bash.lua truncates the sum of the defense and skill terms.
+        bash.bounds.minimum = base + (15 * defense + 6 * skill) / 10;
+        bash.bounds.maximum = base + (25 * defense + 10 * skill) / 10;
+    }
     if spell.key == "candidate:spell/flurry_of_blows" && facts.flurry_enlarged {
         let [flurry] = plan.components.as_mut_slice() else {
             return reject();
@@ -169,7 +190,7 @@ pub(super) fn geometry(
         .iter()
         .map(|component| {
             let AttackArea::Matrix { rows, directional } = &component.area else {
-                return reject();
+                return Ok(BTreeSet::from([origin]));
             };
             let matrix = rows
                 .iter()
@@ -230,7 +251,11 @@ pub(super) fn combat(
                 .targets
                 .iter()
                 .filter(|target| {
-                    target.id != world.caster && target.legal && tiles.contains(&target.position)
+                    target.id != world.caster
+                        && target.legal
+                        && tiles.contains(&target.position)
+                        && (component.area != AttackArea::Target
+                            || world.explicit_target == Some(target.id))
                 })
                 .map(|target| MagnitudePlan {
                     target: target.id,
@@ -245,7 +270,7 @@ pub(super) fn combat(
     }
     Ok(NativeCombatPlan::Combat(CombatPlan {
         element,
-        area: Some(AreaPlan {
+        area: world.explicit_target.is_none().then_some(AreaPlan {
             origin: world.area_origin,
             central_tiles,
             central_geometry_tiles,

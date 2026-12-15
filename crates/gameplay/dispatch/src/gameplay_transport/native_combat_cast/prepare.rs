@@ -41,7 +41,7 @@ fn native_aim(
     spell: &SpellDefinition,
     intent: &SpellCastIntent,
 ) -> Result<Option<super::ordinary_combat::Aim>, SpellCastDisposition> {
-    if key == "delayed_strike" {
+    if key == "delayed_strike" || spell.key == monk_equipment::SHIELD_BASH {
         Ok(None)
     } else {
         super::ordinary_combat::aim(spell, intent)
@@ -93,7 +93,9 @@ pub async fn prepare_from_owners(
         return reject();
     }
     let aim = native_aim(key, spell, intent)?;
-    if aim.is_none()
+    let targeted_equipment = spell.key == monk_equipment::SHIELD_BASH;
+    if !targeted_equipment
+        && aim.is_none()
         && matches!(intent.target, SpellTarget::Position(_))
         && !spell
             .authored
@@ -112,7 +114,8 @@ pub async fn prepare_from_owners(
                 | "mana_shield_capacity"
                 | "delayed_strike"
         ))
-        || (key != "delayed_strike"
+        || (!targeted_equipment
+            && key != "delayed_strike"
             && aim.is_none()
             && (intent.aim_at_target || intent.target != SpellTarget::None))
         || book.indexed(intent.spell) != Some(spell)
@@ -439,7 +442,10 @@ async fn prepare_spatial(
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let position = tile(current.position());
-    let needs_direction = (equipment_plan.is_some() && spell.key != monk_equipment::SHIELD_SLAM)
+    let targeted_equipment = spell.key == monk_equipment::SHIELD_BASH;
+    let needs_direction = (equipment_plan.is_some()
+        && !targeted_equipment
+        && spell.key != monk_equipment::SHIELD_SLAM)
         || spell
             .authored
             .as_ref()
@@ -477,7 +483,35 @@ async fn prepare_spatial(
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
         .then(|| delayed_strikes::held_target(runtime, attack_target))
         .flatten();
-    let origin = if let Some(saved) = saved {
+    let targeted_held = if targeted_equipment {
+        delayed_strikes::held_target(runtime, attack_target)
+    } else {
+        None
+    };
+    let origin = if targeted_equipment {
+        let target = match intent.target {
+            SpellTarget::Position(p) => TilePosition {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            },
+            SpellTarget::SelfOrigin => return reject(),
+            SpellTarget::None | SpellTarget::AttackTarget => targeted_held
+                .map(|(_, p)| p)
+                .ok_or(SpellCastDisposition::TargetRequired)?,
+        };
+        // Crystal shield_bash.lua: adjacent target and wall check.
+        if target.floor != position.floor
+            || target
+                .x
+                .abs_diff(position.x)
+                .max(target.y.abs_diff(position.y))
+                != 1
+        {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
+        target
+    } else if let Some(saved) = saved {
         saved.scheduled.position
     } else if let Some((origin, _)) = aimed {
         origin
@@ -661,7 +695,34 @@ async fn prepare_spatial(
             )
         });
     }
+    let explicit_target = if targeted_equipment {
+        let held = (!matches!(intent.target, SpellTarget::Position(_)))
+            .then_some(targeted_held)
+            .flatten()
+            .map(|(a, _)| u64::from(a.actor_local_id()));
+        let target = targets
+            .iter()
+            .find(|target| {
+                target.position == origin && target.legal && held.is_none_or(|id| target.id == id)
+            })
+            .filter(|_| clear_sight.contains(&(position, origin)))
+            .ok_or(SpellCastDisposition::TargetIllegal)?;
+        Some(crate::spell::target::CastTarget {
+            caster: caster_id,
+            creature: target.id,
+            actor: bindings
+                .iter()
+                .find(|binding| binding.source_id == target.id)
+                .ok_or(SpellCastDisposition::Rejected)?
+                .target_atom
+                .clone(),
+            master: None,
+        })
+    } else {
+        None
+    };
     let target_position = match intent.target {
+        _ if targeted_equipment => Some(origin),
         _ if aimed.is_some() => None,
         _ if is_delayed
             && spell
@@ -677,7 +738,7 @@ async fn prepare_spatial(
     let operational = OperationalCastFacts {
         caster_position: position,
         target_position,
-        target: None,
+        target: explicit_target.clone(),
         line_of_sight_clear: target_position
             .map(|p| p == position || clear_sight.contains(&(position, p))),
         direction_available: needs_direction || facing.is_some() || aimed.is_some(),
@@ -714,7 +775,7 @@ async fn prepare_spatial(
         area_origin: origin,
         area_sight_origin: sight_origin,
         direction: facing_direction,
-        explicit_target: None,
+        explicit_target: explicit_target.map(|t| t.creature),
         attacked_target: None,
         targets,
         clear_sight,
@@ -936,10 +997,13 @@ fn paid_combat(
         draw,
         caster,
     )?;
-    if let Some((_, geometry)) = equipment {
-        let Plan::Equipment(equipment) = paid.plan else {
+    if let Some((inputs, geometry)) = equipment {
+        let Plan::Equipment(mut equipment) = paid.plan else {
             return Err(SpellCastDisposition::Rejected.into());
         };
+        if spell.key == monk_equipment::SHIELD_BASH {
+            monk_equipment::apply_parity(spell, caster, inputs, &mut equipment)?;
+        }
         paid.plan = Plan::Combat(Box::new(monk_equipment::combat(
             &equipment, geometry, world, draw,
         )?));
