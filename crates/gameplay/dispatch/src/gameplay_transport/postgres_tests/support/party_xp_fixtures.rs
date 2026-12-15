@@ -1861,7 +1861,7 @@ async fn scenario(
         let (xp, coins): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT count(*) FROM game_party_kill_xp_receipts),
                     (SELECT count(*) FROM game_item_instances i
-                     JOIN game_item_nested_entries e USING(item_instance_id)
+                     JOIN game_item_corpse_container_entries e USING(item_instance_id)
                      JOIN game_item_ground_locations g ON g.item_instance_id = e.parent_item_instance_id
                      WHERE i.definition_production_key = $1)",
         )
