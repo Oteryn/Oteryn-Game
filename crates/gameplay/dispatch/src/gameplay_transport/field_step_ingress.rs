@@ -760,7 +760,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let planned_destination = if source_profile {
             None
         } else {
-            Some(destination(
+            match destination(
                 runtime,
                 self.movement_cells(),
                 actor,
@@ -768,7 +768,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 origin,
                 direction,
                 blocking,
-            )?)
+            ) {
+                Ok(at) => Some(at),
+                Err(error) => {
+                    // A closed raid gate can reject the step before the field
+                    // transaction. Return its checkout outside the channel guards.
+                    drop(turn.take());
+                    Self::return_unused_field_step_pass(Ok(pass)).await?;
+                    return Err(error);
+                }
+            }
         };
         let Some(previous) = turn.take() else {
             return fail();
