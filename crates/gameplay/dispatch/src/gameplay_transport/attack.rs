@@ -477,12 +477,16 @@ fn target_facts(
         attacker_reentry_protected,
         target_reentry_protected: false,
     };
-    if runtime
-        .visible_entities()
-        .players
-        .iter()
-        .any(|p| p.actor == target)
+    // A held creature already has an exact generation. Resolve it directly
+    // before the player-census path, which materializes every placed actor.
+    let live_creature = runtime.contains_live_creature(target);
+    if !live_creature
         && target != attacker
+        && runtime
+            .visible_entities()
+            .players
+            .iter()
+            .any(|p| p.actor == target)
     {
         let to = runtime.read_actor_position(target).ok()?.position();
         return Some(TargetFacts {
@@ -500,7 +504,7 @@ fn target_facts(
     if runtime.is_tibiadrome(attacker) != runtime.is_tibiadrome(target) {
         return Some(absent);
     }
-    if !runtime.contains_live_creature(target) {
+    if !live_creature {
         return Some(absent);
     }
     let Ok(target_snapshot) = runtime.read_actor_position(target) else {
@@ -1596,6 +1600,32 @@ mod sees_tests {
 
     fn at(x: i32, y: i32) -> MovementLocalPosition {
         MovementLocalPosition { x, y, floor: 7 }
+    }
+
+    #[test]
+    fn held_creature_selection_skips_player_census_and_early_previews() -> Result<(), &'static str>
+    {
+        // Guard the cost of the per-attacker loop independently of machine speed.
+        let facts = include_str!("attack.rs")
+            .split_once("fn target_facts(")
+            .ok_or("target resolution")?
+            .1;
+        let before_players = facts
+            .split_once(".visible_entities()")
+            .ok_or("player census")?
+            .0;
+        assert!(before_players.contains("contains_live_creature(target)"));
+        assert!(before_players.contains("if !live_creature"));
+        let preview = include_str!("attack/drain.rs")
+            .split_once("fn native_health_swing_targets(")
+            .ok_or("swing preview")?
+            .1;
+        let before_clone = preview
+            .split_once("entry.clone()")
+            .ok_or("preview clone")?
+            .0;
+        assert!(before_clone.contains(".next_due("));
+        Ok(())
     }
 
     #[test]
