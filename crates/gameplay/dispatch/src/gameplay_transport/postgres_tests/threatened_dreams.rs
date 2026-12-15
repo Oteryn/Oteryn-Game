@@ -30,7 +30,8 @@ fn scenario(name: &'static str) -> TestResult {
         eprintln!("THREATENED_DREAMS_NPC_POSTGRES_SKIPPED no_admin_url");
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(name, scenario_thread::LARGE_STACK_BYTES, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
             Position {
