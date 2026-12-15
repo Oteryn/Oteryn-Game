@@ -114,6 +114,7 @@ pub mod survey;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
+pub use effects::TBI_TECHNOMANCER_LEVER;
 pub use effects::{
     ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, ClearedEncounterWave,
     Encounter, EncounterCreatureMorph, EncounterDeployment, EncounterGroupLease, EncounterMonster,

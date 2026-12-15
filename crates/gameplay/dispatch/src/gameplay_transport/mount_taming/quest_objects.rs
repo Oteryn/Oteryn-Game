@@ -27,6 +27,9 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
+                            | "oteryn:quest-callback/secret-service-tbi-s2"
+                            | "oteryn:quest-callback/secret-service-tbi-s6"
+                            | "oteryn:quest-callback/secret-service-tbi-s7"
                             | "oteryn:quest-callback/authored-repenters-fill-vial"
                             | "oteryn:quest-callback/authored-repenters-mushroom-01"
                             | "oteryn:quest-callback/authored-repenters-mushroom-02"
