@@ -121,7 +121,22 @@ pub(super) async fn before_kill(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
 ) -> TestResult {
-    if matches!(CASE.get(), Some(Case::DuplexOn | Case::DuplexRetry)) {
+    if matches!(CASE.get(), Some(Case::DuplexRetry)) {
+        // Start with the active effect. This case expires it between two
+        // settlement attempts for the same death.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx).await?;
+        sqlx::query("WITH instant AS (SELECT game_daily_effect_now() AS at)
+            INSERT INTO game_character_concoction_effects(transaction_id,character_id,concoction,started_at,expires_at)
+            SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,'wealth_duplex',at,at+interval '1 hour' FROM instant")
+            .bind(id(90).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return super::cl6_status_fixtures::check_timer(
+            owner, actor, session, "wealth_duplex", true, 3_600_000,
+        ).await;
+    }
+    if matches!(CASE.get(), Some(Case::DuplexOn)) {
         return use_wealth_duplex(owner, h, actor, session).await;
     }
     if let Some(case @ (Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent)) = CASE.get() {
@@ -421,6 +436,7 @@ pub(super) async fn fail_flat_mint_once(
     if atomic {
         assert_eq!(counts, (0, 0), "no corpse or child survives a child MINT failure");
     } else {
+        assert_eq!(counts, (0, 0), "the extra roll belongs to the atomic batch");
         age_wealth_duplex(h, session, true).await?;
     }
     sqlx::query("DROP TRIGGER creatures_mint_fault ON game_item_corpse_container_entries")
