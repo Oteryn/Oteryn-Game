@@ -532,7 +532,7 @@ async fn progress(
     Ok(())
 }
 
-async fn reconnect(
+pub(super) async fn reconnect(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     old: AdmittedSession,
     h: &Harness,

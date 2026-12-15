@@ -3036,6 +3036,21 @@ pub fn fixture_newhaven_gustavo_predecessor() -> [u8; 32] {
 
 fn published_reward_predecessors() -> &'static [DefinitionPin] {
     const PREVIOUS: &[DefinitionPin] = &[
+        // Split Mintwallin cache saves predate the entrance marker.
+        (
+            "oteryn:quest.authored.magic_sword_quest",
+            super::published_quest_pins::hash(
+                b"b4c39f0264af5ac1d290b16d312f3d836f016120b222155c52fecac8d9a3851a",
+            ),
+            &[("oteryn:quest-progress/chosen/magic_sword/entry", -1)],
+        ),
+        (
+            "oteryn:quest.authored.magic_sword_quest",
+            super::published_quest_pins::hash(
+                b"be324e0177ccefdfb5275e84ebebcd7a420128b352aadb233b8a2508a6f72dcf",
+            ),
+            &[("oteryn:quest-progress/chosen/magic_sword/entry", -1)],
+        ),
         // Main at 3e0991642318, before these quest content extensions.
         (
             "oteryn:quest.life_ring_quest",
