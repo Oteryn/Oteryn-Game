@@ -75,13 +75,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 eprintln!("PR3056_PRIMAL_ENTRY stage=source_lobby_room refusal=ContentUnavailable");
             })?;
-        if !active.qualifies_primal_source_lobby(origin) {
-            #[cfg(test)]
-            eprintln!(
-                "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
-            );
-            return Err(ActivityRefusal::ContentUnavailable);
-        }
         let origin_pin = {
             let runtime = self.runtime.lock().await;
             let pin = runtime.content_pin();
@@ -99,6 +92,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let world_origin = active
             .qualify_published_world_context(origin, &origin_pin)
             .map(|_| (origin, &origin_pin));
+        // The published World has its own pinned bundle. Only private lobbies
+        // use the captured source cells as their origin proof.
+        if world_origin.is_none() && !active.qualifies_primal_source_lobby(origin) {
+            #[cfg(test)]
+            eprintln!(
+                "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
+            );
+            return Err(ActivityRefusal::ContentUnavailable);
+        }
         let fence = admitted
             .item_fence
             .ok_or(ActivityRefusal::AuthorityRejected)?;
