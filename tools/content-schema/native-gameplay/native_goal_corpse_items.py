@@ -35,7 +35,13 @@ def bank_robbery_creatures(root):
 
 def covered_creatures(root):
     goals = json.loads((root / GOALS).read_bytes())['goals']
-    return {o['creature'] for g in goals for o in g['origins']} | bank_robbery_creatures(root)
+    # Nightmare Isles already has ordinary corpse and loot profiles. Keep their
+    # decay and custody rules under that owner when registering quest goals.
+    ordinary = {'oteryn:creature.' + name for name in
+                ('choking_fear', 'retching_horror', 'silencer', 'terrorsleep')}
+    return {o['creature'] for g in goals for o in g['origins']
+            if g['key'] != 'oteryn:quest-transition/native-kill/nightmare-isles'
+            or o['creature'] not in ordinary} | bank_robbery_creatures(root)
 
 
 def policies(root=ROOT, *, creatures=None):
@@ -56,8 +62,7 @@ def policies(root=ROOT, *, creatures=None):
         if corpse['family'] != 'Item' or corpse['revision'] != 'definition-r1' or not corpse['key'].startswith('oteryn:item.tibia.i'):
             raise ValueError('NATIVE_GOAL_CORPSE_IDENTITY')
         roots.add(int(corpse['key'].rsplit('.i', 1)[1]))
-    # Nightmare Isles adds four distinct source corpses to the existing thirteen.
-    if not 1 <= len(roots) <= 17:
+    if not 1 <= len(roots) <= 16:
         raise ValueError('NATIVE_GOAL_CORPSE_BOUND')
     source = module('encounter_corpse_items', root)
     result = source.source_policies(root, tuple(sorted(roots)), explicit_weights=True)
