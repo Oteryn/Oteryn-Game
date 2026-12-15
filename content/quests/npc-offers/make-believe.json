@@ -2,6 +2,26 @@
   "schema": 1,
   "offers": [
     {
+      "npc": "oteryn:npc.mayor_pocaro",
+      "keywords": ["help"],
+      "exclude_keywords": ["proving"],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "reward_order": "before",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/salgadora",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Help defend Salgadora during a Moonspawn invasion. Strike a Moonspawn Juggernaut and report back to me."
+      ]
+    },
+    {
       "npc": "oteryn:npc.wayland_smythers",
       "keywords": ["infiltration"],
       "topic": 0,

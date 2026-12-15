@@ -9,7 +9,12 @@ fn run_case(name: &'static str) -> TestResult {
         return Ok(());
     };
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    let stack = if name == MAKE_BELIEVE_CASE {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, stack, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
             if name == MAKE_BELIEVE_CASE {
@@ -47,6 +52,6 @@ fn questpc7_wayland_outfit_repeats_full_menu_with_one_intro_receipt() -> TestRes
 }
 
 #[test]
-fn w16_make_believe_confirms_venore_briefing_and_holds_passage() -> TestResult {
+fn make_believe_pocaro_records_defence_briefing_once() -> TestResult {
     run_case(MAKE_BELIEVE_CASE)
 }

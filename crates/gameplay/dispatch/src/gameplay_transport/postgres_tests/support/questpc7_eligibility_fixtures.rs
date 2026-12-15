@@ -22,6 +22,7 @@ const MAYOR_POCARO: Position = Position {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PassageCase {
+    JournalHandoff,
     Opens,
     Refuses,
     StagingAccepted,
@@ -34,10 +35,19 @@ std::thread_local! {
 }
 
 pub(super) fn passage_scenario(case: PassageCase) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run(MAKE_BELIEVE_CASE, move || {
-        PASSAGE_CASE.set(Some(case));
-        super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
-    })
+    let stack = if case == PassageCase::JournalHandoff {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        MAKE_BELIEVE_CASE,
+        stack,
+        move || {
+            PASSAGE_CASE.set(Some(case));
+            super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
+        },
+    )
 }
 
 pub(super) async fn complete_parent_key(
@@ -335,7 +345,8 @@ async fn make_believe_contacts(
     const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
     const START: &str = "oteryn:quest-reward/make-believe/accept";
     const READY: &str = "oteryn:quest-reward/make-believe/storehouse-ready";
-    const DEFENCE: &str = "oteryn:quest-reward/make-believe/salgadara-defence";
+    const DEFENCE: &str = "oteryn:quest-reward/make-believe/salgadora-defence";
+    const DEFENCE_TRACK: &str = "oteryn:quest-progress/make-believe/salgadora";
     let [wayland, pocaro] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -366,7 +377,9 @@ async fn make_believe_contacts(
         (wayland, "yes", 2, Some(0)),
         (wayland, "bye", 2, None),
         (pocaro, "hi", 2, None),
-        (pocaro, "help", 2, None),
+        (pocaro, "help", 3, None),
+        (pocaro, "help", 3, None),
+        (pocaro, "success", 3, None),
     ];
     let commands = words
         .into_iter()
@@ -414,7 +427,7 @@ async fn make_believe_contacts(
                     "Wayland topic after {word} at command {index}",
                 );
             }
-            let expected = &[START, READY][..stage];
+            let expected = &[START, READY, DEFENCE][..stage];
             assert_eq!(receipts, expected, "progress after NPC command {index}");
             let QuestLogObservation::Changed(journal) =
                 owner.quest_log_observation(actor, session, None).await
@@ -429,8 +442,13 @@ async fn make_believe_contacts(
             assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
             assert_eq!(
                 journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
-                i64::try_from(expected.len())?,
+                i64::try_from(stage.min(2))?,
                 "the live track stops at the confirmed briefing",
+            );
+            assert_eq!(
+                journal.copy.track_value(DEFENCE_TRACK).unwrap_or(0),
+                i64::from(stage == 3),
+                "Pocaro starts the defence objective exactly once",
             );
             assert_eq!(
                 owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
@@ -438,8 +456,8 @@ async fn make_believe_contacts(
                 "the NPC commands do not relocate the player",
             );
             if word == "bye" {
-                // Also prove Pocaro refuses progression for a character already
-                // near him with a saved briefing, independent of the held passage.
+                // The passage has its own STEP cases. Exercise the conversation
+                // from an enterable approach tile next to the published NPC.
                 for (x, y) in [
                     (MAYOR_POCARO.x - 1, MAYOR_POCARO.y), (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
                     (MAYOR_POCARO.x, MAYOR_POCARO.y - 1), (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
@@ -487,6 +505,7 @@ async fn exercise_passage(
     };
     const ACKNOWLEDGEMENT: &str =
         "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+    const HANDOFF: &[&str] = &["Venore storehouse", "Mayor Pocaro", "Salgadora"];
     let [wayland, unrelated, _] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -592,6 +611,9 @@ async fn exercise_passage(
     }
     talk(wayland, "further").await?;
     talk(wayland, "yes").await?;
+    if case == PassageCase::JournalHandoff {
+        assert_passage_journal(owner, actor, session, &["Wayland", "infiltration"]).await?;
+    }
     if case == PassageCase::StagingAccepted {
         restore_staging_pin(h, QUEST, STAGING_HASH).await?;
         owner.reload_quest_copy(session).await;
@@ -641,6 +663,9 @@ async fn exercise_passage(
             "{lines:?}"
         );
         assert_eq!(confirmed().await?, 1);
+        if case == PassageCase::JournalHandoff {
+            assert_passage_journal(owner, actor, session, HANDOFF).await?;
+        }
         talk(wayland, "yes").await?;
         assert_eq!(
             confirmed().await?,
@@ -672,6 +697,58 @@ async fn exercise_passage(
         entry
     };
     assert_eq!(position().await?, expected, "live storehouse step");
+    if case == PassageCase::JournalHandoff {
+        owner.reload_quest_copy(session).await;
+        assert_passage_journal(owner, actor, session, HANDOFF).await?;
+    }
+    Ok(())
+}
+
+async fn assert_passage_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    directions: &[&str],
+) -> TestResult {
+    use crate::gameplay_transport::quest_log::{
+        QuestLogContinuity, QuestLogObservation, QuestLogState,
+    };
+    use oteryn_protocol_oteryn::quest_log::{QuestLogQuery, QuestLogView, decode_quest_log};
+
+    let observation = owner.quest_log_observation(actor, session, None).await;
+    let QuestLogObservation::Changed(source) = &observation else {
+        return Err("Make Believe journal unavailable".into());
+    };
+    let (quest_index, _) = source
+        .titles()
+        .into_iter()
+        .find(|(_, title)| title == "Make Believe")
+        .ok_or("Make Believe journal title")?;
+    let mut continuity = QuestLogContinuity::FRESH;
+    let detail = QuestLogState::default()
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index },
+            observation,
+        )
+        .ok_or("Make Believe journal query refused")?
+        .map_err(debug)?;
+    let Some(QuestLogView::Line(line)) = decode_quest_log(&detail.payload).map_err(debug)?.view
+    else {
+        return Err("Make Believe journal detail missing".into());
+    };
+    assert!(!line.completed);
+    let [mission] = line.missions.as_slice() else {
+        return Err("Make Believe passage mission missing".into());
+    };
+    assert!(!mission.done);
+    for direction in directions {
+        assert!(
+            mission.text.contains(direction),
+            "missing {direction} in {:?}",
+            mission.text
+        );
+    }
     Ok(())
 }
 

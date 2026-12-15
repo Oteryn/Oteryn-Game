@@ -184,3 +184,192 @@ fn srx3_unattached_hirintror_prepare_death_event_is_inactive_in_production() -> 
 fn srx3_unattached_white_pale_prepare_death_event_is_inactive_in_production() -> TestResult {
     run_attachment_case("white_pale", 400, false, false)
 }
+
+#[test]
+fn moonsnow_magnolia_first_lethal_restores_health_and_second_lethal_kills() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| magnolia_first_lethal(false).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Magnolia direct damage owner thread panicked")??;
+    Ok(())
+}
+
+#[test]
+fn moonsnow_magnolia_periodic_lethal_restores_health_without_a_death_receipt() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| magnolia_first_lethal(true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Magnolia periodic damage owner thread panicked")??;
+    Ok(())
+}
+
+fn magnolia_first_lethal(periodic: bool) -> TestResult {
+    use oteryn_gameplay_foundation::foundation::condition::TickFacts;
+
+    let key = "oteryn:creature.the_moonsnow_magnolia";
+    let world = oteryn_gameplay_content::content::native_gameplay_test_world_id().map_err(debug)?;
+    let native = retained_native(world);
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&id(50)).map_err(debug)?,
+        NodeId::decode(&id(51)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::from_activation(
+            world,
+            1,
+            native.source_digest(),
+            [2; 32],
+            [3; 32],
+            [4; 32],
+            (33928, 32754, 9),
+        ),
+    )
+    .map_err(debug)?;
+    native
+        .install_companion_policies(&mut runtime)
+        .map_err(debug)?;
+    let session = GameSessionId::decode(&id(52)).map_err(debug)?;
+    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+    let player = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    runtime
+        .initialize_pinned_test_position(
+            player,
+            MovementLocalPosition {
+                x: 33928,
+                y: 32754,
+                floor: 9,
+            },
+        )
+        .map_err(debug)?;
+    runtime
+        .bind_attacker_lease(
+            player,
+            session,
+            CharacterLease::new(CharacterId::decode(&id(53)).map_err(debug)?, 1).map_err(debug)?,
+        )
+        .map_err(debug)?;
+    let maximum = runtime.companion_policy(key).map_err(debug)?.maximum_health;
+    assert_eq!(maximum, 52_000);
+    let actor = runtime
+        .admit_source_pinned_lab_creature(
+            MovementLocalPosition {
+                x: 33929,
+                y: 32754,
+                floor: 9,
+            },
+            key,
+            maximum,
+        )
+        .map_err(debug)?;
+    runtime.install_creature_policy(actor, key).map_err(debug)?;
+    runtime.set_test_creature_health(actor, 1).map_err(debug)?;
+
+    let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
+    let hit = || OwnerDamageCommand {
+        target: key.as_bytes(),
+        occurrence: b"magnolia:first-lethal",
+        binding: b"magnolia:first-lethal-direct",
+        damage: 70_000,
+    };
+    if periodic {
+        let definition = ConditionDefinition::new(
+            "magnolia.first-lethal.test-field",
+            1,
+            ConditionValues::Agony {
+                total_min: 1000,
+                total_max: 1000,
+                per_tick: 1000,
+                interval_ms: 1000,
+                delayed: false,
+            },
+        )
+        .ok_or("periodic condition")?;
+        let field = CreatureFieldEntry {
+            definition,
+            source: None,
+            lineage: None,
+            occurrence: DecisionOccurrenceId::from_bytes([0x95; 16]),
+        };
+        runtime
+            .commit_creature_field_entry(actor, 10_000, Some(&field))
+            .map_err(debug)?;
+        let planned = runtime
+            .stage_creature_periodic_turn(actor, 10_000, TickFacts::default())
+            .map_err(debug)?;
+        let receipt = runtime
+            .commit_creature_periodic_turn(planned)
+            .map_err(debug)?;
+        assert!(!receipt.ticks.is_empty());
+        assert_eq!(receipt.health_after, 60_000);
+        assert!(receipt.impacts.iter().all(|impact| impact.damage == 0));
+        let replay = runtime
+            .stage_creature_periodic_turn(actor, 10_000, TickFacts::default())
+            .map_err(debug)?;
+        assert!(
+            runtime
+                .commit_creature_periodic_turn(replay)
+                .map_err(debug)?
+                .ticks
+                .is_empty()
+        );
+    } else {
+        let first = runtime
+            .borrow_exact_actor_commit_at(10)
+            .commit_damage_for_bound_attacker(actor, player, command, 0, hit())
+            .map_err(debug)?;
+        assert!(first.applied);
+        assert_eq!(first.health_after, 60_000);
+        let replay = runtime
+            .borrow_exact_actor_commit_at(20)
+            .commit_damage_for_bound_attacker(actor, player, command, 0, hit())
+            .map_err(debug)?;
+        assert!(!replay.applied);
+    }
+    let snapshot = runtime.companion_snapshot(actor).map_err(debug)?;
+    assert_eq!((snapshot.health, snapshot.maximum_health), (60_000, 60_000));
+    assert!(matches!(
+        runtime
+            .borrow_combat_death()
+            .committed_lethal_receipt(actor),
+        Err(CarrierError::CommittedLethalUnavailable)
+    ));
+    runtime.install_creature_policy(actor, key).map_err(debug)?;
+    assert_eq!(runtime.companion_snapshot(actor).map_err(debug)?, snapshot);
+
+    assert!(
+        runtime
+            .borrow_combat_death()
+            .current_session_damage_shares(actor)
+            .map_err(debug)?
+            .is_empty()
+    );
+    let finish = CommandRef::new(session, CommandId::new(2).map_err(debug)?);
+    let lethal = runtime
+        .borrow_exact_actor_commit_at(30)
+        .commit_damage_for_bound_attacker(
+            actor,
+            player,
+            finish,
+            0,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence: b"magnolia:second-lethal",
+                binding: b"magnolia:second-lethal-direct",
+                damage: 70_000,
+            },
+        )
+        .map_err(debug)?;
+    assert_eq!((lethal.health_before, lethal.health_after), (60_000, 0));
+    runtime
+        .borrow_combat_death()
+        .committed_lethal_receipt(actor)
+        .map_err(debug)?;
+
+    Ok(())
+}

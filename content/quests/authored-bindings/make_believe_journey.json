@@ -14,6 +14,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/salgadora",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -218,6 +224,53 @@
                 ]
               }
             ]
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/salgadora-defence",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "help"
+              ],
+              "exclude_keywords": [
+                "proving"
+              ],
+              "msg_contains": true,
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 2,
+                  "maximum": 3,
+                  "set": 2,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/salgadora",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Help defend Salgadora during a Moonspawn invasion. Strike a Moonspawn Juggernaut and report back to me."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:59-69",
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Fend_of_an_invasion"
+              ]
+            }
           }
         }
       ],
