@@ -445,7 +445,8 @@ pub(super) fn scenario_with_client(
             .ok_or("session")?;
         // A confirmation must wait for the Character slot without holding the runtime lock.
         let held_slot = owner.revision_sequencer.acquire(current.character_id).await;
-        let mut confirmation = Box::pin(owner.npc_talk(
+        let held_pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let mut confirmation = Box::pin(crate::durability::DurabilityRoot::with_holder_owner(owner.npc_talk(
             dependencies.actor,
             UseCommand {
                 game_session_id: session,
@@ -456,7 +457,14 @@ pub(super) fn scenario_with_client(
                 npc_actor: npc,
                 text: "yes".into(),
             },
-        ));
+        )));
+        {
+            use std::future::Future;
+            let first = std::future::poll_fn(|cx| std::task::Poll::Ready(confirmation.as_mut().poll(cx))).await;
+            assert!(first.is_pending(), "travel confirmation refused a busy gameplay fence");
+            assert!(dependencies.runtime.try_lock().is_ok());
+            held_pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(100), &mut confirmation)
                 .await
