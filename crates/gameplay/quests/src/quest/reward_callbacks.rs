@@ -118,8 +118,8 @@ impl ItemReward {
 }
 
 mod reward_text;
-mod weighted_exchange;
 mod sinatuki;
+mod weighted_exchange;
 
 impl RewardCallback {
     pub fn consumes_fish_stack(&self) -> bool {

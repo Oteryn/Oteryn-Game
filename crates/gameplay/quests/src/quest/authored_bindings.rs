@@ -12,8 +12,8 @@ mod occurrence;
 pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
     HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
-    Occurrence, PersonalEventProfile, bored_witch_exchange, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
+    Occurrence, PersonalEventProfile, bored_witch_exchange, counter_canonical_quest,
+    counter_helper_quest, personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -451,6 +451,39 @@ impl Bindings {
             }
         }
         for quest in &self.quests {
+            let wyda_predecessor = if quest.quest == "oteryn:quest.bored_mini_world_change" {
+                // The staging opening already wrote this track. Rebuild its
+                // exact predecessor from the preserved s1 and exclude only
+                // the three newly authored Blood Herb transitions.
+                let mut previous = quest.clone();
+                previous.stages.retain(|stage| stage.key == "s1");
+                let old_transitions = catalogue
+                    .transitions
+                    .iter()
+                    .filter(|(_, transition)| {
+                        transition.quest == quest.quest
+                            && !quest.stages.iter().any(|stage| {
+                                stage.key != "s1" && stage.owns_transition(&transition.key)
+                            })
+                    })
+                    .map(|(key, transition)| (key.clone(), transition.clone()))
+                    .collect();
+                let hash =
+                    super::definition_hash(&quest.quest, &catalogue.tracks, &old_transitions);
+                let mut digest = Sha256::new()
+                    .chain_update(hash)
+                    .chain_update(b"authored-native-bindings-v1");
+                if let Some(base_hash) = base.hashes.get(&quest.quest) {
+                    digest.update(base_hash);
+                }
+                digest.update(serde_json::to_vec(&previous).map_err(|error| error.to_string())?);
+                Some(super::NpcDefinitionPredecessor {
+                    hash: digest.finalize().into(),
+                    defaults: Default::default(),
+                })
+            } else {
+                None
+            };
             let before = catalogue
                 .hashes
                 .get_mut(&quest.quest)
@@ -517,7 +550,7 @@ impl Bindings {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
-            if let Some(previous) = stampede_predecessor {
+            if let Some(previous) = stampede_predecessor.or(wyda_predecessor) {
                 catalogue
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);

@@ -165,12 +165,17 @@ pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
     callback.quest == "oteryn:quest.bored_mini_world_change"
         && callback.npc == "oteryn:npc.wyda"
         && match callback.key.as_str() {
-            "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange" =>
-                callback.weighted_exchange.as_ref()
-                    .and_then(|exchange| exchange.world_change.as_deref()) == Some("bored"),
+            "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange" => {
+                callback
+                    .weighted_exchange
+                    .as_ref()
+                    .and_then(|exchange| exchange.world_change.as_deref())
+                    == Some("bored")
+            }
             "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt"
-            | "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline" =>
-                callback.take.is_empty() && callback.give.is_none(),
+            | "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline" => {
+                callback.take.is_empty() && callback.give.is_none()
+            }
             _ => false,
         }
 }
