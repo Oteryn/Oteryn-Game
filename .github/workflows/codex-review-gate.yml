@@ -10,7 +10,7 @@ name: codex-review-gate
 # `codex-review-receipt:v1` or "Didn't find any major issues", a Codex connector
 # thumbs-up on the PR, or a comment by a repository member that starts with
 # `Codex review <sha>` where <sha> is a commit of the PR. A Codex review runs as a
-# read-only Codex Cloud task (gpt-6.2-sol, effort high), never `codex exec` on the PC.
+# read-only Codex Cloud task (gpt-6.3-astra, effort low or medium), never `codex exec` on the PC.
 # Membership is read from the commenter's repository permission (write or above),
 # because `author_association` shows CONTRIBUTOR for private org members when read
 # with the workflow token.

@@ -31,8 +31,9 @@ bounties), a migration, or a symbol with several consumers. Owner decision 2026-
 - Write a half-page plan before code and have it reviewed: the invariant, the
   consumer map (`oteryn-waves` `references/delegation.md`, item 0), the states
   and error paths, and the tests. Code starts after the plan is accepted.
-- Code in a risk class runs at effort high; data, content, tests and simple
-  slices run at medium (`oteryn-waves` `references/delegation.md`).
+- Codex code writing runs on `gpt-6.3-astra` at effort low (owner decision
+  2026-12-15, `oteryn-waves` `references/delegation.md`); Claude subagents use
+  the model and effort of their `.claude/agents/*.md` definition.
 - A change that touches another subsystem's crate needs that owner's review
   of the consumer map first (`docs/architecture/subsystems/README.md`).
 
