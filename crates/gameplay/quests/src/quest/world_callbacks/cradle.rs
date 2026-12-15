@@ -37,12 +37,14 @@ pub(super) fn expand(callback: &mut Callback) -> Result<(), String> {
         (33838, 32591, "doctor_marrow"),
     ] {
         room.monsters.push(super::effects::EncounterMonster {
+            alternatives: Vec::new(),
             position: Position { x, y, floor: -12 },
             creature: format!("oteryn:creature.{name}"),
         });
     }
     room.phase = Some(super::effects::EncounterPhase::Cradle);
     callback.state_operations.clear();
+    callback.requires_world_admission = false;
     Ok(())
 }
 
