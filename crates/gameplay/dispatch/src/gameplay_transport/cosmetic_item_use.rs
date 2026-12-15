@@ -602,6 +602,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             {
+                if matches {
+                    self.resume_carried_quest_creature(command_ref, actor)
+                        .await?;
+                }
                 if matches && intent.use_with_map_item.is_some() {
                     self.states.loop_ground.invalidate();
                     self.refresh_quest_session(command.game_session_id, false)

@@ -485,6 +485,8 @@ pub(super) async fn walk_group(
     world: &BundleWorld,
     paths: Vec<(TilePos, Vec<StepDirection>)>,
 ) -> TestResult {
+    let round_budget = paths.iter().map(|(_, path)| path.len()).sum::<usize>();
+    let mut rounds_left = round_budget;
     let mut routes: Vec<_> = paths
         .into_iter()
         .map(|(goal, path)| GroupRoute {
@@ -502,6 +504,9 @@ pub(super) async fn walk_group(
         {
             return Ok(());
         }
+        rounds_left = spend_group_round(rounds_left).ok_or_else(|| {
+            format!("MP group route exhausted {round_budget} rounds, positions={positions:?}")
+        })?;
         let remaining: Vec<Vec<u8>> = routes
             .iter()
             .map(|route| {
@@ -1071,4 +1076,14 @@ mod movement_tests {
         );
         Ok(())
     }
+}
+
+fn spend_group_round(remaining: usize) -> Option<usize> {
+    remaining.checked_sub(1)
+}
+
+#[test]
+fn group_replans_exhaust_the_original_budget() {
+    assert_eq!(spend_group_round(1), Some(0));
+    assert_eq!(spend_group_round(0), None);
 }

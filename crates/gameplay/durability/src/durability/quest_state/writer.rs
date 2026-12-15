@@ -2065,9 +2065,9 @@ impl DurabilityRoot {
                         _ => None,
                     }).and_then(|rule| rule.roll_sides(&stored));
                     let roll = if let Some(sides) = sides {
-                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::smallint))::smallint")
-                            .bind(i16::from(sides)).fetch_one(&mut *tx).await?;
-                        Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
+                        Some(crate::durability::receipt_random::draw(
+                            &mut tx, character, request.cause.key(), "quest-use-outcome", sides,
+                        ).await?)
                     } else { None };
                     // A pre-flag Spike run was admitted against its persisted main counter.
                     // Materialize its start flag with this first credited kill and receipt.

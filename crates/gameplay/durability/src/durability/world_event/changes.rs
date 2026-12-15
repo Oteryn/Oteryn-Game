@@ -395,3 +395,13 @@ pub async fn tally(
         .transpose()
         .map(|v| v.unwrap_or(0))
 }
+/// Drive the production reset finalization with an already inserted test epoch.
+#[cfg(feature = "test-support")]
+pub async fn finalize_reset_for_test(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<(), DurabilityError> {
+    let catalogue = super::prepare_catalogue()?;
+    super::record_reset(tx, world, epoch, true, &catalogue).await
+ }

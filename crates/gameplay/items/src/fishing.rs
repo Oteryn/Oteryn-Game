@@ -859,3 +859,119 @@ fn desert_rod_spends_water_and_worm_only_on_success_and_sandfish_is_one_percent(
     assert_eq!(gathering_attempt(3483, 13989, 10, 100000, 1), None);
     assert_eq!(gathering_attempt(3483, 13988, 100, 1, 1), None);
 }
+#[test]
+fn fishing_sources_corpse_rolls_match_each_rods_donor_tiers() {
+    for (rod, total, expected) in [
+        (
+            3483,
+            6_000,
+            &[
+                (None, 0),
+                (Some(281), 15),
+                (Some(12557), 15),
+                (Some(7158), 24),
+                (Some(3052), 70),
+                (Some(3578), 1_080),
+            ][..],
+        ),
+        (
+            9306,
+            10_000,
+            &[
+                (None, 8_885),
+                (Some(3026), 500),
+                (Some(3029), 301),
+                (Some(3032), 201),
+                (Some(281), 51),
+                (Some(282), 51),
+                (Some(9303), 11),
+            ][..],
+        ),
+    ] {
+        for &(item, count) in expected {
+            assert_eq!(
+                (0..total)
+                    .filter(|&draw| corpse_fishing_yield(rod, draw) == item)
+                    .count(),
+                count,
+                "rod {rod} item {item:?}"
+            );
+        }
+    }
+}
+pub fn is_fishing_corpse(tool: u16, target: u16) -> bool {
+    matches!((tool, target), (3483 | 9306, 9582))
+}
+
+/// Crystal data-crystal/scripts/actions/tools/fishing.lua:3-7,17-38 and
+/// data-global/scripts/actions/other/mechanical_fishing.lua:62-71,272-295.
+pub fn corpse_fishing_yield(tool: u16, draw: u64) -> Option<u16> {
+    match tool {
+        3483 => {
+            // The donor first chooses a rarity, then an equiprobable item from that tier.
+            // Each tier is represented exactly on a common 6,000-outcome denominator.
+            let roll = usize::try_from(draw % 6000).ok()?;
+            Some(match roll {
+                0..=59 => [281, 282, 9303, 12557][roll / 15],
+                60..=179 => [3026, 3029, 3032, 7158, 7159][(roll - 60) / 24],
+                180..=599 => [3035, 3051, 3052, 3580, 236, 237][(roll - 180) / 70],
+                _ => [3119, 3123, 3264, 3409, 3578][(roll - 600) / 1080],
+            })
+        }
+        9306 => match draw % 10_000 + 1 {
+            1..=500 => Some(3026),
+            501..=801 => Some(3029),
+            802..=1002 => Some(3032),
+            1003..=1053 => Some(281),
+            1054..=1104 => Some(282),
+            1105..=1115 => Some(9303),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn authored_desert_water_uses_four_percent_sandfish_and_separate_spent_tiles() {
+    assert_eq!(
+        authored_desert_catch(3483, 13988, 10, 1, 96000).and_then(|p| p.yield_item),
+        Some(3578)
+    );
+    assert_eq!(
+        authored_desert_catch(3483, 13988, 10, 1, 96001).and_then(|p| p.yield_item),
+        Some(SANDFISH)
+    );
+    assert_eq!(
+        authored_desert_catch(9306, 13989, 10, 1, 1000).and_then(|p| p.yield_item),
+        Some(SANDFISH)
+    );
+    assert_eq!(
+        authored_desert_catch(9306, 13989, 10, 1, 1001).map(|p| p.yield_item),
+        Some(None)
+    );
+    assert!(authored_desert_catch(9306, 13988, 10, 1, 1).is_none());
+    assert!(authored_desert_catch(3483, 13989, 10, 1, 1).is_none());
+}
+
+/// Authored water uses the opposite live/spent pair from the reset-projected river.
+pub fn authored_desert_catch(
+    tool: u16,
+    target: u16,
+    skill: u16,
+    roll: u32,
+    loot: u32,
+) -> Option<GatheringAttempt> {
+    if !catches(skill, roll) || !(1..=100_000).contains(&loot) {
+        return None;
+    }
+    let (after, yield_item) = match (tool, target) {
+        (3483, 13988) => (13989, Some(if loot > 96_000 { SANDFISH } else { 3578 })),
+        (9306, 13989) => (13988, (loot <= 1_000).then_some(SANDFISH)),
+        _ => return None,
+    };
+    Some(GatheringAttempt {
+        after: Some(after),
+        yield_item,
+        consumes_bait: true,
+    })
+}

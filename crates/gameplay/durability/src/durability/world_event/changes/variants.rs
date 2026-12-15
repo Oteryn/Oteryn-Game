@@ -274,7 +274,13 @@ pub(in crate::durability) async fn desert_fishing_admitted(
     let is_live_water = mutation.before == u32::from(DESERT_FISHING_WATER);
     let ordinary_rod = mutation.tool_key == oteryn_gameplay_items::fishing::FISHING_ROD;
     if !projected {
-        return Ok(!(is_live_water && ordinary_rod));
+        let mechanical=mutation.tool_key=="oteryn:item.tibia.i9306";
+        return Ok(gathering.attempt.consumes_bait && gathering.attempt.after.map(u32::from)==Some(mutation.after)
+            && ((ordinary_rod && !is_live_water && mutation.after==13989 && mutation.decay.is_empty()
+                && matches!(gathering.attempt.yield_item,Some(SANDFISH|3578)))
+                || (mechanical && is_live_water && mutation.after==13988 && mutation.decay==[(13989,1_200_000)]
+                && matches!(gathering.attempt.yield_item,None|Some(SANDFISH)))));
+
     }
     Ok(is_live_water
         && ordinary_rod

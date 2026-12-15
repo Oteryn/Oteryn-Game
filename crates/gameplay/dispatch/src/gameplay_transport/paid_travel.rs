@@ -55,6 +55,10 @@ fn departure_line(route: &TravelRoute) -> &'static str {
 
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
     let line = match cause {
+        TravelRefusal::HoneymoonIneligible => "Sorry, not possible.",
+        TravelRefusal::SinbeardCheese => {
+            "Scarab cheese? You smell like dragon breath! Get off my boat at once!"
+        }
         TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
         TravelRefusal::PremiumRequired => {
             "I'm sorry, but you need a premium account in order to travel."
@@ -736,14 +740,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if current.item_fence() != prompt.fence {
             return None;
         }
-        let runtime = self.runtime.lock().await;
-        self.states.npc_conversations.current_npc(
-            &self.states.chat,
-            &runtime,
-            actor,
-            command.game_session_id,
-            intent,
-        )?;
         let derive = |slot: u8| {
             super::super::npc_trade_command::derived(
                 format!("oteryn:npc-travel:v1:{slot}").as_bytes(),
@@ -752,6 +748,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let occurrence = TravelOccurrence::from_bytes(derive(0)).ok()?;
+        #[cfg(not(test))]
+        let haunted = PaidTravelRequest::is_haunted_darashia(&prompt.route);
+        #[cfg(not(test))]
+        let diversion = haunted
+            && self
+                .root
+                .haunted_travel_diversion(current.character_id, occurrence.as_bytes())
+                .await
+                .ok()?;
+        let runtime = self.runtime.lock().await;
+        self.states.npc_conversations.current_npc(
+            &self.states.chat,
+            &runtime,
+            actor,
+            command.game_session_id,
+            intent,
+        )?;
         let authored = &prompt.route.route.destination;
         let mut destination = crate::durability::character_last_position::LastPositionCell {
             x: authored.x,
@@ -759,12 +772,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             floor: authored.floor,
         };
         if PaidTravelRequest::is_haunted_darashia(&prompt.route) {
-            // Fixture entropy is reproducible; live entropy is private to the server.
             #[cfg(test)]
-            let seed = runtime.content_pin().server_artifact_digest();
-            #[cfg(not(test))]
-            let seed = super::SecureIdentifiers::random()?;
-            if ghostship::diverts_to_ghostship(seed, occurrence)? {
+            let diversion = ghostship::diverts_to_ghostship(
+                runtime.content_pin().server_artifact_digest(),
+                occurrence,
+            )?;
+            if diversion {
                 destination = PaidTravelRequest::GHOSTSHIP_DESTINATION;
             }
         }

@@ -81,6 +81,11 @@ where
                     return if repaired {
                         Ok(())
                     } else {
+                        crate::gameplay_transport::record_join_progress_with_cause(
+                            "spell_repair_returned_false",
+                            admitted.first_entry,
+                            Some(("spell_repair", "repair_returned_false".into())),
+                        );
                         Err(ServeEnd::Closed(FoundationProtocolError::NotSupported))
                     };
                 }
@@ -114,12 +119,19 @@ where
             Err(close_by(stream, *admitted, error, join_deadline).await)
         }
         Ok(Err(end)) => Err(end),
-        Err(_) => Err(close_by(
-            stream,
-            *admitted,
-            FoundationProtocolError::NotSupported,
-            join_deadline,
-        )
-        .await),
+        Err(_) => {
+            crate::gameplay_transport::record_join_progress_with_cause(
+                "spell_repair_deadline_expired",
+                admitted.first_entry,
+                Some(("spell_repair", "repair_deadline_expired".into())),
+            );
+            Err(close_by(
+                stream,
+                *admitted,
+                FoundationProtocolError::NotSupported,
+                join_deadline,
+            )
+            .await)
+        }
     }
 }

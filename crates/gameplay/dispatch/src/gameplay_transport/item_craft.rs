@@ -754,6 +754,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let dirty_water = lake_target.is_some_and(|id| (12558..=12563).contains(&id));
         let spent_water = lake_target.is_some_and(|id| (12558..=12560).contains(&id));
         let mut deposit = false;
+        let mut authored_desert = false;
         let mut catch_roll = 1;
         let mut fishing_skill = 10;
         // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
@@ -793,20 +794,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let water_key = &request.station.as_ref()?.production_key;
                 let target_id = item_id(water_key)?;
-                if target_id == 13989 {
+                if matches!(target_id, 13988 | 13989) {
                     let pos = (target_pos.x, target_pos.y, target_pos.floor.checked_neg()?);
-                    if !self
+                    let day = self
                         .root
                         .world_changes(self.world_id, self.reset_epoch)
                         .await
-                        .ok()?
-                        .is_some_and(|day| {
-                            day.recipes
-                                .owns_tile_entry("river_runs_deep", pos, target_id)
-                        })
-                    {
+                        .ok()?;
+                    if self.reset_epoch != 0 && day.is_none() {
                         return disposition(UseDisposition::NothingToUse);
                     }
+                    let projected = day.is_some_and(|day| {
+                        day.recipes.owns_tile_entry("river_runs_deep", pos, 13989)
+                    });
+                    let rod = entries
+                        .clone()
+                        .find(|entry| entry.item.item_instance_id == source)
+                        .and_then(|entry| item_id(&entry.item.definition.production_key))?;
+                    if !matches!(
+                        (projected, rod, target_id),
+                        (true, 3483, 13989) | (false, 3483, 13988) | (false, 9306, 13989)
+                    ) {
+                        return disposition(UseDisposition::NothingToUse);
+                    }
+                    authored_desert = !projected;
                 }
                 let mechanical_sewer = oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
                     target_id,
@@ -821,7 +832,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             water_key,
                         )
                         || (entry.item.item_instance_id == source
-                            && mechanical_sewer
+                            && (mechanical_sewer || authored_desert)
                             && entry.item.definition.production_key == "oteryn:item.tibia.i9306")
                 });
                 let Some(rod) = rod else {
@@ -969,7 +980,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id)
                 })
                 .or_else(|| {
-                    oteryn_gameplay_items::fishing::gathering_attempt(
+                    let attempt = if authored_desert {
+                        oteryn_gameplay_items::fishing::authored_desert_catch
+                    } else {
+                        oteryn_gameplay_items::fishing::gathering_attempt
+                    };
+                    attempt(
                         tool_id,
                         target_id,
                         fishing_skill,
@@ -1035,9 +1051,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         vec![(13989, 1_200_000)]
                     } else if attempt.after == Some(7237) {
                         vec![(7200, 900_000)]
-                    } else if tool_id == 9306 && attempt.after == Some(4609) {
+                    } else if tool_id == 9306
+                        && oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER
+                            .contains(&target_id)
+                    {
                         // Crystal items.xml:13998-14005: spent sewer water recovers in 20 min.
-                        vec![(4597, 1_200_000)]
+                        vec![(u32::from(target_id), 1_200_000)]
                     } else if attempt
                         .after
                         .is_some_and(|id| (12558..=12560).contains(&id))
