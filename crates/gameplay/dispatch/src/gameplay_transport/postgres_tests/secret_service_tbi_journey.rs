@@ -520,6 +520,9 @@ async fn command(
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("pacing clock")?;
+    if owner.root.has_ready_demand() {
+        owner.root.maintain_ready_once().await.map_err(debug)?;
+    }
     let next = admitted.continuity.next_command_id;
     wire(owner, admitted, next, kind, payload).await
 }
@@ -548,6 +551,7 @@ async fn use_item(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
         .ok_or("qualified TBI item")?;
+    let bare = target.is_none();
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
@@ -555,6 +559,22 @@ async fn use_item(
         use_with_position: None,
     })
     .map_err(debug)?;
+    if bare {
+        // Bare USE selects the carried kit by its current inventory handle.
+        // The definition route is for a tool aimed at a map object.
+        owner.clock_origin -= std::time::Duration::from_secs(2);
+        let (next, outcome, _) = super::item_craft_fixtures::exchange(
+            owner,
+            *admitted,
+            admitted.continuity.next_command_id,
+            &payload,
+            Some(definition),
+        )
+        .await?;
+        *admitted = next;
+        assert_eq!(outcome, UseDisposition::Committed, "{item}");
+        return Ok(());
+    }
     confirmed_use(owner, admitted, payload).await
 }
 
