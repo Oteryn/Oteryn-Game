@@ -570,6 +570,12 @@ pub(super) fn prepare(
                         .get("oteryn:quest-progress/to-blind-the-enemy/mission")
                         .is_some_and(|stage| *stage > 0)
             });
+            // Dorian's original contacts share confirmation topics with the full
+            // journey. Keep characters who already joined via those contacts on it.
+            let guild_route = catalogue.transition("oteryn:quest-reward/the-thieves-guild/join").map(|_| {
+                tracks.get("oteryn:quest-progress/chosen/the-thieves-guild/stage").is_some_and(|v| *v > 0)
+                    || tracks.get("oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/questline").is_none_or(|v| *v <= 0)
+            });
             let callbacks = callbacks
                 .iter()
                 .filter(|callback| available(callback.weekday))
@@ -585,6 +591,15 @@ pub(super) fn prepare(
                             area.contains(npc.position.x, npc.position.y, npc.position.floor)
                         })
                     })
+                })
+                .filter(|callback| match guild_route {
+                    Some(true) => !callback
+                        .key
+                        .starts_with("oteryn:quest-reward/thieves-guild-"),
+                    Some(false) => !callback
+                        .key
+                        .starts_with("oteryn:quest-reward/the-thieves-guild/"),
+                    None => true,
                 })
                 .filter(|callback| match eroth_uses_authored {
                     Some(true) => !callback.key.starts_with(EROTH_LEGACY),
@@ -616,6 +631,14 @@ pub(super) fn prepare(
             }
             let offers = offers
                 .filter(|offer| available(offer.weekday))
+                .filter(|offer| {
+                    guild_route != Some(true)
+                        || !offer.requires.iter().any(|gate| {
+                            gate.track.starts_with(
+                                "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/",
+                            )
+                        })
+                })
                 .filter(|offer| {
                     eroth_uses_authored != Some(true)
                         || !offer.matches_npc(&context.2)
