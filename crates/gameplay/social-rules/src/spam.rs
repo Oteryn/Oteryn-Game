@@ -1,7 +1,7 @@
 //! Spam bucket, mute and yell rules of one character (CHAT-0 §3 and §6).
 //!
-//! The state is in memory only; the durable mute row that carries it across relogs and Channel
-//! transfers is CHAT-2C. Spell casts do not take from the bucket, but a muted character cannot cast
+//! The bucket and cooldowns are in memory. The offence history and mute survive relog and Channel
+//! transfer. Spell casts do not take from the bucket, but a muted character cannot cast
 //! ([`ChatLimiter::is_muted`] is read by the cast path). Room and private lines (CHAT-2B) share the
 //! bucket and the mute with local speech.
 
@@ -81,6 +81,8 @@ pub struct ChatLimiter {
     refill_anchor: SemanticTimeMicros,
     offences: VecDeque<SemanticTimeMicros>,
     muted_until: Option<SemanticTimeMicros>,
+    /// Maps the monotonic owner clock to the database clock used by persisted offences.
+    mute_clock_offset: u64,
     yell_ready_at: Option<SemanticTimeMicros>,
     /// Until when a yell is refused `LEVEL_TOO_LOW` at the pre-gate (taking its line): set when the
     /// full path refused one for its level, cleared when the full path finds the level.
@@ -102,6 +104,7 @@ impl ChatLimiter {
             refill_anchor: now,
             offences: VecDeque::new(),
             muted_until: None,
+            mute_clock_offset: 0,
             yell_ready_at: None,
             yell_level_recheck_at: None,
             recipients: VecDeque::new(),
@@ -112,7 +115,37 @@ impl ChatLimiter {
 
     /// Whether the character is muted at `now`: it can neither chat nor cast a spell.
     pub fn is_muted(&self, now: SemanticTimeMicros) -> bool {
-        self.muted_until.is_some_and(|until| until > now)
+        self.mute_wait_seconds(now).is_some()
+    }
+
+    /// Initializes a fresh limiter from the durable Character history and its clock sample.
+    pub fn restore_mute(
+        &mut self,
+        now: SemanticTimeMicros,
+        db_now: u64,
+        offences: Vec<u64>,
+        until: Option<u64>,
+    ) {
+        self.mute_clock_offset = db_now.saturating_sub(now.get());
+        self.offences = offences
+            .into_iter()
+            .map(SemanticTimeMicros::from_micros)
+            .collect();
+        self.muted_until = until.map(SemanticTimeMicros::from_micros);
+    }
+
+    pub fn mute_deadline(&self) -> Option<u64> {
+        self.muted_until.map(SemanticTimeMicros::get)
+    }
+
+    pub fn offence_times(&self) -> impl Iterator<Item = u64> + '_ {
+        self.offences.iter().map(|at| at.get())
+    }
+
+    pub fn mute_wait_seconds(&self, now: SemanticTimeMicros) -> Option<u32> {
+        let now = after(now.max(self.last_seen), self.mute_clock_offset);
+        let until = self.muted_until.filter(|until| *until > now)?;
+        Some(seconds_until(now, until))
     }
 
     /// The cheap gate in front of the Channel lock (CHAT-0 §6), in the order: mute, yell cooldown,
@@ -127,10 +160,8 @@ impl ChatLimiter {
     pub fn pre_gate(&mut self, yell: bool, now: SemanticTimeMicros) -> Result<(), ChatRefusal> {
         let now = now.max(self.last_seen);
         self.last_seen = now;
-        if let Some(until) = self.muted_until.filter(|until| *until > now) {
-            return Err(ChatRefusal::Muted {
-                seconds: seconds_until(now, until),
-            });
+        if let Some(seconds) = self.mute_wait_seconds(now) {
+            return Err(ChatRefusal::Muted { seconds });
         }
         if let Some(ready) = self.yell_ready_at.filter(|ready| yell && *ready > now) {
             return Err(ChatRefusal::Exhausted {
@@ -167,10 +198,8 @@ impl ChatLimiter {
     ) -> Result<(), ChatRefusal> {
         let now = now.max(self.last_seen);
         self.last_seen = now;
-        if let Some(until) = self.muted_until.filter(|until| *until > now) {
-            return Err(ChatRefusal::Muted {
-                seconds: seconds_until(now, until),
-            });
+        if let Some(seconds) = self.mute_wait_seconds(now) {
+            return Err(ChatRefusal::Muted { seconds });
         }
         if let Some(ready) = self.yell_ready_at.filter(|ready| yell && *ready > now) {
             return Err(ChatRefusal::Exhausted {
@@ -209,10 +238,8 @@ impl ChatLimiter {
     ) -> Result<(), ChatRefusal> {
         let now = now.max(self.last_seen);
         self.last_seen = now;
-        if let Some(until) = self.muted_until.filter(|until| *until > now) {
-            return Err(ChatRefusal::Muted {
-                seconds: seconds_until(now, until),
-            });
+        if let Some(seconds) = self.mute_wait_seconds(now) {
+            return Err(ChatRefusal::Muted { seconds });
         }
         if let Some(ready) = self
             .advertising_ready_at
@@ -296,17 +323,19 @@ impl ChatLimiter {
 
     /// Records an offence at `now` and mutes for 5 s × n²; the bucket is full when the mute ends.
     fn offend(&mut self, now: SemanticTimeMicros) -> SemanticTimeMicros {
+        let offence_at = after(now, self.mute_clock_offset);
         self.offences.retain(|at| {
-            now.elapsed_since(*at)
+            offence_at
+                .elapsed_since(*at)
                 .is_ok_and(|age| age < OFFENCE_WINDOW_MICROS)
         });
         if self.offences.len() == OFFENCES_KEPT {
             self.offences.pop_front();
         }
-        self.offences.push_back(now);
+        self.offences.push_back(offence_at);
         let n = self.offences.len() as u64;
         let until = after(now, MUTE_UNIT_MICROS * n * n);
-        self.muted_until = Some(until);
+        self.muted_until = Some(after(until, self.mute_clock_offset));
         self.lines = BUCKET_LINES;
         self.refill_anchor = until;
         until

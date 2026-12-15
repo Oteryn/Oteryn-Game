@@ -1,0 +1,2459 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/rookie-stone-pile-1",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32080,
+          "y": 32183,
+          "floor": -8
+        },
+        "appearance": 12725,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32080,
+            "y": 32183,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12725
+        }
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take this stone to an unloaded catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/stone_pile_timer",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12724",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-stone-pile-2",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32080,
+          "y": 32184,
+          "floor": -8
+        },
+        "appearance": 12725,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32080,
+            "y": 32184,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12725
+        }
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take this stone to an unloaded catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/stone_pile_timer",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12724",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-stone-pile-3",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32081,
+          "y": 32184,
+          "floor": -8
+        },
+        "appearance": 12725,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32081,
+            "y": 32184,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12725
+        }
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take this stone to an unloaded catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/stone_pile_timer",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12724",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-catapult-1",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32098,
+          "y": 32176,
+          "floor": -5
+        },
+        "appearance": 5597,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 4,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You loaded this catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-1": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+        "minimum": 2,
+        "maximum": 3
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12724",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-catapult-2",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32105,
+          "y": 32189,
+          "floor": -5
+        },
+        "appearance": 5609,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 4,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You loaded this catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-2": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+        "minimum": 2,
+        "maximum": 3
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12724",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-catapult-3",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32105,
+          "y": 32194,
+          "floor": -5
+        },
+        "appearance": 5609,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 4,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You loaded this catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-3": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+        "minimum": 2,
+        "maximum": 3
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12724",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-catapult-4",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32109,
+          "y": 32200,
+          "floor": -5
+        },
+        "appearance": 5597,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 4,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You loaded this catapult.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission02_defence.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/catapult-4": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+        "minimum": 2,
+        "maximum": 3
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12724",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-grease",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32011,
+          "y": 32091,
+          "floor": -11
+        },
+        "appearance": 12727,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission05",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Rub the grease on before entering the spider chamber.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-web",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32011,
+          "y": 32076,
+          "floor": -12
+        },
+        "appearance": 183,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission05",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You collected a web sample. Return to Vascalir.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission05_web_terror.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-skinning-knife",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32135,
+          "y": 32133,
+          "floor": -8
+        },
+        "appearance": 111,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You found a skinning knife.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12672",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-wolf-hide",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32109,
+          "y": 32132,
+          "floor": -11
+        },
+        "appearance": 12739,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take the hide to the den exit.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12672",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i12740",
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-den-exit",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32147,
+          "y": 32125,
+          "floor": -11
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take the recovered hide to Tom.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission06_run_like_wolf.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-library",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32083,
+          "y": 32141,
+          "floor": -10
+        },
+        "appearance": 4073,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_chest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You recovered the library book.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission07_attack.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12675",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-tunnel",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32059,
+          "y": 32135,
+          "floor": -10
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take the pick from the chest and weaken all five supports.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pick",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32059,
+          "y": 32132,
+          "floor": -10
+        },
+        "appearance": 12764,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 7,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/tunnel-pick",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/tunnel-pick": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3456",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-tunnel-exit",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32059,
+          "y": 32136,
+          "floor": -9
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The supports have given way. Return to Vascalir.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-sarcophagus",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32145,
+          "y": 32204,
+          "floor": -10
+        },
+        "appearance": 1992,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/sarcophagus",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You found the bone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission10_tomb_raiding.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i12674",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-wasp-tower",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32000,
+          "y": 32142,
+          "floor": -7
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Use Vascalir's flask on a freshly killed wasp.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pillar-1",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32067,
+          "y": 32143,
+          "floor": -10
+        },
+        "appearance": 1600,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 6,
+          "set": 7,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-1": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+        "minimum": 2,
+        "maximum": 6
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pillar-2",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32060,
+          "y": 32140,
+          "floor": -10
+        },
+        "appearance": 1600,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 6,
+          "set": 7,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-2": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+        "minimum": 2,
+        "maximum": 6
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pillar-3",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32065,
+          "y": 32134,
+          "floor": -10
+        },
+        "appearance": 1600,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 6,
+          "set": 7,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-3": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+        "minimum": 2,
+        "maximum": 6
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pillar-4",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 32132,
+          "floor": -10
+        },
+        "appearance": 1600,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 6,
+          "set": 7,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-4": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+        "minimum": 2,
+        "maximum": 6
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-pillar-5",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32076,
+          "y": 32129,
+          "floor": -10
+        },
+        "appearance": 1600,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 2,
+          "maximum": 6,
+          "set": 7,
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-5",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission09_rock_troll.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/pillar-5": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+        "minimum": 2,
+        "maximum": 6
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3456",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-academy-supplies",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32109,
+          "y": 32187,
+          "floor": -8
+        },
+        "appearance": 4073,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Take these supplies to the fortress.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i2853",
+          "count": 1,
+          "contents": [
+            {
+              "item": "oteryn:item.tibia.i12788",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i12789",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i12784",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i12674",
+              "count": 1
+            }
+          ],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-knock-out-guard",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31968,
+          "y": 32152,
+          "floor": -7
+        },
+        "appearance": 12790,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 3,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Use the unconscious guard to disguise yourself.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12789",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      },
+      "effects": {
+        "transform": 12791,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-orc-disguise",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31968,
+          "y": 32152,
+          "floor": -7
+        },
+        "appearance": 12791,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Your disguise should get you through the entrance.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "disguise": {
+        "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+        "minimum": 4,
+        "maximum": 6,
+        "creature": "oteryn:creature.orc"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-fortress-gate",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31986,
+          "y": 32158,
+          "floor": -7
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31985,
+        "y": 32158,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-fortress-gate-south",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31986,
+          "y": 32159,
+          "floor": -7
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31985,
+        "y": 32159,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-distract-guard",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31977,
+          "y": 32150,
+          "floor": -7
+        },
+        "appearance": 12792,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The guard is distracted. Descend into the kitchen.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12674",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": true
+      },
+      "effects": {
+        "reset_after_ms": 120000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-fortress-interior",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31977,
+          "y": 32149,
+          "floor": -8
+        },
+        "appearance": null,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-poison-soup",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31987,
+          "y": 32154,
+          "floor": -8
+        },
+        "appearance": 2008,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The soup is poisoned. Find the entrance to the lair.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i12784",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "target_remove": false
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-lair",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31977,
+          "y": 32166,
+          "floor": -9
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31980,
+        "y": 32173,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 9,
+          "maximum": 10,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Lure the berserker away from the lair entrance.",
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "clear_area": {
+          "minimum": {
+            "x": 31975,
+            "y": 32164,
+            "floor": -9
+          },
+          "maximum": {
+            "x": 31979,
+            "y": 32168,
+            "floor": -9
+          },
+          "creatures": [
+            "oteryn:creature.furious_orc_berserker"
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-fortress-admission",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31948,
+          "y": 32174,
+          "floor": -10
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 11,
+          "maximum": 12,
+          "set": 12,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": "Defeat Kraknaknork within five minutes.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [
+            {
+              "from": {
+                "x": 31948,
+                "y": 32174,
+                "floor": -10
+              },
+              "to": {
+                "x": 31944,
+                "y": 32174,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 31930,
+                "y": 32170,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.kraknaknork"
+            }
+          ],
+          "room_min": {
+            "x": 31929,
+            "y": 32165,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 31945,
+            "y": 32175,
+            "floor": -10
+          }
+        },
+        "encounter_recovery": {
+          "timeout_ms": 300000,
+          "return_to": {
+            "x": 31980,
+            "y": 32173,
+            "floor": -10
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-retreat",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31945,
+          "y": 32174,
+          "floor": -10
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31954,
+        "y": 32174,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You retreated from the fight.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-treasure-entry",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31929,
+          "y": 32171,
+          "floor": -10
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31932,
+        "y": 32171,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "encounter_victory": "oteryn:quest-callback/rookie-fortress-admission",
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-treasure-exit",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 31932,
+          "y": 32167,
+          "floor": -11
+        },
+        "appearance": 1959,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32016,
+        "y": 32150,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "Report your victory to Vascalir.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-1",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31975,
+          "y": 32170,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31974,
+            "y": 32174,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-2",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31961,
+          "y": 32168,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31962,
+            "y": 32174,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-3",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31957,
+          "y": 32190,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31960,
+            "y": 32184,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-4",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31968,
+          "y": 32179,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31953,
+            "y": 32187,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-5",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31949,
+          "y": 32187,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31972,
+            "y": 32183,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-barrier-lever-6",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31976,
+          "y": 32180,
+          "floor": -10
+        },
+        "appearance": 9110,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [
+        {
+          "position": {
+            "x": 31952,
+            "y": 32174,
+            "floor": -10
+          },
+          "appearance": 12796,
+          "replacement": null
+        }
+      ],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 12,
+          "set": 11,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The corresponding barrier is down for one minute.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "effects": {
+        "passages_reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-ruby",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31930,
+          "y": 32169,
+          "floor": -11
+        },
+        "appearance": 4073,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/ruby",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/ruby": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3030",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-platinum",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31935,
+          "y": 32169,
+          "floor": -11
+        },
+        "appearance": 4073,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/platinum",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/platinum": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3035",
+          "count": 2,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-eggs",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31991,
+          "y": 32157,
+          "floor": -8
+        },
+        "appearance": 4077,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 7,
+          "maximum": 13,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/eggs",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/eggs": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3606",
+          "count": 30,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-trunk",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31975,
+          "y": 32170,
+          "floor": -8
+        },
+        "appearance": 12763,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 7,
+          "maximum": 13,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/trunk",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/trunk": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i7876",
+          "count": 2,
+          "contents": [],
+          "additional": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/rookie-lair-chest",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31978,
+          "y": 32184,
+          "floor": -10
+        },
+        "appearance": 4077,
+        "unique": null,
+        "action": null
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 10,
+          "maximum": 13,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/lair-chest",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/q115/lair-chest": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i7876",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      }
+    }
+  ]
+}

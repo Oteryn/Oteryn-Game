@@ -4,7 +4,18 @@ impl ChatRuntime {
     pub(super) fn deliver_relay(&self, line: &RelayLine) {
         // Presence is an invalidation hint, never a line and never authoritative status.
         if let RelayDestination::Presence { target, online } = line.destination {
-            self.vip.hint(target, online);
+            let session = if online && line.text.as_str() != "presence" {
+                let Ok(id) = sqlx::types::Uuid::parse_str(line.text.as_str()) else {
+                    return;
+                };
+                let Ok(session) = crate::foundation::GameSessionId::decode(id.as_bytes()) else {
+                    return;
+                };
+                Some(session)
+            } else {
+                None
+            };
+            self.vip.hint(target, online, session);
             return;
         }
         let Ok(mut sessions) = self.sessions.lock() else {
@@ -33,6 +44,7 @@ impl ChatRuntime {
                                 sent_at_micros: line.sent_at_micros,
                             },
                         );
+                        entry.relay_wake.notify_one();
                     }
                 }
             }
@@ -72,6 +84,7 @@ impl ChatRuntime {
                 for entry in sessions.values_mut() {
                     if entry.character.as_ref() == Some(recipient.as_bytes()) {
                         entry.egress.push(private_line(name, &line.text));
+                        entry.relay_wake.notify_one();
                     }
                 }
             }

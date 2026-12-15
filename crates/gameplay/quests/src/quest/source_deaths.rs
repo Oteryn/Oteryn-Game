@@ -32,6 +32,8 @@ pub struct Comparison {
     kind: String,
     #[serde(default)]
     value: i64,
+    #[serde(default)]
+    maximum: i64,
 }
 impl Comparison {
     fn comparison(&self) -> Result<QuestComparison, String> {
@@ -41,6 +43,9 @@ impl Comparison {
             "ne" => Ok(QuestComparison::Ne(self.value)),
             "lt" => Ok(QuestComparison::Lt(self.value)),
             "ge" => Ok(QuestComparison::Ge(self.value)),
+            "between" if self.value <= self.maximum => {
+                Ok(QuestComparison::Between(self.value, self.maximum))
+            }
             _ => Err("unknown source death comparison".into()),
         }
     }
@@ -51,6 +56,7 @@ impl Comparison {
             "ne" => value != self.value,
             "lt" => value < self.value,
             "ge" => value >= self.value,
+            "between" => (self.value..=self.maximum).contains(&value),
             _ => false,
         }
     }
@@ -66,6 +72,17 @@ pub struct Rule {
     pub room: Option<[i32; 5]>,
     #[serde(default)]
     pub reward_destination: Option<super::world_callbacks::Position>,
+    /// Credit only an exact terminal from this admitted encounter callback.
+    #[serde(default)]
+    pub encounter_source: Option<String>,
+    /// Canonical account outfit grant for this qualified room death.
+    #[serde(default)]
+    pub base_outfit: Option<String>,
+    #[serde(default)]
+    pub achievement: Option<String>,
+    /// A qualified room death credits only a room player who dealt damage.
+    #[serde(default)]
+    pub requires_damage: bool,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -75,6 +92,8 @@ pub struct Rule {
     define_transition: bool,
     #[serde(default)]
     completes: bool,
+    #[serde(default)]
+    pub encounter_only: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
@@ -108,6 +127,9 @@ impl Rule {
         dealt_damage: bool,
         in_top_damage_party: bool,
     ) -> bool {
+        if self.requires_damage && !dealt_damage {
+            return false;
+        }
         if self.top_damage_party {
             return in_top_damage_party;
         }
@@ -205,10 +227,15 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
+    include_bytes!("../../../../../content/quests/native-death-bindings/q115-feaster.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/uneasy-alliance.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/the-first-dragon.json"),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
 ];
 // The file-backed shared documents are followed by seven built-in shared documents.
@@ -257,6 +284,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -264,10 +292,15 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
                 completes: false,
+                encounter_only: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -295,6 +328,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 from: Comparison {
                     kind: "lt".into(),
                     value: 1,
+                    maximum: 0,
                 },
                 set: Some(1),
                 add: None,
@@ -302,10 +336,15 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             }],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
             completes: false,
+            encounter_only: false,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -330,6 +369,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "eq".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -341,6 +381,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 5,
+                        maximum: 0,
                     },
                     set: None,
                     add: Some(1),
@@ -349,10 +390,15 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
             ],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
             completes: false,
+            encounter_only: false,
             epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -397,6 +443,7 @@ fn dark_trails_deaths() -> Document {
                 from: Comparison {
                     kind: "lt".into(),
                     value: 1,
+                    maximum: 0,
                 },
                 set: Some(1),
                 add: None,
@@ -404,10 +451,15 @@ fn dark_trails_deaths() -> Document {
             }],
             room: None,
             reward_destination: None,
+            encounter_source: None,
+            base_outfit: None,
+            achievement: None,
+            requires_damage: false,
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
             completes: false,
+            encounter_only: false,
             epoch_tracks: None,
             _sources: IgnoredAny,
             _chosen_stage: IgnoredAny,
@@ -446,6 +498,7 @@ fn feaster_of_souls_deaths() -> Document {
                     from: Comparison {
                         kind: "any".into(),
                         value: 0,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -453,10 +506,15 @@ fn feaster_of_souls_deaths() -> Document {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
                 completes: false,
+                encounter_only: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -497,6 +555,7 @@ fn kilmaresh_demon_deaths() -> Document {
                     from: Comparison {
                         kind: "eq".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(2),
                     add: None,
@@ -504,10 +563,15 @@ fn kilmaresh_demon_deaths() -> Document {
                 }],
                 room: None,
                 reward_destination: None,
+                encounter_source: None,
+                base_outfit: None,
+                achievement: None,
+                requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
                 completes: false,
+                encounter_only: false,
                 epoch_tracks: None,
                 _sources: IgnoredAny,
                 _chosen_stage: IgnoredAny,
@@ -523,6 +587,7 @@ fn liquid_black_deaths() -> Document {
     let any = || Comparison {
         kind: "any".into(),
         value: 0,
+        maximum: 0,
     };
     let (tracks, rules) = [("jaul", 2), ("obujos", 4), ("tanjis", 3)]
         .into_iter()
@@ -559,10 +624,15 @@ fn liquid_black_deaths() -> Document {
                     ],
                     room: None,
                     reward_destination: None,
+                    encounter_source: None,
+                    base_outfit: None,
+                    achievement: None,
+                    requires_damage: false,
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
                     completes: false,
+                    encounter_only: false,
                     // Another boss can raise the shared stage while this death is queued.
                     epoch_tracks: Some(vec![flag]),
                     _sources: IgnoredAny,
@@ -621,6 +691,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set: Some(set),
         add: None,
@@ -633,10 +704,15 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         effects,
         room: None,
         reward_destination: None,
+        encounter_source: None,
+        base_outfit: None,
+        achievement: None,
+        requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
         completes: false,
+        encounter_only: false,
         epoch_tracks: None,
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,
@@ -675,6 +751,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set,
         add,
@@ -687,10 +764,15 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         effects,
         room: None,
         reward_destination: None,
+        encounter_source: None,
+        base_outfit: None,
+        achievement: None,
+        requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
         completes: false,
+        encounter_only: false,
         epoch_tracks: Some(vec![DOOR.into()]),
         _sources: IgnoredAny,
         _chosen_stage: IgnoredAny,
@@ -824,6 +906,33 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
     }
     if rule.effects.is_empty()
         || (rule.reward_destination.is_some() && rule.room.is_none())
+        || rule.encounter_source.as_ref().is_some_and(|source| {
+            rule.room.is_none() || !source.starts_with("oteryn:quest-callback/")
+        })
+        || rule.base_outfit.as_ref().is_some_and(|key| {
+            rule.encounter_source.is_none()
+                || !key.strip_suffix("/quest-grant/0").is_some_and(|outfit| {
+                    outfit.starts_with("oteryn:outfit.") && super::valid_quest_key(outfit)
+                })
+        })
+        || rule.achievement.as_ref().is_some_and(|key| {
+            // An exact encounter callback (Feaster), or the arena death of an encounter
+            // sequence: Crystal 201189f8 the_new_frontier/creaturescripts_tirecz_kill.lua
+            // grants Champion of Chazorai to the arena spectators from Tirecz's own
+            // onDeath. Such a rule is encounter-only, defines its transition and names the
+            // arena room; world_callbacks binds it to the sequence's last wave creature.
+            (rule.encounter_source.is_none()
+                && !(rule.encounter_only
+                    && rule.define_transition
+                    && rule.room.is_some()
+                    && rule.reward_destination.is_none()
+                    && rule.base_outfit.is_none()
+                    && !rule.requires_damage
+                    && !rule.top_damage_only
+                    && !rule.top_damage_party))
+                || !key.starts_with("oteryn:achievement/")
+                || !super::valid_quest_key(key)
+        })
         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
     {
         return Err(format!("invalid source death rule: {}", rule.transition));
@@ -847,7 +956,11 @@ pub fn rule(key: &str) -> Option<&'static Rule> {
     rules().ok()?.iter().find(|rule| rule.transition == key)
 }
 pub fn tracks_creature(creature: &str) -> bool {
-    rules().is_ok_and(|rules| rules.iter().any(|rule| rule.matches_creature(creature)))
+    rules().is_ok_and(|rules| {
+        rules
+            .iter()
+            .any(|rule| !rule.encounter_only && rule.matches_creature(creature))
+    })
 }
 
 #[cfg(test)]
@@ -880,7 +993,8 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
             rules
                 .iter()
                 .filter(|r| {
-                    r.reward_destination.is_none()
+                    !r.encounter_only
+                        && r.reward_destination.is_none()
                         && r.creature != ARBAZILOTH_ENRAGED
                         && r.active(tracks)
                 })
@@ -1331,4 +1445,94 @@ mod tests {
         tracks.insert(HARD_KILLS.into(), 10);
         assert_eq!(arbaziloth_hard_counter(&tracks), None);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(), String> {
+    use super::world_callbacks::EncounterPhase;
+
+    let loaded = super::loader::load_embedded_quest_state("q115-feaster")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = super::world_callbacks::load_for(loaded.catalogue())?;
+    let room_rules: Vec<_> = rules()?
+        .iter()
+        .filter(|rule| {
+            rule.quest == "oteryn:quest.feaster_of_souls_quest"
+                && rule
+                    .transition
+                    .starts_with("oteryn:quest-transition/native/feaster/")
+        })
+        .collect();
+    assert_eq!(room_rules.len(), 8);
+    for rule in room_rules {
+        let source = rule.encounter_source.as_deref().ok_or("room source")?;
+        let callback = callbacks
+            .iter()
+            .find(|row| row.key == source)
+            .ok_or(source)?;
+        let encounter = callback.effects.encounter.as_ref().ok_or(source)?;
+        assert!(matches!(
+            encounter.phase,
+            Some(EncounterPhase::RoomDeaths { .. })
+        ));
+        assert_eq!(encounter.monsters[0].creature, rule.creature);
+        assert!(loaded.catalogue().transition(&rule.transition).is_some());
+        if let Some(base) = &rule.base_outfit {
+            assert_eq!(base, "oteryn:outfit.poltergeist/quest-grant/0");
+            assert!(rule.recipient([33805, 31504, -14], false));
+            assert!(!rule.recipient([33805, 31504, -13], true));
+            assert!(!rule.recipient([33817, 31504, -14], true));
+        }
+        if let Some(delay) = encounter.delayed_link_ms() {
+            assert_eq!(delay, 20_000);
+            assert_eq!(
+                encounter.monsters[1].creature,
+                "oteryn:creature.brother_worm"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Result<(), String> {
+    let arena = serde_json::json!({
+        "creature": "oteryn:creature.tirecz",
+        "transition": "oteryn:quest-transition/new-frontier/mortal-combat-won",
+        "define_transition": true,
+        "encounter_only": true,
+        "room": [33053, 31024, 33073, 31044, -3],
+        "achievement": "oteryn:achievement/champion_of_chazorai",
+        "effects": [{
+            "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+            "default": 0,
+            "from": {"kind": "between", "value": 15, "maximum": 25},
+            "set": 26
+        }]
+    });
+    let parse = |value: serde_json::Value| -> Result<Rule, String> {
+        let mut rule: Rule = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        rule.quest = "oteryn:quest.the_new_frontier_quest".into();
+        Ok(rule)
+    };
+    validate_rule(&parse(arena.clone())?)?;
+    for (field, value) in [
+        ("encounter_only", serde_json::json!(false)),
+        ("define_transition", serde_json::json!(false)),
+        ("room", serde_json::Value::Null),
+        ("requires_damage", serde_json::json!(true)),
+        ("top_damage_only", serde_json::json!(true)),
+        (
+            "base_outfit",
+            serde_json::json!("oteryn:outfit.x/quest-grant/0"),
+        ),
+    ] {
+        let mut widened = arena.clone();
+        widened[field] = value;
+        let rule = parse(widened)?;
+        assert!(validate_rule(&rule).is_err(), "{field}");
+    }
+    Ok(())
 }

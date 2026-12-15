@@ -528,6 +528,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(refusal) => return Err(refusal),
             };
             if let Some(admitted) = restored_house {
+                // A fresh admission restored into a House is a login too.
+                if let Ok(target) =
+                    oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                {
+                    self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                        .await;
+                }
+                // Publish the committed session of a fresh admission restored
+                // into a House; the Channel entry below publishes its own.
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
+                    }
+                })
+                .await;
                 self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
                 if admitted.game_session_id != attempt.game_session_id {
                     self.release_premium(*record.account_id.as_bytes(), attempt.game_session_id);
@@ -536,7 +554,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.retain();
                 }
                 if admitted.game_session_id == attempt.game_session_id {
-                    self.admit_promotion(admitted.game_session_id).await?;
+                    self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                        .await?;
                     self.refresh_login_titles(character_id, admitted.item_fence)
                         .await;
                 }
@@ -549,14 +568,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
-            self.admit_promotion(admitted.game_session_id).await?;
+            self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                .await?;
             tokio::join!(
                 self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
                     if let Ok(target) =
                         oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
                     {
-                        self.vip_presence_publish_target(target, true).await;
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
                     }
                 })
             );

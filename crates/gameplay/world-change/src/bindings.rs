@@ -53,6 +53,7 @@ impl NativeBindings {
     pub fn compile(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
         if !FURY_LAYERS.contains(&day.fury_exit)
             || !NIGHTMARE_LAYERS.contains(&day.nightmare_isles)
+            || (day.spirit_grounds.is_some() && day.spirit_grounds_binding().is_none())
             || day.fury_gates.is_some_and(|layer| layer != day.fury_exit)
         {
             return Err(InvalidNativeBinding);
@@ -98,7 +99,12 @@ impl NativeBindings {
                 position: town.yasir_position(),
             });
         }
-        for (appearance, position) in day.items() {
+        for (appearance, position) in day.items().chain(
+            day.seasonal_items()
+                .filter_map(|(appearance, position, active)| {
+                    active.then_some((appearance, position))
+                }),
+        ) {
             result.bindings.push(Binding::Item {
                 appearance,
                 position,
@@ -113,6 +119,12 @@ impl NativeBindings {
             }
             .into(),
         });
+        if let Some((passage, _, creature)) = day.spirit_grounds_binding() {
+            result.bindings.push(Binding::SpawnPolicy {
+                key: passage.key.clone(),
+                variant: creature.into(),
+            });
+        }
         if day.their_masters_voice {
             result.bindings.push(Binding::SpawnPolicy {
                 key: "their_masters_voice".into(),
@@ -126,7 +138,10 @@ impl NativeBindings {
             });
         }
         for kind in crate::counter::CounterKind::ALL {
-            if crate::owner::counter_admitted(kind) {
+            if crate::owner::counter_admitted(kind)
+                && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
+                && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)
+            {
                 result.bindings.push(Binding::CounterPolicy {
                     key: kind.key().into(),
                 });
@@ -225,6 +240,29 @@ mod tests {
         assert!(compiled.bindings.iter().any(
             |b| matches!(b, Binding::Raid { requirement, .. } if requirement == "fury_gates")
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn poacher_caves_legacy_days_keep_their_immutable_bindings()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        let mut legacy = serde_json::to_value(day)?;
+        legacy
+            .as_object_mut()
+            .ok_or("daily decision")?
+            .remove("poacher_caves");
+        let restored: DailyWorldChanges = serde_json::from_value(legacy.clone())?;
+        assert_eq!(serde_json::to_value(restored)?, legacy);
+        for (day, admitted) in [(restored, false), (day, true)] {
+            let compiled = NativeBindings::compile(&day).map_err(|error| format!("{error:?}"))?;
+            assert_eq!(
+                compiled.bindings.iter().any(|binding| matches!(
+                    binding, Binding::CounterPolicy { key } if key == "poacher_caves"
+                )),
+                admitted
+            );
+        }
         Ok(())
     }
 

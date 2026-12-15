@@ -86,6 +86,7 @@
     {"npc": "budrik", "cell": [32525, 31905, 8], "xml_line": 2498, "block_solid_contact": true},
     {"npc": "cameron", "cell": [32201, 32837, 7], "xml_line": 2338},
     {"npc": "captain_gulliver", "cell": [33479, 31986, 7], "xml_line": 1760},
+    {"npc": "captain_haba", "cell": [31950, 31045, 6], "xml_line": 493, "adjacent": {"cell": [31950, 31044, 6], "reason": "Crystal anchor has no retained ground. Use the nearest clear ship-deck tile one step north."}},
     {"npc": "captain_jack", "cell": [32190, 31957, 6], "xml_line": 685, "adjacent": {"cell": [32190, 31958, 6], "reason": "Use the adjacent dock tile to keep Dalbrect's Isle of the Kings arrival clear."}},
     {"npc": "captain_kurt", "cell": [32097, 31964, 6], "xml_line": 691},
     {"npc": "captain_marie_denise_banner", "cell": [33837, 32137, 4], "xml_line": 238},

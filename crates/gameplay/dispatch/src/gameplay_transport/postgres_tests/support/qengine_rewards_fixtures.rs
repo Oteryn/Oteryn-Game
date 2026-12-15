@@ -73,6 +73,9 @@ fn scenario_with_stack(name: &'static str, minimum_stack_bytes: usize) -> TestRe
                     y: 32600,
                     floor: -14,
                 }
+            } else if name.starts_with("questpc2-gnomus-ordnance#") {
+                let rules = oteryn_gameplay_quests::quest::world_callbacks::escort::rules()?;
+                *rules.first().and_then(|rule| rule.positions.first()).ok_or("escort endpoint")?
             } else if name == cq29_quest_contacts::THIEVES {
                 cq29_quest_contacts::VASE
             } else if matches!(
@@ -1194,6 +1197,9 @@ pub(super) async fn exercise(
             owner, admitted, h, name,
         ))
         .await;
+    }
+    if name == super::horse_station_rental_fixtures::NAME {
+        return Box::pin(super::horse_station_rental_fixtures::exercise(owner, admitted, h)).await;
     }
     if name == "qengine-rewards-fibula-native-goals" {
         return pin_reward_fixture!(super::questpc6_native_goals_fixtures::exercise(

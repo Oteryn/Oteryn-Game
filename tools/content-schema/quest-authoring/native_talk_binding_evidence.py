@@ -14,6 +14,7 @@ NATIVE_JOURNEY_OWNERS = {
     "m01a-a-pirates-death-to-me.json": "oteryn:quest.authored.a_pirate_s_death_to_me",
     "m01a-starter-talk-routes.json": "oteryn:quest.authored.annual_autumn_vintage",
     "make_believe_journey.json": "oteryn:quest.authored.make_believe_quest",
+    "podzilla.json": "oteryn:quest.authored.podzilla_quest",
     "shards_of_a_broken_moon_journey.json": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",

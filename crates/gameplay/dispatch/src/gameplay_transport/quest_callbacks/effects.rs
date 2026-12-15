@@ -156,6 +156,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(portal) = map.facts.quest_portal_step(pos, self.owner_now().get()) else {
             return entered;
         };
+        self.commit_callback_portal(
+            permit,
+            actor,
+            session,
+            entered,
+            (pos, portal.destination),
+            portal.arrival_effect,
+            || map.facts.quest_portal_step(pos, self.owner_now().get()) == Some(portal),
+        )
+        .await
+    }
+
+    pub(super) async fn commit_callback_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        (pos, to): (TilePos, TilePos),
+        arrival_effect: Option<u16>,
+        still_admitted: impl FnOnce() -> bool + Send,
+    ) -> MovementPositionSnapshot {
+        let Some(map) = self.bundle_map() else {
+            return entered;
+        };
         let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
             Ok(policy) => policy,
             Err(busy) => {
@@ -188,10 +213,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The policy lookup awaited outside the owner. A lever/expiry may have
         // removed the pair while it was in flight; never teleport through that stale read.
-        if map.facts.quest_portal_step(pos, self.owner_now().get()) != Some(portal) {
+        if !still_admitted() {
             return entered;
         }
-        let to = portal.destination;
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
         let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
@@ -213,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(snapshot) = runtime.commit_source_step(proof) else {
             return entered;
         };
-        if let Some(effect) = portal.arrival_effect {
+        if let Some(effect) = arrival_effect {
             map.facts.emit_movement_effect(to, effect);
         } else if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
             && to == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)

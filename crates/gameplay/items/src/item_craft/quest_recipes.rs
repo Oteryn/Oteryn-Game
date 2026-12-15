@@ -22,7 +22,7 @@ pub(super) fn carried(
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
 ) -> Option<CarriedCookingConversion> {
-    let (conversion, reusable_source) = resolve(native, used, target, false)?;
+    let (conversion, reusable_source) = resolve(native, used, target, false, carried_rows()?)?;
     Some(CarriedCookingConversion {
         conversion,
         target_debit: 1,
@@ -36,7 +36,35 @@ pub(super) fn station(
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
 ) -> Option<CookingConversion> {
-    resolve(native, used, target, true).map(|(conversion, _)| conversion)
+    resolve(native, used, target, true, carried_rows()?).map(|(conversion, _)| conversion)
+}
+
+pub(super) fn retained_tool(
+    native: &NativeGameplayState,
+    tool: &TypedDefinitionRef,
+    material: &TypedDefinitionRef,
+) -> Option<CookingConversion> {
+    static ROWS: OnceLock<Option<Vec<Recipe>>> = OnceLock::new();
+    let rows = ROWS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../content/quests/beregar-tool-recipes.json"
+            ))
+            .ok()
+        })
+        .as_deref()?;
+    resolve(native, tool, material, false, rows).map(|(conversion, _)| conversion)
+}
+
+fn carried_rows() -> Option<&'static [Recipe]> {
+    static ROWS: OnceLock<Option<Vec<Recipe>>> = OnceLock::new();
+    ROWS.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/carried-recipes.json"
+        ))
+        .ok()
+    })
+    .as_deref()
 }
 
 fn resolve(
@@ -44,6 +72,7 @@ fn resolve(
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
     world_station: bool,
+    rows: &[Recipe],
 ) -> Option<(CookingConversion, bool)> {
     let used = source_ref(native, used)?;
     let target = source_ref(native, target)?;
@@ -56,15 +85,6 @@ fn resolve(
         return None;
     }
     let pair = [id(&used.key)?, id(&target.key)?];
-    static ROWS: OnceLock<Option<Vec<Recipe>>> = OnceLock::new();
-    let rows = ROWS
-        .get_or_init(|| {
-            serde_json::from_str(include_str!(
-                "../../../../../content/quests/carried-recipes.json"
-            ))
-            .ok()
-        })
-        .as_ref()?;
     let mut matching = rows.iter().filter(|r| {
         r.world_station == world_station
             && (r.ingredients == pair

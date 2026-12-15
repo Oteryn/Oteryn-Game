@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import datetime
 import hashlib
 import json
 import re
@@ -547,7 +548,6 @@ def reconcile_global(record: dict, observed: dict) -> None:
     conflicts = {
         "raid:venore.hunters": "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
         "raid:darashia.thepalecount": "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate",
-        "raid:roshamuul.gaz_haragoth": "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid",
     }
     if record["key"] in conflicts:
         record["inactive_reasons"].append(conflicts[record["key"]])
@@ -996,6 +996,37 @@ def build_records(
             old_widow_schedule(record)
         if key in GLOBAL_RAID_HOLDS:
             record["inactive_reasons"].append(GLOBAL_RAID_HOLDS[key])
+        if key == "raid:roshamuul.gaz_haragoth":
+            # The donors agree on the prison wave, its messages and its odds.
+            # Global identifies Dreamcatcher Hill as the pre-defeat location.
+            # Keep the observed Global timeline on the evidence record.
+            record["inactive_reasons"].remove(
+                "global_broadcast_sequence_conflict:oteryn:raid.roshamuul_raids.gaz_haragoth"
+            )
+            opening = copy.deepcopy(record)
+            opening["key"] += "_opening"
+            opening["name"] += " (Dreamcatcher Hill)"
+            opening["defeat_gate"] = {"phase": "before_first_defeat"}
+            source = "https://www.tibiawiki.com.br/index.php?oldid=420666"
+            opening["compatibility_decision"] = (
+                "Spawn at Dreamcatcher Hill once after each reset until the first defeat. " + source
+            )
+            first_variant = opening["variants"][0]
+            first_variant["announcements"] = []
+            first_wave = first_variant["waves"][0]
+            first_wave["delay_ms"] = 0
+            hill = {"x": 33630, "y": 32371, "floor": 5}
+            entry = first_wave["entries"][0]
+            entry["area"] = {"from": hill, "to": hill}
+            entry["area_anchor"] = area_anchor(entry["area"])
+            qualify(opening, creatures, placements)
+            records.append(opening)
+            record["defeat_gate"] = {
+                "phase": "after_first_defeat", "opening_raid": opening["key"]
+            }
+            record["compatibility_decision"] = (
+                "Crystal prison tile, announcements, 86400 second mean and 720 minute margin."
+            )
         qualify(record, creatures, placements)
         records.append(record)
     for key, observed in sorted(wiki.items()):
@@ -1122,6 +1153,83 @@ def registered(project: dict, manifest: dict, lock: dict, count: int) -> tuple:
     return project, manifest, lock
 
 
+def bewitched_raid(root, creatures, placements):
+    rule = load(root, "content/encounters/world-quests/bewitched-rounds.json")
+    source = {"url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
+              "basis": "Oteryn encounter placement and population; source event and cadence"}
+    area = {"from": {"x": 32768, "y": 32025, "floor": 8},
+            "to": {"x": 32771, "y": 32029, "floor": 8}}
+    record = {
+        "key": "oteryn:raid.bewitched", "name": "Bewitched", "kind": "calendar",
+        "wiki_area": "Green Claw Swamp", "boss_names": [],
+        "wiki_records": [], "wiki_sources": [], "sources": [source],
+        "schedule": {"kind": "calendar", "repeat": True,
+                     "window": {"start_month": rule["start_month"], "start_day": rule["start_day"],
+                                "end_month": 6, "end_day": 25},
+                     "interval_ms": rule["round_seconds"] * 1000, "source": source},
+        "variants": [{"key": "oteryn:bewitched", "announcements": [
+                          {"delay_ms": 0, "kind": "warning",
+                           "text": "The swamp witches need new reagents for their brew!", "source": source}],
+                      "waves": [{"delay_ms": 0, "entries": [
+                          {"creature": "oteryn:creature.bane_bringer", "source_name": "Bane Bringer",
+                           "amount": {"min": 3, "max": 5}, "area_anchor": area_anchor(area),
+                           "area": area, "boss": False, "spawn_mode": "area", "source": source}]}],
+                      "unresolved": []}],
+        "variant_group": None,
+        "end": {"kind": "despawn_after", "despawn_after_ms": rule["wave_seconds"] * 1000},
+        "inactive_reasons": [],
+    }
+    qualify(record, creatures, placements)
+    if not record["active"]:
+        raise ValueError(f"Bewitched raid is unbound: {record['inactive_reasons']}")
+    return record
+
+
+def timed_hatch_records(root: Path, creatures: dict, placements: dict) -> list[dict]:
+    """Lower the World-change owner's hatch sites through native raid placement."""
+    path = "content/encounters/world-changes/owner-catalogue.json"
+    raw = (root / path).read_bytes()
+    source = {"policy": path, "sha256": hashlib.sha256(raw).hexdigest(),
+              "evidence": "OTERYN_AUTHORED_POLICY"}
+    result = []
+    for event in json.loads(raw)["entries"]:
+        hatch = event.get("binding", {}).get("timed_hatch")
+        if hatch is None or event["status"] != "QUALIFIED":
+            continue
+        # The scheduler uses the authoritative season clock. The catalogue
+        # calendar encodes the same date range with an inclusive end.
+        last = datetime.date(2000, *hatch["end"]) - datetime.timedelta(days=1)
+        for nest in hatch["nests"]:
+            x, y, z = nest["position"]
+            area = {"from": {"x": x - 2, "y": y - 2, "floor": z},
+                    "to": {"x": x + 2, "y": y + 2, "floor": z}}
+            creature_name = hatch["creature"].split(".")[-1].replace("_", " ").title()
+            record = {
+                "key": nest["raid"], "name": event["title"] + " nest",
+                "wiki_area": "Public dragon nest", "boss_names": [],
+                "wiki_records": [], "wiki_sources": event["source_refs"],
+                "sources": [source], "variant_group": None, "inactive_reasons": [],
+                "schedule": {"kind": "calendar", "interval_ms": hatch["delay_ms"],
+                             "window": dict(zip(("start_month", "start_day", "end_month", "end_day"),
+                                                (*hatch["start"], last.month, last.day), strict=True))},
+                "end": {"kind": "despawn_after", "despawn_after_ms": hatch["lifetime_ms"]},
+                "variants": [{"key": nest["raid"], "announcements": [],
+                              "unresolved": [], "sources": [source], "waves": [{
+                    "delay_ms": 0, "entries": [{
+                        "creature": hatch["creature"], "source_name": creature_name,
+                        "amount": {"min": 1, "max": 1}, "area": area,
+                        "area_anchor": area_anchor(area), "spawn_mode": "area",
+                        "boss": False, "source": source,
+                    }],
+                }]}],
+            }
+            qualify(record, creatures, placements)
+            if not record["active"]:
+                raise ValueError("TIMED_HATCH_UNBOUND:" + nest["raid"])
+            result.append(record)
+    return result
+
+
 def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     staged = verified_apply_plan(root)
     sources = verified_sources(load(root, CAPTURE))
@@ -1141,6 +1249,9 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
             )
         )
         records.sort(key=lambda record: record["key"])
+    records.append(bewitched_raid(root, creature_catalogue(root), load(root, PLACEMENTS)))
+    records.extend(timed_hatch_records(root, creature_catalogue(root), load(root, PLACEMENTS)))
+    records.sort(key=lambda record: record["key"])
     totals = {
         kind: {
             "total": sum(r["kind"] == kind for r in records),

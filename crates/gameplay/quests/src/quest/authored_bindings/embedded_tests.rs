@@ -698,7 +698,11 @@ mod main_native_contract {
             })
         );
         // Q03 adds the Insectoid costume claims track.
-        assert_eq!(before.tracks.len(), 2_562);
+        // Poacher Caves adds three journal tracks, the Oramond survey two and the
+        // Horse Station its rental start.
+        // Kilmaresh adds three investigation tracks; the q115 batches add their own.
+        // Lightbearer adds the mission and first deed claim tracks.
+        assert_eq!(before.tracks.len(), 2_703);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -763,8 +767,13 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::world_callbacks::retain_tinder_box_predecessor(&mut expected)?;
+        // The loader retains the Dream Warden predecessors before the published pins.
+        crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
+        crate::quest::reward_callbacks::retain_shadows_predecessor(&mut expected)?;
+        crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
         crate::quest::loader::retain_quest_binding_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);
         assert_eq!(expected.tracks, after.tracks);

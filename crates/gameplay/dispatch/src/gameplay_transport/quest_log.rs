@@ -152,6 +152,53 @@ impl QuestLogSource {
     }
 }
 
+pub fn with_shared_seasons(
+    mut content: QuestLogContent,
+) -> Result<QuestLogContent, oteryn_gameplay_quests::quest::log::QuestLogCatalogueError> {
+    use crate::durability::world_event::changes::seasonal::Journal;
+    use oteryn_gameplay_quests::quest::{
+        QuestTrack,
+        log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest},
+    };
+    use oteryn_gameplay_world_change::owner::seasonal::seasons;
+    for season in seasons() {
+        let track = seasonal_track(&season.key);
+        let stages = Journal::VISIBLE
+            .into_iter()
+            .map(|status| (status.stage(), JournalText::Text(status.text().to_owned())))
+            .collect();
+        content.install_projected_quest(
+            QuestLogQuest {
+                key: season.quest.clone(),
+                title: season.title.clone(),
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((track.clone(), Journal::Active.stage())),
+                hide_when_completed: false,
+                missions: vec![QuestLogMission {
+                    name: "World event".into(),
+                    track: track.clone(),
+                    start_value: Journal::Active.stage(),
+                    end_value: Journal::Claimed.stage(),
+                    journal: QuestJournal::PerStage(stages),
+                }],
+            },
+            QuestTrack {
+                key: track,
+                quest: season.quest.clone(),
+                initial: 0,
+                min: 0,
+                max: Journal::Claimed.stage(),
+            },
+        )?;
+    }
+    Ok(content)
+}
+
+pub(in crate::gameplay_transport) fn seasonal_track(key: &str) -> String {
+    format!("oteryn:quest-progress/world-change-season/{key}")
+}
+
 impl QuestLogLines {
     /// `None` (the content does not load) when any quest's worst-case line is over the bound.
     pub fn new(content: QuestLogContent) -> Option<Self> {

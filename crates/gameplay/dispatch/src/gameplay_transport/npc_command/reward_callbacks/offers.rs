@@ -8,9 +8,9 @@ use std::sync::OnceLock;
 #[path = "r4a3_offer_entries.rs"]
 mod r4a3_offer_entries;
 
-// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
-// Gravedigger of Drefia adds 31 offers to the 761 already bound.
-const MAX_OFFERS: usize = 832;
+// Bound the composed catalogue, including the 859 offers in the Shaman test overlay
+// (the q115 offers and the 31 Gravedigger of Drefia offers among them).
+const MAX_OFFERS: usize = 872;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -27,6 +27,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
     include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/horse-station.json"),
     include_str!("../../../../../../../content/quests/npc-offers/gravedigger-of-drefia.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
@@ -36,9 +37,11 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/q115-pits.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/spirithunters.json"),
     include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-missions.json"),
@@ -160,8 +163,10 @@ fn matches_phrase(offer: &Offer) -> bool {
 fn valid(offers: &[Offer], capacity: usize) -> bool {
     offers.len() <= capacity
         && !offers.iter().any(|offer| {
-            // Only the two Explorer Society leaders share these source offers.
-            offer.shared_with.as_deref().is_some_and(|other| {
+            // Only Rashid has weekday offers.
+            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+                // Only the two Explorer Society leaders share these source offers.
+                || offer.shared_with.as_deref().is_some_and(|other| {
                 offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
             }) || !offer.valid_travora_sharing()
                 || offer.requires.len() > 8

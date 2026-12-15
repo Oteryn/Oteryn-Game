@@ -726,7 +726,8 @@ mod native_binding {
                 Some(Admission {
                     regular_blessings: true,
                     promotion: true,
-                    premium: true
+                    premium: true,
+                    head_equipment: None,
                 })
             );
             let native = callback
@@ -771,6 +772,7 @@ mod native_binding {
             regular_blessings: true,
             promotion: true,
             premium: true,
+            head_equipment: None,
         });
         callback.minimum_level = None;
         callback.world_change = None;

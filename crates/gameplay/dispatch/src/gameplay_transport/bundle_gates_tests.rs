@@ -201,6 +201,7 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Composed native callbacks retain the existing open monster gate.
             ("gameplay_transport/primal_callbacks/normal.rs", 1),
+            ("gameplay_transport/postgres_tests/creature_move.rs", 1),
             ("gameplay_transport/kill_reward.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),
@@ -410,6 +411,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
             ("gameplay_transport/novelty_ground_use.rs", 1),
+            // Oramond (q115): a ground survey callback needs the ground owner proof.
+            ("gameplay_transport/quest_callbacks/survey.rs", 1),
             // The SP04 deferral check and the Blue Present drop tile both need the ground proof.
             ("gameplay_transport/reward_bag_use.rs", 2),
         ],
@@ -1389,6 +1392,27 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
         2,
     ),
+    (
+        "gameplay_transport/postgres_tests/player_typing_relog.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/quest_skinning.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/step_personal_encounter.rs",
+        1,
+    ),
+    // q115 integration 2 PostgreSQL cases bind their test room; they never build a bundle World.
+    ("gameplay_transport/postgres_tests/lion_drume.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/new_frontier_mortal_combat.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/q115_dream_courts_encounters.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/q115_feaster.rs", 1),
+    ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
 ];
 
 #[test]

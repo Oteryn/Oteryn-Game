@@ -25,10 +25,12 @@ pub mod admission_binding;
 // Left out. These evaluators are not a second production conversation adapter.
 pub mod arena_completion;
 pub mod authored_bindings;
+pub mod autumn_vintage;
 pub mod barbarian_arena;
 pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
+pub mod bewitched;
 pub mod carried_demand;
 pub mod carried_step;
 pub mod children_puzzle;
@@ -63,6 +65,7 @@ pub mod item_disguises;
 pub mod kill_objectives;
 pub mod koshei_amulet;
 pub mod last_creep_native;
+pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
 pub mod loader;
@@ -78,6 +81,7 @@ pub mod native_rules;
 pub mod npc_magic;
 pub mod npc_rules;
 pub mod planegazer_finale;
+pub mod podzilla;
 mod published_quest_pins;
 #[cfg(test)]
 mod quest_integrity_tests;
@@ -86,6 +90,7 @@ pub mod reward_callbacks;
 pub mod rotten_blood;
 pub mod rottin_walls;
 pub mod schrodinger_island;
+pub mod sea_serpent;
 pub mod shards_laboratory;
 pub mod shared_switches;
 pub mod shared_world_progress;

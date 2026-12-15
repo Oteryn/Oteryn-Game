@@ -207,6 +207,7 @@ pub fn load_embedded_quest_state(
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
+    super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -266,9 +267,19 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
+        super::autumn_vintage::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
+    super::npc_rules::retain_kilmaresh_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_dream_warden_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
@@ -459,6 +470,8 @@ pub(super) fn lower_embedded_quest_state(
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_unnatural_selection_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_arito_reward_predecessor(&mut lowered.catalogue)
@@ -500,11 +513,64 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::source_deaths::retain_secret_library_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::liquid_black::retain_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_pits_predecessor(&mut lowered.catalogue);
+    retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+/// Payback adds three transitions over existing tracks and leaves their bounds intact.
+fn retain_wrath_payback_predecessor(catalogue: &mut QuestStateCatalogue) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    let quest = "oteryn:quest.wrath_of_the_emperor_quest";
+    let death = super::death_objectives::load()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-death/authored-wrath-payback-zalamon")
+        .ok_or("Payback terminal objective")?;
+    let npc = super::reward_callbacks::load()?
+        .into_iter()
+        .find(|row| row.key == "oteryn:quest-reward/chosen/wrath/payback-report")
+        .ok_or("Payback report")?;
+    let digest: String = Sha256::digest(serde_json::to_vec(death).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let death_plan = format!("oteryn:quest-death-plan/{digest}");
+    let npc_plan = super::reward_callbacks::reward_rule_key(&npc)?;
+    let mut previous: BTreeMap<_, _> = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| transition.quest == quest)
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    for key in [
+        "oteryn:quest-callback/authored-wrath-payback-entrance".to_owned(),
+        death.key.clone(),
+        death_plan,
+        npc.key,
+        npc_plan,
+    ] {
+        if previous.remove(&key).is_none() {
+            return Err(format!("missing Payback transition {key}"));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 fn restrict_runtime_scope(
@@ -846,25 +912,30 @@ mod tests {
     }
 
     #[test]
-    fn cartography_has_no_runtime_assignment_or_map_grant() -> Result<(), String> {
-        use super::super::reward_callbacks;
+    fn cartography_assignment_grants_the_map_with_its_survey_route() -> Result<(), String> {
+        use super::super::{reward_callbacks, world_callbacks};
         const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
         const ASSIGNMENT: &str = "oteryn:quest-reward/cartography-101/assign";
         const TRACK: &str = "oteryn:quest-progress/cartography-101/assignment";
         let state = embedded();
         let catalogue = state.catalogue();
-        assert!(
-            reward_callbacks::offered_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
+        let assign = reward_callbacks::offered_for(catalogue)?
+            .into_iter()
+            .find(|row| row.key == ASSIGNMENT)
+            .ok_or("Rotem assignment")?;
+        assert_eq!(
+            assign.give.as_ref().map(|item| item.item.as_str()),
+            Some("oteryn:item.tibia.i22107")
         );
-        assert!(
-            reward_callbacks::load_for(catalogue)?
-                .iter()
-                .all(|row| row.quest != QUEST)
-        );
-        assert!(catalogue.transition(ASSIGNMENT).is_none());
-        assert!(catalogue.track(TRACK).is_none());
+        assert!(catalogue.transition(ASSIGNMENT).is_some());
+        assert!(catalogue.track(TRACK).is_some());
+        // The map is only granted together with its eighteen survey landmarks.
+        let landmarks = world_callbacks::load_for(catalogue)?
+            .into_iter()
+            .filter(|callback| callback.quest == QUEST)
+            .filter(|callback| callback.effects.direct_use_area.is_some())
+            .count();
+        assert_eq!(landmarks, 18);
         Ok(())
     }
 
@@ -885,6 +956,61 @@ mod tests {
         assert!(offered.iter().any(|row| row.npc == "oteryn:npc.lee_delle"
             && row.key == "oteryn:quest-reward/lee-delle-flower-first"
             && row.completes));
+        Ok(())
+    }
+
+    #[test]
+    fn spirithunters_journey_is_in_the_runtime_catalogue() -> Result<(), String> {
+        let loaded = load_embedded_quest_state("spirithunters-check")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let quest = "oteryn:quest.spirithunters_quest";
+        let callbacks = super::super::world_callbacks::load_for(catalogue)?;
+        let measures: Vec<_> = callbacks.iter().filter(|row| row.quest == quest).collect();
+        assert!(
+            !measures.is_empty(),
+            "the graveyard needs admitted meter targets"
+        );
+        for measure in measures {
+            let spawn = measure
+                .effects
+                .actor_relative_spawn
+                .as_ref()
+                .ok_or("spawn")?;
+            let at = measure.selector.position.ok_or("grave")?;
+            let actor = super::super::world_callbacks::Position { x: at.x - 1, ..at };
+            assert_eq!(spawn.resolve(actor), Some(at));
+            let boundary = super::super::world_callbacks::Position {
+                x: u16::MAX,
+                ..actor
+            };
+            assert_eq!(spawn.resolve(boundary), None);
+            assert!(catalogue.transition(&measure.key).is_some());
+        }
+        let callbacks = super::super::reward_callbacks::load_for(catalogue)?;
+        for name in [
+            "issue-meter",
+            "report-measurements",
+            "issue-cage",
+            "first-ghost",
+            "report-ghost",
+            "accept-fieldwork",
+            "sample-ghost-5993",
+            "sample-nightstalker-9001",
+            "sample-nightstalker-9002",
+            "sample-souleater-11675",
+            "sample-souleater-11676",
+            "report-fieldwork",
+        ] {
+            let key = format!("oteryn:quest-reward/spirithunters/{name}");
+            assert!(
+                callbacks
+                    .iter()
+                    .any(|row| row.quest == quest && row.key == key),
+                "{name}"
+            );
+            assert!(catalogue.transition(&key).is_some(), "{name}");
+        }
         Ok(())
     }
 
@@ -1377,13 +1503,22 @@ mod tests {
         );
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
+            crate::quest::world_callbacks::INQUISITION_WARDS,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"),
+            include_str!("../../../../../content/quests/world-callbacks/beregar-railway.json"),
             include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cradle-of-monsters.json"),
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dream-courts-encounters.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
@@ -1410,15 +1545,22 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-twenty-miles.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-rookie-guard.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-of-light.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
@@ -1441,16 +1583,25 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-feaster.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
+            include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
+            include_str!("../../../../../content/quests/world-callbacks/too-hot-finale.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
             include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];
@@ -1570,6 +1721,8 @@ mod tests {
             "m44-lions-flower-4",
             "m44-lions-flower-5",
             "nrwicked/arbaziloth",
+            "oramond/survey-detector",
+            "oramond/survey-probe",
             "qn1-children-lever-0/ordinary",
             "qn1-children-lever-0/solved",
             "qn1-children-lever-1/ordinary",
@@ -1609,10 +1762,18 @@ mod tests {
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
             "worldchg-m31/lumberjack/clearing",
+            "worldchg-m31/spirit_grounds/arrival",
+            "worldchg-m31/spirit_grounds/return-darashia",
+            "worldchg-m31/spirit_grounds/return-ghostlands",
+            "worldchg-m31/spirit_grounds/return-vengoth",
+            "worldchg-m31/spring_into_life/nest-1",
+            "worldchg-m31/spring_into_life/nest-2",
+            "worldchg-m31/poacher_caves/observe-game",
+            "worldchg-m31/poacher_caves/survey",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 18);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1679,6 +1840,51 @@ mod tests {
             assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
         }
         assert_eq!(expected.len() - before_foolish, 10);
+        let before_roshamuul = expected.len();
+        for suffix in [
+            "roshamuul-cross-traverse",
+            "roshamuul-cross-wall",
+            "roshamuul-enter-chalk-cave",
+            "roshamuul-gather-bone-1",
+            "roshamuul-gather-bone-2",
+            "roshamuul-gather-bone-3",
+            "roshamuul-gather-bone-4",
+            "roshamuul-gather-bone-5",
+            "roshamuul-gather-chalk",
+            "roshamuul-gather-gravel-1",
+            "roshamuul-gather-gravel-2",
+            "roshamuul-gather-gravel-3",
+            "roshamuul-handover-mortar",
+            "roshamuul-leave-chalk-cave",
+            "roshamuul-mark-plateau",
+            "roshamuul-resonance-chamber",
+            "roshamuul-upper-passage",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_roshamuul, 17);
+        let before_lightbearer = expected.len();
+        for suffix in [
+            "lightbearer/all",
+            "lightbearer/basin-0-dwacatra",
+            "lightbearer/basin-1-hero-cave",
+            "lightbearer/basin-2-magician-quarter",
+            "lightbearer/basin-3-morguthis-tomb",
+            "lightbearer/basin-4-drefia",
+            "lightbearer/basin-5-forbidden-lands",
+            "lightbearer/basin-6-formorgar-glacier",
+            "lightbearer/basin-7-hellgate",
+            "lightbearer/basin-8-plains-of-havoc",
+            "lightbearer/basin-9-ramoa",
+            "lightbearer/deed",
+            "lightbearer/entry",
+            "lightbearer/exit",
+            "lightbearer/reward",
+            "lightbearer/torch",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
+        }
+        assert_eq!(expected.len() - before_lightbearer, 16);
         for task in [
             "blue-djinns",
             "green-djinns",
@@ -1689,6 +1895,9 @@ mod tests {
             assert!(expected.insert(format!(
                 "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
             )));
+        }
+        for key in ["shadows-m02-cannon", "shadows-m02-dispenser"] {
+            assert!(expected.insert(format!("oteryn:quest-callback/{key}")));
         }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"

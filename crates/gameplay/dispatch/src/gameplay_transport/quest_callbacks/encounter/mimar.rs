@@ -171,7 +171,7 @@ impl Attempt {
             Charge::Loading(value) => runtime.set_mimar_cannon_charge(cannon, value)?,
             Charge::Firing => {
                 runtime.set_mimar_cannon_charge(cannon, 100)?;
-                gates::unprotect(runtime, self.boss)?;
+                gates::unprotect(runtime, &[self.boss])?;
                 self.souls.open_custodian_gate();
             }
         }

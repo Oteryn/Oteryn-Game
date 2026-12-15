@@ -19,6 +19,7 @@ use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
+use crate::gameplay_transport::monster_reflection::SwingReflection;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
 use crate::spell::combat_execution::actor_atom;
@@ -1149,6 +1150,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if magic {
                         parts.swap(0, 1);
                     }
+                    let received_parts = parts;
                     let mut parts = finish_melee_components(
                         parts,
                         |primary| match (ranged, health_change.as_ref()) {
@@ -1182,19 +1184,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if magic {
                         parts.swap(0, 1);
                     }
-                    Some(elite_attack_components(parts, talisman.elite(&race_key)))
+                    Some((
+                        elite_attack_components(parts, talisman.elite(&race_key)),
+                        received_parts,
+                    ))
                 };
-                let Some(final_parts) = finish(prey) else {
+                let Some((final_parts, received_parts)) = finish(prey) else {
                     continue;
                 };
                 let leech_parts = if prey == 0 {
                     final_parts
                 } else {
-                    finish(0).unwrap_or([0, 0])
+                    finish(0).map_or([0, 0], |(parts, _)| parts)
                 };
                 let leech_damage =
                     u32::try_from(leech_parts[0].saturating_add(leech_parts[1]).max(0))
                         .unwrap_or(u32::MAX);
+                let reflected = match runtime.native_health_event(target) {
+                    Ok(event) => event.map_or([0; 2], |event| {
+                        event.reflected_components(received_parts, false)
+                    }),
+                    Err(_) => continue,
+                };
                 let landed = final_parts[0].saturating_add(final_parts[1]);
                 if landed <= 0 {
                     if train {
@@ -1231,6 +1242,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.clear_target();
                     }
                     continue;
+                };
+                // Crystal weapons.cpp:360-372 marks melee cleave as an extension.
+                let reflection = if (!extension || has_area)
+                    && let Some(caster) = states.get(&runtime, entry.actor, entry.session)
+                {
+                    SwingReflection::prepare(
+                        &runtime,
+                        target,
+                        [
+                            (damage_parts[0], "physical"),
+                            (damage_parts[1], ranged::element_key(resolved_element)),
+                        ],
+                        caster.vitals().max_health,
+                    )
+                } else {
+                    None
                 };
                 // The owner clock of this turn, in ms, stamps the hit's contributor and, for a lethal
                 // hit, the death time the kill reward reads (§1.2).
@@ -1291,6 +1318,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
+                if result.committed_health_loss().is_some() {
+                    states.apply_received_damage_reflection(
+                        &runtime,
+                        entry.actor,
+                        entry.session,
+                        reflected,
+                        OwnerTime::from_micros(now.get()),
+                    );
+                }
                 if let Some(applied) = result.committed_health_loss()
                     && let Some(map) = self.bundle_map()
                     && let Ok(stamp) = runtime.issue_owner_work()
@@ -1303,6 +1339,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 {
                     map.facts.emit_creature_visual(&runtime, cue);
+                }
+                if result.applied
+                    && let Some(reflection) = reflection
+                {
+                    reflection.apply(
+                        &runtime,
+                        &mut states,
+                        (entry.actor, entry.session),
+                        OwnerTime::from_micros(now.get()),
+                    );
                 }
                 if result.applied
                     && result.health_after > 0

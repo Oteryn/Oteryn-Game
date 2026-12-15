@@ -432,6 +432,7 @@ impl BundleFacts {
             }
         }
         // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
+        // 234, 2066 and the furniture: Tibia Tales destruction and construction outputs.
         // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
         // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
@@ -441,6 +442,7 @@ impl BundleFacts {
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
+        // 9043: the seasonal Lightbringer's Basin.
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
@@ -450,15 +452,16 @@ impl BundleFacts {
         // 25797: the free fairy appears until the source's thirty-second reset.
         let mut movement_solidities = BTreeMap::new();
         let mut movement_definitions: BTreeMap<_, _> = [
-            167, 188, 216, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858,
-            6473, 6474, 6966, 7175, 7177, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934,
-            9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 12935, 13842, 13843,
-            13976, 14018, 14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255,
-            15800, 17678, 17680, 17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074,
-            25783, 25797, 26077, 26087, 26100, 49362,
+            167, 188, 216, 430, 435, 1025, 1772, 1841, 1949, 3145, 3146, 3514, 3682, 4851, 4996,
+            5022, 5858, 6473, 6474, 6966, 7175, 7177, 7181, 7252, 7845, 7872, 8524, 9043, 9125,
+            9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189,
+            12369, 12506, 12511, 12935, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064,
+            14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680, 17939, 19212, 19213,
+            19379, 21804, 21805, 21812, 22059, 22074, 25783, 25797, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
+        .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
             movement_solidities.insert(id, definition.solid.unwrap_or(true));
@@ -505,10 +508,38 @@ impl BundleFacts {
             movement_definitions.insert(appearance, projected.facts);
             movement_solidities.insert(appearance, projected.solid);
         }
-        let movement_blocks = movement_definitions
+        let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
             .collect();
+        // These source-backed appearances have no base placements or movable Item policy.
+        const CHYLLFROEST_APPEARANCES: &str = include_str!(
+            "../../../../../content/quests/world-callbacks/tinder-box-appearances.json"
+        );
+        if let Ok(replacements) =
+            serde_json::from_str::<Vec<(u16, bool, bool)>>(CHYLLFROEST_APPEARANCES)
+        {
+            for (appearance, solid, blocks_projectile) in replacements {
+                let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                    continue;
+                };
+                movement_definitions.insert(
+                    appearance,
+                    EntryFacts {
+                        definition: MapDefinition::Item(definition.reference),
+                        terrain_kind: None,
+                        appearance_id: appearance,
+                        blocks_projectile,
+                        pickupable: false,
+                        bound: false,
+                        count: 1,
+                        sub_type: 0,
+                    },
+                );
+                movement_blocks.insert(appearance, solid);
+                movement_solidities.insert(appearance, solid);
+            }
+        }
         Ok(Self {
             palette,
             movement_definitions,

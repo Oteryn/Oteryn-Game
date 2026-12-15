@@ -396,6 +396,88 @@ async fn retire_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
+/// A held holder at the due tick retries the Item deadline pass on the next
+/// short owner wake instead of the next one-second sweep.
+pub(super) async fn qualify_transform_timing(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    held_at_due: bool,
+) -> TestResult {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let item = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("committed Rat corpse")?
+        .item
+        .item_instance_id;
+    let fresh = "oteryn:item.tibia.i5964";
+    let target = "oteryn:item.tibia.i3994";
+    let tick = Duration::from_millis(50);
+
+    super::journal_inventory::runtime_role(owner.root).await?;
+    set_corpse_age(h, item, 0).await?;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+
+    let clock = &owner.states.test_owner_time;
+    let initial = 100_000_001;
+    clock.store(initial, Relaxed);
+    if held_at_due {
+        // First complete an ordinary sweep while the corpse is still fresh.
+        DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+        assert_eq!(transform_count(h, item).await?, 0);
+        clock.store(initial + 1_000_000, Relaxed);
+        set_corpse_age(h, item, 10_000).await?;
+    }
+
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
+        .map_err(debug)?;
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+    assert!(owner.runtime.try_lock().is_ok());
+
+    // The fixture controls the monotonic owner clock independently of PostgreSQL's
+    // clock. Advance one owner tick and rebase only the SQL fixture if this tick
+    // marks the authored deadline.
+    clock.fetch_add(u64::try_from(tick.as_micros())?, Relaxed);
+    held.run(|_, _| Box::pin(async { Ok(()) }))
+        .await
+        .map_err(debug)?;
+    if !held_at_due {
+        set_corpse_age(h, item, 10_000).await?;
+    }
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(
+        current_definition(h, item).await?,
+        target,
+        "Rat must transform {}",
+        if held_at_due {
+            "within one tick of its deadline"
+        } else {
+            "on its due tick"
+        }
+    );
+    assert_eq!(transform_count(h, item).await?, 1);
+
+    clock.fetch_add(1_000_000, Relaxed);
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, target);
+    assert_eq!(
+        transform_count(h, item).await?,
+        1,
+        "replay must not duplicate the stage"
+    );
+    eprintln!("POSTGRES_CASE_EXECUTED corpse_decay_transform held_at_due={held_at_due} receipts=1");
+    Ok(())
+}
+
 pub(super) async fn qualify_first_transform(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -804,7 +886,7 @@ async fn owner_sweep(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResu
     Ok(())
 }
 
-async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult {
+pub(super) async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -825,7 +907,7 @@ async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult 
     Ok(())
 }
 
-async fn current_definition(h: &Harness, item: [u8; 16]) -> TestResult<String> {
+pub(super) async fn current_definition(h: &Harness, item: [u8; 16]) -> TestResult<String> {
     Ok(sqlx::query_scalar("SELECT definition_production_key FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid")
         .bind(item.as_slice()).fetch_one(&h.pool).await?)
 }

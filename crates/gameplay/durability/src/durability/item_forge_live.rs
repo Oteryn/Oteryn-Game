@@ -608,7 +608,7 @@ impl DurabilityRoot {
                                         .await?;
                                         match actions::apply(
                                             &mut tx, fence, command, request, &reserved, native,
-                                            &inventory, &effects,
+                                            &inventory, content, &effects,
                                         )
                                         .await?
                                         {

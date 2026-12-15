@@ -78,6 +78,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         regular_blessings: true,
         promotion: true,
         premium: true,
+        head_equipment: None,
     });
     let mut guarded = Vec::new();
     for (suffix, admission) in [

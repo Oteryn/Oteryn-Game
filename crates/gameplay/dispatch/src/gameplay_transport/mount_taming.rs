@@ -391,12 +391,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
                 (quest_objects::accepts(callback) && matches(map, callback, resolved.placement_key))
-                    .then_some((callback.item_on_target.as_ref()?, resolved.placement_key))
+                    .then_some((
+                        callback.item_on_target.as_ref()?,
+                        resolved.placement_key,
+                        callback.effects.weapon_destruction.is_some(),
+                    ))
             }));
         } else if let Some(key) = added_key {
             tools.extend(callbacks.iter().filter_map(|callback| {
-                (quest_objects::accepts(callback) && matches(map, callback, key))
-                    .then_some((callback.item_on_target.as_ref()?, key))
+                (quest_objects::accepts(callback) && matches(map, callback, key)).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
             }));
         } else {
             let runtime = self.runtime.lock().await;
@@ -419,7 +426,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let position = tile(callback.selector.position?);
                 let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
                 let key = placement_key(position, ordinal)?;
-                matches(map, callback, key).then_some((callback.item_on_target.as_ref()?, key))
+                matches(map, callback, key).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
             }));
         }
         if tools.is_empty() {
@@ -441,7 +452,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|entry| &entry.item)
             .chain(&inventory.equipment)
             .find_map(|item| {
-                let (required, key) = tools.iter().copied().find(|(required, _)| {
+                let (required, key, roll) = tools.iter().copied().find(|(required, _, _)| {
                     quest_objects::is_required_tool(required, &item.definition.production_key)
                 })?;
                 let definition = self
@@ -461,16 +472,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     item.item_instance_id,
                     definition,
                 )
-                .then_some((item, required, key))
+                .then_some((item, required, key, roll))
             });
-        let Some((selected, required, key)) = selected else {
+        let Some((selected, required, key, roll)) = selected else {
             if tools
                 .iter()
-                .all(|(tool, _)| super::world_respawns::timira_water::is_dump_tool(tool))
+                .all(|(tool, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
             {
                 return Ok(None);
             }
             return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
+        };
+        let weapon_attack = if roll {
+            let definition = &selected.definition;
+            let attack = super::house_destroy::item_id(definition)
+                .filter(|id| super::house_furnishing::is_destroy_weapon(*id))
+                .and_then(|_| {
+                    self.active_generation?
+                        .native_gameplay()?
+                        .item_policy(&definition.production_key, &definition.revision_ref)
+                })
+                .and_then(|policy| {
+                    use crate::content::ReferenceItemField::Known;
+                    let Known(weapon) = &policy.record().semantics.weapon else {
+                        return None;
+                    };
+                    let Known(attack) = weapon.attack else {
+                        return None;
+                    };
+                    Some(attack.0)
+                });
+            let Some(attack) = attack else {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            };
+            Some(attack)
+        } else {
+            None
         };
         let derived_target;
         let target = if let Some(target) = target {
@@ -499,6 +536,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     selected_tool: required
                         .selected_instance
                         .then_some((selected.item_instance_id, intent)),
+                    weapon_attack,
                 },
             )
             .await)
@@ -846,6 +884,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 source: event.clone(),
             })
             .collect();
+        let station_escape_generation = if let Some((_, target)) = creature_target
+            && rule.creature_key == "oteryn:creature.wild_horse"
+        {
+            let rule = crate::durability::world_event::creature_cycle::HORSE_STATION;
+            let identity = runtime
+                .raid_identity_for_actor(target)
+                .map_err(|_| reject)?;
+            runtime
+                .creature_cycle(rule.key)
+                .filter(|cursor| {
+                    cursor.escaped && identity.is_some_and(|id| id.firing_id == cursor.firing_id)
+                })
+                .map(|cursor| cursor.generation)
+        } else {
+            None
+        };
         let request = MountTamingRequest {
             item: ItemUseRequest {
                 kind: ItemUseKind::MountTaming,
@@ -884,6 +938,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .target_item_key
                 .clone()
                 .unwrap_or_else(|| rule.creature_key.clone()),
+            station_escape_generation,
             cosmetics: cosmetics.clone(),
             draw,
             achievements,

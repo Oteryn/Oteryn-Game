@@ -24,8 +24,10 @@ import qb_barbarian
 import qb_citizen_warrior
 import qengine_mounts
 import qmech_m39
+import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
+import sea_serpent
 import shaman_outfits
 import taming_cosmetics
 import token_exchanges
@@ -219,6 +221,8 @@ def donor_inputs():
             "myra",
             "angelina",
             "eruaran",
+            "morax",
+            "dream_butterfly",
             "gnomally",
             "ottokar",
             "king_tibianus",
@@ -413,7 +417,14 @@ def elane_gloves(inputs):
             {**offer, "requires_premium": True},
         ]
     )
-    return {offer_path: encoded(offers), callback_path: encoded(callbacks)}
+    from chosen_campaign_rewards import colours_greetings, refresh_colours
+
+    greetings = "content/dialogues/quests/chosen-reward-greetings.json"
+    return {
+        offer_path: encoded(offers),
+        callback_path: encoded(refresh_colours(callbacks)),
+        greetings: encoded(colours_greetings(json.loads((ROOT / greetings).read_bytes()))),
+    }
 
 
 def load_module(name, path):
@@ -883,6 +894,18 @@ def build():
             "compatible_provenance": [PROVENANCE],
         }
     )
+    ursagrodon = next(row for row in ET.fromstring(inputs["data/XML/mounts.xml"])
+                     if row.get("id") == "38")
+    if ursagrodon.get("name") != "Ursagrodon":
+        raise ValueError("Chyllfroest mount source identity drift")
+    mount = "oteryn:content.mount.ursagrodon"
+    if not any(row["key"] == mount for row in doc["mounts"]):
+        raise ValueError("Chyllfroest mount absent from native catalogue")
+    mappings.append({
+        "grant_key": mount + "/quest-grant",
+        "target": {"kind": "Mount", "mount_key": mount},
+        "compatible_provenance": [PROVENANCE],
+    })
     grant_keys = {row["grant_key"] for row in mappings}
     for row in nx5_doc["grant_mappings"]:
         if row["grant_key"] not in grant_keys:
@@ -3482,6 +3505,17 @@ def build():
     )
     callbacks[-1]["creation_sex"] = "female"
     targets(("mage", 2, "female"), ("summoner", 2, "female"))
+    q115_dream_warden.npc_rows(declarations, callbacks, add, storage)
+    for npc, words, reply in [
+        ("eruaran", ["outfit"], "Ask about the base outfit, the dream warden mask, or the dream warden claw."),
+        ("morax", ["waters"], "Explore the cistern from its entrance to the guardian's exit, then tell me about the guardian."),
+        ("morax", ["mission"], "Bring me a cup, tea leaves and a spoon from the broken pottery, and find the mountain spring. I also need three ancient dreams from the mine."),
+        ("dream_butterfly", ["mend"], "Use a broken dream on each of three half-buried faces, then tell me you set them free."),
+    ]:
+        offers.append({
+            "npc": "oteryn:npc." + npc, "keywords": words, "topic": 0, "next_topic": 0,
+            "storage": [], "reply": [reply],
+        })
     for name, bit, item, track, words in [
         ("mask", 1, 20276, "dream_outfit_1", ["dream warden mask"]),
         ("claw", 2, 20275, "dream_outfit", ["dream warden claw"]),
@@ -3511,6 +3545,9 @@ def build():
             topic=bit,
         )
         callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["addon_only"] = True
+        callbacks[-1]["requires_outfits"] = [q115_dream_warden.OUTFIT]
+        callbacks[-1]["failure_reply"] = ["Earn your base outfit first, then bring me the requested item."]
         callbacks[-1]["achievement_progress"] = [
             {"key": "oteryn:achievement/dream_warden", "target": 2}
         ]
@@ -5041,6 +5078,11 @@ def build():
         if row["key"].endswith(("-full-outfit", "-complete"))
         and row.get("outfit") is not None
     ]
+    dream_callbacks = [row for row in callbacks if row["key"].startswith("oteryn:quest-reward/q115-")]
+    dream_tracks = [row for row in declarations if row["key"].startswith(q115_dream_warden.PREFIX)]
+    dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
+    validate_callbacks(dream_document)
+    declarations = [row for row in declarations if row not in dream_tracks]
     classic_routes = ("sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-")
     classic_callbacks = [
         row
@@ -5074,7 +5116,9 @@ def build():
     shared_callbacks = [
         row
         for row in callbacks
-        if row not in outfit_completions and row not in classic_callbacks
+        if row not in outfit_completions
+        and row not in classic_callbacks
+        and row not in dream_callbacks
     ]
     numbered_key_document = {"schema": 1, "callbacks": numbered_keys["callbacks"]}
     validate_callbacks(numbered_key_document)
@@ -5157,6 +5201,7 @@ def build():
         "content/quests/npc-callbacks/l13-outfits.json": encoded(
             {"schema": 1, "callbacks": l13_callbacks}
         ),
+        "content/quests/npc-callbacks/q115-dream-warden.json": encoded(dream_document),
         "content/quests/npc-callbacks/questpc7-programmes.json": encoded(
             {"schema": 1, "tracks": programme_tracks, "callbacks": programme_callbacks}
         ),
@@ -5268,7 +5313,8 @@ def build():
         + ready_callbacks
         + l13_callbacks
         + programme_callbacks
-        + exchange_callbacks,
+        + exchange_callbacks
+        + dream_callbacks,
         inputs,
     )
     generated["content/dialogues/quests/shared-reward-greetings.json"] = encoded(
@@ -5370,6 +5416,7 @@ def build():
             ],
         }
     )
+    quest_shops.append(sea_serpent.shop())
     quest_shops.sort(key=lambda shop: shop["npc"])
     if len({shop["npc"] for shop in quest_shops}) != len(quest_shops):
         raise ValueError("DUPLICATE_NPC_QUEST_SHOP")
@@ -5470,7 +5517,10 @@ def build():
         "oteryn:quest-callback/authored-smith-cache",
         "oteryn:quest-callback/authored-smith-cache-reward",
     }
-    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in smith_keys]
+    authored["callbacks"] = [
+        c for c in authored["callbacks"]
+        if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
+    ]
     plans_key = "oteryn:quest-callback/authored-machinery-war-plans"
     plans_position = {"x": 32824, "y": 31689, "floor": -9}
     authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] != plans_key]
@@ -5499,6 +5549,7 @@ def build():
             machinery_source,
         ],
     })
+    authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     generated[authored_path] = encoded(authored)
     return generated
 
@@ -5602,17 +5653,29 @@ def validate_callbacks(document, world_callbacks=()):
         if source is not None and (
             (
                 target is None
-                and (
+                and not (
                     (
-                        callback["take"] != [{"item": source, "count": 1}]
-                        and not (
-                            callback.get("survey")
-                            and not callback["take"]
-                            and callback.get("present")
-                            == [{"item": source, "count": 1}]
+                        (
+                            callback["take"] == [{"item": source, "count": 1}]
+                            or (
+                                callback.get("survey")
+                                and not callback["take"]
+                                and callback.get("present")
+                                == [{"item": source, "count": 1}]
+                            )
                         )
+                        and callback.get("give") is None
                     )
-                    or callback.get("give") is not None
+                    or (
+                        callback["take"] == [{"item": source, "count": 1}]
+                        and callback.get("creature_target")
+                    )
+                    or (
+                        callback.get("corpse_target")
+                        and callback.get("creature_target")
+                        and not callback["take"]
+                        and callback.get("present") == [{"item": source, "count": 1}]
+                    )
                 )
             )
             or callback.get("fee") is not None

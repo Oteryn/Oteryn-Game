@@ -720,7 +720,7 @@ impl ChannelActorCarrier {
         if self
             .encounter_hooks
             .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
+            .is_some_and(|hooks| hooks.blocks_staged_damage(ExactActorRef(actor_ref), now_ms))
         {
             return Err(CarrierError::PositionContextMismatch);
         }
@@ -966,7 +966,7 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
-        let (effective_damage, arbaziloth_shields) = match &self.slots[index] {
+        let (effective_damage, arbaziloth_shields, mimar_protected) = match &self.slots[index] {
             Slot::CreatureOccupied { spell_combat, .. } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
@@ -999,9 +999,31 @@ impl ChannelActorCarrier {
                 let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
                     damage.min(health.saturating_sub(floor).max(0))
                 });
-                (damage, shields)
+                let floor = spell_combat.encounter_health_floor;
+                let damage = if floor > 0 {
+                    damage.min(health.saturating_sub(floor).max(0))
+                } else {
+                    damage
+                };
+                let mimar_protected = spell_combat
+                    .mimar_shield
+                    .is_some_and(|shield| !shield.vulnerable(now_ms));
+                (
+                    if mimar_protected { 0 } else { damage },
+                    shields,
+                    mimar_protected,
+                )
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = self
+            .encounter_hooks
+            .as_ref()
+            .map_or(0, |hooks| hooks.minimum_health(ExactActorRef(actor_ref)));
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
@@ -1009,7 +1031,7 @@ impl ChannelActorCarrier {
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or
         // transforming HP. This fact is independent of before/after HP deltas.
-        let mut source_damage_canceled = false;
+        let mut source_damage_canceled = mimar_protected;
         if !health_change_resolved
             && let Slot::CreatureOccupied {
             spell_combat,
@@ -1109,6 +1131,14 @@ impl ChannelActorCarrier {
                     S::Player(_) => return Err(CarrierError::PlanConflict),
                 },
             }
+        }
+        let mut activity_boss_forms = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.activity_boss_forms.clone(),
+            _ => return Err(CarrierError::NotCreature),
+        };
+        if let Some(forms) = &mut activity_boss_forms {
+            actual_damage =
+                forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
         }
         let revival = match &self.slots[index] {
             Slot::CreatureOccupied { spell_combat, .. } => spell_combat
@@ -1228,6 +1258,19 @@ impl ChannelActorCarrier {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
+        if result.health_after < result.health_before
+            && let Some((center, radius)) = spell_combat.encounter_hit_range
+            && self
+                .read_position(continuity, actor_ref)
+                .is_ok_and(|snapshot| {
+                    let at = snapshot.version.position;
+                    at.floor == center.floor
+                        && at.x.abs_diff(center.x).max(at.y.abs_diff(center.y)) <= u32::from(radius)
+                })
+        {
+            spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
+        }
+        spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
         if let Some((stage, _)) = revival {
             spell_combat.moonsnow = stage;

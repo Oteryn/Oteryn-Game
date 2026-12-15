@@ -24,6 +24,8 @@ pub struct QuestWorldToolContext {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) selected_tool: Option<SelectedQuestTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) survey: Option<SurveyUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) phosphorus: Option<super::phosphorus_world::PhosphorusSelection>,
@@ -44,18 +46,32 @@ pub(crate) struct SelectedQuestTool {
     pub direct: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyUse {
+    pub source: [u8; 16],
+    pub position: super::Position,
+    pub intent: Vec<u8>,
+}
+
 impl From<QuestWorldContext> for QuestWorldToolContext {
     fn from(world: QuestWorldContext) -> Self {
         Self {
             world,
             paid_arrivals: Vec::new(),
             selected_tool: None,
+            survey: None,
             timira_group: None,
             phosphorus: None,
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_survey(mut self, survey: SurveyUse) -> Self {
+        self.survey = Some(survey);
+        self
+    }
+
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
         self
@@ -146,6 +162,7 @@ impl QuestWorldContext {
                 projected_source,
                 direct,
             }),
+            survey: None,
         })
     }
 }
@@ -235,6 +252,7 @@ impl QuestWorldContext {
                 }),
                 projected_source: None,
             }),
+            survey: None,
         })
     }
 }

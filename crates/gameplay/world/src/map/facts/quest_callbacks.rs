@@ -231,6 +231,7 @@ pub(super) struct CallbackStates {
     timed_movement_items: BTreeMap<(u64, u64), TilePos>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
+    timed_obstructions: BTreeMap<TilePos, (u64, u64)>,
     light_period_solids: BTreeSet<(TilePos, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
@@ -238,6 +239,157 @@ pub(super) struct CallbackStates {
     batch_blockers: BTreeSet<TilePos>,
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
+    mummy_projection: Option<(u8, bool, bool)>,
+}
+
+impl BundleFacts {
+    /// Select the exact native jar. A decorative jar of the same appearance
+    /// never acquires this position and top-level ordinal.
+    pub fn mummy_jar_step(&self, base: &super::super::WorldBase, key: u64) -> Option<u8> {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let (at, ordinal) = view::placement_of(key)?;
+        let step = mummy::bindings()?.jars.iter().position(|jar| {
+            let (x, y, floor) = jar.cell();
+            (
+                i32::from(at.x),
+                i32::from(at.y),
+                i16::from(at.floor),
+                ordinal,
+            ) == (x, y, floor, jar.ordinal)
+        })?;
+        self.exact_mummy_entry(base, at, ordinal, mummy::JAR)?;
+        u8::try_from(step).ok()
+    }
+
+    fn exact_mummy_entry(
+        &self,
+        base: &super::super::WorldBase,
+        at: TilePos,
+        ordinal: u8,
+        appearance: u16,
+    ) -> Option<EntryFacts> {
+        if self.house_tile(at) {
+            return None;
+        }
+        let tile = base.tile(at.x, at.y, at.floor)?;
+        let (&id, _) = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(ordinal))?;
+        // The projection may already own the callback mutex. Authenticate the
+        // immutable placement directly, without entering the composed view.
+        let facts = self.entry(at, ordinal, id, None, &RotationStates::default())?;
+        (facts.appearance_id == appearance).then_some(facts)
+    }
+
+    pub fn project_mummy_objects(
+        &self,
+        base: &super::super::WorldBase,
+        state: oteryn_gameplay_world_change::counter::ordered_use::State,
+        now_ms: u64,
+    ) -> bool {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let Some(bindings) = mummy::bindings() else {
+            return false;
+        };
+        let (wall, barrier) = mummy::walls(state, now_ms);
+        let stamp = (state.completed, wall, barrier);
+        let Ok(mut guard) = self.callbacks.lock() else {
+            return false;
+        };
+        if guard.mummy_projection == Some(stamp) {
+            return true;
+        }
+        let mut staged = (**guard).clone();
+        let position = |placement: &mummy::Placement| {
+            let (x, y, floor) = placement.cell();
+            Some(TilePos {
+                x: u16::try_from(x).ok()?,
+                y: u16::try_from(y).ok()?,
+                floor: i8::try_from(floor).ok()?,
+            })
+        };
+        for (index, jar) in bindings.jars.iter().enumerate() {
+            let Some(at) = position(jar) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, jar.ordinal) else {
+                return false;
+            };
+            let Some(native) = self.exact_mummy_entry(base, at, jar.ordinal, mummy::JAR) else {
+                return false;
+            };
+            let after = if index < usize::from(state.completed) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BROKEN) else {
+                    return false;
+                };
+                facts.bound = true;
+                facts
+            } else {
+                native
+            };
+            let (revision, before) = staged.changed.get(&key).copied().unwrap_or((0, native));
+            if before.appearance_id != after.appearance_id {
+                let Some(revision) = revision.checked_add(1) else {
+                    return false;
+                };
+                if staged.key_reserved(key) {
+                    return false;
+                }
+                staged.changed.insert(key, (revision, after));
+            }
+        }
+        for placement in &bindings.walls {
+            let Some(at) = position(placement) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, placement.ordinal) else {
+                return false;
+            };
+            if self
+                .exact_mummy_entry(base, at, placement.ordinal, mummy::WALL)
+                .is_none()
+                || staged.key_reserved(key)
+            {
+                return false;
+            }
+            if wall {
+                staged.hidden.remove(&key);
+            } else {
+                staged.hidden.insert(key);
+            }
+            if barrier || staged.presences.contains_key(&key) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BARRIER) else {
+                    return false;
+                };
+                facts.bound = true;
+                if !staged.project(
+                    key,
+                    &QuestCallbackProjection::ItemPresence {
+                        position: at,
+                        entry: facts,
+                    },
+                    !barrier,
+                ) {
+                    return false;
+                }
+            }
+        }
+        if !staged.has_capacity(0) {
+            return false;
+        }
+        staged.mummy_projection = Some(stamp);
+        *guard = Arc::new(staged);
+        true
+    }
 }
 
 impl CallbackStates {
@@ -713,6 +865,7 @@ impl CallbackStates {
 
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
+            || self.timed_obstructions.contains_key(&pos)
             || self
                 .light_period_solids
                 .range((pos, 0)..=(pos, u64::MAX))
@@ -736,6 +889,7 @@ impl CallbackStates {
         self.movement_items.retain(|p, _| !cleared(p));
         self.timed_movement_items.retain(|_, p| !cleared(p));
         self.solid_items.retain(|p| !cleared(p));
+        self.timed_obstructions.retain(|p, _| !cleared(p));
         self.light_period_solids.retain(|(p, _)| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
@@ -783,6 +937,7 @@ impl CallbackStates {
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
+            + self.timed_obstructions.len()
             + self.light_period_solids.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
@@ -796,9 +951,7 @@ impl CallbackStates {
 /// A reservation owns one map revision without holding a mutex across a durable pass.
 pub struct SourceBossLeverProjection {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
-    key: u64,
-    next: u64,
-    after: EntryFacts,
+    changes: Vec<(u64, u64, EntryFacts)>,
     reserved: bool,
 }
 
@@ -809,8 +962,10 @@ impl SourceBossLeverProjection {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
-        states.reserved.remove(&self.key);
-        states.changed.insert(self.key, (self.next, self.after));
+        for &(key, next, after) in &self.changes {
+            states.reserved.remove(&key);
+            states.changed.insert(key, (next, after));
+        }
         self.reserved = false;
     }
 }
@@ -822,7 +977,10 @@ impl Drop for SourceBossLeverProjection {
                 .callbacks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::make_mut(&mut states).reserved.remove(&self.key);
+            let states = Arc::make_mut(&mut states);
+            for &(key, _, _) in &self.changes {
+                states.reserved.remove(&key);
+            }
         }
     }
 }
@@ -949,8 +1107,8 @@ impl Drop for PreparedTimedPlacement<'_> {
 }
 
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
-pub struct PreparedSceneClose<'a> {
-    callbacks: &'a Mutex<Arc<CallbackStates>>,
+pub struct PreparedSceneClose {
+    callbacks: Arc<Mutex<Arc<CallbackStates>>>,
     keys: BTreeSet<u64>,
     positions: BTreeSet<TilePos>,
     capacity: usize,
@@ -959,7 +1117,7 @@ pub struct PreparedSceneClose<'a> {
     published: bool,
 }
 
-impl PreparedSceneClose<'_> {
+impl PreparedSceneClose {
     fn release(&self, states: &mut CallbackStates) {
         for key in &self.keys {
             states.reserved.remove(key);
@@ -1010,7 +1168,7 @@ impl PreparedSceneClose<'_> {
     }
 }
 
-impl Drop for PreparedSceneClose<'_> {
+impl Drop for PreparedSceneClose {
     fn drop(&mut self) {
         if !self.published {
             let mut states = self
@@ -1442,6 +1600,7 @@ impl BundleFacts {
                     .iter()
                     .map(|(due, _, _)| *due),
             )
+            .chain(states.timed_obstructions.values().map(|(due, _)| *due))
             .min()
     }
 
@@ -1453,6 +1612,23 @@ impl BundleFacts {
         };
         let states = Arc::make_mut(&mut states);
         let mut changed = 0;
+        states.timed_obstructions.retain(|pos, (due, key)| {
+            if *due > now {
+                return true;
+            }
+            if let Some(entries) = states.movement_items.get_mut(pos) {
+                entries.retain(|entry| {
+                    !matches!(entry.source,
+                    view::EntrySource::Added(id) if id.get() == *key)
+                });
+                if entries.is_empty() {
+                    states.movement_items.remove(pos);
+                }
+            }
+            states.changed.remove(key);
+            changed += 1;
+            false
+        });
         while states
             .timed_placements
             .first_key_value()
@@ -1969,6 +2145,44 @@ impl BundleFacts {
         true
     }
 
+    /// Final projection CAS for an exact native StepIn transfer.
+    pub fn create_movement_obstruction(&self, pos: TilePos, appearance: u16, due: u64) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) || facts.pickupable || facts.terrain_kind.is_some() {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(pos)
+            || states.phase_has_dynamic_blocker(pos)
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
+            return false;
+        };
+        facts.bound = true;
+        let states = Arc::make_mut(&mut states);
+        states.movement_sequence = sequence;
+        states
+            .movement_items
+            .entry(pos)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(id),
+                facts,
+            });
+        states.timed_obstructions.insert(pos, (due, id.get()));
+        true
+    }
+
     /// Resolve the entrance created by this exact shared scene before removing it.
     pub fn merchant_barricade(&self, owner: u64) -> Option<(TilePos, u64)> {
         let states = self.callbacks.lock().ok()?;
@@ -2010,7 +2224,12 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        if states.position_reserved(pos) {
+        if states.position_reserved(pos)
+            || states
+                .timed_obstructions
+                .get(&pos)
+                .is_some_and(|(_, id)| *id == key)
+        {
             return false;
         }
         let Some(index) = states.movement_items.get(&pos).and_then(|entries| {
@@ -2051,6 +2270,7 @@ impl BundleFacts {
             .merchant_barricades
             .retain(|_, (_, id)| id.get() != key);
         states.changed.remove(&key);
+        states.actions.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
         states
             .timed_movement_items
@@ -2588,21 +2808,39 @@ impl BundleFacts {
         expected: u64,
         after: EntryFacts,
     ) -> Option<SourceBossLeverProjection> {
-        let next = expected.checked_add(1)?;
-        let mut states = self.callbacks.lock().ok()?;
-        let current = states.changed.get(&key).map_or_else(
-            || states.phase_revision(key).unwrap_or(0),
-            |(revision, _)| *revision,
-        );
-        if current != expected || states.key_reserved(key) || !states.has_capacity(1) {
+        self.reserve_encounter_objects((key, expected, after), None)
+    }
+
+    /// Reserve the exact callback source and optional remote prop as one publication.
+    pub fn reserve_encounter_objects(
+        &self,
+        source: (u64, u64, EntryFacts),
+        target: Option<(u64, u64, EntryFacts)>,
+    ) -> Option<SourceBossLeverProjection> {
+        if target.is_some_and(|(key, _, _)| key == source.0) {
             return None;
         }
-        Arc::make_mut(&mut states).reserved.insert(key);
+        let mut states = self.callbacks.lock().ok()?;
+        let count = 1 + usize::from(target.is_some());
+        if !states.has_capacity(count) {
+            return None;
+        }
+        let mut changes = Vec::with_capacity(count);
+        for (key, expected, after) in std::iter::once(source).chain(target) {
+            let current = states.changed.get(&key).map_or_else(
+                || states.phase_revision(key).unwrap_or(0),
+                |(revision, _)| *revision,
+            );
+            if current != expected || states.key_reserved(key) {
+                return None;
+            }
+            changes.push((key, expected.checked_add(1)?, after));
+        }
+        let reserved = &mut Arc::make_mut(&mut states).reserved;
+        reserved.extend(changes.iter().map(|(key, _, _)| *key));
         Some(SourceBossLeverProjection {
             callbacks: Arc::clone(&self.callbacks),
-            key,
-            next,
-            after,
+            changes,
             reserved: true,
         })
     }
@@ -2758,7 +2996,7 @@ impl BundleFacts {
         })
     }
 
-    /// Stage the exact scene projection before committing its durable item moves.
+    /// Stage a scene close or one direct placement before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
     pub fn stage_scene_close(
@@ -2769,35 +3007,98 @@ impl BundleFacts {
         passages: &[u64],
         replacements: &[(u64, EntryFacts, bool)],
         projection: Option<&QuestCallbackProjection>,
-    ) -> Option<PreparedSceneClose<'_>> {
-        let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
+    ) -> Option<PreparedSceneClose> {
+        self.stage_scene(
+            key,
+            expected,
+            after,
+            passages,
+            replacements,
+            true,
+            projection,
+        )
+    }
+
+    /// Reserve a fenced callback's exact base-map changes across receipt recovery.
+    pub fn stage_fenced_scene(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        projection: Option<&QuestCallbackProjection>,
+    ) -> Option<PreparedSceneClose> {
+        let Some(QuestCallbackProjection::Scene {
+            mutations,
+            source_reset: None,
+            ..
+        }) = projection
+        else {
             return None;
         };
+        if mutations.iter().any(|mutation| {
+            matches!(
+                mutation,
+                QuestSceneMutation::Create { .. } | QuestSceneMutation::RemoveCreated { .. }
+            )
+        }) {
+            return None;
+        }
+        self.stage_scene(key, expected, after, &[], &[], false, projection)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shares scene reservation across projection phases"
+    )]
+    fn stage_scene(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        passages: &[u64],
+        replacements: &[(u64, EntryFacts, bool)],
+        close_scene: bool,
+        projection: Option<&QuestCallbackProjection>,
+    ) -> Option<PreparedSceneClose> {
         let mut keys = BTreeSet::from([key]);
         keys.extend(passages);
         keys.extend(replacements.iter().map(|(key, _, _)| *key));
         let mut positions = BTreeSet::new();
         let mut blockers = BTreeSet::new();
-        for edit in mutations {
-            match *edit {
-                QuestSceneMutation::Remove { key, .. }
-                | QuestSceneMutation::Replace { key, .. }
-                | QuestSceneMutation::Restore { key, .. } => {
-                    keys.insert(key);
-                }
-                QuestSceneMutation::RemoveCreated { position, .. } => {
-                    positions.insert(position);
-                }
-                QuestSceneMutation::Create {
-                    position, passable, ..
-                } => {
-                    positions.insert(position);
-                    if !passable {
-                        blockers.insert(position);
+        let (close, mutation_count) = match projection? {
+            QuestCallbackProjection::Scene { mutations, .. } => {
+                for edit in mutations {
+                    match *edit {
+                        QuestSceneMutation::Remove { key, .. }
+                        | QuestSceneMutation::Replace { key, .. }
+                        | QuestSceneMutation::Restore { key, .. } => {
+                            keys.insert(key);
+                        }
+                        QuestSceneMutation::RemoveCreated { position, .. } => {
+                            positions.insert(position);
+                        }
+                        QuestSceneMutation::Create {
+                            position, passable, ..
+                        } => {
+                            positions.insert(position);
+                            if !passable {
+                                blockers.insert(position);
+                            }
+                        }
                     }
                 }
+                (close_scene, mutations.len())
             }
-        }
+            QuestCallbackProjection::MerchantTrap {
+                position,
+                barricade: None,
+                ..
+            } if passages.is_empty() && replacements.is_empty() => {
+                positions.insert(*position);
+                (false, 1)
+            }
+            _ => return None,
+        };
         let mut current = self.callbacks.lock().ok()?;
         let mut staged = Arc::clone(&current);
         if !Self::project_quest_callback(
@@ -2807,12 +3108,12 @@ impl BundleFacts {
             after,
             passages,
             replacements,
-            true,
+            close,
             projection,
         ) {
             return None;
         }
-        let footprint = mutations.len() * 3 + 1 + passages.len() + replacements.len();
+        let footprint = mutation_count * 3 + 1 + passages.len() + replacements.len();
         let reserved = keys.len() + positions.len();
         if !current.has_capacity(footprint.max(reserved)) {
             return None;
@@ -2835,7 +3136,7 @@ impl BundleFacts {
         current.reserved_positions.extend(&positions);
         current.scene_reserved_capacity += capacity;
         Some(PreparedSceneClose {
-            callbacks: &self.callbacks,
+            callbacks: Arc::clone(&self.callbacks),
             keys,
             positions,
             capacity,
@@ -3643,6 +3944,93 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn q115_timed_obstruction_clears_only_its_own_occurrence() -> Result<(), String> {
+        let position = TilePos {
+            x: 7,
+            y: 8,
+            floor: -11,
+        };
+        let appearance = 1772;
+        let facts = BundleFacts::for_volatile_item(EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: appearance,
+            blocks_projectile: true,
+            pickupable: false,
+            bound: true,
+            count: 1,
+            sub_type: 0,
+        })
+        .ok_or("movement facts")?;
+        assert!(facts.create_movement_item(position, appearance, 0, || true));
+        assert!(facts.create_movement_obstruction(position, appearance, 100));
+        assert!(!facts.create_movement_obstruction(position, appearance, 200));
+        assert_eq!(facts.next_movement_decay_time(), Some(100));
+        assert_eq!(facts.expire_movement_items(99), 0);
+        assert!(
+            facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        assert_eq!(facts.expire_movement_items(100), 1);
+        assert_eq!(facts.next_movement_decay_time(), None);
+        assert_eq!(facts.movement_item_entries().len(), 1);
+        assert!(
+            !facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fenced_scene_reserves_every_edit_and_releases_on_refusal() -> Result<(), String> {
+        let map = BundleFacts::default();
+        let at = TilePos {
+            x: 8,
+            y: 8,
+            floor: -7,
+        };
+        let source = placement_key(at, 0).ok_or("source")?;
+        let obstacle = placement_key(at, 1).ok_or("obstacle")?;
+        let entry = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 42,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let projection = QuestCallbackProjection::Scene {
+            mutations: vec![QuestSceneMutation::Remove {
+                key: obstacle,
+                revision: 0,
+            }],
+            remove_self: false,
+            source_reset: None,
+        };
+        let prepare = || map.stage_fenced_scene(source, 0, entry, Some(&projection));
+        let scene = prepare().ok_or("fenced reservation")?;
+        assert!(!map.base_hidden(obstacle));
+        assert!(prepare().is_none());
+        assert!(!map.apply_quest_callback(obstacle, 0, entry, &[], &[], false, None));
+        drop(scene);
+        assert!(!map.base_hidden(obstacle));
+
+        prepare().ok_or("retry reservation")?.publish();
+        assert!(map.base_hidden(obstacle));
+        assert_eq!(map.object_revision(source), 1);
+        assert!(prepare().is_none());
+        Ok(())
+    }
 
     #[test]
     fn prepared_scene_keeps_unrelated_map_publications() -> Result<(), String> {

@@ -1,0 +1,641 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/bewitched/favour",
+      "quest": "oteryn:quest.authored.bewitched",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/bewitched/redeemed-30371",
+      "quest": "oteryn:quest.authored.bewitched",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/bewitched/redeemed-30372",
+      "quest": "oteryn:quest.authored.bewitched",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/bewitched/redeemed-30373",
+      "quest": "oteryn:quest.authored.bewitched",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-268",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "mana potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -5
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i268",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your mana potion."
+      ],
+      "failure_reply": [
+        "You need 5 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-237",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "strong mana potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 8,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -8
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i237",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your strong mana potion."
+      ],
+      "failure_reply": [
+        "You need 8 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-238",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "great mana potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 12,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -12
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i238",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your great mana potion."
+      ],
+      "failure_reply": [
+        "You need 12 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-23373",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "ultimate mana potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 37,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -37
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i23373",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your ultimate mana potion."
+      ],
+      "failure_reply": [
+        "You need 37 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-266",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "health potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -5
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i266",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your health potion."
+      ],
+      "failure_reply": [
+        "You need 5 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-236",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "strong health potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 10,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -10
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i236",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your strong health potion."
+      ],
+      "failure_reply": [
+        "You need 10 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-239",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "great health potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 19,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -19
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i239",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your great health potion."
+      ],
+      "failure_reply": [
+        "You need 19 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-7643",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "ultimate health potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 31,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -31
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7643",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your ultimate health potion."
+      ],
+      "failure_reply": [
+        "You need 31 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-23375",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "supreme health potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 51,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -51
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i23375",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your supreme health potion."
+      ],
+      "failure_reply": [
+        "You need 51 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-7642",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "great spirit potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 19,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -19
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7642",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your great spirit potion."
+      ],
+      "failure_reply": [
+        "You need 19 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-23374",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "ultimate spirit potion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 35,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -35
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i23374",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your ultimate spirit potion."
+      ],
+      "failure_reply": [
+        "You need 35 Favor and space in your backpack."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-30371",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "black raven kit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 1000,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -1000
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/bewitched/redeemed-30371",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i30371",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your black raven kit."
+      ],
+      "failure_reply": [
+        "You need 1000 Favor and space in your backpack.",
+        "You can claim each raven kit once a year."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-30372",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "grey raven kit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 1000,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -1000
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/bewitched/redeemed-30372",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i30372",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your grey raven kit."
+      ],
+      "failure_reply": [
+        "You need 1000 Favor and space in your backpack.",
+        "You can claim each raven kit once a year."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/bewitched/offer-30373",
+      "quest": "oteryn:quest.authored.bewitched",
+      "npc": "oteryn:npc.minzy",
+      "keywords": [
+        "white raven kit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "between",
+            "minimum": 1000,
+            "maximum": 9223372036854775807
+          },
+          "effect": {
+            "kind": "add",
+            "value": -1000
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/bewitched/redeemed-30373",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i30373",
+        "count": 1
+      },
+      "per_occurrence_mint": true,
+      "reply": [
+        "Here is your white raven kit."
+      ],
+      "failure_reply": [
+        "You need 1000 Favor and space in your backpack.",
+        "You can claim each raven kit once a year."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    }
+  ]
+}

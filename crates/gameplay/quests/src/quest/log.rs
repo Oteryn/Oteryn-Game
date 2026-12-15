@@ -60,6 +60,11 @@ pub enum JournalPiece {
     Text(String),
     /// A counter: the track's value in decimal.
     Track(String),
+    /// Completed units as a whole percentage, bounded by the authored total.
+    Percentage {
+        track: String,
+        total: i64,
+    },
 }
 
 /// One journal entry.
@@ -211,12 +216,20 @@ impl QuestLogCatalogue {
                     }
                     if let JournalText::Template(pieces) = text {
                         for piece in pieces {
-                            if let JournalPiece::Track(track) = piece {
-                                let declared = state
-                                    .track(track)
-                                    .ok_or_else(|| E::UnknownTrack(track.clone()))?;
-                                initial.insert(track.clone(), declared.initial);
-                            }
+                            let track = match piece {
+                                JournalPiece::Text(_) => continue,
+                                JournalPiece::Track(track) => track,
+                                JournalPiece::Percentage { track, total } => {
+                                    if *total <= 0 {
+                                        return Err(E::InvalidMission(mission.name.clone()));
+                                    }
+                                    track
+                                }
+                            };
+                            let declared = state
+                                .track(track)
+                                .ok_or_else(|| E::UnknownTrack(track.clone()))?;
+                            initial.insert(track.clone(), declared.initial);
                         }
                     }
                 }
@@ -274,6 +287,7 @@ pub fn worst_case_text_bytes(text: &JournalText) -> usize {
             .map(|piece| match piece {
                 JournalPiece::Text(text) => text.len(),
                 JournalPiece::Track(_) => COUNTER_BYTES,
+                JournalPiece::Percentage { .. } => 4,
             })
             .sum(),
     }
@@ -306,6 +320,41 @@ impl QuestLogContent {
     /// Every catalogue: the active one first.
     pub fn catalogues(&self) -> impl Iterator<Item = &QuestLogCatalogue> {
         std::iter::once(&self.active).chain(self.pinned.values())
+    }
+
+    /// Install a journal whose track is projected by an external World owner.
+    pub fn install_projected_quest(
+        &mut self,
+        quest: QuestLogQuest,
+        track: super::QuestTrack,
+    ) -> Result<(), QuestLogCatalogueError> {
+        let state =
+            QuestStateCatalogue::new(self.active.content_revision.clone(), vec![track], vec![])
+                .map_err(|_| QuestLogCatalogueError::UnknownQuest(quest.key.clone()))?;
+        let checked = QuestLogCatalogue::new(&state, vec![quest.clone()])?;
+        let found = self
+            .active
+            .quests
+            .binary_search_by(|row| row.key.cmp(&quest.key));
+        if let Ok(index) = found {
+            self.active.quests[index] = quest;
+        } else {
+            if self
+                .active
+                .quests
+                .iter()
+                .filter(|row| row.listable())
+                .count()
+                >= QUESTGATE0_RL_07
+            {
+                return Err(QuestLogCatalogueError::CapacityExceeded);
+            }
+            self.active
+                .quests
+                .insert(found.unwrap_or_else(|index| index), quest);
+        }
+        self.active.initial.extend(checked.initial);
+        Ok(())
     }
 
     fn revision(&self, content_revision: &str) -> Option<&QuestLogCatalogue> {
@@ -431,7 +480,8 @@ impl QuestLogContent {
                             && match mission.journal.entry(value) {
                                 Some(JournalText::Template(pieces)) => {
                                     pieces.iter().any(|piece| match piece {
-                                        JournalPiece::Track(track) => {
+                                        JournalPiece::Track(track)
+                                        | JournalPiece::Percentage { track, .. } => {
                                             catalogue.value(before, track)
                                                 != catalogue.value(after, track)
                                         }
@@ -489,6 +539,12 @@ impl QuestLogContent {
                             JournalPiece::Text(part) => text.push_str(part),
                             JournalPiece::Track(track) => {
                                 text.push_str(&catalogue.value(facts, track)?.to_string());
+                            }
+                            JournalPiece::Percentage { track, total } => {
+                                let value =
+                                    i128::from(catalogue.value(facts, track)?.clamp(0, *total));
+                                let percent = value * 100 / i128::from(*total);
+                                text.push_str(&format!("{percent}%"));
                             }
                         }
                     }

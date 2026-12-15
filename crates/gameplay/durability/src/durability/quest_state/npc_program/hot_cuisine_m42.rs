@@ -84,6 +84,24 @@ pub(in crate::durability) fn claim_key(
             return Err(DurabilityError::InvalidStoredState);
         }
         input.push_str(&format!("/{}", change.after));
+    } else if plan.quest == "oteryn:quest.oramond_quest"
+        && matches!(
+            rule.as_str(),
+            "oteryn:quest-npc/oramond_quest/doubleday/probe-accept"
+                | "oteryn:quest-npc/oramond_quest/doubleday/equipment-replace"
+        )
+    {
+        // Doubleday's tool handouts use a persisted equipment epoch.
+        let key = "oteryn:quest-progress/oramond/survey-equipment-epoch";
+        let mut changes = plan.track_changes.iter().filter(|change| change.key == key);
+        let change = changes.next().ok_or(DurabilityError::InvalidStoredState)?;
+        if changes.next().is_some()
+            || change.before < 0
+            || change.before.checked_add(1) != Some(change.after)
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        input.push_str(&format!("/{}", change.after));
     }
     let mut claim = Sha256::new().chain_update(input.as_bytes());
     if matches!(
@@ -91,6 +109,8 @@ pub(in crate::durability) fn claim_key(
         "oteryn:quest-npc/dangerous_depths/gnomus/measurements-report"
             | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-1"
             | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-2"
+            | "oteryn:quest-npc/dangerous_depths/gnomus/report-1"
+            | "oteryn:quest-npc/dangerous_depths/gnomus/report-2"
             | "oteryn:quest-npc/dangerous_depths/klom_stonecutter/subterranean-report"
             | "oteryn:quest-npc/spike/gnomilly/upper-pacifier-accept"
             | "oteryn:quest-npc/spike/gnomilly/upper-mound-accept"

@@ -9,10 +9,14 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
-        && (callback.key == targuna_ram::KEY
+        && (callback.effects.actor_relative_spawn.is_some()
+            || callback.effects.reward_draw.is_some()
+            || callback.effects.random_outcome.is_some()
+            || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target
                 .as_ref()
@@ -133,6 +137,13 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/roshamuul-gather-chalk"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-1"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-2"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-3"
+                            | "oteryn:quest-callback/roshamuul-mark-plateau"
+                            | "oteryn:quest-callback/roshamuul-handover-mortar"
+                            | "oteryn:quest-callback/roshamuul-resonance-chamber"
                             | "oteryn:quest-callback/questpc7-goblin-sign-1"
                             | "oteryn:quest-callback/questpc7-goblin-sign-2"
                             | "oteryn:quest-callback/questpc7-goblin-sign-3"
@@ -156,7 +167,10 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                            | "oteryn:quest-callback/sea-of-light/mine"
+                            | "oteryn:quest-callback/sea-of-light/well"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
+                            | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
                     )
@@ -185,6 +199,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     .any(|(quest, prefix)| {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
+            || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)
             || matches!(
@@ -285,6 +300,7 @@ mod tests {
             ("explorer-society/", 3),
             ("druid-ceiron-waterskin", 1),
             ("to-blind-the-enemy/", 1),
+            ("roshamuul-", 7),
         ] {
             let selected_tools: Vec<_> = callbacks
                 .iter()
@@ -618,8 +634,32 @@ mod tests {
                     && callback.item_on_target.is_some()
             })
             .collect();
-        assert_eq!(tools.len(), 35);
-        assert!(tools.into_iter().all(accepts));
+        assert_eq!(tools.len(), 45);
+        // Owner-approved 2026-12-14: Crystal 201189f8 construction_kits.lua:97-114 places
+        // Jack's furniture on a plain use inside the house, so the five kits reach the
+        // owner through its direct-use branch (`admits_direct_use`), not a targeted use.
+        let (direct, targeted): (Vec<_>, Vec<_>) = tools
+            .into_iter()
+            .partition(|callback| callback.effects.direct_use_area.is_some());
+        let direct_keys: std::collections::BTreeSet<_> = direct
+            .iter()
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert_eq!(
+            direct_keys,
+            [2775, 2797, 2799, 2800, 2805]
+                .map(|id| format!("oteryn:quest-callback/tibia-tales/jack-kit-{id}"))
+                .iter()
+                .map(String::as_str)
+                .collect()
+        );
+        for callback in direct {
+            let [first, last] = callback.effects.direct_use_area.ok_or("room")?;
+            assert!(callback.admits_direct_use(first) && callback.admits_direct_use(last));
+            assert!(callback.selector.position.is_some() && callback.selector.ordinal.is_some());
+        }
+        assert_eq!(targeted.len(), 40);
+        assert!(targeted.into_iter().all(accepts));
         Ok(())
     }
 }

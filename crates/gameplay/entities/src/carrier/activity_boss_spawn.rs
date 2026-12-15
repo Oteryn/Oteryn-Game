@@ -62,7 +62,13 @@ impl ChannelRuntimeV1 {
                     floor: at.floor,
                 },
             )
-            .and_then(|_| self.install_creature_policy(actor, creature));
+            .and_then(|_| self.install_creature_policy(actor, creature))
+            .and_then(|()| {
+                if let Some(sequence) = template.boss_forms() {
+                    self.bind_activity_boss_forms(actor, Arc::clone(sequence))?;
+                }
+                Ok(())
+            });
         if let Err(error) = result {
             let _ = self.carrier.remove(&self.continuity, actor.0);
             return Err(error);

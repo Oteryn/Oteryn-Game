@@ -19,15 +19,22 @@ class Qready1ClockBindings(unittest.TestCase):
     ):
         for path, expected in clocks.build(ROOT).items():
             self.assertEqual(expected, json.loads((ROOT / path).read_bytes()), path)
-        callbacks = clocks.build(ROOT)[clocks.OUTPUT]["callbacks"]
+        outputs = clocks.build(ROOT)
+        callbacks = outputs[clocks.OUTPUT]["callbacks"]
         self.assertEqual(
             [86400, 86400, 60 * 30 * 1000],
-            [c["state_ops"][0]["from"]["seconds"] for c in callbacks],
+            [c["state_ops"][0]["from"]["seconds"] for c in callbacks[:3]],
         )
         captain = callbacks[0]["effects"]
         self.assertEqual(captain["item_reward"]["text"], "Treasure of Captain Iglue")
         self.assertEqual(captain["item_reward"]["additional"][0]["count"], 12)
         self.assertEqual([3, 3], [o["count"] for o in callbacks[1]["offerings"]])
+        subjects = [subject["item"] for subject in outputs[clocks.ROUNDS]["subjects"]]
+        self.assertEqual(
+            [*subjects, f"oteryn:item.tibia.i{clocks.FIREWOOD}"],
+            [c["item_on_target"]["item"] for c in callbacks[3:]],
+        )
+        self.assertTrue(all(c["item_on_target"]["selected_instance"] for c in callbacks[3:]))
         self.assertEqual(
             "oteryn:item.tibia.i5953", callbacks[2]["effects"]["item_reward"]["item"]
         )

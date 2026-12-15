@@ -2968,6 +2968,35 @@
       ]
     },
     {
+      "npc": "oteryn:npc.captain_haba",
+      "service": "oteryn:service.quest.sea_serpent_bait",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i939",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 50,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+              "track": "oteryn:quest-progress/sea-serpent/aboard",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:176-185"
+      ]
+    },
+    {
       "npc": "oteryn:npc.carlos",
       "service": "oteryn:service.trade.carlos",
       "offers": [

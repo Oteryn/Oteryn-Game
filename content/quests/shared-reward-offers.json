@@ -2,6 +2,106 @@
   "schema": 1,
   "offers": [
     {
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "kala"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "reply": [
+        "How do you know my name?"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "diary"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "reply": [
+        "Have you read the diary?"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "reply": [
+        "Tell me what became of Arthei."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "vampire"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "reply": [
+        "Can we still help him?"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "free soul"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "reply": [
+        "You will have to awaken him first."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ]
+    },
+    {
       "npc": "oteryn:npc.a_majestic_warwolf",
       "keywords": [
         "addon",
@@ -2733,6 +2833,18 @@
       ]
     },
     {
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "mend"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Use a broken dream on each of three half-buried faces, then tell me you set them free."
+      ]
+    },
+    {
       "npc": "oteryn:npc.duncan",
       "keywords": [
         "eye patches"
@@ -3313,6 +3425,18 @@
       ],
       "reply": [
         "Will you help me with this task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eruaran",
+      "keywords": [
+        "outfit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ask about the base outfit, the dream warden mask, or the dream warden claw."
       ]
     },
     {
@@ -6096,6 +6220,106 @@
       ]
     },
     {
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 28,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the proof I asked you to bring?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 30,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the proof I asked you to bring?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 31,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the proof I asked you to bring?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 32,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the proof I asked you to bring?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 33,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have the proof I asked you to bring?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.kasmir",
       "keywords": [
         "stake prayer"
@@ -7038,6 +7262,30 @@
       ],
       "reply": [
         "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Bring me a cup, tea leaves and a spoon from the broken pottery, and find the mountain spring. I also need three ancient dreams from the mine."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "waters"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Explore the cistern from its entrance to the guardian's exit, then tell me about the guardian."
       ]
     },
     {

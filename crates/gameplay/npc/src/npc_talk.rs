@@ -15,6 +15,7 @@ mod questpc7_reward_bounds;
 mod regional_contacts;
 #[cfg(test)]
 mod regional_tests;
+mod sell_prices;
 mod source_dialogue;
 #[cfg(test)]
 mod source_dialogue_tests;
@@ -79,6 +80,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/warrior-completions.json"),
     include_str!("../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
+    include_str!("../../../../content/quests/npc-callbacks/q115-pits.json"),
     include_str!("../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
@@ -106,8 +108,10 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
+    include_str!("../../../../content/quests/npc-callbacks/spirithunters.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
+    include_str!("../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 #[cfg(test)]
 mod m09_rookie_tests;
@@ -502,6 +506,7 @@ pub struct NpcTalkBook {
     /// it changes exactly when the content the offers come from changes. Never 0.
     catalogue_revision: u64,
     mean_buy_prices: HashMap<(String, String), u64>,
+    lowest_sell_prices: HashMap<(String, String), u64>,
 }
 
 fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
@@ -697,6 +702,7 @@ impl NpcTalkBook {
             ..Self::default()
         };
         book.mean_buy_prices = mean_buy_prices(model);
+        book.lowest_sell_prices = sell_prices::lowest_sell_prices(model);
         for (reference, npc) in model.npcs() {
             book.display_names
                 .insert(reference.key.clone(), npc.name.clone());

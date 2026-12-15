@@ -245,6 +245,23 @@ pub fn gathering_attempt(
     catch_roll: u32,
     yield_roll: u32,
 ) -> Option<GatheringAttempt> {
+    // Crystal 201189f8 fishing.lua:43-54,92-126: a successful dirty-water
+    // cast spends its tile and worm; 30% fishbones, including 1% Shimmer Swimmer.
+    // Flattening these independent source draws preserves the exact yield weights.
+    if tool == 3483 && (12561..=12563).contains(&target) {
+        if !(1..=100_000).contains(&yield_roll) || !catches(skill, catch_roll) {
+            return None;
+        }
+        return Some(GatheringAttempt {
+            after: Some(target - 3),
+            yield_item: match yield_roll {
+                1..=300 => Some(12557),
+                301..=30_000 => Some(3111),
+                _ => None,
+            },
+            consumes_bait: true,
+        });
+    }
     if tool == 9306 && MECHANICAL_FISHING_WATER.contains(&target) {
         if !(1..=100_000).contains(&yield_roll) || !catches(skill, catch_roll) {
             return None;
@@ -354,6 +371,31 @@ pub fn is_water(production_key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wcontrib_dirty_water_uses_source_yields_and_spent_tiles() {
+        for target in 12561..=12563 {
+            for (roll, item) in [
+                (1, Some(12557)),
+                (300, Some(12557)),
+                (301, Some(3111)),
+                (30_000, Some(3111)),
+                (30_001, None),
+                (100_000, None),
+            ] {
+                assert_eq!(
+                    gathering_attempt(3483, target, 10, 10_000, roll),
+                    Some(GatheringAttempt {
+                        after: Some(target - 3),
+                        yield_item: item,
+                        consumes_bait: true
+                    })
+                );
+            }
+            assert_eq!(gathering_attempt(3483, target, 10, 10_001, 1), None);
+            assert_eq!(gathering_attempt(9306, target, 10, 1, 1), None);
+        }
+    }
 
     #[test]
     fn catches_uses_the_craft1_integer_percent_draw() {

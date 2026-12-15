@@ -72,6 +72,10 @@ struct AreaCounter {
     gate: &'static str,
     maximum: i64,
     area: [u16; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    world_change: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spawn_cohort: Option<&'static str>,
     #[serde(skip)]
     compiled: Option<Counter>,
 }
@@ -278,6 +282,15 @@ fn parse(source: &'static str) -> Result<Document, String> {
                     program.key
                 ))
                 || !super::valid_quest_key(counter.creature)
+                || counter.world_change.is_some_and(|change| {
+                    counter
+                        .creature
+                        .strip_prefix("oteryn:creature.")
+                        .is_none_or(|creature| {
+                            change != format!("{}_population_{creature}", program.key)
+                        })
+                })
+                || counter.spawn_cohort.is_some_and(|key| key != program.key)
                 || !program
                     .tracks
                     .iter()
@@ -298,7 +311,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 gate: counter.gate,
                 maximum: counter.maximum,
                 death_area: None,
-                world_change: None,
+                world_change: counter.world_change,
             });
             events.insert(counter.transition.into());
         }
@@ -433,6 +446,14 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                         "hive_outpost",
                         "oteryn:quest.authored.hive_outpost_mini_world_change"
                     )
+                    | (
+                        "spirit_grounds",
+                        "oteryn:quest.authored.spirit_grounds_mini_world_change"
+                    )
+                    | (
+                        "poacher_caves",
+                        "oteryn:quest.authored.poacher_caves_mini_world_change"
+                    )
             )
     })
 }
@@ -515,6 +536,17 @@ pub(super) fn counters() -> Result<impl Iterator<Item = &'static Counter>, Strin
 pub fn requires_death_position(transition: &str) -> bool {
     transition.starts_with("oteryn:quest-transition/native-kills/m31/")
         || super::native_kills::great_dragon_hunt::owns(transition)
+}
+
+pub fn required_spawn_cohort(transition: &str) -> Option<&'static str> {
+    document()
+        .ok()?
+        .programs
+        .iter()
+        .filter(|p| p.runtime_enabled)
+        .flat_map(|p| &p.counters)
+        .find(|counter| counter.transition == transition)?
+        .spawn_cohort
 }
 
 /// Position is captured from the actual dead actor; a player's later position is irrelevant.
@@ -1115,6 +1147,61 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn seasonal_hatch_registers_native_use_reward_and_journal() -> Result<(), String> {
+        let event = oteryn_gameplay_world_change::owner::timed_hatch::events()
+            .iter()
+            .find(|event| event.key == "spring_into_life")
+            .ok_or("Spring event")?;
+        let program = super::document()?
+            .programs
+            .iter()
+            .find(|program| program.quest == event.quest)
+            .ok_or("Spring journal")?;
+        assert!(program.runtime_enabled);
+        for (index, nest) in event.hatch.nests.iter().enumerate() {
+            let callback = program
+                .compiled_world_callbacks
+                .iter()
+                .find(|callback| callback.key == event.start_callback(index))
+                .ok_or("nest callback")?;
+            let (x, y, z) = nest.position;
+            assert_eq!(
+                callback.selector.position,
+                Some(super::super::world_callbacks::Position { x, y, floor: -z })
+            );
+            assert_eq!(callback.selector.appearance, Some(event.hatch.appearance));
+        }
+        let callback = super::npc_callbacks()?
+            .into_iter()
+            .find(|callback| callback.key == event.reward_callback())
+            .ok_or("hatch reward callback")?;
+        assert_eq!(callback.npc, event.hatch.npc);
+        assert!(callback.completes && callback.per_occurrence_mint);
+        assert_eq!(
+            callback.give.ok_or("surprise nest")?.item,
+            event.hatch.reward_item
+        );
+        let lowered = super::super::loader::load_embedded_quest_state("spring-test")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            lowered
+                .catalogue()
+                .transition(&event.reward_callback())
+                .is_some_and(|reward| reward.completes)
+        );
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        assert!(
+            journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .any(|quest| quest.key == event.quest && quest.shown_in_quest_log)
+        );
+        Ok(())
+    }
+
     fn npc_programme_fixture() -> Result<serde_json::Value, String> {
         let mut value: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/quests/world-change-journals.json"
@@ -1477,7 +1564,7 @@ mod tests {
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")
             .map_err(|e| format!("{e:?}"))?;
-        for key in ["fury_gates", "grimvale", "hive_outpost"] {
+        for key in ["fury_gates", "grimvale", "hive_outpost", "spirit_grounds"] {
             let phase = format!("oteryn:quest-progress/world-change-journal/{key}/phase");
             assert!(
                 lowered.catalogue().tracks.contains_key(&phase),
@@ -1489,6 +1576,7 @@ mod tests {
             "oteryn:quest.fury_gates_mini_world_change",
             "oteryn:quest.grimvale_mini_world_change",
             "oteryn:quest.authored.hive_outpost_mini_world_change",
+            "oteryn:quest.authored.spirit_grounds_mini_world_change",
         ] {
             assert!(
                 journal
@@ -1559,5 +1647,89 @@ fn hive_journal_checks_western_defenders_before_tower_completion() -> Result<(),
     assert!(west.completes);
     apply(west, &mut tracks)?;
     assert!(catalogue.evaluate(west, &tracks, 0).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn poacher_caves_journal_requires_cohort_kills_and_the_game_checkpoint() -> Result<(), String> {
+    use super::world_callbacks::{self, Trigger};
+    let program = document()?
+        .programs
+        .iter()
+        .find(|p| p.key == "poacher_caves")
+        .ok_or("Poacher Caves")?;
+    assert!(program.runtime_enabled);
+    let [counter] = program.counters.as_slice() else {
+        return Err("expected one Poacher Caves counter".into());
+    };
+    let [survey, checkpoint] = program.compiled_world_callbacks.as_slice() else {
+        return Err("expected survey and Game checkpoint".into());
+    };
+    assert_eq!(
+        required_spawn_cohort(counter.transition),
+        Some("poacher_caves")
+    );
+    assert_eq!(survey.trigger, Trigger::StepIn);
+    assert_eq!(checkpoint.trigger, Trigger::StepIn);
+    assert!(!completes(counter.transition));
+    assert!(!completes(&survey.key));
+    assert!(completes(&checkpoint.key));
+    assert_eq!(
+        world_callbacks::world_change_requirement(&checkpoint.key),
+        Some(("poacher_caves", Some(2)))
+    );
+    assert!(
+        checkpoint
+            .storage
+            .iter()
+            .any(|guard| guard.track == counter.track
+                && guard.minimum == counter.maximum
+                && guard.maximum == counter.maximum)
+    );
+    let lowered = super::loader::load_embedded_quest_state("poacher-caves-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let start = catalogue
+        .transition(&survey.key)
+        .ok_or("survey transition")?;
+    let kill = catalogue
+        .transition(counter.transition)
+        .ok_or("kill transition")?;
+    let finish = catalogue
+        .transition(&checkpoint.key)
+        .ok_or("checkpoint transition")?;
+    assert!(selected_personal_world_transition(start, survey));
+    assert!(selected_personal_counter_transition(kill));
+    assert!(selected_personal_world_transition(finish, checkpoint));
+    assert!(checkpoint.teleport.is_some());
+    assert!(finish.completes);
+    let mut tracks = std::collections::BTreeMap::new();
+    assert!(catalogue.evaluate(kill, &tracks, 0).is_err());
+    let apply = |transition, tracks: &mut std::collections::BTreeMap<String, i64>| {
+        for change in catalogue
+            .evaluate(transition, tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+        Ok::<_, String>(())
+    };
+    apply(start, &mut tracks)?;
+    for _ in 0..counter.maximum {
+        assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+        apply(kill, &mut tracks)?;
+    }
+    apply(finish, &mut tracks)?;
+    assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+    let journal = super::log::loader::load_embedded_quest_log(&lowered)?;
+    assert!(
+        journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .any(|quest| quest.key == program.quest && quest.shown_in_quest_log)
+    );
     Ok(())
 }

@@ -184,9 +184,9 @@ impl super::super::DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(&after)
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                    .bind(SourceBossLever::CourtWarlock.boss())
+                    .bind(SourceBossLever::CourtWarlock.boss_key())
                     .bind(SourceBossLever::CourtWarlock.creature())
-                    .bind(SourceBossLever::Arbaziloth.boss())
+                    .bind(SourceBossLever::Arbaziloth.boss_key())
                     .bind(SourceBossLever::Arbaziloth.creature())
                     .fetch_all(&mut *tx)
                     .await?;

@@ -1171,6 +1171,19 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Complete admitted inventory snapshot for domain 9.
+    fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &SessionItemView,
+    ) -> impl Future<Output = Option<InventoryItems>>
+    where
+        Self: Sized,
+    {
+        async move { item_move::observe_inventory(self, actor, admitted.game_session_id, view).await }
+    }
+
     /// EQUIP-WIRE-1: the admitted Character's occupied equipment slots for domain 9 under
     /// capability 12, in ascending slot order, read for the snapshot and after each commit that
     /// may change domain 9. `None` when they cannot be read: the session then fails closed.
@@ -1624,6 +1637,14 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = ChatRoomSet> {
         async { ChatRoomSet::default() }
+    }
+
+    /// A relay publication can wake its recipient before the next chat refresh.
+    fn chat_relay_wake(
+        &self,
+        _session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        None
     }
 
     /// Initializes the shared chat and NPC state for a snapshot's transport.

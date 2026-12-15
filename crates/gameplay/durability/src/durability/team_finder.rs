@@ -348,6 +348,7 @@ pub async fn apply_member_in_transaction(
     authority: &SpellItemAuthority,
     target: Target,
     request: bool,
+    leader_premium_current: impl FnOnce() -> bool,
 ) -> Result<MutationOutcome> {
     let (scope, _) = owner(tx, authority).await?;
     let binding = binding(authority, if request { 1 } else { 2 }, target);
@@ -357,6 +358,7 @@ pub async fn apply_member_in_transaction(
     let actor = authority.character_id_bytes();
     let listing = active_listing(tx, scope, target.character).await?;
     if actor == target.character
+        || (request && !leader_premium_current())
         || !listing
             .as_ref()
             .map(target_of_matches(target))
@@ -464,7 +466,10 @@ pub async fn apply_leader_member_in_transaction(
 mod listing;
 #[path = "team_finder/query.rs"]
 mod query;
-pub use listing::{ListingOutcome, apply_leader_listing_in_transaction, read_leader_receipt};
+pub use listing::{
+    ListingOutcome, apply_leader_listing_in_transaction, deactivate_lapsed_listing_in_transaction,
+    read_leader_receipt,
+};
 pub use query::{applicants_in_transaction, browse_in_transaction};
 
 #[cfg(test)]

@@ -12,6 +12,16 @@ impl PendingCallbacks {
         self.records.lock().ok()?.get(&session)?.projection_target
     }
 
+    pub(super) fn release_unstaged_encounter(&self, session: GameSessionId) {
+        if let Ok(mut records) = self.records.lock()
+            && records
+                .get(&session)
+                .is_some_and(|record| record.participants.is_empty())
+        {
+            records.remove(&session);
+        }
+    }
+
     /// An uncertain durable commit reserves both objects until its original cause settles.
     pub(in crate::gameplay_transport) fn source_target_available(
         &self,
@@ -43,9 +53,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: &UseCommand,
     ) {
         if selected.len() <= 1
-            || selected
-                .iter()
-                .any(|c| c.effects.target_transform.is_none())
+            || selected.iter().all(|c| {
+                c.effects.target_transform.is_none() && c.effects.encounter_deployment.is_none()
+            })
             || selected.iter().enumerate().any(|(i, a)| {
                 selected[..i]
                     .iter()

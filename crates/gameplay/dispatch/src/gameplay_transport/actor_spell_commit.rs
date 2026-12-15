@@ -542,7 +542,7 @@ pub fn stage_player_batch_with_magnitude(
         None,
         &splits,
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &splits)?;
+    prepared.stage_receive_reflection(runtime, states, &splits, magnitude.is_some())?;
     Ok(prepared)
 }
 
@@ -567,7 +567,7 @@ pub fn stage_player_batch_with_attack(
         Some(attack),
         &[],
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &[])?;
+    prepared.stage_receive_reflection(runtime, states, &[], false)?;
     Ok(prepared)
 }
 
@@ -575,11 +575,12 @@ impl PlayerBatchPreflight {
     /// Reflection joins the same paid cast/attack successor. Only the sealed
     /// magnitude or attack owners call this after proving final source elements;
     /// a plain batch cannot infer a physical element from presentation metadata.
-    fn stage_soul_war_reflection(
+    fn stage_receive_reflection(
         &mut self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         splits: &[(u16, crate::spell::magnitude_owner::DamageComponents)],
+        sealed_magnitude: bool,
     ) -> Result<(), SpellCastDisposition> {
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
         let element_key = |element| match element {
@@ -604,12 +605,32 @@ impl PlayerBatchPreflight {
                 _ => continue,
             };
             let observed = splits.iter().find(|split| split.0 == effect.sub_ordinal);
-            if (magnitude <= 0 && observed.is_none())
-                || !runtime.contains_live_creature(effect.target)
-            {
+            if magnitude <= 0 && observed.is_none() {
                 continue;
             }
+            let Ok(definition) = runtime.current_live_creature_identity(effect.target) else {
+                continue;
+            };
             let mut lua_reflected = Vec::new();
+            if sealed_magnitude
+                && player_caster
+                && runtime.companion_snapshot(effect.target).is_ok()
+                && let Some(event) = runtime
+                    .native_health_event(effect.target)
+                    .map_err(|_| SpellCastDisposition::Rejected)?
+            {
+                let incoming = observed.map_or([magnitude, 0], |(_, split)| split.post_block());
+                for amount in event.reflected_components(incoming, healing) {
+                    if amount > 0 {
+                        lua_reflected.push((
+                            amount,
+                            crate::player_lethal::PlayerHitKind::from_element(None),
+                            true,
+                            None,
+                        ));
+                    }
+                }
+            }
             let parts = if let Some((_, split)) = observed {
                 [
                     (split.post_block()[0], self.analyser_element),
@@ -670,9 +691,18 @@ impl PlayerBatchPreflight {
                 let Some(element) = key.filter(|_| !healing) else {
                     continue;
                 };
-                let percent = runtime
+                let encounter_percent = runtime
                     .soul_war_reflection(effect.target, element)
                     .map_err(|_| SpellCastDisposition::Rejected)?;
+                // Species reflection answers a player's typed spell damage.
+                let species_percent = if player_caster && observed.is_some() {
+                    crate::gameplay_transport::monster_reflection::percent(definition, element)
+                } else {
+                    0
+                };
+                let percent = encounter_percent
+                    .checked_add(species_percent)
+                    .ok_or(SpellCastDisposition::Rejected)?;
                 if percent == 0 || amount == 0 {
                     continue;
                 }
@@ -686,13 +716,12 @@ impl PlayerBatchPreflight {
                         self.batch.command.game_session_id(),
                     )
                     .ok_or(SpellCastDisposition::Rejected)?;
-                let cap = u64::from(caster.vitals().max_health).div_ceil(100);
-                let amount = amount
-                    .checked_mul(u64::from(percent))
-                    .ok_or(SpellCastDisposition::Rejected)?
-                    / 100;
-                let amount =
-                    u32::try_from(amount.min(cap)).map_err(|_| SpellCastDisposition::Rejected)?;
+                let amount = crate::gameplay_transport::monster_reflection::damage(
+                    amount,
+                    percent,
+                    caster.vitals().max_health,
+                )
+                .ok_or(SpellCastDisposition::Rejected)?;
                 if amount == 0 {
                     continue;
                 }

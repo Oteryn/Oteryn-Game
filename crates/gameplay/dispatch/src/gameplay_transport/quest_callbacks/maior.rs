@@ -136,7 +136,7 @@ pub(super) fn tick(states: &ChannelSpellStates, runtime: &mut ChannelRuntimeV1, 
         let transition = if protected {
             gates::protect(runtime, &[attempt.boss])
         } else {
-            gates::unprotect(runtime, attempt.boss)
+            gates::unprotect(runtime, &[attempt.boss])
         };
         if transition.is_err() {
             return;
