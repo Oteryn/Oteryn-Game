@@ -100,7 +100,7 @@ fn scenario(case: Case) -> TestResult {
             Case::Stages => "torch_stages",
         };
         eprintln!("POSTGRES_CASE_STARTED {name}");
-        let harness = Harness::create_with_admission_seed(admin, name, false, false).await?;
+        let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
