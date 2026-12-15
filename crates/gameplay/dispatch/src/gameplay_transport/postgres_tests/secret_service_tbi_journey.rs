@@ -313,7 +313,7 @@ async fn exercise(
             }
             Trigger::MapUse { callback } => {
                 let at = callback.selector.position.ok_or("TBI map position")?;
-                position(owner, admitted, adjacent(owner, at)?).await?;
+                approach(owner, admitted, at).await?;
                 if let Some(tool) = &callback.item_on_target {
                     let target = target(
                         owner,
@@ -554,7 +554,7 @@ async fn chest(
     admitted: &mut AdmittedSession,
     (_, at, appearance): (&str, Position, u16),
 ) -> TestResult {
-    position(owner, admitted, adjacent(owner, at)?).await?;
+    approach(owner, admitted, at).await?;
     let payload = encode_use_intent(&target(owner, at, appearance)?).map_err(debug)?;
     confirmed_use(owner, admitted, payload).await
 }
@@ -594,21 +594,22 @@ async fn position(
     Ok(())
 }
 
-fn adjacent(owner: &ComposedFreshAdmission<'_, '_, '_>, target: Position) -> TestResult<Position> {
-    let map = owner.bundle_map().ok_or("TBI map")?;
+async fn approach(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: Position,
+) -> TestResult<Position> {
     for (x, y) in [
         (target.x - 1, target.y),
         (target.x, target.y - 1),
         (target.x + 1, target.y),
         (target.x, target.y + 1),
     ] {
-        if map
-            .overlay
-            .base()
-            .tile(x, y, target.floor)
-            .is_some_and(|tile| tile.ground().is_some())
-        {
-            return Ok(Position { x, y, ..target });
+        let at = Position { x, y, ..target };
+        match position(owner, admitted, at).await {
+            Ok(()) => return Ok(at),
+            Err(error) if error.to_string() == "Blocked" => continue,
+            Err(error) => return Err(error),
         }
     }
     Err(format!("no adjacent source ground at {target:?}").into())
@@ -649,7 +650,7 @@ async fn step_to(
     use oteryn_protocol_oteryn::world_spatial::{
         StepDirection, StepDisposition, decode_step_result, encode_step_intent,
     };
-    let from = adjacent(owner, at)?;
+    let from = approach(owner, admitted, at).await?;
     let direction = match (
         i32::from(at.x) - i32::from(from.x),
         i32::from(at.y) - i32::from(from.y),
@@ -660,7 +661,7 @@ async fn step_to(
         (0, -1) => StepDirection::North,
         _ => return Err("invalid recon approach".into()),
     };
-    position(owner, admitted, from).await?;
+
     let reply = command(owner, admitted, 1, encode_step_intent(direction)).await?;
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
