@@ -134,3 +134,44 @@ fn srx3_source_rune_position_boundary_maps_target_and_keeps_original_use() -> Re
     assert_eq!(legacy.binding().map_err(|e| format!("{e:?}"))?, bytes);
     Ok(())
 }
+
+#[test]
+fn support_rune_tile_binds_the_visible_player_and_original_request() -> Result<(), String> {
+    let scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
+    let frame = crate::gameplay_transport::wire_position::WirePositionFrame::from_pin(
+        Some(&scene.room),
+        scene.room.movement_cells(),
+        scene.runtime.content_pin(),
+        scene.runtime.map_revision_digest(),
+    )
+    .ok_or("sealed source frame")?;
+    let original = UseIntent {
+        target: UseTarget::Item(
+            oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?,
+        ),
+        use_with: None,
+        use_with_position: Some(SpellTargetPosition {
+            x: scene.wire.x,
+            y: scene.wire.y,
+            floor: scene.wire.floor,
+        }),
+        use_with_map_item: None,
+    };
+    for item in [3153, 3160] {
+        let spell = scene.book.rune(item).ok_or("activated support rune")?;
+        let (mapped, legacy) = target(
+            &scene.runtime,
+            scene.actor,
+            spell,
+            original.clone(),
+            scene.fence,
+            frame,
+            |_| true,
+        )
+        .map_err(|e| format!("rune {item}: {e:?}"))?;
+        assert_eq!(mapped, SpellTarget::AttackTarget);
+        assert!(legacy.targets_player(&scene.runtime, u64::from(scene.actor.actor_local_id())));
+        assert_eq!(legacy.original, original);
+    }
+    Ok(())
+}

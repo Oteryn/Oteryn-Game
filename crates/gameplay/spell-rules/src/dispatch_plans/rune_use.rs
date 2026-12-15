@@ -69,7 +69,7 @@ pub fn selects_player_for_damage(spell: &SpellDefinition) -> bool {
 /// Rune families implemented by the admitted USE adapter. Geometry, source Item
 /// policy, World policy and payment remain qualified by the existing cast owner.
 pub fn direct_rune(spell: &SpellDefinition) -> bool {
-    if selects_player_for_damage(spell) {
+    if selects_player_for_damage(spell) || player_support_rune(spell) {
         return true;
     }
     match (&spell.carrier, &spell.execution) {
@@ -169,6 +169,7 @@ mod tests {
         for name in ["ultimate_healing_rune", "antidote_rune"] {
             let spell = test_source(&format!("candidate:spell/rune/{name}"));
             assert!(player_support_rune(&spell), "{name}");
+            assert!(direct_rune(&spell), "{name} must support tile-targeted USE");
         }
         for name in [
             "intense_healing_rune",
