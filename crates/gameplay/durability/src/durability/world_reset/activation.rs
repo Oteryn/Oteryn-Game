@@ -7,7 +7,7 @@ use oteryn_gameplay_content::content::QualifiedNativeEntryRoom;
 
 impl DurabilityRoot {
     /// Complete a sealed reset only with the exact qualified old/new content and
-    /// proven absence of Houses. None means the fresh-generation drain must wait.
+    /// qualified House custody. None means the fresh-generation drain must wait.
     /// An unknown commit is retried with this same binding; historical replay
     /// returns the epoch without acquiring new runtime authority.
     pub async fn finish_world_reset(
