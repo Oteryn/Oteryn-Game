@@ -117,7 +117,7 @@ mod tests {
                 // The production quest writer already owns this root before consume().
                 sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![] };
+                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![], step_any: None };
                 assert!(!satisfied(&mut tx, character, &requirements).await?);
                 // A deferred purchase FK is deliberately never committed: this fixture
                 // tests observation, not the independent promotion purchase owner.

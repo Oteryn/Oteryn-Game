@@ -1,8 +1,9 @@
 use super::*;
 use crate::content::NativeEntryMovementCells;
 use crate::map::floor::{
-    CellBlocker, PreparedSceneRelocations, SceneEvacuation, prepare_source_scene,
+    CellBlocker, PreparedSceneRelocations, SceneEvacuation, SceneOccupants, prepare_source_scene,
 };
+use oteryn_gameplay_quests::quest::world_callbacks::SceneRelocationOccupants;
 
 type SceneActorObservation = (
     ExactActorRef,
@@ -93,7 +94,10 @@ fn prepare_scene_move_proof<'a>(
                 from: local(*from),
                 players_to: local(m.to),
                 creatures_to: local(m.to),
-                all: true,
+                occupants: match m.occupants {
+                    SceneRelocationOccupants::All => SceneOccupants::All,
+                    SceneRelocationOccupants::Top => SceneOccupants::Top,
+                },
             })
         })
         .collect::<Vec<_>>();
@@ -106,7 +110,11 @@ fn prepare_scene_move_proof<'a>(
         from: local(m.from),
         players_to: local(m.players_to),
         creatures_to: local(m.creatures_to),
-        all: m.all,
+        occupants: if m.all {
+            SceneOccupants::All
+        } else {
+            SceneOccupants::Single
+        },
     }));
     if sources.is_empty() {
         return Ok(None);

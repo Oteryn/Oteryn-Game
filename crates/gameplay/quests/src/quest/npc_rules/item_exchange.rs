@@ -78,6 +78,7 @@ impl NpcRuleCatalog {
                     | NpcRuleEffect::SetTopic { .. }
                     | NpcRuleEffect::EndConversation { .. }
                     | NpcRuleEffect::Experience { .. }
+                    | NpcRuleEffect::DamagePlayer { .. }
                     | NpcRuleEffect::Achievement { .. } => {}
                     // Transit uses the dedicated placement proof and is never
                     // evaluated by the plain inventory planner.

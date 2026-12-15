@@ -330,7 +330,10 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if inquisition_ward {
+    let erayo = name == super::super::assassin_erayo_fixtures::NAME;
+    let start = if erayo {
+        Position { x: trigger.x + 1, ..trigger }
+    } else if inquisition_ward {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -2152,6 +2155,14 @@ fn scenario_case(
                 crate::map::overlay::TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("Beregar policies")?,
             )?
+        } else if erayo {
+            let landing = callback.teleport.ok_or("Erayo stair landing")?;
+            let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::compiled_step_passage(
+                [tile(start), tile(landing), tile(refusal)],
+                generation.native_gameplay().ok_or("Erayo native policies")?,
+            )?
         } else if cursed_crystal_stairs || beregar {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
@@ -2291,7 +2302,7 @@ fn scenario_case(
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {
                 // Two players, Iriana, Jimmy and the three assassins.
                 7
-            } else if name == "authored-torch" {
+            } else if matches!(name, "authored-life-ring-bridge" | "authored-torch") {
                 3
             } else if name.starts_with("qengine-rewards-l2-djinn-") {
                 18
@@ -3044,6 +3055,10 @@ fn scenario_case(
                 name,
             )
             .await?;
+        } else if erayo {
+            Box::pin(super::super::assassin_erayo_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
+            )).await?;
         } else if failure_landing {
             super::super::conditional_callback_failure_fixtures::exercise(
                 &owner,

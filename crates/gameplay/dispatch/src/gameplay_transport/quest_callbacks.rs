@@ -3236,7 +3236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let operation = async {
-            let fence = if character_fence_required(callback) {
+            let fence = if character_fence_required(callback) || callback.step_any().is_some() {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
                 None
@@ -3246,6 +3246,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => None,
             };
             use crate::durability::quest_world_callback::WorldCallbackGate;
+            let step_gate = callback.step_any();
+            let carries_item = if let (Some(gate), Some(fence)) = (step_gate, fence) {
+                self.root
+                    .read_item_use_inventory(self.character, self.holder, fence.item_fence())
+                    .await
+                    .is_ok_and(|inventory| {
+                        inventory
+                            .equipment
+                            .iter()
+                            .chain(inventory.backpack.iter().map(|bag| &bag.backpack))
+                            .chain(
+                                inventory
+                                    .backpack
+                                    .iter()
+                                    .flat_map(|bag| &bag.entries)
+                                    .map(|entry| &entry.item),
+                            )
+                            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+                            .any(|item| {
+                                item.definition.family == "Item"
+                                    && gate.carried_items.contains(&item.definition.production_key)
+                            })
+                    })
+            } else {
+                false
+            };
             let mut gate_failure_message = None;
             let read_only_gate = if callback.is_read_only() {
                 if let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) {
@@ -3364,7 +3390,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 *callback
             };
+            let gate_passed = if let Some(gate) = step_gate {
+                if runtime.player_control_facts(actor, session).is_err() {
+                    return (UseDisposition::StaleState, optional_pvp, None, None);
+                }
+                let now = self.owner_now().get();
+                let condition_active = match gate.active_condition {
+                    world_callbacks::ActiveCondition::Invisible => {
+                        states
+                            .get(runtime, actor, session)
+                            .is_some_and(|state| state.owned_conditions().invisible_at(now))
+                            || runtime
+                                .actor_conditions_at(actor, Some(session), now)
+                                .is_ok_and(|conditions| conditions.invisible_at(now))
+                    }
+                };
+                fence.is_some() && gate.allows(carries_item, condition_active)
+            } else {
+                true
+            };
             let result = match observation {
+                Ok(_) if !gate_passed => UseDisposition::Rejected,
                 Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
                     UseDisposition::NotPossible
                 }
@@ -3455,6 +3501,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) if binding.is_some() => entered,
             Err(_)
                 if callback.is_read_only()
+                    || callback.step_any().is_some()
                     || (callback.minimum_level.is_some()
                         && !callback.requires_durable_commit()) =>
             {
@@ -3821,7 +3868,8 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
             return false;
         };
         let guarded = |c: &Callback| {
-            c.return_on_failure && (c.has_state() || !c.world_requirements.is_empty())
+            c.return_on_failure
+                && (c.has_state() || !c.world_requirements.is_empty() || c.step_any().is_some())
         };
         let player_step = |c: &Callback| {
             c.trigger == Trigger::StepIn && c.actor_kind == world_callbacks::ActorKind::Player
