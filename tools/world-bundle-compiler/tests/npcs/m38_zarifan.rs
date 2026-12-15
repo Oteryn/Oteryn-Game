@@ -49,9 +49,10 @@ fn m38_zarifan_contact_is_admitted_at_its_source_anchor() -> TestResult {
         families: &ordinary_families,
         ..input
     };
+    // The Crystal collision table (`terrain/crystal-item-collision.bin`) classifies the
+    // anchor's unprofiled Item as not solid, so ordinary rules admit the contact as well.
     let (ordinary_npcs, report) = realize_npcs(&ordinary, &resolver, &spawns)?;
-    assert!(!ordinary_npcs.npcs.iter().any(|npc| npc.key == key));
-    assert!(report.held.iter().any(|held| held.npc == key
-        && held.reason == oteryn_world_bundle_compiler::compile::HoldReason::BlockSolid));
+    assert!(ordinary_npcs.npcs.iter().any(|npc| npc.key == key));
+    assert!(!report.held.iter().any(|held| held.npc == key));
     Ok(())
 }

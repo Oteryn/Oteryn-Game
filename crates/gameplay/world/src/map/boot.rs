@@ -117,7 +117,8 @@ impl From<FactsRefusal> for BootRefusal {
 }
 
 /// The production bundle Item lookup. A known pinned reference may have no
-/// native profile: its unknown facts stay blocking/non-pickupable. Terrain-backed
+/// native profile: Crystal's collision facts then fill its solidity and sight,
+/// and an Item without either stays blocking/non-pickupable. Terrain-backed
 /// floor classification remains the map owner's existing qualified fallback.
 pub fn native_item_definition(
     gameplay: Option<&crate::content::native_gameplay::NativeGameplayState>,
@@ -145,14 +146,18 @@ pub fn native_item_definition(
     let attributes = profile.map(|profile| &profile.attributes);
     let passable = library_bookstand::is_passable_scenery(key, revision);
     let projectile_clear = passable || library_bookstand::is_projectile_clear_floor(key, revision);
+    let donor = oteryn_world_bundle::crystal_item_collision::for_key(key);
     Some(ItemDefinition {
         reference,
         solid: attributes
             .and_then(|attributes| attributes.blocks_movement)
-            .or_else(|| passable.then_some(false)),
+            .or_else(|| passable.then_some(false))
+            .or_else(|| donor.map(|item| item.solid)),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .unwrap_or(!projectile_clear),
+            .or_else(|| projectile_clear.then_some(false))
+            .or_else(|| donor.map(|item| item.blocks_projectile))
+            .unwrap_or(true),
         pickupable,
         door,
     })
