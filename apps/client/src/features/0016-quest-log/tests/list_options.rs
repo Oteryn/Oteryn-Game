@@ -244,3 +244,55 @@ fn list_only_announces_progress_once_while_viewing_a_quest_line() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn list_only_announces_a_quest_that_finishes_before_its_first_list_entry() -> Result<(), String> {
+    let (link, mut commands, outbox) = play_channel();
+    let list = |entries| QuestLog {
+        map_marks: vec![],
+        view: Some(QuestLogView::List(entries)),
+        tracked: vec![],
+    };
+    let past = QuestListEntry {
+        quest_index: 1,
+        completed: true,
+    };
+    let snapshot = GatedSnapshot {
+        domain_id: 16,
+        snapshot_type: 1,
+        revision: 1,
+        payload: encode_quest_log(&list(vec![past.clone()])).map_err(|e| format!("{e:?}"))?,
+    };
+    outbox.quest_initialize(
+        QuestState::from_snapshot(&[16], Some(&snapshot)).map_err(|e| format!("{e:?}"))?,
+    );
+    assert!(link.take_achievement_banners().is_empty());
+
+    let completed = QuestListEntry {
+        quest_index: 2,
+        completed: true,
+    };
+    let entries = vec![past, completed];
+    let payload = encode_quest_log(&list(entries.clone())).map_err(|e| format!("{e:?}"))?;
+    for command_id in [2, 3] {
+        link.quest_request(&QuestLogQuery::ListOnly);
+        assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+        outbox.quest_result(&oteryn_session::GatedCommandResult {
+            command_id,
+            status: oteryn_client_runtime::CommandStatus::Accepted,
+            server_sequence: command_id,
+            payload: payload.clone(),
+        });
+        let banners = link.take_achievement_banners();
+        if command_id == 2 {
+            assert_eq!(
+                banners.into_iter().collect::<Vec<_>>(),
+                [format!("Quest completed: {}", link.quest_panel().title(2))]
+            );
+        } else {
+            assert!(banners.is_empty());
+        }
+    }
+    assert_eq!(link.quest_panel().state.list, entries);
+    Ok(())
+}

@@ -149,9 +149,20 @@ fn sven_links_debits_bear_and_mammoth_to_barbarian_completion() -> Result<(), St
             .find(|r| r.npc == "oteryn:npc.sven" && r.key.ends_with(suffix))
             .ok_or_else(|| format!("missing Sven {suffix} callback"))
     };
-    assert_eq!(
-        sven("/sven-honeycomb")?.take[0].item,
-        "oteryn:item.tibia.i5902"
+    let refill = sven("/sven-honeycomb")?;
+    assert_eq!(refill.take[0].item, "oteryn:item.tibia.i5902");
+    assert!(
+        refill
+            .storage
+            .iter()
+            .any(|change| change.track == barbarian_mead::TRACKS[3] && change.set == 0)
+    );
+    assert!(
+        refill
+            .storage
+            .iter()
+            .all(|change| change.track != barbarian_mead::TRACKS[2]),
+        "Sven refills the barrel without resetting the saved streak"
     );
     assert_eq!(
         sven("/sven-mead-report")?
@@ -183,6 +194,30 @@ fn sven_links_debits_bear_and_mammoth_to_barbarian_completion() -> Result<(), St
                 .iter()
                 .any(|c| c.key == key),
             "{key}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sven_refill_preserves_published_ice_islands_saves() -> Result<(), String> {
+    use crate::quest::{loader, npc_rules, published_quest_pins::hash};
+    let loaded =
+        loader::load_embedded_quest_state("barbarian-test").map_err(|err| format!("{err:?}"))?;
+    for saved in [
+        b"026ddacf9e11904f68123efbfaf0f8b19337ad6fd717809e2bf18e426d30a0ae",
+        b"299b92c459921a7f30b4128518dc869fc7e7f6de3d50dbcf3be09ee05dcb44c0",
+        b"2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0",
+        b"825a74759b817bb6d3bf39bfb339748ef62a5e30d96d5d0e2b93022734a71a6f",
+        b"8795c038873f036667b9c75335f73a80544b12e25fb72e7da15f90531c4e388d",
+        b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea",
+        b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e",
+    ] {
+        assert!(
+            npc_rules::legacy_defaults(loaded.catalogue(), barbarian_mead::QUEST, &hash(saved))
+                .is_some(),
+            "preserve the saved Ice Islands definition {}",
+            String::from_utf8_lossy(saved),
         );
     }
     Ok(())

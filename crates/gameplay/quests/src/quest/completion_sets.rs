@@ -594,13 +594,33 @@ mod tests {
     }
 
     #[test]
+    fn panpipe_completion_requires_the_final_mint() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = lowered.catalogue();
+        let claim = "oteryn:reward-claim.kv.panpipe";
+        let key = mint_transition_for_claim(claim)?.ok_or("Panpipe final mint transition")?;
+        assert_eq!(required_mint_claim(key)?, Some(claim));
+        let transition = catalogue.transition(key).ok_or("Panpipe transition")?;
+        assert_eq!(transition.quest, "oteryn:quest.panpipe_quest");
+
+        let before = BTreeMap::new();
+        assert!(!catalogue.completes_after_claim_sets(transition, &before, &[]));
+        let changes = catalogue
+            .evaluate(transition, &before, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(catalogue.completes_after_claim_sets(transition, &before, &changes));
+        Ok(())
+    }
+
+    #[test]
     fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        // Devil Helmet and Dragon Corpse add two source claim sets.
+        // The final Panpipe bag adds one source claim set.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 28);
+        assert_eq!(shared.len(), 29);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -625,6 +645,12 @@ mod tests {
                     vec![vec![
                         "oteryn:quest-progress/kv/dragoncorpse/claimed".to_owned()
                     ]]
+                );
+            } else if quest == "oteryn:quest.panpipe_quest" {
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec!["oteryn:quest-progress/kv/panpipe/claimed".to_owned()]]
                 );
             } else {
                 assert!(

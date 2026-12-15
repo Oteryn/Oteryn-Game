@@ -1533,7 +1533,6 @@ def build():
         [
             storage(stage, 1, 2),
             storage(barbarian + "mission01", 1, 2),
-            storage(barbarian + "mead_success_sips", -1, 0, 2147483647),
             storage(barbarian + "mead_total_sips", 0, 0, 2147483647),
         ],
         take=[(5902, 1)],

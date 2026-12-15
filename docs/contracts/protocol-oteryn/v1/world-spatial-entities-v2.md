@@ -56,7 +56,8 @@ There is no new command or domain. Without372, field14 is rejected and encoders
 omit it, preserving legacy bytes.
 
 Source-qualified values are Quests category0 on players: RedCross2(count0..111),
-ArrowUp17(count1..100), Hazard22(nonzero uint16 count); Modifications category1 on creatures:
+RedShield10(count1), ArrowUp17(count1..100), Hazard22(nonzero uint16 count);
+Modifications category1 on creatures:
 ReducedHealth6(count1/5/15), ReducedHealthExclamation7(count0). These are pinned
 Crystal `201189f` native definitions, with Soulpit selection from
 `src/creatures/monsters/monster.cpp:2341–2348` and
