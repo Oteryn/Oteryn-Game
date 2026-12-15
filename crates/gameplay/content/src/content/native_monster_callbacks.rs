@@ -193,6 +193,7 @@ const EVENT_CONTEXT_KEYS: &[&str] = &[
     "oteryn:creature.unbound_defiler",
     "oteryn:creature.dragonking_zyrtarch",
     "oteryn:creature.soul_of_dragonking_zyrtarch",
+    "oteryn:creature.zarcorix_of_yalahar",
 ];
 
 fn witness() -> Result<&'static Witness, NativeCallbackError> {

@@ -395,6 +395,7 @@ pub(super) fn prepare(
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
+                | "oteryn:quest.the_hunt_for_the_sea_serpent"
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
         )

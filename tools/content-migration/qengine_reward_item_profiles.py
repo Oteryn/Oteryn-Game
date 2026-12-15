@@ -21,6 +21,7 @@ import grizzly_shop_profiles as accepted
 sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
 import m07_lion_flower_profile as lion_flower
 import qmech_m39
+import q115_dream_warden
 import questl2_ready
 
 IDS = {
@@ -89,6 +90,7 @@ IDS = {
 IDS.update({19203, 19205, 19206, 19219})
 # Zizzle hands out the dream potion and the sheet bearing the dragon's word.
 IDS |= {11372, 11426}
+IDS |= q115_dream_warden.ITEM_IDS
 # Knightwatch leader confirmations grant these two shields alongside the documents.
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
@@ -106,6 +108,8 @@ IDS |= {3460, 12171, 12173}
 IDS |= {12186, 12260}
 # M12 selected daily harvest: existing Juicy Roots identity, exact portable facts.
 IDS |= {21291}
+# Captain Haba sells the portable bait consumed at the Sea Serpent crane.
+IDS |= {939}
 # Black Bert sells the source-priced portable Dust of Arthei.
 IDS |= {8720}
 # Storkus takes stackable lord tokens and grants a portable Vampire Doll.
@@ -116,7 +120,11 @@ IDS |= {18935, 18936, 19373, 19374}
 IDS |= {17669, 17670, 17672, 17673, 17674, 17675, 7253}
 # M13: native Slug corpse closure; Ground-only source durations remain authoritative.
 CORPSE_IDS = {12526, 12533, 12534, 12535}
-IDS |= CORPSE_IDS
+# Crystal 201189f items.xml:23650-23670,24971-24984,25034-25045.
+# The retained Canary Item facts agree on custody and each corpse timer.
+SHADOWS_CORPSES = {8887, 8888, 8889, 8890}
+CORPSE_IDS |= SHADOWS_CORPSES
+IDS |= CORPSE_IDS | {9233, 9235, 9249, 9251}
 # Retain questpc4's qualified native offerings and source tool through this owner.
 IDS |= {3537, 3543, 3587, 3589, 3590, 3593, 11544}
 # M36: exact Rock Steady collection hand-ins from the pinned NPC source.

@@ -439,6 +439,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344"),
     ]);
     let mut verified_shared_ordinary_bodies = 0;
+    let mut custody_bodies = 0;
     for policy in &bosses {
         let record = source
             .creature_profiles()
@@ -712,6 +713,23 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 LootSelectionAlgorithm::IndependentBernoulliPpm
             );
             None
+        } else if policy.definition_key == "oteryn:creature.the_collector" {
+            // Sea of Light: ITEMCAP portable custody admits the Collector body
+            // (i9695, quest_corpse_profiles COLLECTOR_BODY), so its row settles into it.
+            let row = source
+                .reward_table()
+                .row(&policy.definition_key)
+                .map_err(|reason| format!("{}: {reason:?}", policy.definition_key))?;
+            assert_eq!(
+                row.corpse_item,
+                Some(LootDefinitionRef::new(
+                    "Item",
+                    "oteryn:item.tibia.i9695",
+                    "definition-r1"
+                ))
+            );
+            custody_bodies += 1;
+            None
         } else if corpse.is_none() {
             missing += 1;
             Some(NoSettlementReason::CorpseItemMissing)
@@ -744,9 +762,10 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         shared_ordinary_bodies.len()
     );
     assert_eq!(
-        missing + inadmissible + inadmissible_loot + admitted.len(),
+        missing + inadmissible + inadmissible_loot + custody_bodies + admitted.len(),
         bosses.len()
     );
+    assert_eq!(custody_bodies, 1, "the Collector body row");
     let registered = bosses
         .iter()
         .map(|row| row.definition_key.as_str())

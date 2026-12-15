@@ -153,6 +153,10 @@ pub struct ActorCombatState {
     /// Minimum HP this exact creature can reach through native damage.
     pub(super) encounter_damage_floor: Option<i64>,
     pub(super) encounter_reflection_percent: u32,
+    pub(super) encounter_health_floor: i64,
+    pub(super) encounter_hits: u64,
+    pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
+    pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     /// Additive source reflection on the exact Soul War monster incarnation.
@@ -190,8 +194,12 @@ impl ActorCombatState {
     /// gameplay conditions/vitals remain with their existing physical owners.
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
+        self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
         self.mimar_shield = None;
+        self.encounter_health_floor = 0;
+        self.encounter_hits = 0;
+        self.encounter_hit_range = None;
         self.pending_owner = None;
         self.pending_source = None;
         self.party = super::runtime_actor_party::PartyActorState::default();

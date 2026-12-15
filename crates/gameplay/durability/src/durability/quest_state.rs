@@ -64,6 +64,7 @@ use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
 mod counter_alias;
+pub mod escort;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
 pub mod npc_program;
@@ -125,6 +126,10 @@ pub enum QuestCause {
     /// A sealed actual native onThink callback, in its own occurrence namespace.
     SourceThink(SourceThinkOccurrence),
     SourceStep(SourceStepOccurrence),
+    /// One exact creature translation, shared by all quest credit recipients.
+    MonsterStep(SourceStepOccurrence),
+    /// The exact durable burn receipt of a committed Ground AddItem callback.
+    GroundAdd([u8; 16]),
 }
 
 impl QuestCause {
@@ -139,6 +144,8 @@ impl QuestCause {
             Self::CreatureDeath(_) => "creature_death",
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
+            Self::MonsterStep(_) => "monster_step",
+            Self::GroundAdd(_) => "ground_add",
         }
     }
 
@@ -157,7 +164,8 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
 
@@ -181,6 +189,10 @@ impl QuestCause {
             "creature_death" if ordinal == 0 => {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
+            "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
+            "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
             "source_step" if ordinal == 0 => Self::SourceStep(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
@@ -231,6 +243,8 @@ impl QuestXpObligation {
 pub struct CommittedQuestTransition {
     /// Fresh-commit feedback for the primary item selected from a dragon hoard.
     pub hoard_reward: Option<String>,
+    /// The ticket recorded by the selected-item consumption proof, including empty draws.
+    pub reward_roll: Option<i32>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
@@ -779,6 +793,7 @@ pub mod collect_outcome;
 pub mod encounter_deaths;
 pub mod grizzly;
 pub mod grizzly_boss;
+pub(super) mod ground_add;
 mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;

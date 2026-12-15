@@ -24,6 +24,7 @@ XML = "imports/canary/items-xml/items.xml"
 XML_SHA = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
 OBJECTIVES = "content/quests/authored-death-objectives.json"
 RULES = "content/quests/authored-death-loot.json"
+CARRIED_CORPSE_PROGRAMMES = ("content/quests/npc-callbacks/sea-of-light.json",)
 REQUIREMENTS = "tools/content-schema/native-gameplay/quest-corpse-objectives.json"
 CREATURES = "content/creatures/definitions/spell-native-profiles.json"
 # CORPSE48 (owner 2026-11-17): every corpse holds up to 48 entries, as in Tibia Global;
@@ -31,11 +32,13 @@ CREATURES = "content/creatures/definitions/spell-native-profiles.json"
 CORPSE_CAPACITY_MAX = 48
 BUTTERFLY_CORPSES = {4991, 4992, 4993}
 BUTTERFLY_REMAINS = 4378
+COLLECTOR_BODY = 9695
 GROUPS = ("physical", "stack", "container", "temporal", "classification")
 # The Dwarf Letter bodies share root 6007, Koshei adds root 7535, and the
 # verified loot corpses add Poison Spider, Bug, Black Sheep, Cat, Roaring Lion
 # and Sibang (5974, 5990, 5994, 286, 19103, 6045) with 24 decay stages.
-MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 80, 8, 280
+# The Collector adds one exact source corpse for the carried-device callback.
+MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 81, 8, 280
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 RAT_DEATH_BODY = 5964
@@ -168,6 +171,15 @@ def required_with_loot_scope(root, creatures):
         ):
             raise ValueError("QUEST_CORPSE_LOOT_SOURCE_BODY_CHANGED")
         loot_roots.add(number)
+    for path in CARRIED_CORPSE_PROGRAMMES:
+        programme = json.loads((root / path).read_bytes())
+        for action in programme["callbacks"]:
+            creature = by_creature[action["creature_target"]]
+            corpse = creature["data"]["profile"]["details"]["corpse_item"]
+            number = item_id(corpse)
+            if action["corpse_target"]["appearance"] != number:
+                raise ValueError("QUEST_CORPSE_CARRIED_TARGET_BINDING")
+            roots.add(number)
     roots.update(quest_shared_boss_corpses.roots(by_creature))
     import questpc7_corpse_requirements
 
@@ -238,7 +250,12 @@ def decay_closure(roots, xml):
     koshei_stages = 5 if 7535 in roots else 0
     # The Renegade Orc adds the four-stage dead orc chain.
     renegade_orc_stages = 4 if 6001 in roots else 0
-    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
+    # The Collector adds its single untimed source body.
+    collector_stages = 1 if COLLECTOR_BODY in roots else 0
+    if (
+        len(selected)
+        > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages + collector_stages
+    ):
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
@@ -294,11 +311,14 @@ def qualify(
         raise ValueError("QUEST_CORPSE_EXACT_BINDING")
     flags = appearance["flags"]
     corpse = bool(flags.get("flags.corpse", False))
-    plain = number in BUTTERFLY_CORPSES
+    attributes = grizzly.source.attrs(node)
+    plain = number in BUTTERFLY_CORPSES or (
+        corpse and not flags.get("flags.container", False)
+        and not physical["movable"] and "containersize" not in attributes
+    )
     player_corpse = bool(flags.get("flags.player_corpse", False))
     # The XML orc decay chain ends in the same loose bones used by player corpses.
     # Keep that appearance's client flag and admit it solely as a terminal decay stage.
-    attributes = grizzly.source.attrs(node)
     terminal_bones = (
         number == 4317
         and not fresh
@@ -400,7 +420,7 @@ def qualify(
         raise ValueError("QUEST_CORPSE_FRESH_CONTAINER_CAPACITY")
     if plain or number == BUTTERFLY_REMAINS:
         if result["semantics"]["container"] != grizzly.source.NA:
-            raise ValueError("QUEST_CORPSE_BUTTERFLY_CONTAINER")
+            raise ValueError("QUEST_CORPSE_PLAIN_CONTAINER")
         result["admission"]["legal_destinations"] = ["Ground"]
     if capacity_limit is not None:
         capacity = result["semantics"]["container"]["value"]["capacity"]["value"]
@@ -483,6 +503,16 @@ def qualifications(root=ROOT, creatures=None, *, include_rat=False):
     xml = grizzly.source.xml_index(raw)
     if 50029 in roots:
         quest_shared_boss_corpses.apply_arbaziloth_corpse_facts(xml)
+    if COLLECTOR_BODY in roots:
+        # Neither pinned XML nor the action supplies a decay time. Use the existing
+        # native retirement fallback of one minute with no appearance change.
+        from xml.etree.ElementTree import SubElement
+
+        body = xml[COLLECTOR_BODY]
+        if grizzly.source.attrs(body):
+            raise ValueError("QUEST_CORPSE_COLLECTOR_SOURCE_CHANGED")
+        SubElement(body, "attribute", key="duration", value="60")
+        SubElement(body, "attribute", key="decayTo", value="0")
     limits, source_capacities = projection_limits(root, roots, xml)
     selected = decay_closure(roots, xml)
     ordinary_loot_only = selected - decay_closure(roots - ordinary_loot_roots, xml)

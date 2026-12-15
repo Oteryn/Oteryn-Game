@@ -39,7 +39,7 @@ pub(super) async fn exercise(
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(), &[3],
         ).ok_or("NPC capability")?;
-    let npc = install(owner, admitted).await?;
+    let npc = install(owner, admitted, NPC).await?;
     super::questpc8_mystery_geometry_fixtures::arrive(owner, admitted,
         TilePos { x: 33353, y: 31410, floor: -8 }).await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
@@ -102,7 +102,7 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn install(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) -> TestResult<EntityRef> {
+pub(super) async fn install(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession, key: &str) -> TestResult<EntityRef> {
     use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
     use crate::gameplay_transport::npc_talk::NpcTalkBook;
     let catalogue = NpcDataCatalogue::load(
@@ -110,7 +110,7 @@ async fn install(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &Admitted
         std::ffi::OsStr::new("world"), npc_catalogue_preproduction_limits(),
     ).map_err(debug)?;
     let model = catalogue.service_model_for_project().map_err(debug)?;
-    owner.states.chat.install_npc_talk(std::sync::Arc::new(NpcTalkBook::from_model_with_native_quests(&model, &[NPC])));
+    owner.states.chat.install_npc_talk(std::sync::Arc::new(NpcTalkBook::from_model_with_native_quests(&model, &[key])));
     owner.states.chat.admit(admitted.game_session_id, "Rebel helper", owner.owner_now());
     owner.states.chat.set_npc_service(admitted.game_session_id);
     let fence = owner.current_quest_fence(admitted.game_session_id).await
@@ -124,11 +124,11 @@ async fn install(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &Admitted
         ).map_err(debug)?,
     ).map_err(debug)?;
     runtime.place_npcs(&NpcPlacementTable { npcs: vec![NpcPlacements {
-        key: NPC.into(), placements: vec![NpcPlacement { x:33354, y:31410, floor:-8, direction:MovementFacing::North }],
+        key: key.into(), placements: vec![NpcPlacement { x:33354, y:31410, floor:-8, direction:MovementFacing::North }],
     }] }, |_| true, true).map_err(debug)?;
     runtime.visible_entities().npcs.into_iter().find_map(|npc| {
-        (runtime.npc_key(npc.actor)==Some(NPC)).then_some(EntityRef { identity:npc.actor.placement_identity(), generation:npc.generation })
-    }).ok_or_else(|| "source Zalamon".into())
+        (runtime.npc_key(npc.actor)==Some(key)).then_some(EntityRef { identity:npc.actor.placement_identity(), generation:npc.generation })
+    }).ok_or_else(|| "source NPC".into())
 }
 
 async fn carry(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession, item:u16, count:u16, occurrence:u64) -> TestResult {

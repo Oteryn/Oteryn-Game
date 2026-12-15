@@ -13,7 +13,11 @@ pub(super) fn guarded(callback: &RewardCallback) -> bool {
         && callback.give.is_none()
         && callback.outfit.is_none()
         && callback.outfits.is_empty()
-        && callback.achievement.is_none()
+        && (callback.achievement.is_none()
+            || (crate::quest::authored_bindings::HORSE_RENTAL_CALLBACKS
+                .contains(&callback.key.as_str())
+                && callback.achievement.as_deref()
+                    == Some("oteryn:achievement/natural_born_cowboy")))
         && callback.achievement_progress.is_empty()
         && callback.participants.is_empty()
         && callback.map_mark.is_none()

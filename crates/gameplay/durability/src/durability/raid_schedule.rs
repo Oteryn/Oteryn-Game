@@ -4,6 +4,7 @@
 mod activity;
 mod calendar;
 mod claustrophobic;
+pub(super) mod defeat;
 mod feroxa;
 mod lua;
 mod scheduler;

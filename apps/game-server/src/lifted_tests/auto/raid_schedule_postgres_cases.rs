@@ -380,7 +380,7 @@ async fn exercise_live_schedule(h: &Harness, miss_claim: bool) -> TestResult {
         reset_epoch: 1, now_ms: 0, bundle_digest: [7;32],
         candidates: vec![RaidScheduleCandidate {
             key: ProductionKey::new("raid:live-scheduler").map_err(debug)?, definition: definition()?,
-            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None,
+            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None, defeat_gate: None,
         }],
     };
     if miss_claim {
@@ -542,7 +542,7 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
             world, channel, generation, reset_epoch: 1, now_ms: fired_at, bundle_digest: digest,
             candidates: vec![RaidScheduleCandidate {
                 key: key.clone(), definition: definition.clone(), eligible: true, calendar: None,
-                firing_id: firing, global_margin_ms: 0, lua: None,
+                firing_id: firing, global_margin_ms: 0, lua: None, defeat_gate: None,
                 calendar_window: Some(CalendarRaidScheduleCandidate {
                     window: window.window(), cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
                 }),
@@ -751,6 +751,7 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
                 }),
                 SourceScheduleCase::Calendar => None,
             },
+            defeat_gate: None,
             calendar_window: match case {
                 SourceScheduleCase::Calendar => Some(CalendarRaidScheduleCandidate {
                     window: RaidCalendarWindow { start_month: 1, start_day: 2, end_month: 1, end_day: 2 },
@@ -921,6 +922,7 @@ async fn exercise_old_widow(h: &Harness) -> TestResult {
             definition,
             eligible: true,
             calendar: None,
+            defeat_gate: None,
             firing_id,
             global_margin_ms: 0,
             lua: Some(LuaRaidScheduleCandidate {

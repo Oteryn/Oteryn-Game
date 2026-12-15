@@ -77,10 +77,14 @@ def callback_items(callback):
         or callback.get("item_reward")
         or effects.get("item_reward")
     )
-    if give:
-        yield give["item"]
+    rewards = [give] + [
+        entry.get("reward")
+        for entry in (effects.get("reward_draw") or {}).get("outcomes", [])
+    ]
+    for reward in filter(None, rewards):
+        yield reward["item"]
         for field in ("contents", "backpack_outputs", "additional"):
-            yield from (child["item"] for child in give.get(field, []))
+            yield from (child["item"] for child in reward.get(field, []))
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -428,7 +432,12 @@ def requested_keys(root, extra_keys=()):
     return keys
 
 
-def _requested_inputs(root, extra_keys=()):
+Q115_ROSHAMUUL_ITEMS = frozenset(
+    f"oteryn:item.tibia.i{number}" for number in (20029, 20047, 20094, 20189, 20190)
+)
+
+
+def _requested_inputs(root, extra_keys=(), railway=True):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     from quest_chest_bindings import (
@@ -481,17 +490,36 @@ def _requested_inputs(root, extra_keys=()):
     quest_content_items.difference_update(EXPLORER_WORLD_CHANGE_ITEMS)
     keys.update(quest_content_items)
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
+    if railway:
+        beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
+        beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
+        keys.update(beregar_inputs)
+        authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
+    itemcap_packet = (
+        root / "tools/content-schema/native-gameplay/itemcap-portable-source.json"
+    )
+    itemcap_cohort = (
+        {
+            f"oteryn:item.tibia.i{row['id']}"
+            for row in json.loads(itemcap_packet.read_bytes())["candidates"]
+        }
+        if itemcap_packet.is_file()
+        else set()
+    )
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
         "npc-callbacks/quest-contacts.json",
+        "npc-callbacks/too-hot-finale.json",
+        "npc-callbacks/unnatural-selection-journey.json",
         "world-callbacks/quest-contacts.json",
         "world-callbacks/children-grease.json",
         "world-callbacks/crystal-wand.json",
         "world-callbacks/m07-realm-trial.json",
         "world-callbacks/qm48-mammoth.json",
+        "world-callbacks/unnatural-selection-journey.json",
     ):
         path = root / "content/quests" / relative
         if not path.is_file():
@@ -499,6 +527,10 @@ def _requested_inputs(root, extra_keys=()):
         for callback in json.loads(path.read_bytes())["callbacks"]:
             authored_callbacks.append(callback)
             items = set(callback_items(callback))
+            # Typed intake uses the existing native fluid Item owner.
+            items.difference_update(
+                part["item"] for part in callback.get("take", []) if "fluid_subtype" in part
+            )
             # Their Master's Voice shares the existing World Change provider.
             if (
                 callback.get("key")
@@ -507,6 +539,14 @@ def _requested_inputs(root, extra_keys=()):
                 items.discard(callback["give"]["item"])
             # The Writing provider already qualifies the Tactical Map.
             items.discard("oteryn:item.tibia.i637")
+            # The q115 Roshamuul tea and dream callbacks use Items that the
+            # global lowering and the QENGINE reward provider already qualify;
+            # sealing their headers here would drop that portable admission.
+            if callback.get("key", "").startswith("oteryn:quest-callback/authored-q115-"):
+                items.difference_update(Q115_ROSHAMUUL_ITEMS)
+            # The closed ITEMCAP cohort owns these Items' headers and typed
+            # custody facts; a callback that names one uses that owner.
+            items.difference_update(itemcap_cohort)
             authored_keys.update(items)
             keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
@@ -570,6 +610,10 @@ def _requested_inputs(root, extra_keys=()):
     }
     keys.update(extra_keys)
     for callback in callbacks["callbacks"]:
+        if callback.get("effects", {}).get("reward_draw"):
+            draw_items = set(callback_items(callback))
+            keys.update(draw_items)
+            authored_keys.update(draw_items)
         item = callback.get("item_on_target")
         if item:
             keys.add(item["item"])

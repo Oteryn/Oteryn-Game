@@ -40,7 +40,7 @@
     },
     "Encounter.Raid": {
       "index": "content/encounters/raids/index.json",
-      "records": 240
+      "records": 244
     },
     "Formula": {
       "index": "content/abilities/formulas/index.json",
@@ -104,7 +104,7 @@
     },
     "item_conversion": {
       "index": "content/craft/index.json",
-      "records": 131
+      "records": 135
     }
   },
   "managed_files": [
@@ -1079,7 +1079,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12030,
+          "record_count": 12044,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1087,7 +1087,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "50f78334f33acae36907a97ff8913c6348f8531e803ec126663ef0803c1f9edc"
+          "sha256": "57f836c2962c1bbf6d985406216cac2a9ed80de44186845e65e10c7ededccf07"
         },
         {
           "creates_canonical_identities": false,

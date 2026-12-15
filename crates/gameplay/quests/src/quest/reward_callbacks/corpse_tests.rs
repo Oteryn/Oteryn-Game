@@ -35,3 +35,30 @@ fn corpse_sampling_requires_bounded_freshness_and_an_exact_species() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn spirithunters_corpse_advance_requires_retained_selected_device() -> Result<(), String> {
+    let mut doc: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-callbacks/spirithunters.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let callback = doc["callbacks"]
+        .as_array_mut()
+        .and_then(|rows| rows.iter_mut().find(|row| row["corpse_target"].is_object()))
+        .ok_or("owning corpse callback")?;
+    let valid = serde_json::json!({"schema":1,"tracks":[],"callbacks":[callback.clone()]});
+    assert!(super::parse(&valid.to_string()).is_ok());
+    for (field, value) in [
+        ("present", serde_json::json!([])),
+        (
+            "take",
+            serde_json::json!([{"item": "oteryn:item.tibia.i4050", "count":1}]),
+        ),
+        ("fresh_corpse", true.into()),
+    ] {
+        let mut rejected = valid.clone();
+        rejected["callbacks"][0][field] = value;
+        assert!(super::parse(&rejected.to_string()).is_err(), "{field}");
+    }
+    Ok(())
+}

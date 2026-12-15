@@ -89,7 +89,13 @@ impl DurabilityRoot {
             return Err(Error::InvalidInput);
         }
         match (&request.action, request.cause) {
-            (_, QuestCause::SourceThink(_) | QuestCause::SourceStep(_)) => {
+            (
+                _,
+                QuestCause::SourceThink(_)
+                | QuestCause::SourceStep(_)
+                | QuestCause::MonsterStep(_)
+                | QuestCause::GroundAdd(_),
+            ) => {
                 return Err(Error::AuthorityRejected);
             }
             (TaskBoardAction::CreditKill { .. }, QuestCause::CreatureDeath(_)) => {}

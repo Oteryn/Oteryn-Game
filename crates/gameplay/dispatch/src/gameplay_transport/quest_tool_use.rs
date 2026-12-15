@@ -12,6 +12,8 @@ use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 mod carried_demand;
 
+pub(super) mod corpse_transform;
+
 pub(super) struct CreatureTurn<'a, 'lane> {
     runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
     cancelled: &'a std::sync::Mutex<Vec<ExactActorRef>>,
@@ -78,7 +80,7 @@ impl<'a, 'lane> CreatureTurn<'a, 'lane> {
         Ok(Some(Self {
             runtime: &owner.runtime,
             cleanup: &owner.states.quest_participant_cleanup,
-            capture: callback.capture_creature,
+            capture: callback.capture_creature || callback.corpse_transform().is_some(),
             cancelled: &owner.states.quest_callbacks.cancelled_creature_uses,
             actor,
             reservation: Some(reservation),
@@ -355,8 +357,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }))
             .find(|item| item.item_instance_id == source)
         else {
-            return Ok(None);
+            return self
+                .use_survey_tool(actor, command, intent, source, None)
+                .await;
         };
+        if let Some(outcome) = self
+            .use_survey_tool(
+                actor,
+                command,
+                intent,
+                source,
+                Some(&item.definition.production_key),
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
@@ -394,6 +410,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             };
         }
+        let target_appearance = if let Some(corpse) = corpse
+            && bound.iter().any(|callback| {
+                callback
+                    .corpse_target
+                    .as_ref()
+                    .is_some_and(|target| target.advance_decay)
+            }) {
+            let map = self.bundle_map().ok_or(())?;
+            let index = {
+                let runtime = self.runtime.lock().await;
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .ok_or(())?
+            };
+            super::loop_move::loop_ground(self, map.overlay.base(), Some(index))
+                .await
+                .and_then(|ground| ground.appearance(corpse))
+        } else {
+            None
+        };
         if (corpse.is_none() && intent.use_with_map_item.is_some())
             || (corpse.is_some()
                 && (!matches!(
@@ -438,8 +473,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 };
             let mut selected = bound.into_iter().filter(|c| {
-                (if c.corpse_target.is_some() {
+                (if let Some(target) = &c.corpse_target {
                     corpse.is_some()
+                        && (!target.advance_decay || target_appearance == Some(target.appearance))
                 } else {
                     (c.peer_requires.is_some()
                         || c.creature_target.is_some()
@@ -556,6 +592,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .creature_target
             .as_deref()
             .filter(|_| callback.capture_creature);
+        let transform = callback.corpse_transform().cloned();
+        let ground_change =
+            super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
         let result = revision
             .commit_quest_reward(
                 self.root,
@@ -581,7 +620,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
+        let transformed = creature
+            .as_ref()
+            .and_then(CreatureTurn::proof)
+            .and_then(|proof| proof.staged_corpse_outcome());
         CreatureTurn::finish(creature, &result, capture_key).await?;
+        if matches!(result, QuestTransitionOutcome::Committed(_))
+            && let Some(rule) = &transform
+        {
+            let (draw, cell) = transformed.ok_or(())?;
+            let mut runtime = self.runtime.lock().await;
+            self.project_corpse_outcome(&mut runtime, actor, command_ref, rule, draw, cell)
+                .await?;
+        }
+        drop(ground_change);
         drop(revision);
         if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
             let session = command.game_session_id;

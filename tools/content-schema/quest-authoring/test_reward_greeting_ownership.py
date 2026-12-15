@@ -20,6 +20,7 @@ CALLBACK_DOCUMENTS = (
     "content/quests/npc-callbacks/l2-ready-stories.json",
     "content/quests/npc-callbacks/l13-outfits.json",
     "content/quests/npc-callbacks/numbered-keys.json",
+    "content/quests/npc-callbacks/q115-dream-warden.json",
     "content/quests/npc-callbacks/questpc7-programmes.json",
     "content/quests/npc-callbacks/token-exchanges.json",
 )

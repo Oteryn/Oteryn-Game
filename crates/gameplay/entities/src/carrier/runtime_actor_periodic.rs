@@ -26,6 +26,7 @@ pub struct CreatureFieldEntry {
 pub struct PreparedCreaturePeriodicTurn {
     impacts: Vec<CreaturePeriodicImpact>,
     health_events: PeriodicHealthEvents,
+    activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     before: CompanionSnapshot,
     original_slot: Slot,
     damage_contributors: Box<DamageContributors>,
@@ -225,12 +226,15 @@ impl ChannelRuntimeV1 {
         if self.carrier.linked_encounter_roster(actor).is_some()
             || self
                 .encounter_hooks()
-                .is_some_and(|hooks| hooks.contains(actor))
+                .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
         {
             return Err(
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
+        let minimum_health = self
+            .encounter_hooks()
+            .map_or(0, |hooks| hooks.minimum_health(actor));
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
@@ -243,8 +247,11 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        let soulpit = match &self.carrier.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.soulpit,
+        let (soulpit, mut activity_boss_forms) = match &self.carrier.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => (
+                spell_combat.soulpit,
+                spell_combat.activity_boss_forms.clone(),
+            ),
             _ => return Err(CarrierError::NotCreature),
         };
         let ordinal = committed.next_ordinal;
@@ -433,6 +440,16 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    let damage = if minimum_health > 0 {
+                        damage.min(health_after.saturating_sub(minimum_health).max(0))
+                    } else {
+                        damage
+                    };
+                    let damage = if let Some(forms) = &mut activity_boss_forms {
+                        forms.limit_damage(health_after, damage, now_us / 1_000)
+                    } else {
+                        damage
+                    };
                     let applied = damage.min(health_after).max(0);
                     had_damage |= applied > 0;
                     if applied > 0 {
@@ -499,6 +516,11 @@ impl ChannelRuntimeV1 {
                     current_type.state.policy = after.policy.clone();
                     let damage = if let Some(tag) = soulpit {
                         tag.incoming_health_change(damage, health_after, before.maximum_health)?
+                    } else {
+                        damage
+                    };
+                    let damage = if let Some(forms) = &mut activity_boss_forms {
+                        forms.limit_damage(health_after, damage, now_us / 1_000)
                     } else {
                         damage
                     };
@@ -710,6 +732,7 @@ impl ChannelRuntimeV1 {
             damage_contributors,
             impacts,
             health_events,
+            activity_boss_forms,
             before,
             original_slot,
             after,
@@ -842,6 +865,7 @@ impl ChannelRuntimeV1 {
         committed.next_ordinal = prepared.next_ordinal;
         *damage_contributors = prepared.damage_contributors;
         *health = prepared.health_after;
+        spell_combat.activity_boss_forms = prepared.activity_boss_forms;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {
             committed.conditions.die();

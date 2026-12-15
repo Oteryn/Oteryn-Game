@@ -75,11 +75,14 @@ mod quest_dialogue;
 mod quest_shop;
 mod rathleton;
 pub(super) mod reward_callbacks;
+#[path = "npc_command/vintage.rs"]
+mod vintage;
 pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
 mod seasonal;
 pub(super) mod service_context;
 mod session_transfer;
+mod shared_seasons;
 mod stag_beaks;
 mod threatened_dreams;
 mod viola;
@@ -1243,6 +1246,11 @@ pub(super) async fn npc_bank_talk(
     if let Some(outcome) = healing::apply(admission, &mut runtime, actor, command, &intent) {
         return outcome;
     }
+    if let Some(order) = vintage::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit.take());
+        return vintage::apply(admission, actor, command, intent, order).await;
+    }
     if let Some(step) = yeo::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit.take());
@@ -1423,6 +1431,39 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
+    if let Some(step) = quest_dialogue::prepare(
+        admission,
+        actor,
+        command,
+        &intent,
+        &runtime,
+        |context, _, _, _| {
+            if context.2 != "oteryn:npc.lucius" {
+                return None;
+            }
+            let reply = match intent.text.trim().to_ascii_lowercase().as_str() {
+                "event" | "mission" | "torch" => {
+                    "Take a magical torch from the fire basin to the southwest. It lasts a day. Renew each of the ten basins once and keep every light burning until the event ends."
+                }
+                "location" | "locations" => {
+                    "Look in Dwacatra, Hero Cave, the Magician Quarter, Morguthis Tomb, Drefia, the Forbidden Lands, Formorgar Glacier, Hellgate, the Plains of Havoc, and Ramoa."
+                }
+                "reward" | "lightbearer" => {
+                    "If the world succeeded, look for Fafnar's statue to the north for your participation reward. Those who renewed all ten may also use the southeast basin and the west basin."
+                }
+                _ => return None,
+            };
+            Some(quest_dialogue::Choice {
+                transition: None,
+                next_topic: None,
+                reply: vec![reply.into()],
+            })
+        },
+    ) {
+        drop(runtime);
+        drop(_trade_permit);
+        return quest_dialogue::apply(admission, actor, command, intent, step).await;
+    }
     if let Some(step) = hive_shared::prepare(
         admission,
         actor,
@@ -1493,6 +1534,11 @@ pub(super) async fn npc_bank_talk(
         drop(runtime);
         drop(_trade_permit);
         return cake::apply(admission, actor, command, intent, step).await;
+    }
+    if let Some(context) = shared_seasons::prepare(admission, &runtime, actor, session, &intent) {
+        drop(runtime);
+        drop(_trade_permit);
+        return shared_seasons::apply(admission, actor, command, &intent, context).await;
     }
     if let Some(context) = seasonal::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

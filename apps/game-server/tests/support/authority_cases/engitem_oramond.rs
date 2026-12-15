@@ -61,7 +61,7 @@ fn engitem_oramond_native_roots_persist_exactly_five_daily_grants() -> f::TestRe
 async fn exercise(h: &f::Harness) -> f::TestResult {
     let callbacks: Vec<_> = world_callbacks::load()?
         .into_iter()
-        .filter(|c| c.quest == "oteryn:quest.oramond_quest")
+        .filter(|c| c.quest == "oteryn:quest.oramond_quest" && c.effects.survey.is_none())
         .collect();
     assert_eq!(callbacks.len(), 5);
     let rewards = reward_callbacks::load()?;
