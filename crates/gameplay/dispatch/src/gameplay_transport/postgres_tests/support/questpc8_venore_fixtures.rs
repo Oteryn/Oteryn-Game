@@ -19,7 +19,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 pub(super) const PREFIX: &str = "oteryn:quest-progress/chosen/venore-daily/";
 
-const MACHINES: [(u16, u16, u8); 9] = [
+pub(super) const MACHINES: [(u16, u16, u8); 9] = [
     (33015, 32022, 1),
     (33016, 32025, 2),
     (33017, 32041, 1),
@@ -339,7 +339,7 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn oil_machine(
+pub(super) async fn oil_machine(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command: u64,
@@ -375,7 +375,7 @@ async fn oil_machine(
     Ok((result, wire))
 }
 
-async fn report(
+pub(super) async fn report(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
@@ -403,19 +403,19 @@ async fn report(
     Ok(())
 }
 
-async fn progress(h: &Harness, suffix: &str) -> TestResult<i64> {
+pub(super) async fn progress(h: &Harness, suffix: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT COALESCE((SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2),-1)").bind(id(41).as_slice()).bind(format!("{PREFIX}{suffix}")).fetch_one(&h.pool).await?)
 }
 
-async fn quantity(h: &Harness, item: u16) -> TestResult<i64> {
+pub(super) async fn quantity(h: &Harness, item: u16) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT COALESCE(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.definition_production_key=$1 AND i.lifecycle=1 AND e.character_id=encode($2,'hex')::uuid").bind(format!("oteryn:item.tibia.i{item}")).bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-async fn experience(h: &Harness) -> TestResult<i64> {
+pub(super) async fn experience(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?)
 }
 
-async fn arrive_near(
+pub(super) async fn arrive_near(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     at: TilePos,
@@ -423,7 +423,7 @@ async fn arrive_near(
     arrive_with_range(owner, admitted, at, 1).await
 }
 
-async fn arrive_with_range(
+pub(super) async fn arrive_with_range(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     at: TilePos,
@@ -492,7 +492,7 @@ async fn arrive_in_rings(
     .into())
 }
 
-async fn carry(
+pub(super) async fn carry(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     item: u16,
@@ -521,7 +521,7 @@ async fn carry(
     .await
 }
 
-async fn say_refused(
+pub(super) async fn say_refused(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: EntityRef,
@@ -545,7 +545,7 @@ async fn say_refused(
     Ok(())
 }
 
-async fn say(
+pub(super) async fn say(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc: EntityRef,
@@ -574,13 +574,13 @@ async fn say(
 
 // The live owner cadence reloads scheduled quest state. Explicitly perform that same
 // durable read between fixture commands so cross-owner selection never reads an old copy.
-async fn refresh(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) {
+pub(super) async fn refresh(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) {
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
 }
 
-async fn install_npcs(
+pub(super) async fn install_npcs(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult<[EntityRef; 3]> {

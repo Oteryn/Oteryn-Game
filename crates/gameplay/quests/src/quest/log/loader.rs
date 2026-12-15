@@ -241,6 +241,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     entries.extend(courtyard_sightline_journal(lowered));
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);

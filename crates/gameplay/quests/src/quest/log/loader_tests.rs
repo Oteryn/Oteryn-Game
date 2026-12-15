@@ -397,3 +397,25 @@ fn nomads_cache_journey_registers_ordered_progress_rewards_and_journal() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn venore_daily_journal_tracks_independent_jobs() {
+    let lowered =
+        super::super::super::loader::load_embedded_quest_state("content-1").expect("state");
+    let loaded = load_embedded_quest_log(&lowered).expect("real journal catalogue");
+    let quest = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == crate::quest::venore_predecessor::QUEST)
+        .expect("Venore journal");
+    assert_eq!(
+        quest
+            .missions
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Maintenance", "Pathfinder", "Sabotage"]
+    );
+}

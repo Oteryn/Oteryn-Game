@@ -30,6 +30,7 @@ mod journal_source;
 pub mod loader;
 mod source_texts;
 mod travelling_trader;
+mod venore_daily;
 
 use std::collections::BTreeMap;
 
@@ -272,7 +273,15 @@ impl QuestLogCatalogue {
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        let value = facts.track_value(track).unwrap_or(initial);
+        let value = facts
+            .track_value(track)
+            .or_else(|| {
+                super::venore_predecessor::is_job_stage(track)
+                    .then(|| facts.track_value(super::venore_predecessor::STAGE))
+                    .flatten()
+                    .and_then(super::venore_predecessor::inherited_job_stage)
+            })
+            .unwrap_or(initial);
         Some(travelling_trader::journal_value(track, value, facts))
     }
 }
@@ -433,7 +442,17 @@ impl QuestLogContent {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+        let started = if quest.key == super::venore_predecessor::QUEST {
+            // Norman's three jobs can be accepted independently.
+            quest.missions.iter().any(|mission| {
+                catalogue
+                    .value(facts, &mission.track)
+                    .is_some_and(|value| value >= mission.start_value)
+            })
+        } else {
+            catalogue.value(facts, track)? >= *at_least
+        };
+        started.then_some((catalogue, quest, completed))
     }
 
     /// Detect a committed update to a journal start, completion, mission track or rendered value.
