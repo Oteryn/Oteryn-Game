@@ -99,7 +99,7 @@ impl DurabilityRoot {
                     let entries = load_nested_entries(&mut tx, item).await.map_err(view_error)?;
                     let fluids = super::super::item_transfer::load_fluids(&mut tx, &entries).await?;
                     Some(MailInboxView::Parcel(LoopContainer {
-                        container, parent: None, entries, fluids,
+                        container, parent: None, entries, fluids, capacity_override: None,
                     }))
                 } else {
                     None
