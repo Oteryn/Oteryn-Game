@@ -1113,13 +1113,13 @@ where
         && replay.is_none()
         && !guard_deferred
         && training_action
-        && !with_issuance_deadline(
+        && let ready @ (None | Some(false)) = with_issuance_deadline(
             issuance_deadline,
             authority.training_activity(session.admitted, command.command_type),
         )
         .await
     {
-        if woken || store_prewrite_command(command.command_type) {
+        if ready == Some(false) || woken || store_prewrite_command(command.command_type) {
             drop(input_permit.take());
             let dispatch = wake_exit::resolve(
                 &session.admitted,
@@ -1943,6 +1943,7 @@ pub(super) async fn training_ready(
         || authority
             .training_activity(admitted, command.command_type)
             .await
+            == Some(true)
 }
 
 async fn bank_inventory<A>(
