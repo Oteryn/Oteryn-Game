@@ -1,6 +1,7 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
 use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
 use super::*;
+use super::super::character_progression::assert_gameplay_fence_with_account;
 use crate::domain::death::DeathExperienceRule;
 use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 
@@ -18,7 +19,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         validate_request(&fence, &request)?;
         let charm_loss = premium.and_then(|owner| owner.charm_loss()).cloned();
         if charm_loss
@@ -79,7 +80,7 @@ impl DurabilityRoot {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
                         commit_semantic_transaction(tx, deadline).await?;
-                        return Ok(Ok(CharacterDeathOutcome::AlreadyCommitted(committed)));
+                        return Ok(Ok(RuntimeDeathOutcome::AlreadyCommitted(committed)));
                     }
 
                     // Resolve Premium in this transaction, before the Character row lock,
@@ -94,8 +95,8 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        Ok(root) => root,
+                    let (root, account_id) = match assert_gameplay_fence_with_account(&mut tx, &fence, &node).await? {
+                        Ok(facts) => facts,
                         Err(error) => return Ok(Err(error)),
                     };
                     let root_revision = root.revision;
@@ -473,7 +474,10 @@ impl DurabilityRoot {
                         items,
                     };
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(CharacterDeathOutcome::Committed(committed)))
+                    Ok(Ok(RuntimeDeathOutcome::Committed {
+                        receipt: committed,
+                        account_id,
+                    }))
                 })
             })
             .await?

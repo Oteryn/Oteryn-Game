@@ -14,6 +14,7 @@ use super::{
     scheduler_diagnostics::pass,
 };
 
+mod analytics_spool;
 mod audit_collector;
 mod channel_boot;
 mod journal_worker;
@@ -5070,7 +5071,19 @@ async fn boot_and_serve(
             prey.sales_enabled && prey.peer_selected,
         ))
     };
+    let (analytics_spool, analytics_publisher) = analytics_spool::start(
+        root,
+        crate::gameplay_transport::analytics_spool::StreamScope {
+            node_id: proof.fact().node_id(),
+            world_id: material.world,
+            channel_id: material.channel,
+        },
+    )
+    .map_or((None, None), |(spool, publisher)| {
+        (Some(spool), Some(publisher))
+    });
     let owners = GameplaySeamOwners {
+        analytics_spool,
         platform_enforcement_enabled: enforcement_clients.is_some(),
         chat_relay_keys_file: config
             .chat_relay
@@ -5235,6 +5248,9 @@ async fn boot_and_serve(
     .unwrap_or(Err(BootError::Serve));
     if let Some(metrics) = metrics {
         metrics.stop().await;
+    }
+    if let Some(publisher) = analytics_publisher {
+        analytics_spool::finish(publisher).await;
     }
     result
 }

@@ -17,6 +17,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `adm-g18.md` | `079f1dca740c13a7af8d621d47360ea5fe11798860ec5b37f421bd54743f22b2` |
 | `adm-g4r.md` | `d543e30280622873f37d3298ada562bcfb5a82280fb59794997addd60630cfd3` |
 | `adm-g7.md` | `d5d6b17bd8738f4c67016bed3d570f55fe5b8a955502b2949cbf1c41e32f16ee` |
+| `adm-g9.md` | `7ee11e889e2e322d76ab7f14622a6e158534c8290f43c9723a0dd800f82cb560` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -121,6 +122,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g7/db.backup.list-invalid.json` | `8819c3dae8d927f243e2750ae79fb3824741a1f2f69a7cef685e24d563fa905c` |
 | `fixtures/adm-g7/db.backup.list-valid.json` | `f2ec8df16f17835d9f0f4eb2601e425035abae47f0c7a607b301bbc65d744fbb` |
 | `fixtures/adm-g7/db.backup.list.result.json` | `91c6540660dbbf4510ed4f7a8d81b1a827ecdaef9437774b509770f6d64de7fd` |
+| `fixtures/adm-g9/level-changed.json` | `dbfccfedf58cc0a2f4abcdf7751c7dde75f0519cc90a7a2b423c068d9c139b8d` |
+| `fixtures/adm-g9/player-died.json` | `7e62fc0f18fe7ec379ea4b397781cd51221fc39e2db07461235908a434d4d56d` |
 | `fixtures/delivery-dispositions/contract.schema.json` | `a8b385e63cbbaa69d6ce592bf46be9a256d46d3dcff840feaf07bd98f197c434` |
 | `fixtures/delivery-dispositions/control.json` | `d75b975505b600f091d204bb6bc87bfd8e1bbdf98c13eeb6946b1454e04ecd62` |
 | `fixtures/delivery-dispositions/http.json` | `620a84bd1065a260988655e5b8a0c6de39e8b6cfbf3e9f8c1882044755d9d5cb` |

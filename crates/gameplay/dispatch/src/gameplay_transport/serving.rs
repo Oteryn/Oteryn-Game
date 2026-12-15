@@ -87,6 +87,7 @@ pub async fn serve_gameplay(
         .await
         .map_err(|_| GameplayServeError::OwnerUnavailable)?;
     let authority = ComposedFreshAdmission {
+        analytics_spool: owners.analytics_spool,
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
         emit: owners.emit,

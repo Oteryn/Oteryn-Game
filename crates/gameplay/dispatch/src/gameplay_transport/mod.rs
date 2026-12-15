@@ -19,6 +19,7 @@ pub mod actor_spell;
 mod admission_queue;
 mod adventurers_stone;
 mod analyser;
+pub mod analytics_spool;
 pub mod atelier;
 mod attack;
 mod automatic_spell_progression;
@@ -442,6 +443,8 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 /// #414 Character authority, and this GameNode's #415 incarnation holding the
 /// served Channel.
 pub struct GameplaySeamOwners<'a, 'f, 's> {
+    /// The environment's ADM-G8 spool adapter, when configured.
+    pub analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
     pub chat_relay_keys_file: Option<&'a std::path::Path>,
@@ -641,6 +644,7 @@ impl ConnectionIdentifiers for SecureIdentifiers {
 /// revalidates all of them.
 #[derive(Clone)]
 pub struct ComposedFreshAdmission<'a, 'f, 's> {
+    analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     pub server_motd: &'a str,
     /// The diagnostic writer supplied with the composed gameplay owners.
     pub emit: fn(&str, &oteryn_error_codes::Line<'_>),
