@@ -783,6 +783,7 @@ class ChristmasFixtureTests(unittest.TestCase):
         script = r"""
 set -Eeuo pipefail
 GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+node_log=$PWD/node.log
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1

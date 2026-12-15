@@ -28,9 +28,9 @@ def load(name):
     return module
 
 
-def section(start, end):
+def section(start, end, source=RUN_TEXT):
     """The run.sh text from the line starting with `start` up to the line starting with `end`."""
-    found = re.search(rf'(?ms)^{re.escape(start)}.*?(?=^{re.escape(end)})', RUN_TEXT)
+    found = re.search(rf'(?ms)^{re.escape(start)}.*?(?=^{re.escape(end)})', source)
     return found.group(0) if found else 'echo SECTION_MISSING; exit 99\n'
 
 
@@ -48,6 +48,10 @@ def bash(script, env=None, cwd=None):
 
 
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
+READY_STAGE = section(
+    '  local ready_deadline=', '  if [[ -n "$w19a" ]]; then',
+    source=function('node_complete_assignment'),
+)
 
 
 class ReadyActivationTests(unittest.TestCase):
@@ -66,8 +70,6 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 """
 
     def check_ready(self, extra_log='', setup=None, first_read=''):
-        start = '  local ready_deadline=$((SECONDS + 60))'
-        end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'node.log'
             log.write_text(extra_log + 'event=readiness ready=true ownership_generation=1\n')
@@ -99,8 +101,9 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                     fi
                 }
                 ready_stage() {
-                ''' + section(start, end).replace('SECONDS + 60', 'SECONDS + 2') + '}\nready_stage',
+                ''' + READY_STAGE + '}\nready_stage',
                 {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                 'NODE_ACTIVATION_WAIT_SECONDS': '2',
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
             )
@@ -122,7 +125,6 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             script = '\n'.join(function(name) for name in (
                 'fail', 'psql_admin', 'assert_ready_activation',
             ))
-            stage = section('  local ready_deadline=$((SECONDS + 60))', '  if [[ -n "$w19a" ]]; then')
             started = time.monotonic()
             result = bash(script + """
                 set -Eeuo pipefail
@@ -131,7 +133,8 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 CHANNEL_ID=channel
                 await_log() { SECONDS=$((ready_deadline - 1)); }
                 ready_stage() {
-                """ + stage + '}\nready_stage', {
+                """ + READY_STAGE + '}\nready_stage', {
+                    'NODE_ACTIVATION_WAIT_SECONDS': '60',
                     'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
                 })
             elapsed = time.monotonic() - started

@@ -271,7 +271,10 @@ pub(super) async fn dev_client<'a>(
     run_mechanic!("item_forge", client_item_forge::item_forge(&mut dev_client).await);
     // The in-process seam has no Platform Store owner.
     if clients.runtime.is_none() {
-        run_mechanic!("store", client_store::store(&mut dev_client, clients.url, false).await);
+        run_mechanic!(
+            "store_disabled_refusal",
+            client_store::store(&mut dev_client, clients.url, false).await
+        );
     }
     run_mechanic!("hunt", client_hunt::hunt(&mut dev_client).await);
     run_mechanic!("death", client_death::death(&mut dev_client, clients).await);

@@ -63,8 +63,9 @@ pub(super) async fn store(
     url: &str,
     world_bundle: bool,
 ) -> TestResult {
-    // The entry-room fixture has no native item definitions. A blessing uses the
-    // same Store debit and receipt path, with a character entitlement as its effect.
+    // The entry room has no native item definitions. The pinned Platform
+    // lists the blessing, but refuses its COSMETIC purchase. The world bundle
+    // separately proves the paid ITEM path, including debit and delivery.
     let (category, offer_key) = if world_bundle {
         ("consumables.exercise-weapons", "store:exercise-sword")
     } else {
@@ -120,6 +121,41 @@ pub(super) async fn store(
     };
     let result = wire::decode_purchase_result(&bytes)
         .map_err(|error| format!("store purchase decode: {error:?}"))?;
+    if !world_bundle {
+        if !matches!(
+            result,
+            wire::StorePurchaseResult {
+                code: wire::StorePurchaseCode::PurchaseDisabled,
+                order_id: None,
+                operation_id: None,
+            }
+        ) {
+            return Err(format!("store expected a disabled purchase, observed {result:?}").into());
+        }
+        let after = catalogue(client, category).await?;
+        if after.total_coins != page.total_coins || after.catalog_revision != page.catalog_revision
+        {
+            return Err(format!(
+                "store disabled purchase changed quote or balance: before={}/{}, after={}/{}",
+                page.catalog_revision, page.total_coins, after.catalog_revision, after.total_coins
+            )
+            .into());
+        }
+        let mut db = sqlx::PgConnection::connect(url).await?;
+        let delivered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM store_delivery_receipts WHERE purchase_request_id = $1::uuid)",
+        )
+        .bind(uuid_text(&request_id))
+        .fetch_one(&mut db)
+        .await?;
+        if delivered {
+            return Err("store disabled purchase produced a delivery receipt".into());
+        }
+        evidence(&format!(
+            "mechanic=store step=disabled-refusal offer={offer_key} debit=0 delivery=none"
+        ));
+        return Ok(());
+    }
     let (wire::StorePurchaseCode::Accepted, Some(order), Some(operation)) =
         (result.code, result.order_id, result.operation_id)
     else {
@@ -177,16 +213,12 @@ pub(super) async fn store(
                      FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
                      LEFT JOIN game_item_instances i USING (item_instance_id)
                      WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
-                       AND r.purchase_request_id IS NOT DISTINCT FROM $2::uuid",
+                       AND r.purchase_request_id IS NULL",
                 )
                 .bind(&operation_id)
-                .bind((!world_bundle).then(|| uuid_text(&request_id)))
                 .fetch_one(&mut db)
                 .await?;
-            if item.as_deref() != world_bundle.then_some("oteryn:item.tibia.i28552")
-                || entitlement.as_deref()
-                    != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
-            {
+            if item.as_deref() != Some("oteryn:item.tibia.i28552") || entitlement.is_some() {
                 return Err(format!("store unexpected delivery for operation={operation_id}").into());
             }
             if acknowledged {
