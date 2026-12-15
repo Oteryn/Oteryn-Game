@@ -242,19 +242,19 @@ async fn berlin_reset(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     // https://tibia.fandom.com/wiki/Daily_Reward_System ties the reward day to server save.
-    // Oteryn's boundary is 06:00 Berlin per docs/contracts/protocol-oteryn/v1/daily-reward-v2.md:91.
+    // Oteryn's boundary is 10:00 Berlin per docs/contracts/protocol-oteryn/v1/daily-reward-v2.md:91.
     // Publish the initial reset through the same World owner trigger as the shared
     // fixture, with a spring save instant. The common fixture seeds October.
     sqlx::query(
         "INSERT INTO game_world_reset_epochs
          VALUES(encode($1,'hex')::uuid,0,$2,'daily-map',$2,$2,$2,
-                'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-03-28 05:00:00Z','2026-03')",
+                'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-03-28 09:00:00Z','2026-03')",
     )
     .bind(id(42).as_slice())
     .bind([8_u8; 32].as_slice())
     .execute(&h.pool)
     .await?;
-    for (reset_epoch, next_reset_at) in [(1, 1_774_756_800_000), (24, 1_792_904_400_000)] {
+    for (reset_epoch, next_reset_at) in [(1, 1_774_771_200_000), (24, 1_792_918_800_000)] {
         if reset_epoch != 1 {
             epoch(h, reset_epoch).await?;
         }

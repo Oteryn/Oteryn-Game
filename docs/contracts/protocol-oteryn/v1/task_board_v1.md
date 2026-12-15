@@ -233,8 +233,8 @@ Capability **578** requires 72. Command **6319** takes only full action **20**
 Crystal `201189f8` `src/io/iobountytasks.cpp:353–376` grants one token and
 refuses a claim at the token cap before testing the deadline. Oteryn allows
 one successful claim per Character and World per committed reset day. Its
-calendar follows the World reset owner's 06:00 Europe/Berlin boundary,
-including daylight saving time. The durable board, command receipt, and token
+calendar follows the World reset owner's 10:00 Europe/Berlin Server Save
+boundary (owner decision, 2026-12-15), including daylight saving time. The durable board, command receipt, and token
 ledger update in the same fenced transaction. A capped balance yields refusal 6
 and leaves the day's claim available if the player spends a token. Replaying
 the same command returns its original response. The November 25 release adjustment makes this the sole daily token claim. The Daily Reward wall does not issue tokens or consume board eligibility.

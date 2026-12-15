@@ -36,7 +36,7 @@ pub(super) async fn season(
          WHERE a.world_id=encode($1,'hex')::uuid AND e.activated_at<=t.now
          AND extract(month FROM t.local_save)::integer=$2 AND extract(day FROM t.local_save)::integer>=$3
          AND extract(day FROM t.local_save)::integer<$4
-         AND t.now < ((make_date(extract(year FROM t.local_save)::integer,$2,1)+($4-1)) + time '06:00') AT TIME ZONE 'Europe/Berlin'",
+         AND t.now < ((make_date(extract(year FROM t.local_save)::integer,$2,1)+($4-1)) + time '10:00') AT TIME ZONE 'Europe/Berlin'",
     ).bind(world.as_slice()).bind(profile.month).bind(profile.starts).bind(profile.closes)
         .fetch_optional(&mut **tx).await?)
 }
@@ -195,7 +195,7 @@ pub(super) async fn prepare(
     };
     let row = sqlx::query(
         "SELECT d.satisfied,d.remaining,d.ready_at_ms,d.attentive_until_ms,d.season,
-            statement_timestamp() >= (((make_date(d.season,$4,1)+($5-1)) + time '06:00') AT TIME ZONE 'Europe/Berlin') AS expired
+            statement_timestamp() >= (((make_date(d.season,$4,1)+($5-1)) + time '10:00') AT TIME ZONE 'Europe/Berlin') AS expired
          FROM game_carried_quest_demands d JOIN game_item_instances i USING(item_instance_id)
          JOIN game_quest_callback_carried(d.character_id,d.world_id) c ON c.item=i.item_instance_id
          WHERE d.item_instance_id=encode($1,'hex')::uuid AND d.character_id=encode($2,'hex')::uuid
@@ -337,11 +337,11 @@ pub(in crate::durability) async fn experience_bonus(
         "WITH death AS (SELECT to_timestamp($2::bigint::double precision / 1000) AS at),
          occurrence AS (SELECT at, extract(year FROM at AT TIME ZONE 'Europe/Berlin')::integer AS season FROM death)
          SELECT EXISTS(SELECT 1 FROM occurrence o
-           WHERE o.at >= make_timestamptz(o.season,$4,$5,6,0,0,'Europe/Berlin')
-             AND o.at < make_timestamptz(o.season,$4,$6,6,0,0,'Europe/Berlin')
+           WHERE o.at >= make_timestamptz(o.season,$4,$5,10,0,0,'Europe/Berlin')
+             AND o.at < make_timestamptz(o.season,$4,$6,10,0,0,'Europe/Berlin')
              AND (SELECT count(*) FROM (SELECT 1 FROM game_carried_quest_demands d
                WHERE d.world_id=encode($1,'hex')::uuid AND d.quest_key=$3 AND d.season=o.season
-                 AND d.returned_at < make_timestamptz(o.season,$4,$5,6,0,0,'Europe/Berlin')
+                 AND d.returned_at < make_timestamptz(o.season,$4,$5,10,0,0,'Europe/Berlin')
                LIMIT $7) returns) = $7)",
     ).bind(world.as_bytes().as_slice()).bind(death).bind(profile.quest).bind(profile.month)
         .bind(profile.closes).bind(profile.bonus_ends).bind(profile.world_goal).fetch_one(&mut **tx).await?)

@@ -264,7 +264,7 @@ async fn issue_world_pins(
         .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
         .bind(entry.server_artifact_digest().as_slice()).bind(entry.client_artifact_digest().as_slice())
         .bind(entry.frame_binding_digest().as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
         .bind(scope.world_id().as_bytes().as_slice()).bind(world.base().digest().as_slice())
         .bind(world.map_revision()).bind(current.server_artifact_digest().as_slice())
         .bind(current.client_artifact_digest().as_slice()).bind(current.frame_binding_digest().as_slice())
