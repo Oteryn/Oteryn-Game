@@ -27,12 +27,19 @@ pub(super) fn roll_calendar(
 pub(super) fn bind_layers(
     checked: crate::map::boot::CheckedBundle,
     changes: &DailyWorldChanges,
+    seasonal: &[String],
 ) -> Result<crate::map::boot::CheckedBundle, crate::map::boot::BootRefusal> {
     // A fresh World without an admitted reset retains its ordinary base only.
     if changes.reset_epoch == 0 {
         return Ok(checked);
     }
     let mut layers = changes.layers();
+    use oteryn_gameplay_world_change::seasonal::{KINGSDAY, SPRING};
+    for key in [KINGSDAY, SPRING] {
+        if seasonal.iter().any(|event| event == key) {
+            layers.push(key);
+        }
+    }
     if changes.spirit_grounds.is_none()
         && let Some(passage) = oteryn_gameplay_world_change::rotating_passage::passage(
             oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS,
@@ -56,6 +63,8 @@ fn map_changes(
     // nests, variant and lake bases); the epoch's rolled grants wait for its first reset.
     let admitted = changes.reset_epoch != 0;
     Ok(crate::map::daily::DailyMap {
+        recipes: changes.recipes,
+        unavailable_variants: Vec::new(),
         seed: hash.finalize().into(),
         fungus: admitted && changes.their_masters_voice,
         lumberjack: changes.lumberjack,
@@ -101,6 +110,34 @@ pub(super) fn prepare_map(
     changes: &DailyWorldChanges,
 ) -> Result<crate::map::boot::CheckedBundle, crate::map::boot::BootRefusal> {
     Ok(checked.with_daily_map(map_changes(world, changes)?))
+}
+
+/// Qualify active recipe creature identities against the exact activated server content.
+pub(super) fn prepare_content_map(
+    checked: crate::map::boot::CheckedBundle,
+    world: WorldId,
+    changes: &DailyWorldChanges,
+    gameplay: Option<&crate::content::native_gameplay::NativeGameplayState>,
+) -> Result<crate::map::boot::CheckedBundle, crate::map::boot::BootRefusal> {
+    if changes.reset_epoch == 0 {
+        return prepare_map(checked, world, changes);
+    }
+    let mut daily = map_changes(world, changes)?;
+    daily.unavailable_variants = changes
+        .recipes
+        .active()
+        .filter(|(_, variant)| {
+            variant.spawns.iter().any(|spawn| {
+                gameplay.is_none_or(|gameplay| {
+                    gameplay
+                        .creature_profile_fingerprint(&spawn.creature)
+                        .is_none()
+                })
+            })
+        })
+        .map(|(definition, _)| definition.key.as_str())
+        .collect();
+    Ok(checked.with_daily_map(daily))
 }
 
 const MAERYN: &str = "oteryn:npc.maeryn";
@@ -186,11 +223,21 @@ pub(super) fn apply(
     let maeryn = changes
         .grimvale_full_moon
         .then_some((MAERYN, (33332, 31686, 6)));
+    let variant_npcs = map.into_iter().flat_map(|world| {
+        world.daily_variant_npcs().filter(|(_, (x, y, z))| {
+            world.enterable(TilePos {
+                x: *x,
+                y: *y,
+                floor: -*z,
+            })
+        })
+    });
     for (key, (x, y, z)) in changes
         .npcs()
         .chain(trader)
         .chain(shared_npcs(changes))
         .chain(maeryn)
+        .chain(variant_npcs)
     {
         if !npc_boot.is_some_and(|boot| boot.admits(key)) {
             continue;
@@ -265,7 +312,7 @@ pub(crate) mod tests {
             .expect("authored daily candidates")
     }
 
-    fn world() -> WorldId {
+    pub(crate) fn world() -> WorldId {
         WorldId::decode(&[1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).expect("world")
     }
 
@@ -333,7 +380,11 @@ pub(crate) mod tests {
         };
         let checked = crate::map::boot::check(bytes.clone(), boot_pins.clone())?;
         let unqualified = roll(world(), 0, JUNE_13);
-        let bound = prepare_map(bind_layers(checked, &unqualified)?, world(), &unqualified)?;
+        let bound = prepare_map(
+            bind_layers(checked, &unqualified, &[])?,
+            world(),
+            &unqualified,
+        )?;
         let channel = ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2])?;
         let booted = bound.boot(world(), channel, crate::map::boot::tests::items)?;
         assert!(booted.base().active_layers().is_empty());
@@ -740,7 +791,7 @@ pub(crate) mod tests {
         .expect("checked")
     }
 
-    fn boot_physical(changes: &DailyWorldChanges) -> crate::map::boot::BundleWorld {
+    pub(crate) fn boot_physical(changes: &DailyWorldChanges) -> crate::map::boot::BundleWorld {
         prepare_map(physical_bundle(), world(), changes)
             .expect("daily projection")
             .boot(
@@ -1148,7 +1199,7 @@ pub(crate) mod tests {
                 start: TilePos { x, y, floor },
             },
         )?;
-        let projected = bind_layers(checked, &changes)?.boot(
+        let projected = bind_layers(checked, &changes, &[])?.boot(
             world(),
             crate::foundation::ChannelId::decode(&[
                 1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2,
@@ -1300,4 +1351,59 @@ pub(crate) mod tests {
         assert!(day.thawing);
         assert_eq!(apply_items(None, &day), 0);
     }
+}
+/// Append admitted cohorts to the ordinary paced spawn activation.
+pub(super) fn append_variant_spawns<'a>(
+    runtime: &ChannelRuntimeV1,
+    world: &'a crate::map::boot::BundleWorld,
+    sources: &mut Vec<crate::map::boot::BundleSpawnFacts>,
+) -> Result<VariantSpawnBindings<'a>, crate::foundation::CarrierError> {
+    use crate::foundation::CarrierError;
+    let mut bindings = VariantSpawnBindings::default();
+    for (key, cohort) in world.daily_variant_spawns() {
+        for spawn in cohort {
+            let (x, y, z) = spawn.position;
+            let local = (i32::from(x), i32::from(y), i16::from(z));
+            if !world.enterable(TilePos { x, y, floor: -z }) {
+                return Err(CarrierError::InvalidSpawnDefinition);
+            }
+            let policy = runtime.companion_policy(&spawn.creature)?;
+            let health = u64::try_from(policy.maximum_health)
+                .map_err(|_| CarrierError::InvalidSpawnDefinition)?;
+            let index = u16::try_from(sources.len()).map_err(|_| CarrierError::CapacityExceeded)?;
+            bindings.cohorts.push((index, key));
+            if let Some(count) = spawn.after_kills {
+                let guards = cohort[..count]
+                    .iter()
+                    .map(|guard| {
+                        let (x, y, z) = guard.position;
+                        (
+                            (i32::from(x), i32::from(y), i16::from(z)),
+                            guard.creature.clone(),
+                        )
+                    })
+                    .collect();
+                bindings.guards.insert(index, guards);
+            }
+            sources.push((
+                vec![super::ActivationSpawnPoint::from((
+                    local,
+                    u64::from(spawn.respawn_ms),
+                    spawn.creature.clone(),
+                    health,
+                    policy.blocked_by_nearby_players,
+                ))],
+                crate::map::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+            ));
+        }
+    }
+    Ok(bindings)
+}
+
+pub(super) type GuardHome = ((i32, i32, i16), String);
+
+#[derive(Default)]
+pub(super) struct VariantSpawnBindings<'a> {
+    pub(super) cohorts: Vec<(u16, &'a str)>,
+    pub(super) guards: std::collections::BTreeMap<u16, Vec<GuardHome>>,
 }

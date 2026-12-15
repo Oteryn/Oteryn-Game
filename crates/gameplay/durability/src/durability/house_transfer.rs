@@ -25,6 +25,11 @@ use sqlx::{Postgres, Row, Transaction};
 mod admission;
 mod recovery;
 pub use admission::HouseAdmissionRead;
+#[derive(Clone, Copy)]
+pub enum HouseEntranceDoor {
+    AuthoredOpen,
+    RequiresAcl(i8),
+}
 pub use recovery::HouseTransferRecovery;
 
 /// Native destination facts selected while the source actor is frozen. All
@@ -56,8 +61,12 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
+        entrance_door: Option<HouseEntranceDoor>,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<HouseTransferOutcome, DurabilityError> {
+        if request.ack.house.is_some() != entrance_door.is_some() {
+            return Err(DurabilityError::Unavailable);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -75,6 +84,22 @@ impl DurabilityRoot {
                     }
                     if let Some(refusal) = prepare(&mut tx, &node, &mut request).await? {
                         return Ok(HouseTransferOutcome::Refused(refusal));
+                    }
+                    if let Some(HouseEntranceDoor::RequiresAcl(floor)) = entrance_door {
+                        let [x, y, _] = request.ack.position;
+                        let doors = super::house_interior::read_house_door_access(
+                            &mut tx,
+                            &request.house,
+                            &request.fence,
+                        )
+                        .await?;
+                        if !doors.permits(
+                            u16::try_from(x).map_err(|_| DurabilityError::Unavailable)?,
+                            u16::try_from(y).map_err(|_| DurabilityError::Unavailable)?,
+                            floor,
+                        ) {
+                            return Ok(HouseTransferOutcome::Refused(HouseEntryRefusal::NoAccess));
+                        }
                     }
                     let payload = encode_house_transfer_ack(&request.ack)
                         .map_err(|_| DurabilityError::Unavailable)?;

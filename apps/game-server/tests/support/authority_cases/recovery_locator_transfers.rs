@@ -13,7 +13,7 @@ use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionSto
 use crate::durability::house_scope_handoff::{
     HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome, HouseScopeAssignmentRequest,
 };
-use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
+use crate::durability::house_transfer::{HouseTransferOutcome, HouseEntranceDoor, HouseTransferRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
 use crate::durability::runtime_scope_assignment::{
@@ -221,6 +221,7 @@ async fn house_transfer(
                 },
                 last_position: position(scope),
             },
+            (!exit).then_some(HouseEntranceDoor::RequiresAcl(-7)),
             Arc::new(|_, _, _| true),
         )
         .await?

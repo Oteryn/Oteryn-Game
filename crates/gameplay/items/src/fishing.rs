@@ -5,6 +5,10 @@ pub const WORM: &str = "oteryn:item.tibia.i3492";
 pub const FISH: &str = "oteryn:item.tibia.i3578";
 pub const NAIL: &str = "oteryn:item.tibia.i953";
 
+pub const DESERT_FISHING_WATER: u16 = 13989;
+pub const DESERT_FISHING_SPENT: u16 = 13988;
+pub const SANDFISH: u16 = 13992;
+pub const DESERT_FISHING_RECOVERY_MS: u32 = 1_200_000;
 pub const MECHANICAL_FISHING_WATER: [u16; 13] = [
     4597, 4598, 4599, 4600, 4601, 4602, 629, 630, 631, 632, 633, 634, 21312,
 ];
@@ -245,6 +249,15 @@ pub fn gathering_attempt(
     catch_roll: u32,
     yield_roll: u32,
 ) -> Option<GatheringAttempt> {
+    if tool == 3483 && target == DESERT_FISHING_WATER {
+        return ((1..=100_000).contains(&yield_roll) && catches(skill, catch_roll)).then_some(
+            GatheringAttempt {
+                after: Some(DESERT_FISHING_SPENT),
+                yield_item: (yield_roll <= 1000).then_some(SANDFISH),
+                consumes_bait: true,
+            },
+        );
+    }
     // Crystal 201189f8 fishing.lua:43-54,92-126: a successful dirty-water
     // cast spends its tile and worm; 30% fishbones, including 1% Shimmer Swimmer.
     // Flattening these independent source draws preserves the exact yield weights.
@@ -365,7 +378,7 @@ pub fn is_water(production_key: &str) -> bool {
     production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse::<u16>().ok())
-        .is_some_and(|id| WATER.contains(&id))
+        .is_some_and(|id| id == DESERT_FISHING_WATER || WATER.contains(&id))
 }
 
 #[cfg(test)]
@@ -830,3 +843,19 @@ mod tests {
 
 #[cfg(test)]
 mod m41_tests;
+
+#[test]
+fn desert_rod_spends_water_and_worm_only_on_success_and_sandfish_is_one_percent() {
+    for roll in [1, 1000, 1001, 100000] {
+        assert_eq!(
+            gathering_attempt(3483, 13989, 100, 1, roll),
+            Some(GatheringAttempt {
+                after: Some(13988),
+                yield_item: (roll <= 1000).then_some(13992),
+                consumes_bait: true
+            })
+        );
+    }
+    assert_eq!(gathering_attempt(3483, 13989, 10, 100000, 1), None);
+    assert_eq!(gathering_attempt(3483, 13988, 100, 1, 1), None);
+}

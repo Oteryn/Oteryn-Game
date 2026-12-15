@@ -1576,6 +1576,7 @@ impl ChannelActorCarrier {
         // outlives, and is never evicted independently of, its projection, so a retained
         // projection can never re-mint a second occurrence for the same death.
         self.retain_corpse_projection(projected);
+        self.record_spawn_dependency_death(actor);
         if let Some(at) = death_at_ms
             && let Some((source, ordinal)) = self.locate_spawn_cell(actor)
         {

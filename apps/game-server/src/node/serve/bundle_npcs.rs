@@ -631,9 +631,10 @@ pub(super) fn place(
         }) => {
             let mut table = table.clone();
             // The Christmas calendar owns when the compiled Messenger cells become actors.
-            table
-                .npcs
-                .retain(|npc| npc.key != seasonal::MESSENGER || !admitted.contains(&npc.key));
+            table.npcs.retain(|npc| {
+                (npc.key != seasonal::MESSENGER && npc.key != seasonal::CASPER)
+                    || !admitted.contains(&npc.key)
+            });
             if let Some(daily) = daily {
                 table.npcs.retain_mut(|npc| {
                     !admitted.contains(&npc.key)

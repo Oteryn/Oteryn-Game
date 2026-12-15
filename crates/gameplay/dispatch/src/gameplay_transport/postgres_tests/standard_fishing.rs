@@ -682,6 +682,10 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
+fn mechanical_sewer_shock_costs_health_and_applies_temporary_outfit() -> TestResult {
+    run_gathering_at(9306,4597,Some(4597),None,false,true,SculptureSetup::SewerShock)
+}
+#[test]
 fn fishing_use_route_missing_mechanical_nail_never_trains() -> TestResult {
     run_gathering_at(9306, 4597, Some(4597), None, false, true, SculptureSetup::MissingBait)
 }
@@ -739,6 +743,7 @@ fn review_all_marble_tiers_keep_the_sculptor_inscription() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SculptureSetup {
+    SewerShock,
     Base,
     MissingBait,
     Carried,
@@ -1400,6 +1405,9 @@ fn gathering_scenario(
                     &actual,
                 )
                 .unwrap_or(0);
+                if setup == SculptureSetup::SewerShock {
+                    return catch_roll > 50_000 && (1..=10_000).contains(&roll);
+                }
                 // Exercise the wire at a donor-qualified roll outside the old Crystal tiers.
                 match (target_id, after, yield_item) {
                     (7442 | 7444 | 7445, Some(_), None) => return (10_000..=20_000).contains(&roll),
@@ -1424,6 +1432,19 @@ fn gathering_scenario(
         }
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         admitted.continuity.item_view.handle_counter = counter;
+        let before_shock = if setup == SculptureSetup::SewerShock {
+            owner.runtime.lock().await.bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                    fence.character_lease_generation,
+                ).map_err(debug)?,
+            ).map_err(debug)?;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            Some(states.get(&runtime, deps.actor, session).ok_or("before shock")?.vitals().health)
+        } else { None };
         let (next, result, actual) = if nested || dropped || setup == SculptureSetup::Offered {
             use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
             if setup == SculptureSetup::Offered {
@@ -1498,6 +1519,20 @@ fn gathering_scenario(
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(rod)).await?
         };
+        if let Some(health) = before_shock {
+            use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let player = states.get(&runtime, deps.actor, session).ok_or("after shock")?;
+            assert_eq!(player.vitals().health, health - 35);
+            let now = owner.owner_now().get();
+            assert!(matches!(
+                player.owned_conditions().displayed_temporary_appearance_at(now),
+                Some(TemporaryDisplayedAppearance::Outfit(selection))
+                    if selection.outfit_key == "oteryn:outfit.source.canary.look33"
+            ));
+            assert!(player.owned_conditions().displayed_temporary_appearance_at(now+4_000_000).is_none());
+        }
         if deposit {
             assert_eq!(result, UseDisposition::Committed);
             assert_deposit(&harness).await?;

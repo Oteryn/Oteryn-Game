@@ -90,18 +90,36 @@ pub(super) async fn prepare_channel(
             .world_change_snapshot(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.recipes = occurrence.recipes;
         daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
     }
+    // W05d: only the reset owner's immutable annual decision activates actors.
+    // A later process restart cannot move the holiday or substitute a new clock.
+    let mut seasonal = root
+        .active_world_seasonal_events(material.world, reset_epoch)
+        .await
+        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
+    seasonal.extend(
+        root.active_world_seasonal_occurrences(material.world, reset_epoch)
+            .await
+            .map_err(|_| BootError::Readiness("seasonal occurrences"))?
+            .into_iter()
+            .map(|event| event.key),
+    );
+    event(&format!(
+        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
+    ));
     boot_report::start(Step::Maps);
     let bundle = bundle
         .map(|checked| {
-            let checked = daily_world_changes::bind_layers(checked, &daily)
+            let checked = daily_world_changes::bind_layers(checked, &daily, &seasonal)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily)
-                .map_err(BootError::WorldBundle)?;
+            let checked =
+                daily_world_changes::prepare_content_map(checked, material.world, &daily, gameplay)
+                    .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -383,15 +401,6 @@ pub(super) async fn prepare_channel(
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
-    // W05d: only the reset owner's immutable annual decision activates actors.
-    // A later process restart cannot move the holiday or substitute a new clock.
-    let seasonal = root
-        .active_world_seasonal_events(material.world, reset_epoch)
-        .await
-        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
-    event(&format!(
-        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
-    ));
     // W05b: the server save's daily world changes, rolled once per reset epoch.
     let daily_npcs =
         daily_world_changes::apply(&mut channel_runtime, npc_boot, &daily, bundle.as_ref());
@@ -530,6 +539,7 @@ pub(super) async fn prepare_channel(
 // Epoch zero has no committed day. Never manufacture a local activation roll here.
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
+        recipes: Default::default(),
         reset_epoch: 0,
         nomads: None,
         fury_gates: None,

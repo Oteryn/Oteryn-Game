@@ -300,6 +300,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.refresh_quest_session(command.game_session_id, false)
                     .await;
             }
+            if matches {
+                self.resume_carried_quest_creature(command_ref, actor)
+                    .await?;
+            }
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {
@@ -515,9 +519,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        // A queued duplicate may have probed before the first capture committed.
+        // A queued duplicate may have probed before the first use committed.
         // Reconcile again after serialization, while its former target can be absent.
-        if callback.capture_creature
+        if (callback.capture_creature || callback.temporary_creature.is_some())
             && let Some(matches) = self
                 .root
                 .reconcile_quest_carried_use(
@@ -529,6 +533,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
         {
+            if matches && callback.temporary_creature.is_some() {
+                self.settle_carried_quest_creature(command_ref, actor, true)
+                    .await;
+            }
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {
@@ -595,6 +603,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let transform = callback.corpse_transform().cloned();
         let ground_change =
             super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
+        let temporary_creature = if let Some(effect) = callback.temporary_creature.clone() {
+            let Some(new) =
+                self.reserve_carried_quest_creature(actor, command_ref, item_fence, effect)
+            else {
+                return Ok(Some(outcome(UseDisposition::Exhausted)));
+            };
+            Some(new)
+        } else {
+            None
+        };
         let result = revision
             .commit_quest_reward(
                 self.root,
@@ -634,6 +652,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await?;
         }
         drop(ground_change);
+        if let Some(new) = temporary_creature {
+            #[cfg(test)]
+            if matches!(result, QuestTransitionOutcome::Committed(_))
+                && self
+                    .states
+                    .quest_callbacks
+                    .interrupt_after_commit
+                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                return Err(());
+            }
+            let publish = matches!(result, QuestTransitionOutcome::Committed(_))
+                || (!new && matches!(result, QuestTransitionOutcome::AlreadyCommitted(_)));
+            self.settle_carried_quest_creature(command_ref, actor, publish)
+                .await;
+        }
         drop(revision);
         if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
             let session = command.game_session_id;

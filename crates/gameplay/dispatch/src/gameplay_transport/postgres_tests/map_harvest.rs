@@ -278,7 +278,7 @@ fn scenario(
             let checked =
                 crate::map::boot::check(bytes.clone(), boot_pins.clone()).map_err(debug)?;
             let checked = if projected_flower {
-                checked.with_daily_map(crate::map::daily::DailyMap {
+                checked.with_daily_map(crate::map::daily::DailyMap {recipes:Default::default(), unavailable_variants:Vec::new(),
                     seed: [0; 32],
                     lumberjack: false,
                     fungus: false,

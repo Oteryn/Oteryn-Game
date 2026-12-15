@@ -53,6 +53,7 @@ pub(super) use coin_exchange::resume as resume_coin_exchange;
 mod dark_trails;
 mod endgame;
 mod fire_feathered;
+mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;
 mod guild_bank;
