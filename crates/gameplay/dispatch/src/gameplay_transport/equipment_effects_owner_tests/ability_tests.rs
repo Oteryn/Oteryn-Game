@@ -113,6 +113,8 @@ const ORIGINAL_PROFILES: usize = 432;
 /// The item profiles each mechanic adds, one row per mechanic in name order, so a new mechanic
 /// adds its own row instead of rewriting a shared total.
 const PROFILE_ADDITIONS: &[(&str, usize)] = &[
+    // Crystal 201189f8 Cradle scene items and physical reward corpse, all speed bonus 0.
+    ("CRADLE", 5),
     ("ELEPHANT-CORPSES", 4),
     ("ENGNPC2-SLUG-CORPSES", 4),
     // M41 source operands: sculpture 31574, beak 52632 and corpse stages 52677..=52680.

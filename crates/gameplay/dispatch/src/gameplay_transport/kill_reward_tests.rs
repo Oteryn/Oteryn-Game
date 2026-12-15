@@ -1961,7 +1961,7 @@ fn source_profile_change_with_bystanders(bystanders: u8) {
                         "shared native row is immutable"
                     );
                     let replay = queue
-                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green))
+                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green), |_| true)
                         .expect("existing contribution cache");
                     assert_eq!(
                         &replay, private,

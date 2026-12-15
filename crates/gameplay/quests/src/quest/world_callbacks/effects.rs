@@ -908,6 +908,8 @@ impl EncounterDeployment {
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "cradle_of_monsters")]
+    Cradle,
     #[serde(rename = "opposed_forces")]
     OpposedForces,
     #[serde(rename = "arbaziloth")]
@@ -1351,7 +1353,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && encounter.players.len() == 1
         })
     });
-    if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
+    let exact_cradle = super::cradle::exact(callback);
+    if (callback.key == super::arbaziloth::KEY && !exact_arbaziloth)
+        || (callback.key == super::cradle::KEY && !exact_cradle)
+    {
         return false;
     }
     let deployment = effects.encounter_deployment.as_ref();
@@ -2097,6 +2102,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && super::spike_mound::chances(callback).is_none()
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !exact_cradle
                 && !exact_library
                 && !super::exact_timed_encounter(callback)
                 && !effects
@@ -2417,6 +2423,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             })
             || (court && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::SecretLibrary) && !exact_library)
+            || (encounter.phase == Some(EncounterPhase::Cradle) && !exact_cradle)
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
                 && !source_party

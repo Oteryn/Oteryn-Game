@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod fluid_pour;
 pub(super) mod quest_objects;
 
 use super::{
@@ -351,7 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
         let pour_target = intent.use_with_position.and_then(|position| {
-            quest_objects::fluid_pour_target(self.bundle_map()?, self.callback_content(), position)
+            fluid_pour::fluid_pour_target(self.bundle_map()?, self.callback_content(), position)
         });
         let target = match &intent.use_with_map_item {
             None if pour_target.is_some() => pour_target.as_ref(),

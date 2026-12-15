@@ -33,7 +33,7 @@ pub(super) async fn start(
         .active_world_reset_epoch(owner.world_id)
         .await?
         .unwrap_or(0);
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.spell_lane_permit().await.map_err(|_| "lane")?;
     let outcome = owner
         .root
         .commit_character_world_callback(

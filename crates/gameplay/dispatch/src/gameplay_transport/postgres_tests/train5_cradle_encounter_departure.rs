@@ -83,10 +83,10 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
         .encounter
         .as_ref()
         .ok_or("battle encounter")?;
-    let [stage] = encounter.players.as_slice() else {
-        return Err("Cradle solo staging pad".into());
+    let [stage, _, _, _, _] = encounter.players.as_slice() else {
+        return Err("Cradle staging pads".into());
     };
-    let [boss] = encounter.monsters.as_slice() else {
+    let [boss, _, _, _, _, _] = encounter.monsters.as_slice() else {
         return Err("Cradle boss".into());
     };
     let trigger = battle.selector.position.ok_or("battle lever")?;
@@ -125,7 +125,7 @@ async fn exercise(h: &Harness, departure: Departure) -> TestResult {
         pin,
         activated.qualified_room().clone(),
         native.spell_book().clone(),
-        4,
+        16,
     )?;
     native
         .install_companion_policies(&mut *deps.runtime.lock().await)

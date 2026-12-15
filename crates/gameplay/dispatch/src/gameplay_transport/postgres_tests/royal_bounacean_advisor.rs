@@ -63,7 +63,7 @@ async fn exercise(h: &Harness) -> TestResult {
         }).map_err(debug)?);
     let fence = owner.current_quest_fence(deps.admitted.game_session_id).await
         .map_err(debug)?.ok_or("current quest fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("NPC lane")?;
+    let permit = owner.spell_lane_permit().await.map_err(|_| "NPC lane")?;
     let command = |ordinal| -> TestResult<_> {
         Ok(CommandRef::new(fence.game_session_id, CommandId::new(ordinal).map_err(debug)?))
     };

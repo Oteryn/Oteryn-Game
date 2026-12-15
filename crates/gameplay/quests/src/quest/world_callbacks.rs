@@ -67,6 +67,7 @@ mod counter_initials_tests;
 pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
+pub mod cradle;
 mod craft_epoch;
 mod creature_removal;
 pub use creature_removal::CreatureRemoval;

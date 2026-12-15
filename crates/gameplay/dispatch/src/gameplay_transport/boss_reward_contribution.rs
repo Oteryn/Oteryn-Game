@@ -239,6 +239,7 @@ impl BossContributions {
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
         reward: Arc<CreatureRewardRow>,
+        admit: impl FnMut(&FrozenBossParticipant) -> bool,
     ) -> Option<FrozenBossDeath> {
         if !runtime.retains_corpse_projection(boss) {
             return None;
@@ -255,7 +256,8 @@ impl BossContributions {
         if !reward_boss(runtime, boss) {
             return None;
         }
-        let participants = self.freeze(boss, shares)?;
+        let mut participants = self.freeze(boss, shares)?;
+        participants.retain(admit);
         let died_at_unix_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -286,10 +288,11 @@ impl KillSettlementQueue {
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
         reward: Arc<CreatureRewardRow>,
+        admit: impl FnMut(&FrozenBossParticipant) -> bool,
     ) -> Option<FrozenBossDeath> {
         self.state()
             .boss_contributions
-            .freeze_death(runtime, boss, shares, reward)
+            .freeze_death(runtime, boss, shares, reward, admit)
     }
 
     /// Called only after the existing owner confirms a new applied outgoing hit.

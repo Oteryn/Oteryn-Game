@@ -134,7 +134,8 @@ pub(in super::super) async fn exercise(
     let placements = owner
         .apply_raid_wave(&wave, &selected, digest)
         .await
-        .map_err(|()| "raid placement")?;
+        .map_err(|()| "raid placement")?
+        .ok_or("raid wave placement deferred")?;
     assert!(placements.iter().all(|placement| placement.placed));
     h.root
         .acknowledge_raid_effect(&h.node, wave.identity, placements, wave_at)

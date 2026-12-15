@@ -132,6 +132,9 @@ pub struct ActorCombatState {
     /// Immutable current-type registrations; the deferred phase copies them at BEGIN.
     pub(super) native_death_events: Option<Arc<oteryn_gameplay_content::content::native_creature_death_events::QualifiedNativeDeathEvents>>,
     pub(super) native_callback_move_locked: bool,
+    pub(super) encounter_move_locked: bool,
+    pub(super) encounter_damage_rule: Option<super::encounter_damage::EncounterDamageRule>,
+
     pub tibiadrome: bool,
     pub(super) tibiadrome_wave: u32,
     pub(super) tibiadrome_modifiers: Option<super::tibiadrome_modifiers::DromeActorModifiers>,
@@ -199,6 +202,9 @@ impl ActorCombatState {
         self.reentry = None;
         self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.encounter_damage_rule = None;
+        self.encounter_move_locked = false;
+
         self.mimar_shield = None;
         self.encounter_vulnerability_ms = None;
         self.encounter_health_floor = 0;

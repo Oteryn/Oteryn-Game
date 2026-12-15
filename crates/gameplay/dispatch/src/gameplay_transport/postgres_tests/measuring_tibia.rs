@@ -59,7 +59,7 @@ fn charos_requires_persisted_complete_areas_and_settles_each_reward_once() -> Te
             let items = NativeItemWeights(native).with_wheel(None).with_cyclopedia(Some(membership.clone()));
             let fence = owner.current_quest_fence(deps.admitted.game_session_id)
                 .await.map_err(|()| "quest fence")?.ok_or("active session")?;
-            let permit = owner.spell_lane_permit().await.ok_or("NPC lane")?;
+            let permit = owner.spell_lane_permit().await.map_err(|_| "NPC lane")?;
             let request = |number, branch: &str| -> TestResult<_> {
                 Ok(NpcProgramRequest {
                     command: CommandRef::new(fence.game_session_id, CommandId::new(number).map_err(debug)?),

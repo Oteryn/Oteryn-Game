@@ -974,48 +974,57 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
-        let (effective_damage, arbaziloth_shields, mimar_protected) = match &self.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => {
-                let damage = if health_change_resolved {
-                    // Periodic owner turns have already resolved each tick against its current HP.
-                    damage
-                } else {
-                    match spell_combat.soulpit {
-                        Some(tag) => tag.incoming_health_change(
-                            damage,
+        let (effective_damage, arbaziloth_shields, mimar_protected, encounter_damage_rule) =
+            match &self.slots[index] {
+                Slot::CreatureOccupied { spell_combat, .. } => {
+                    let damage = if health_change_resolved {
+                        // Periodic owner turns have already resolved each tick against its current HP.
+                        damage
+                    } else {
+                        match spell_combat.soulpit {
+                            Some(tag) => tag.incoming_health_change(
+                                damage,
+                                *health,
+                                spell_combat.maximum_health,
+                            )?,
+                            None => damage,
+                        }
+                    };
+                    let mut shields = spell_combat.arbaziloth_shields;
+                    let damage = match shields.as_mut() {
+                        Some(shield) => shield.limit_damage(
                             *health,
                             spell_combat.maximum_health,
+                            damage,
+                            now_ms,
                         )?,
                         None => damage,
-                    }
-                };
-                let mut shields = spell_combat.arbaziloth_shields;
-                let damage = match shields.as_mut() {
-                    Some(shield) => {
-                        shield.limit_damage(*health, spell_combat.maximum_health, damage, now_ms)?
-                    }
-                    None => damage,
-                };
-                let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
-                    damage.min(health.saturating_sub(floor).max(0))
-                });
-                let floor = spell_combat.encounter_health_floor;
-                let damage = if floor > 0 {
-                    damage.min(health.saturating_sub(floor).max(0))
-                } else {
-                    damage
-                };
-                let mimar_protected = spell_combat
-                    .mimar_shield
-                    .is_some_and(|shield| !shield.vulnerable(now_ms));
-                (
-                    if mimar_protected { 0 } else { damage },
-                    shields,
-                    mimar_protected,
-                )
-            }
-            _ => return Err(CarrierError::NotCreature),
-        };
+                    };
+                    let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
+                        damage.min(health.saturating_sub(floor).max(0))
+                    });
+                    let floor = spell_combat.encounter_health_floor;
+                    let damage = if floor > 0 {
+                        damage.min(health.saturating_sub(floor).max(0))
+                    } else {
+                        damage
+                    };
+                    let mut phase = spell_combat.encounter_damage_rule;
+                    let damage = phase.as_mut().map_or(damage, |rule| {
+                        rule.resolve(*health, spell_combat.maximum_health, damage)
+                    });
+                    let mimar_protected = spell_combat
+                        .mimar_shield
+                        .is_some_and(|shield| !shield.vulnerable(now_ms));
+                    (
+                        if mimar_protected { 0 } else { damage },
+                        shields,
+                        mimar_protected,
+                        phase,
+                    )
+                }
+                _ => return Err(CarrierError::NotCreature),
+            };
         let minimum_health = self
             .encounter_hooks
             .as_ref()
@@ -1274,6 +1283,7 @@ impl ChannelActorCarrier {
         }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        spell_combat.encounter_damage_rule = encounter_damage_rule;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

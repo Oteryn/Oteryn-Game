@@ -61,7 +61,7 @@ async fn exercise(harness: &Harness) -> TestResult {
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.spell_lane_permit().await.map_err(|_| "spell lane")?;
     let mut runtime = deps.runtime.lock().await;
     let objects = deps.door.lock().await;
     let before = i64::try_from(rule.maximum)?;
@@ -79,7 +79,7 @@ async fn exercise(harness: &Harness) -> TestResult {
         &owner,
         &permit,
     );
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
             use crate::durability::spell_item_transaction::{

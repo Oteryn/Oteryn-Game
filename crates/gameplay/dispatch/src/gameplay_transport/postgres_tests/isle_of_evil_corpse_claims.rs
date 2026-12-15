@@ -1,7 +1,7 @@
 //! Exercise ordinary native deaths and the plain Use authority on separate ground corpses.
 use super::fixture::Harness;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_quests::quest::{
     isle_of_evil::{PREFIX, QUEST},

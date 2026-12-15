@@ -22,6 +22,7 @@ pub type SourceBossCommit<'a> =
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Cradle,
     Drume,
     Arbaziloth,
     FacelessBane,
@@ -48,6 +49,7 @@ pub enum SourceBossAdmission {
 impl SourceBossLever {
     pub fn boss(self) -> &'static str {
         match self {
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::CourtWarlock => source::BOSS,
             Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
@@ -66,6 +68,7 @@ impl SourceBossLever {
 
     pub(super) fn creature(self) -> &'static str {
         match self {
+            Self::Cradle => "oteryn:creature.the_monster",
             Self::CourtWarlock => "oteryn:creature.court_warlock",
             Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
@@ -80,7 +83,11 @@ impl SourceBossLever {
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock | Self::Drume | Self::FacelessBane | Self::NightmareBeast => 72_000,
+            Self::CourtWarlock
+            | Self::Cradle
+            | Self::Drume
+            | Self::FacelessBane
+            | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
             // The qualified source levers use Crystal's 20-hour default or the
@@ -252,7 +259,8 @@ impl DurabilityRoot {
                         use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
                         Some((lion::QUEST, lion::MISSION, 4))
                     }
-                    SourceBossLever::Arbaziloth
+                    SourceBossLever::Cradle
+                    | SourceBossLever::Arbaziloth
                     | SourceBossLever::FacelessBane
                     | SourceBossLever::NightmareBeast
                     | SourceBossLever::DreadMaiden

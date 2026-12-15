@@ -587,6 +587,108 @@ fn arbaziloth_replacement_retries_refused_placement() {
 }
 
 #[test]
+fn staged_damage_requires_distinct_projected_deaths_and_cancels_threshold_hit() {
+    use oteryn_gameplay_entities::carrier::{
+        ActorState, LocalPosition, encounter_damage::EncounterDamageRule,
+    };
+    use oteryn_gameplay_entities::*;
+
+    const GUARD: &str = "fixture:creature.guard";
+    const BOSS: &str = "fixture:creature.boss";
+    const GATE: &str = "fixture:creature.gate";
+    const ROLES: &[Role] = &[
+        Role {
+            creature: GUARD,
+            after: 0,
+        },
+        Role {
+            creature: GUARD,
+            after: 0,
+        },
+        Role {
+            creature: BOSS,
+            after: 0,
+        },
+    ];
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let session = GameSessionId::decode(&uuid(4)).unwrap();
+    let reservation = runtime.reserve_fresh_session(session).unwrap();
+    let player = runtime.commit_fresh_session(reservation).unwrap();
+    let party = [(player, session)];
+    let [first, second, boss, gate, outsider] = [GUARD, GUARD, BOSS, GATE, GUARD].map(|key| {
+        ExactActorRef(
+            runtime
+                .admit_encounter_fixture_actor(
+                    ActorState(0),
+                    key,
+                    100,
+                    Some(LocalPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    }),
+                )
+                .unwrap(),
+        )
+    });
+    let mut fight = super::staged_damage::StagedDamage::bind(
+        &mut runtime,
+        Plan {
+            roles: ROLES,
+            terminal: 4,
+        },
+        &party,
+        &[first, second, boss],
+        gate,
+        50,
+    )
+    .unwrap();
+    assert!(fight.projected_death(&mut runtime, second).is_err());
+    lethal(&mut runtime, outsider, GUARD);
+    assert!(fight.projected_death(&mut runtime, outsider).is_err());
+    lethal(&mut runtime, first, GUARD);
+    assert!(fight.projected_death(&mut runtime, first).unwrap());
+    assert!(!fight.projected_death(&mut runtime, first).unwrap());
+    assert_eq!(
+        runtime.encounter_damage_rule(gate),
+        Some(EncounterDamageRule::Immune)
+    );
+    lethal(&mut runtime, second, GUARD);
+    assert!(fight.projected_death(&mut runtime, second).unwrap());
+    fight.arm(&mut runtime).unwrap();
+    let command = OwnerDamageCommand {
+        target: GATE.as_bytes(),
+        occurrence: b"threshold",
+        binding: b"threshold\0hit",
+        damage: 100,
+    };
+    let hit = runtime
+        .borrow_exact_actor_commit()
+        .commit_damage(gate, command)
+        .unwrap();
+    assert_eq!(hit.health_before, hit.health_after);
+    assert!(fight.gate_reached(&runtime));
+    assert!(fight.victors(&runtime).unwrap().is_none());
+    fight.open(&mut runtime, 0).unwrap();
+    assert!(!runtime.contains_live_creature(gate));
+    lethal(&mut runtime, boss, BOSS);
+    assert!(fight.projected_death(&mut runtime, boss).unwrap());
+    assert_eq!(fight.victors(&runtime).unwrap(), Some(party.as_slice()));
+}
+
+#[test]
 fn timed_phase_window_authorizes_only_current_native_damage() -> Result<(), CarrierError> {
     use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
     use oteryn_gameplay_entities::*;

@@ -637,7 +637,7 @@ async fn exercise_personal(
 ) -> TestResult {
     use crate::foundation::MovementLocalPosition;
     use crate::gameplay_transport::{
-        item_move::{LoopMove, LoopMoveReplay, LoopMoveResult, LoopTarget},
+        item_move::{LoopMove, LoopMoveResult, LoopTarget},
         item_view::ItemKey,
     };
     use crate::map::view::{EntrySource, MapFacts};
@@ -740,7 +740,7 @@ async fn exercise_personal(
         );
         assert_eq!(
             owner.committed_loop_move(actor, pickup).await,
-            Some(LoopMoveReplay::Moved)
+            crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
         );
         assert!(map.facts.captured_movement_item(key).is_none());
         assert_eq!(value(OVERHUNTING.count).await?, count);
