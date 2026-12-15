@@ -24,10 +24,7 @@ use oteryn_protocol_oteryn::{
 use std::{sync::Arc, time::Duration};
 use tokio::time::Instant;
 
-#[path = "vip_presence/wire.rs"]
-mod commands;
-#[path = "vip_presence/progression.rs"]
-mod progression;
+use super::vip_presence::{commands, progression};
 
 #[test]
 fn sw2_vip_presence_renews_online_and_only_legacy_gets_chat_notice() -> TestResult {

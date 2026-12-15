@@ -19,11 +19,11 @@ use oteryn_protocol_oteryn::vip_presence::{self as wire, PresenceBatch, Status};
 use std::{future::Future, sync::Arc, time::Duration};
 
 #[path = "vip_presence/wire.rs"]
-mod commands;
+pub(super) mod commands;
 #[path = "vip_presence/login.rs"]
 mod login;
 #[path = "vip_presence/progression.rs"]
-mod progression;
+pub(super) mod progression;
 
 #[test]
 fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestResult {

@@ -8,7 +8,7 @@ use crate::durability::character_progression::{
 };
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 
-pub(super) async fn initialize(
+pub(in super::super) async fn initialize(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {

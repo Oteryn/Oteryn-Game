@@ -15,18 +15,18 @@ fn varint(out: &mut Vec<u8>, mut n: u64) {
     }
     out.push(n as u8);
 }
-pub(super) fn named(op: u8, name: &str) -> Vec<u8> {
+pub(in super::super) fn named(op: u8, name: &str) -> Vec<u8> {
     let mut out = vec![8, op, 26];
     varint(&mut out, name.len() as u64);
     out.extend(name.as_bytes());
     out
 }
-pub(super) fn numbered(op: u8, number: u64) -> Vec<u8> {
+pub(in super::super) fn numbered(op: u8, number: u64) -> Vec<u8> {
     let mut out = vec![8, op, 16];
     varint(&mut out, number);
     out
 }
-pub(super) fn edit(entry: u64) -> Vec<u8> {
+pub(in super::super) fn edit(entry: u64) -> Vec<u8> {
     let mut out = numbered(3, entry);
     out.extend([26, 0, 32, 0, 40, 1]);
     out
@@ -42,7 +42,7 @@ fn read_varint(bytes: &[u8], at: &mut usize) -> TestResult<u64> {
     }
     Err("VIP result varint".into())
 }
-pub(super) fn fields(bytes: &[u8]) -> TestResult<Value> {
+pub(in super::super) fn fields(bytes: &[u8]) -> TestResult<Value> {
     let mut at = 0;
     let mut value = json!({});
     while at < bytes.len() {
@@ -64,7 +64,7 @@ pub(super) fn fields(bytes: &[u8]) -> TestResult<Value> {
     Ok(value)
 }
 
-pub(super) async fn run(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut AdmittedSession, kind: u32, payload: &[u8]) -> TestResult<Vec<u8>> {
+pub(in super::super) async fn run(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut AdmittedSession, kind: u32, payload: &[u8]) -> TestResult<Vec<u8>> {
     let session = *admitted;
     assert!(session.continuity.selected_capabilities.command_selected(kind),
         "VIP fixture command not selected: kind={kind}, command={}", session.continuity.next_command_id);
