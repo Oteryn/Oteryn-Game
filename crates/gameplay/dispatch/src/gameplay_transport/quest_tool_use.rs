@@ -626,6 +626,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|proof| proof.staged_corpse_outcome());
         CreatureTurn::finish(creature, &result, capture_key).await?;
         if matches!(result, QuestTransitionOutcome::Committed(_))
+            && let Some(effect) = &callback.temporary_creature
+        {
+            self.publish_carried_quest_creature(actor, fence.item_fence(), effect)
+                .await;
+        }
+        if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(rule) = &transform
         {
             let (draw, cell) = transformed.ok_or(())?;

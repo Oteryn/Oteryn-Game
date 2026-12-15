@@ -297,8 +297,12 @@ pub(super) async fn prefer_source_start(
     }
 }
 
+pub(in crate::gameplay_transport) fn owns_local_source_greeting(npc: Option<&str>) -> bool {
+    matches!(npc, Some("oteryn:npc.iriana" | "oteryn:npc.the_orc_king"))
+}
+
 /// Complete a greeting accepted by local chat using the addressed dialogue writer.
-pub(in crate::gameplay_transport) async fn local_iriana_greeting(
+pub(in crate::gameplay_transport) async fn local_source_greeting(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -317,7 +321,7 @@ pub(in crate::gameplay_transport) async fn local_iriana_greeting(
         let context = conversations
             .current_npc(&admission.states.chat, &runtime, actor, session, &intent)
             .ok_or(())?;
-        if context.1 != joined || context.2 != "oteryn:npc.iriana" {
+        if context.1 != joined || !owns_local_source_greeting(Some(&context.2)) {
             return Err(());
         }
         // A local greeting can be the session's first NPC interaction.
@@ -1860,7 +1864,7 @@ fn callback_keyword(
         }
         return String::new();
     }
-    if npc == "oteryn:npc.iriana"
+    if owns_local_source_greeting(Some(npc))
         && admission
             .states
             .chat

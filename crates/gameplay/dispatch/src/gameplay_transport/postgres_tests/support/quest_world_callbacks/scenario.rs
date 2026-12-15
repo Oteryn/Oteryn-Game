@@ -47,7 +47,7 @@ async fn latch_premium(
 }
 
 pub(crate) fn scenario(name: &str, trigger: Position, lever_fixture: bool) -> TestResult {
-    scenario_case(name, trigger, lever_fixture, None)
+    scenario_case(name, trigger, lever_fixture, None, None)
 }
 
 pub(crate) fn install_rooms<'a>(
@@ -68,7 +68,18 @@ pub(crate) fn stateless_scenario(
     trigger: Position,
     expected_destination: Position,
 ) -> TestResult {
-    scenario_case(name, trigger, false, Some(expected_destination))
+    scenario_case(name, trigger, false, Some(expected_destination), None)
+}
+
+type CustomCase = for<'a> fn(
+    &'a mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    &'a mut AdmittedSession,
+    &'a Harness,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+#[allow(dead_code, reason = "the caller tests are mounted in only their PostgreSQL shard")]
+pub(crate) fn npc_scenario(trigger: Position, case: CustomCase) -> TestResult {
+    scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
 }
 
 fn scenario_case(
@@ -76,6 +87,7 @@ fn scenario_case(
     trigger: Position,
     lever_fixture: bool,
     stateless_destination: Option<Position>,
+    custom: Option<CustomCase>,
 ) -> TestResult {
     let beregar = name.starts_with("the_hidden_city_of_beregar/");
     let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
@@ -1299,7 +1311,7 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if blood_brothers
+        let h = if custom.is_some() || blood_brothers
             || (foolish_basket && variant == "bozo")
             || twenty_miles
             || lantern_standard
@@ -2307,7 +2319,7 @@ fn scenario_case(
                 5
             } else if monk {
                 4
-            } else if callback.effects.encounter.is_some() || inquisition_ward {
+            } else if custom.is_some() || callback.effects.encounter.is_some() || inquisition_ward {
                 16
             } else {
                 2
@@ -4546,6 +4558,8 @@ fn scenario_case(
                 &authority,
             )
             .await?;
+        } else if let Some(case) = custom {
+            case(&mut owner, &mut admitted, &h).await?;
         } else if name == "conditional-quest-greetings" {
             pin_scenario_future!(
                 super::super::conditional_quest_greetings_fixtures::exercise(

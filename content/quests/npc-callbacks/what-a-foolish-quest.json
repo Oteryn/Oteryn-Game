@@ -92,6 +92,59 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/foolish-carried-cat-basket",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "basket"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 19,
+          "maximum": 19,
+          "set": 19,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cat_basket",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i123",
+        "count": 1
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i122",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "The queen's cat is not amused!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua:18-39:sha256:417b31d6ae6f7ac377357e7745b32d2b220c534da8b656c3c583052b6b00410e"
+      ],
+      "carried_item": "oteryn:item.tibia.i122",
+      "temporary_creature": {
+        "creature": "oteryn:creature.cat",
+        "lifetime_ms": 10000
+      }
+    },
+    {
       "key": "oteryn:quest-reward/foolish-cigar",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.theodore_loveless",

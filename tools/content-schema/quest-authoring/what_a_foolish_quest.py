@@ -186,6 +186,11 @@ def npc_callbacks():
         kw["requires"] = [requirement for requirement in requires if requirement["track"] not in written]
         add(name, "yes", changes, text, topic=topic, **kw)
 
+    add("carried-cat-basket", "basket", [state("questline", 19, 19), state("cat_basket", 0, 1)],
+        "The queen's cat is not amused!", source=BASKET, present=[item(122)], give=item(123),
+        carried_item="oteryn:item.tibia.i122",
+        temporary_creature={"creature": "oteryn:creature.cat", "lifetime_ms": 10000})
+
     offer("join", "join", 0, "Would you like to join the fools' guild?",
           "Bring me a flower from the Whiteflower Temple.", [
               state("questline", 0, 1), state("mission1", 0, 1),

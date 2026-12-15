@@ -1000,7 +1000,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     intent: &ChatIntent,
     now: SemanticTimeMicros,
     quest_tracks: Option<&BTreeMap<String, i64>>,
-    iriana: Option<&mut Option<IrianaGreeting>>,
+    source_greeting: Option<&mut Option<SourceGreeting>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) -> ChatIntentResult {
     let ChatIntent::Say { mode, text } = intent else {
@@ -1075,7 +1075,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
             &text,
             &listeners,
             quest_tracks,
-            iriana,
+            source_greeting,
             jimmy_greeting,
         );
     }
@@ -1137,7 +1137,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     text: &ChatText,
     listeners: &[(GameSessionId, ChatPosition)],
     quest_tracks: Option<&BTreeMap<String, i64>>,
-    iriana: Option<&mut Option<IrianaGreeting>>,
+    source_greeting: Option<&mut Option<SourceGreeting>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
     let visible = runtime.visible_entities();
@@ -1244,13 +1244,13 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
         identity: actor.placement_identity(),
         generation: *generation,
     };
-    if let Some(iriana) = iriana
+    if let Some(source_greeting) = source_greeting
         && prior != Some(reply.id)
         && let Some(speaking) = sessions.get(&session)
         && speaking.engaged == Some(reply.id)
-        && runtime.npc_key(reply.id) == Some("oteryn:npc.iriana")
+        && super::npc_command::reward_callbacks::owns_local_source_greeting(runtime.npc_key(reply.id))
     {
-        *iriana = Some(IrianaGreeting {
+        *source_greeting = Some(SourceGreeting {
             joined: speaking.joined,
             intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
                 npc_actor: oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
@@ -1288,7 +1288,7 @@ struct PendingLocalGreeting {
     committed: Vec<String>,
 }
 
-struct IrianaGreeting {
+struct SourceGreeting {
     joined: u64,
     intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     speaker: ChatSpeaker,
@@ -1578,7 +1578,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .collect::<BTreeMap<_, _>>(),
             )
         });
-        let mut iriana = None;
+        let mut source_greeting = None;
         let outcome = chat_with_quest_greetings(
             &self.states.chat,
             &mut *runtime,
@@ -1588,7 +1588,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent,
             now,
             quest_tracks.as_ref(),
-            Some(&mut iriana),
+            Some(&mut source_greeting),
             |runtime| {
                 jimmy_remaining.map(|remaining| {
                     if states.is_dead(actor) {
@@ -1610,7 +1610,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .encounter_phases
                 .answer_oberon(&mut runtime, actor, session, text);
         }
-        let Some(greeting) = iriana else {
+        let Some(greeting) = source_greeting else {
             return outcome;
         };
         if let Ok(mut sessions) = self.states.chat.sessions.lock()
@@ -1626,7 +1626,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(states);
         drop(runtime);
-        let lines = match super::npc_command::reward_callbacks::local_iriana_greeting(
+        let lines = match super::npc_command::reward_callbacks::local_source_greeting(
             self,
             actor,
             session,

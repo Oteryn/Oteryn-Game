@@ -941,7 +941,7 @@ pub(super) async fn apply(
             admission
                 .refresh_level_up_vitals(actor, command.game_session_id)
                 .await;
-            let runtime = admission.runtime.lock().await;
+            let mut runtime = admission.runtime.lock().await;
             if admission
                 .states
                 .command_ingress
@@ -965,6 +965,22 @@ pub(super) async fn apply(
                     &step.context,
                     &callback.magic_effects,
                 );
+            }
+            if newly_committed
+                && let Some(callback) = reward_callback
+                    .as_ref()
+                    .filter(|callback| !callback.greeting_encounter.is_empty())
+                && super::greeting_encounter::publish(
+                    admission,
+                    &mut runtime,
+                    actor,
+                    command,
+                    &intent,
+                    &mut rendered,
+                    callback,
+                )
+            {
+                return rendered;
             }
             let mut reply = publish_committed_reply(
                 admission.states.npc_conversations.current_npc(

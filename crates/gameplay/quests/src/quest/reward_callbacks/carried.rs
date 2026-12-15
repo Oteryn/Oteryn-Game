@@ -14,6 +14,11 @@ impl RewardCallback {
                         .take
                         .iter()
                         .any(|take| &take.item == item && take.count == 1)
+            } else if self.temporary_creature.is_some() {
+                self.take.is_empty()
+                    && self.present.iter().any(|input| {
+                        input.item == *item && input.count == 1 && input.fluid_subtype.is_none()
+                    })
             } else {
                 self.give.is_none()
                     && self.take

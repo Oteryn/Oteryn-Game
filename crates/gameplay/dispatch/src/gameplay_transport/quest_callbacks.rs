@@ -7,6 +7,7 @@ use super::{
 mod admission;
 mod amphoras;
 mod conditional_cells;
+mod creature_effects;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
@@ -160,6 +161,7 @@ pub(super) struct PendingCallbacks {
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
+    temporary: std::sync::Mutex<Vec<creature_effects::TemporaryActor>>,
     timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<encounter::EncounterVisits>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
@@ -302,6 +304,13 @@ impl PendingCallbacks {
             .chain(returns)
             .chain(recovery)
             .chain(trials)
+            .chain(
+                self.temporary
+                    .lock()
+                    .ok()?
+                    .iter()
+                    .map(|entry| entry.expires_at),
+            )
             .min()
     }
 }

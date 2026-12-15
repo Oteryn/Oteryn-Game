@@ -1633,3 +1633,6 @@ pub(super) fn world_with_cells(
         cells,
     )
 }
+
+#[allow(unused_imports, reason = "this test helper is only used in its PostgreSQL shard")]
+pub(super) use scenario::npc_scenario;

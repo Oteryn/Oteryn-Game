@@ -323,6 +323,14 @@ impl RaidResetRequirement {
     }
 }
 
+/// A temporary encounter actor owned by one committed bare USE.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TemporaryCreature {
+    pub creature: String,
+    pub lifetime_ms: u32,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
@@ -358,6 +366,11 @@ pub struct RewardCallback {
     /// Ordinary carried USE binding; NPC dialogue cannot execute this callback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carried_item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temporary_creature: Option<TemporaryCreature>,
+    /// Spawn these creatures and release focus on the first committed greeting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub greeting_encounter: Vec<String>,
     /// Explicit selected-instance exchange; legacy tools retain their no-grant contract.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub carried_exchange: bool,
@@ -936,6 +949,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/numbered-keys.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/orc-king-greeting.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quarry-survey.json"),
@@ -2003,6 +2017,39 @@ fn validate_document_with_capacity(
                     || c.peer_requires.is_some()
                     || c.creature_target.is_some()
                     || c.storage.iter().all(|s| s.preserve)
+            })
+            || (!c.greeting_encounter.is_empty()
+                && (c.greeting_encounter.len() > 8
+                    || c.greeting_encounter
+                        .iter()
+                        .any(|key| !slug(key, "oteryn:creature.", b"_", 160))
+                    || c.world_claim.is_some()
+                    || c.carried_item.is_some()
+                    || c.topic != 0
+                    || c.next_topic != 0
+                    || c.keywords
+                        .iter()
+                        .any(|word| !matches!(word.as_str(), "hi" | "hello" | "hail"))
+                    || !c.storage.iter().any(|state| {
+                        state.maximum == state.minimum
+                            && !state.preserve
+                            && !state.increment
+                            && !state.at_least
+                            && state.add.is_none()
+                            && state.set_if.is_none()
+                            && state.maximum != state.set
+                    })))
+            || c.temporary_creature.as_ref().is_some_and(|spawn| {
+                !slug(&spawn.creature, "oteryn:creature.", b"_", 160)
+                    || !(1..=60_000).contains(&spawn.lifetime_ms)
+                    || c.carried_exchange
+                    || c.carried_item.is_none()
+                    || c.carried_target.is_some()
+                    || c.peer_requires.is_some()
+                    || c.creature_target.is_some()
+                    || c.self_target.is_some()
+                    || c.corpse_target.is_some()
+                    || c.storage.iter().all(|storage| storage.preserve)
             })
             || c.corpse_target
                 .as_ref()

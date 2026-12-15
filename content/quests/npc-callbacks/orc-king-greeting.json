@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/orc-fortress/king-greeted",
+      "quest": "oteryn:quest.orc_fortress_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:48-63:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/orc-fortress/king-greeted",
+      "quest": "oteryn:quest.orc_fortress_quest",
+      "npc": "oteryn:npc.the_orc_king",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/orc-fortress/king-greeted",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "reply": [
+        "Arrrrgh! A dirty paleskin! To me my children! Kill them my guards!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:48-63:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+      ],
+      "greeting_encounter": [
+        "oteryn:creature.slime",
+        "oteryn:creature.slime",
+        "oteryn:creature.slime",
+        "oteryn:creature.orc_warlord",
+        "oteryn:creature.orc_warlord",
+        "oteryn:creature.orc_leader",
+        "oteryn:creature.orc_leader",
+        "oteryn:creature.orc_leader"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/orc-fortress/king-return-greeting",
+      "quest": "oteryn:quest.orc_fortress_quest",
+      "npc": "oteryn:npc.the_orc_king",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/orc-fortress/king-greeted",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "reply": [
+        "Harrrrk! You think you are strong now? You shall never escape my wrath! I am immortal!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:48-63:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+      ]
+    }
+  ]
+}

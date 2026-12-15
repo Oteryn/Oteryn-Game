@@ -713,6 +713,8 @@ async fn wardrobe(
         world_claim: None,
         magic_effects: vec![],
         carried_item: None,
+        temporary_creature: None,
+        greeting_encounter: Vec::new(),
         carried_exchange: false,
         requires_raid_reset: None,
         requires_completed_quests: vec![],
