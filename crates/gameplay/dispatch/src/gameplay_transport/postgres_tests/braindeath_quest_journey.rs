@@ -294,6 +294,18 @@ async fn play(h: &Harness) -> TestResult {
         let parent = if item == backpack { "" } else { backpack };
         expected.push((parent, item, count));
     }
+    // The native coffin also contains the tools and mana potion absent from the recipe.
+    let reward = coffin
+        .effects
+        .item_reward
+        .as_ref()
+        .ok_or("coffin contents")?;
+    assert_eq!(reward.item, backpack);
+    for child in &reward.contents {
+        if !expected.iter().any(|(_, item, _)| *item == child.item) {
+            expected.push((backpack, child.item.as_str(), i64::from(child.count)));
+        }
+    }
     expected.sort_unstable();
     assert_rewards(h, &expected).await?;
 
