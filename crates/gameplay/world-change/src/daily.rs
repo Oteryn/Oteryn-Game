@@ -173,6 +173,8 @@ pub struct DailyWorldChanges {
     pub reset_epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nomads: Option<NomadCamp>,
+    #[serde(default)]
+    pub recipes: crate::recipes::Selected,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -309,6 +311,7 @@ impl DailyWorldChanges {
         Self {
             spirit_grounds,
             nomads,
+            recipes: Default::default(),
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -527,6 +530,7 @@ mod tests {
             DailyWorldChanges {
                 reset_epoch: 9,
                 nomads: None,
+                recipes: Default::default(),
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
