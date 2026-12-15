@@ -1541,11 +1541,11 @@ fn malformed_random_or_missing_catalogue_never_mutates_state() -> Result<(), Tas
 
 #[test]
 fn all_delivery_definitions_are_unique_and_quantities_are_positive() {
-    assert_eq!(DELIVERY_ITEMS.len(), 436);
+    assert_eq!(DELIVERY_ITEMS.len(), 489);
     assert!(
-        DELIVERY_ITEMS
-            .iter()
-            .all(|item| item.item_id > 0 && item.amount > 0)
+        DELIVERY_ITEMS.iter().all(|item| item.item_id > 0
+            && *item.quantity.start() > 0
+            && !item.quantity.is_empty())
     );
     assert_eq!(
         DELIVERY_ITEMS
@@ -1553,7 +1553,7 @@ fn all_delivery_definitions_are_unique_and_quantities_are_positive() {
             .map(|item| item.item_id)
             .collect::<BTreeSet<_>>()
             .len(),
-        436
+        489
     );
 }
 
@@ -1574,7 +1574,7 @@ fn grappling_hook_delivery_uses_approved_portable_source_id() -> Result<(), Task
         &mut balances,
         &TaskBoardAction::StartWeekly { difficulty: 0 },
         &ctx,
-        &mut |upper| if upper == 436 { hook_index } else { 0 },
+        &mut |upper| if upper == 489 { hook_index } else { 0 },
     )?;
     let board = data.weekly.as_ref().ok_or(TaskBoardRefusal::WrongState)?;
     assert_eq!(
@@ -2260,7 +2260,15 @@ fn weekly_delivery_rolls_inclusive_endpoints() -> Result<(), TaskBoardRefusal> {
     let ctx = context(&catalogue);
     let count =
         u32::try_from(DELIVERY_ITEMS.len()).map_err(|_| TaskBoardRefusal::MissingCatalogue)?;
-    for (id, low, high) in [(811, 10, 20), (813, 100, 200), (35588, 50, 100)] {
+    for (id, low, high) in [
+        (811, 10, 20),
+        (813, 100, 200),
+        (35588, 50, 100),
+        (28568, 250, 500),
+        (43859, 5, 10),
+        (54355, 25, 50),
+        (54639, 10, 20),
+    ] {
         let index = DELIVERY_ITEMS
             .iter()
             .position(|item| item.item_id == id)
@@ -2291,4 +2299,75 @@ fn weekly_delivery_rolls_inclusive_endpoints() -> Result<(), TaskBoardRefusal> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn global_delivery_pool_preserves_approved_quantities() {
+    assert!(!DELIVERY_ITEMS.iter().any(|item| item.item_id == 3509));
+    for (item_id, expected) in [
+        (18924, 10..=20),
+        (27593, 100..=200),
+        (28568, 250..=500),
+        (43859, 5..=10),
+        (33929, 25..=50),
+        (33932, 25..=50),
+        (33933, 25..=50),
+        (33935, 10..=20),
+        (33936, 25..=50),
+        (33937, 25..=50),
+        (34014, 10..=20),
+        (34138, 25..=50),
+        (34139, 25..=50),
+        (34142, 25..=50),
+        (34143, 10..=20),
+        (34144, 10..=20),
+        (34145, 25..=50),
+        (34146, 25..=50),
+        (34148, 25..=50),
+        (34149, 25..=50),
+        (36781, 25..=50),
+        (36782, 25..=50),
+        (36783, 10..=20),
+        (36784, 25..=50),
+        (36787, 10..=20),
+        (36788, 25..=50),
+        (40527, 10..=20),
+        (40528, 25..=50),
+        (43847, 5..=10),
+        (43856, 10..=10),
+        (43857, 10..=20),
+        (43858, 10..=20),
+        (44438, 50..=100),
+        (44439, 100..=200),
+        (44440, 50..=100),
+        (44736, 50..=100),
+        (44737, 25..=50),
+        (44738, 100..=200),
+        (44739, 25..=50),
+        (44740, 50..=100),
+        (44741, 25..=50),
+        (44742, 25..=50),
+        (51428, 10..=20),
+        (53002, 25..=50),
+        (53003, 25..=50),
+        (53004, 25..=50),
+        (54355, 25..=50),
+        (54356, 25..=50),
+        (54357, 10..=20),
+        (54358, 25..=50),
+        (54359, 25..=50),
+        (54360, 10..=20),
+        (54361, 10..=20),
+        (54363, 10..=20),
+        (54364, 10..=20),
+        (54639, 10..=20),
+    ] {
+        assert_eq!(
+            DELIVERY_ITEMS
+                .iter()
+                .find(|item| item.item_id == item_id)
+                .map(|item| &item.quantity),
+            Some(&expected)
+        );
+    }
 }

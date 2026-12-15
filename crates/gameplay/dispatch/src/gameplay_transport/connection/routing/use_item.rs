@@ -14,6 +14,21 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
 
+// Only a completed observation can establish that a corpse has gone.
+async fn observe_use_target<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    key: ItemKey,
+) -> Result<Option<transport::item_view::ItemTargetObservation>, WriteState> {
+    let observed = authority.observe_item_target(actor, key).await;
+    if observed.is_none()
+        && let failure @ WriteState::ReceiptReadFailed(_) = transport::current_write()
+    {
+        return Err(failure);
+    }
+    Ok(observed)
+}
+
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -171,7 +186,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         {
             return Ok(Dispatch::Use(outcome));
         }
-        let Some(observation) = authority.observe_item_target(actor, key).await else {
+        let Some(observation) = observe_use_target(authority, actor, key).await? else {
             return Ok(Dispatch::UseItem(OpenDecision::StaleState, None));
         };
         let opened = view.open(key, observation);
@@ -825,7 +840,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             || (carried_entry && !view.is_main_backpack(&key)
                                 && view.equipped_slot(&key).is_none()));
                 let observation = match key.filter(|_| container.is_none() && !consumable) {
-                    Some(key) => authority.observe_item_target(actor, key).await,
+                    Some(key) => observe_use_target(authority, actor, key).await?,
                     None => None,
                 };
                 match (item_view.as_mut(), key, observation) {

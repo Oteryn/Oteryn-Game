@@ -42,6 +42,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Failure {
+    CorpseReadUnavailable,
     CubeReceiptUnavailable,
     CubeTimeout,
     TradeRead,
@@ -91,6 +92,10 @@ impl FreshAdmissionAuthority for Authority {
         _: ExactActorRef,
         target: ItemKey,
     ) -> Option<ItemTargetObservation> {
+        if self.failure == Failure::CorpseReadUnavailable {
+            transport::command_write::record_prewrite_read_error(&crate::durability::DurabilityError::Unavailable);
+            return None;
+        }
         (target == ItemKey::Entity(id(4))).then_some(ItemTargetObservation {
             actor: POSITION,
             target: UseItemTarget::Corpse {
@@ -362,6 +367,32 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
         use_with_position: None,
     })
     .map_err(|error| format!("{error:?}"))?;
+    let unavailable = Authority {
+        failure: Failure::CorpseReadUnavailable,
+        hits: Cell::new(0),
+        machine: None,
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
+    };
+    let mut views = Some(view);
+    let (failed, _) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(transport::with_command_write(WriteState::not_issued(), route(
+            &unavailable,
+            actor,
+            &mut admitted,
+            ClientCommandView {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+            &mut views,
+            &mut None,
+            &None,
+        )));
+    assert!(matches!(failed, Err(WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable))));
+    let view = views.ok_or("view retained after failed read")?;
     let dispatch = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

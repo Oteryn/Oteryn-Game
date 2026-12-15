@@ -132,7 +132,7 @@ pub(super) async fn fixture_stackable_deliveries(
     // Select deterministic historical custody only after proving that the real
     // generation admits the entire donor pool. Choosing two convenient native
     // rows must never hide an unfulfillable generated delivery elsewhere.
-    assert_eq!(DELIVERY_ITEMS.len(), 436);
+    assert_eq!(DELIVERY_ITEMS.len(), 489);
     for delivery in DELIVERY_ITEMS {
         assert!(
             catalogue.items.contains_key(&delivery.item_id),
@@ -197,7 +197,7 @@ pub(super) async fn fixture_stackable_deliveries(
         }
         selected.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: item.amount,
+            required: *item.quantity.start(),
             delivered: false,
         });
         if selected.len() == 2 {

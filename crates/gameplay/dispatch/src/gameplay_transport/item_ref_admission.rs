@@ -251,9 +251,7 @@ pub(super) async fn observe_item_target(
                 {
                     continue;
                 }
-                if let Some(busy) = busy {
-                    super::park_command(busy);
-                }
+                super::command_write::record_prewrite_read_error(&error);
                 return None;
             }
             Err(_) => return None,

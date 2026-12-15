@@ -1,5 +1,6 @@
 """Task Board content must reach the registered runtime provider, not only a fixture."""
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
@@ -46,10 +47,20 @@ class TaskBoardItemProfiles(unittest.TestCase):
 
     def test_every_delivery_and_talisman_has_a_registered_portable_native_profile(self):
         ids = tool.cohort_ids()
-        self.assertEqual(len(ids), 437)
-        self.assertFalse(ids - self.records.keys(), 'missing production native policies')
+        self.assertEqual(len(ids), 490)
+        manifest = tool.ROOT / MANIFEST
+        updates = json.loads(manifest.read_bytes())['item_profile_updates']
+        data = (manifest.parent / updates['path']).read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), updates['sha256'])
+        supplement = json.loads(data)
+        self.assertEqual(supplement['base_sha256'],
+                         hashlib.sha256((tool.ROOT / PROFILE).read_bytes()).hexdigest())
+        registered = self.records.copy()
+        registered.update({int(r['production_binding']['external_id']): r
+                           for r in supplement['records']})
+        self.assertFalse(ids - registered.keys(), 'missing production native policies')
         for item in sorted(ids):
-            record = self.records[item]
+            record = registered[item]
             self.assertTrue(record['admission']['materializable'], item)
             self.assertIn('CharacterInventory', record['admission']['legal_destinations'], item)
             self.assertEqual(record['semantics']['container'], tool.source.NA, item)
@@ -75,7 +86,8 @@ class TaskBoardItemProfiles(unittest.TestCase):
                              ['value']['marketable'], tool.source.K(True))
 
     def test_grappling_hook_uses_only_the_approved_portable_source_id(self):
-        delivery = tool.delivery_items()
+        delivery = [(row['item_id'], row['amount']) for row in self.overlay['delivery_items']]
+        self.assertEqual([item for item, _ in delivery], tool.profile_capture_delivery_ids())
         self.assertIn((35588, 50), delivery)
         self.assertNotIn(5800, {item for item, _ in delivery})
         self.assertEqual(self.overlay['delivery_corrections'], tool.DELIVERY_CORRECTIONS)

@@ -52,12 +52,12 @@ pub(super) async fn exercise(
     let deliveries = &mut data.weekly.as_mut().ok_or("weekly board")?.deliveries;
     let mut entries = vec![("oteryn:item.tibia.i2854", 1)];
     let mut assignments = Vec::new();
-    // Two partial-stack consumptions at staging's authored fixed delivery amounts.
+    // Two partial-stack consumptions within the authored delivery ranges.
     for (slot, (required, funded)) in (0..).zip([(20, 31), (50, 100)]) {
         let item = DELIVERY_ITEMS
             .iter()
             .find(|item| {
-                item.amount == required
+                item.quantity.contains(&required)
                     && catalogue
                         .items
                         .get(&item.item_id)
