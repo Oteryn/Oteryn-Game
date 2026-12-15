@@ -303,3 +303,23 @@ fn defensive_retaliation_preserves_original_aggressor() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn pvp_equipment_requires_the_same_target_session_and_connection() -> TestResult {
+    let facts = facts()?;
+    let mut fence = harness::item_fence()?;
+    fence.character_id = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+    fence.game_session_id = facts.target_session;
+    fence.connection_generation = facts.target_connection;
+    assert!(facts.matches_equipment_fence(&fence));
+    let mut changed = fence;
+    changed.character_id = crate::domain::CharacterId::from_bytes(facts.attacker).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.game_session_id = GameSessionId::decode(&id(74)).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    Ok(())
+}
