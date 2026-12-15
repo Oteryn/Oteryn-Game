@@ -102,12 +102,12 @@ def herald_binding(root: Path):
                             effect['effect']['kind'].lower(): effect['effect']['value']})
         rules.append({'creature': 'oteryn:creature.herald_of_fire',
                       'transition': transition['key'], 'define_transition': False,
-                      'room': None, 'top_damage_only': True, 'effects': effects,
+                      'room': None, 'top_damage_party': True, 'effects': effects,
                       'sources': sources})
     return {'schema': 1, 'runtime_enabled': True, 'quest': HERALD_QUEST,
             'scope': {'basis': 'QUALIFIED_SOURCE_ONDEATH',
                       'native_consumer': 'quest_batch3_c::capture -> quest_kills::settle',
-                      'note': 'Project-qualified present top-damage character only; not donor party credit. Exact grouped writes and source witnesses come from quest_state_lowering.'},
+                      'note': 'The present top-damage character and eligible shared-XP party members at death. Exact grouped writes and source witnesses come from quest_state_lowering.'},
             'inputs': [{'path': path, 'sha256': lowering.digest(root, path)}
                        for path in (HERALD_INPUT, lowering.TOOL, lowering.OUTPUT)],
             'tracks': [{field: tracks[name][field] for field in ('key', 'initial', 'min', 'max')}
