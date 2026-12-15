@@ -42,6 +42,12 @@ fn registered_router_does_not_embed_the_largest_handler_future() {
     }
     let bytes = future_size(execute::<tokio::io::DuplexStream, LargeLogout>);
     assert!(bytes < 4096, "router retained handler storage: {bytes}");
+
+    let logout_bytes = future_size(logout::<tokio::io::DuplexStream, LargeLogout>);
+    assert!(
+        logout_bytes < 16 * 1024,
+        "logout handler retained authority storage: {logout_bytes}"
+    );
 }
 
 mod generator {
