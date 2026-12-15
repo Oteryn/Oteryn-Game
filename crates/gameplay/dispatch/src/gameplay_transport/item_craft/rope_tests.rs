@@ -62,6 +62,10 @@ impl Owner {
     }
 
     fn with_open_level_door(with_door: bool) -> Self {
+        Self::with_landing(with_door, 100)
+    }
+
+    fn with_landing(with_door: bool, ground: u16) -> Self {
         use oteryn_world_bundle::sector::{Attrs, Item, Tile};
         use oteryn_world_bundle::writer::{
             self as writer, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
@@ -87,7 +91,7 @@ impl Owner {
                 max_y: 32,
                 floors: vec![-8, -7],
             },
-            palette: [100, 386]
+            palette: [ground, 386]
                 .into_iter()
                 .enumerate()
                 .map(|(n, id)| PaletteEntry {
@@ -379,6 +383,27 @@ impl FreshAdmissionAuthority for Owner {
             ..UseOutcome::rejected()
         })
     }
+}
+
+#[test]
+fn rope_climb_applies_drowning_on_underwater_landing() {
+    use crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown;
+
+    let owner = Owner::with_landing(false, 5404);
+    assert_eq!(
+        owner.apply(&owner.intent(10, 0), None),
+        UseDisposition::Committed
+    );
+    let runtime = owner.runtime.borrow();
+    let states = owner.states.borrow();
+    let state = states.get(&runtime, owner.actor, owner.session).unwrap();
+    assert!(
+        state
+            .owned_conditions()
+            .instances()
+            .iter()
+            .any(|condition| is_environment_drown(condition.provenance()))
+    );
 }
 
 #[test]
