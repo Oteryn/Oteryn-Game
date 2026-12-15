@@ -35,6 +35,18 @@ fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
             |_| "unavailable".to_owned(),
             |command| command.command_type.to_string(),
         );
+    // InvalidData alone cannot distinguish a transport error from a refused prefix.
+    match error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<FoundationProtocolError>())
+    {
+        Some(FoundationProtocolError::MalformedFrame) => event.push_str(" frame_error=bad_length"),
+        Some(FoundationProtocolError::FrameTooLarge) => event.push_str(" frame_error=oversize"),
+        _ if error.kind() == io::ErrorKind::UnexpectedEof => event.push_str(" frame_error=eof"),
+        _ => {
+            let _ = write!(event, " frame_error=io io_kind={:?}", error.kind());
+        }
+    }
     let decode_error = error.to_string().replace(char::is_whitespace, "_");
     let _ = write!(
         event,
@@ -481,3 +493,39 @@ where
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inbound_tests.rs"]
 mod tests;
+
+#[test]
+fn frame_read_failed_logs_error_kind() {
+    let frames = FrameReader::default();
+    for (error, expected) in [
+        (
+            io::Error::from(io::ErrorKind::ConnectionReset),
+            "frame_error=io io_kind=ConnectionReset",
+        ),
+        (
+            io::Error::from(io::ErrorKind::InvalidData),
+            "frame_error=io io_kind=InvalidData",
+        ),
+        (
+            io::Error::from(io::ErrorKind::UnexpectedEof),
+            "frame_error=eof",
+        ),
+        (
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                FoundationProtocolError::MalformedFrame,
+            ),
+            "frame_error=bad_length",
+        ),
+        (
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                FoundationProtocolError::FrameTooLarge,
+            ),
+            "frame_error=oversize",
+        ),
+    ] {
+        let event = frame_read_error_event(&frames, &error);
+        assert!(event.contains(expected), "{event}");
+    }
+}
