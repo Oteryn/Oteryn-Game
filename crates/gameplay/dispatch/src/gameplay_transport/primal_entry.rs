@@ -75,7 +75,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 #[cfg(test)]
                 eprintln!("PR3056_PRIMAL_ENTRY stage=source_lobby_room refusal=ContentUnavailable");
             })?;
-        if !active.qualifies_primal_source_lobby(origin) {
+        if !active.qualifies_primal_source_lobby(origin, &template) {
             #[cfg(test)]
             eprintln!(
                 "PR3056_PRIMAL_ENTRY stage=source_lobby_qualification refusal=ContentUnavailable"
@@ -89,7 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
         let activated = budget
             .retry_preparation(async || {
-                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template).await
+                owner.activate_primal_boss_catalogue(self.character, self.holder, fence, active, &template, origin).await
             })
             .await
             .map_err(|error| {
