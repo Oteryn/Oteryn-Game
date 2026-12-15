@@ -158,8 +158,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let tile_cost = |at| {
                             let tile = cell(at);
                             (!blocker.blocks(tile)
-                                && cells.index().lookup(cells.scope(), tile)
+                                && (cells.index().lookup(cells.scope(), tile)
                                     == Ok(CollisionClass::Walkable)
+                                    || blocker.permits_house_door(tile))
                                 && !runtime
                                     .house_cell_occupied_except(
                                         actor,
@@ -1026,6 +1027,7 @@ impl PlacementCheck<'_, '_, '_, '_> {
                 == Some(self.candidate.position);
         let walkable = match cells.index().lookup(cells.scope(), at) {
             Ok(CollisionClass::Walkable) => true,
+            Ok(CollisionClass::Blocked) if blocker.permits_house_door(at) => true,
             Ok(CollisionClass::Blocked) if retain_entry_threshold => self
                 .owner
                 .bundle_map()
