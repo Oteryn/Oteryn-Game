@@ -8,6 +8,7 @@
 //! signal or the end of any loop. Events are single stderr lines without
 //! secrets (D6).
 
+mod analytics_spool;
 use super::{
     boot_report::{self, Step},
     runtime_status::workers::{self, Worker},
@@ -5109,6 +5110,17 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
+    let (analytics_spool, analytics_publisher) = analytics_spool::start(
+        root,
+        crate::gameplay_transport::analytics_spool::StreamScope {
+            node_id: proof.fact().node_id(),
+            world_id: material.world,
+            channel_id: material.channel,
+        },
+    )
+    .map_or((None, None), |(spool, publisher)| {
+        (Some(spool), Some(publisher))
+    });
     let prey_store = || {
         let descriptor = material.prey_store_v2.as_ref()?;
         let prey = config.platform.prey_store_v2.as_ref()?;
@@ -5122,6 +5134,7 @@ async fn boot_and_serve(
         ))
     };
     let owners = GameplaySeamOwners {
+        analytics_spool,
         platform_enforcement_enabled: enforcement_clients.is_some(),
         chat_relay_keys_file: config
             .chat_relay
@@ -5284,6 +5297,9 @@ async fn boot_and_serve(
     .flatten()
     .flatten()
     .unwrap_or(Err(BootError::Serve));
+    if let Some(publisher) = analytics_publisher {
+        analytics_spool::finish(publisher).await;
+    }
     if let Some(metrics) = metrics {
         metrics.stop().await;
     }

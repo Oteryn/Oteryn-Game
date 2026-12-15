@@ -8,7 +8,9 @@ use std::{future::Future, pin::Pin};
 mod inspect;
 mod live;
 mod live_fence;
+mod warning;
 mod world;
+pub use warning::StaffWarning;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StaffLiveStatus {

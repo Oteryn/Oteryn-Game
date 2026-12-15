@@ -2104,6 +2104,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             entry_deadline: Duration::from_secs(20),
         },
         GameplaySeamOwners {
+            analytics_spool: None,
             premium_client,
             platform_enforcement_enabled: false,
             chat_relay_keys_file: None,

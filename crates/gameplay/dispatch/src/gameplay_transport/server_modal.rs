@@ -16,6 +16,8 @@ mod owner;
 mod rules;
 #[path = "server_modal/store.rs"]
 pub(super) mod store;
+#[path = "server_modal/warning.rs"]
+mod warning;
 pub(super) use owner::ModalHub;
 
 /// An uncertain rule commit must not become a refusal or a successful answer.
@@ -288,6 +290,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             payload
         };
+        if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+            && oteryn_protocol_oteryn::server_modal::decode_query(payload).is_ok()
+        {
+            warning::offer(self, admitted, root).await;
+        }
         if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION {
             return store::start(self, admitted, root, payload).await;
         }

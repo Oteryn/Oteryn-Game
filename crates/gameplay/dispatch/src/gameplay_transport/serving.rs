@@ -81,7 +81,13 @@ pub async fn serve_gameplay(
     let game_reconnect_key = game_reconnect_key::GameReconnectKey::from_env()
         .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
         .map(std::sync::Arc::new);
+    let platform_jail_enabled = owners
+        .root
+        .platform_jail_configured(owners.character, owners.world_id)
+        .await
+        .map_err(|_| GameplayServeError::OwnerUnavailable)?;
     let authority = ComposedFreshAdmission {
+        analytics_spool: owners.analytics_spool,
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
         emit: owners.emit,
@@ -110,6 +116,7 @@ pub async fn serve_gameplay(
         activity_runtimes: Default::default(),
         states: std::sync::Arc::new(channel_states::ChannelSessionStates {
             platform_enforcement_enabled: owners.platform_enforcement_enabled,
+            platform_jail_enabled,
             security_revocation_stream_enabled: crate::platform_streams::enabled(
                 crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
                 std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),

@@ -205,6 +205,8 @@ macro_rules! operations {
         pub enum OperationResult {
             $($variant($result)),+,
             PlayerInventoryV2(crate::ItemCorrectionCandidate),
+            #[schemars(skip)]
+            ActivityQuery(crate::ActivityResult),
         }
     };
 }
@@ -229,7 +231,16 @@ operations! {
     DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
     DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
+    GuildDisband => ("guild.disband", 3, Command, R3, "game.player.manage", crate::GuildDisbandParams, crate::GuildDisbandResult),
+    GuildGet => ("guild.get", 3, Query, R1, "game.player.manage", crate::GuildGetParams, crate::GuildDisbandImpact),
+    GuildMemberRemove => ("guild.member.remove", 3, Command, R3, "game.player.manage", crate::GuildMemberRemoveParams, crate::GuildMemberRemoveResult),
+    GuildRename => ("guild.rename", 3, Command, R3, "game.player.manage", crate::GuildRenameParams, crate::GuildRenameResult),
+    HouseEvict => ("house.evict", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseGet => ("house.get", 3, Query, R1, "game.player.read", crate::HouseGetParams, crate::HouseModerationImpact),
+    HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
     IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
+    MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
@@ -372,6 +383,15 @@ impl Operation {
                     && present(&target.character_id)
                     && present(&target.world_id)
             }
+            Self::GuildMemberRemove => crate::guild_moderation::valid_member_target(target),
+            Self::GuildDisband
+            | Self::GuildGet
+            | Self::GuildRename
+            | Self::HouseEvict
+            | Self::HouseGet
+            | Self::HouseReset
+            | Self::HouseTransfer
+            | Self::MarketOfferCancel => crate::market_moderation::valid_target(target),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
@@ -442,7 +462,10 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
+            Self::AdminLedgerQuery
+            | Self::AnalyticsQuery
+            | Self::PlayerInventoryGet
+            | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -455,6 +478,9 @@ impl Operation {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityQuery>(value);
+        }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionLookup>(value);
         }
@@ -464,9 +490,24 @@ impl Operation {
         self.validate_params(value)
     }
 
+    pub fn minimum_for_versioned_params(
+        self,
+        version: u32,
+        value: &Value,
+    ) -> Result<RiskClass, WireError> {
+        if self == Self::AnalyticsQuery && version == 2 {
+            self.validate_versioned_params(version, value)?;
+            return Ok(RiskClass::R0);
+        }
+        self.minimum_for_params(value)
+    }
+
     pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityResult>(value);
         }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionCandidate>(value);
