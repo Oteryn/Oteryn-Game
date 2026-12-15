@@ -47,3 +47,8 @@ fn suspended_featherweight_refuses_player_trade() -> TestResult {
 fn value_command_guard() -> TestResult {
     antidup::value_command_guard()
 }
+
+#[test]
+fn player_trade_postgres_accept_rechecks_range_after_admission_lock() -> TestResult {
+    super::player_trade_fixtures::run_accept_during_movement()
+}
