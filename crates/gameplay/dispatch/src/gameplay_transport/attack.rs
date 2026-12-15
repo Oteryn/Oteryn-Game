@@ -27,6 +27,7 @@ pub(super) mod charm_combat;
 mod cyclopedia;
 mod drain;
 mod equipped_offence;
+pub(super) use equipped_offence::HitModifiers;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
 pub(super) mod momentum;

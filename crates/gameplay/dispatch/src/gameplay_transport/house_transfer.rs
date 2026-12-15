@@ -2,6 +2,7 @@
 use super::capabilities::SelectedCapabilities;
 use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
+    retained_fresh_capability_selection,
 };
 use super::{ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::character_last_position::{
@@ -173,16 +174,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return refuse();
         }
         drop(budget);
-        // The Channel selection is retained in the House, so exit cannot widen it.
-        let Ok(capabilities) = self.required_capabilities.authenticate_resume_support(
-            admitted.continuity.selected_capabilities.as_slice(),
-            admitted.continuity.selected_capabilities,
-        ) else {
+        // The boot policy proves required support. The live Channel offer also
+        // includes optional producers that were composed during fresh admission.
+        let retained = admitted.continuity.selected_capabilities;
+        let Ok(capabilities) = self
+            .required_capabilities
+            .authenticate_support(retained.as_slice())
+        else {
             return refuse();
         };
-        if capabilities.selected() != admitted.continuity.selected_capabilities {
+        let Some(selected) = retained_fresh_capability_selection(self, retained.as_slice()).await
+        else {
             return refuse();
-        }
+        };
         let checkpoints_ready = match self
             .prepare_house_transfer_checkpoints(actor, admitted.game_session_id)
             .await
@@ -394,7 +398,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_generation: runtime.binding().scope_generation().get(),
                 connection_generation: 1,
                 lease_generation: next_lease.generation(),
-                selection: capabilities.selected().as_slice().to_vec(),
+                selection: selected.as_slice().to_vec(),
                 position: [position.x, position.y, i32::from(position.floor)],
             },
             last_position: LastPositionRecord {
@@ -579,7 +583,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The native handoff retains the authenticated source selection. A new
         // global offer calculation must not silently remove a committed grant.
-        if ack.selection.as_slice() != capabilities.selected().as_slice() {
+        if ack.selection.as_slice() != selected.as_slice() {
             return None;
         }
         #[cfg(test)]
@@ -676,11 +680,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         next.game_session_id = destination;
         next.first_entry = FirstEntryOutcome::Positioned;
         next.item_fence = super::item_fence_of(current);
-        next.continuity = handoff_continuity(
-            admitted.continuity,
-            capabilities.selected(),
-            ack.connection_generation,
-        );
+        next.continuity =
+            handoff_continuity(admitted.continuity, selected, ack.connection_generation);
         // Actor rate observations survive the destination's new command namespace.
         next.continuity.combat.target_intents = admitted.continuity.combat.target_intents;
         next.continuity.combat.mode_intents = admitted.continuity.combat.mode_intents;
@@ -927,18 +928,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| Unavailable)?
             .map_err(|_| Rejected)?;
-        // The authenticated receipt retains the source's actual scope-bound
-        // selection, including privately composed producers. Revalidate it
-        // against that boot policy, not the global fresh advertisement, and
-        // reject any filtering instead of silently changing the grant.
-        let selected = self
-            .required_capabilities
-            .authenticate_support(&candidate.ack.selection)
-            .map_err(|_| RecoveryCapabilityRequired)?
-            .selected();
-        if selected.as_slice() != candidate.ack.selection.as_slice() {
-            return Err(RecoveryCapabilityRequired);
-        }
+        // Qualify the exact receipt against the live scope offer and verify
+        // the successor's support against the independent boot policy below.
+        let selected = retained_fresh_capability_selection(self, &candidate.ack.selection)
+            .await
+            .ok_or(RecoveryCapabilityRequired)?;
+        self.required_capabilities
+            .authenticate_support(selected.as_slice())
+            .map_err(|_| RecoveryCapabilityRequired)?;
         if !selected.resumable_with(attempt.supported_capabilities) {
             return Err(RecoveryCapabilityRequired);
         }
@@ -946,9 +943,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .required_capabilities
             .authenticate_resume_support(attempt.supported_capabilities, selected)
             .map_err(|_| RecoveryCapabilityRequired)?;
-        if capabilities.selected() != selected {
-            return Err(RecoveryCapabilityRequired);
-        }
         self.reserve_precondition().await?;
         let lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         let (runtime, mut states) = self.runtime_with_spell_states().await;

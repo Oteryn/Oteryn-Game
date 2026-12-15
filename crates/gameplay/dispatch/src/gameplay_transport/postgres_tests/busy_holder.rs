@@ -57,6 +57,93 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
 }
 
 #[test]
+fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("cast-facts-holder", || {
+        run(async |admin| {
+            use crate::domain::CharacterId;
+            use crate::durability::DurabilityRoot;
+            use crate::gameplay_transport::{CastFactsLoad, load_character_cast_facts};
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            let h = crate::bestiary_postgres_harness::Harness::create_with_bootstrap_vocation(
+                admin, "cast_facts_holder", "Druid",
+            ).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let character = CharacterId::from_bytes(super::fixture::id(41)).map_err(debug)?;
+            {
+                let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    load_character_cast_facts(&h.root, &authority, character)
+                ));
+                let first = poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+
+                // Reserve the next checkout after the cast-facts read has taken
+                // its first holder. Another owner must not split its snapshot.
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("next holder reservation")?;
+                let loaded = read.await;
+                assert!(matches!(loaded, CastFactsLoad::Ready { facts, character_revision }
+                    if character_revision.get() == 1
+                        && facts.vocation == crate::spell::Vocation::Druid
+                        && facts.level == 1), "{loaded:?}");
+                drop(queued);
+            }
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
+fn fresh_promotion_snapshot_needs_only_one_holder_pass_postgres() -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::promotion_login::PromotionSnapshot;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("promotion-login-holder", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "promotion_login_holder", true, false).await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let dependencies = Dependencies::new()?;
+            let owner = dependencies.owner(&h, &authority);
+            let session = dependencies.admitted.game_session_id;
+            let fence = owner
+                .current_quest_fence_durable(session).await?
+                .ok_or("active admission fence")?.item_fence();
+            {
+                let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    owner.admit_promotion(session, Some(fence))
+                ));
+                let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+
+                // Reserve the next pass for a different owner while login reads its snapshot.
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("next holder reservation")?;
+                reading.await.map_err(debug)?;
+                assert_eq!(
+                    owner.states.premium_sessions.lock().map_err(debug)?.promotion_snapshot(session),
+                    PromotionSnapshot::Known(false),
+                );
+                drop(queued);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn logout_pvp_holder_exhaustion_keeps_the_session_retryable_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("logout-pvp-holder", || {
         run(async |admin| {
@@ -485,4 +572,46 @@ fn hold_holder(
             Ok(())
         })
     })))
+}
+#[test]
+fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestResult {
+    use super::fixture::id;
+    use crate::durability::DurabilityRoot;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-chat-identity", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "joined_chat_identity", true, false).await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            deps.initialize(&owner).await;
+            let session = deps.admitted.game_session_id;
+            let read = || owner.chat_speaker_name(session);
+            let expected = read().await.ok_or("baseline durable speaker")?;
+            let (name, level): (String, i64) = sqlx::query_as(
+                "SELECT r.name, p.level FROM game_character_roots r
+                 JOIN game_character_progression_state p USING (character_id)
+                 WHERE r.character_id = encode($1,'hex')::uuid",
+            ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(expected, (name, id(41), u32::try_from(level)?));
+            {
+                let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
+                let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
+                    .await
+                    .ok_or("reserve next checkout for a different owner")?;
+                assert_eq!(reading.await, Some(expected));
+                drop(queued);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
 }

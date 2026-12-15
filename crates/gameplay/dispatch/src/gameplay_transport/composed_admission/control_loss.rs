@@ -151,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         current.current_character_lease().character_id().as_bytes(),
                     )
                 {
-                    self.vip_presence_publish_target(target, false).await;
+                    self.vip_presence_publish_target(target, None).await;
                 }
                 self.states.forget_session(session);
                 #[cfg(test)]

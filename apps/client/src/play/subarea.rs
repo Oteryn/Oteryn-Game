@@ -66,16 +66,21 @@ impl PlayLink {
                 projection: Box::new(AreaRead {
                     sample: None,
                     name: None,
+                    pages: 0,
                 }),
             },
         );
     }
 }
 
+/// Name pages one lookup may follow: the full area list in full pages.
+const MAX_ATLAS_PAGES: u8 = atlas::MAX_AREAS.div_ceil(atlas::AREA_PAGE) as u8;
+
 #[derive(Debug)]
 struct AreaRead {
     sample: Option<u64>,
     name: Option<(u32, u32, u16)>,
+    pages: u8,
 }
 
 impl AreaRead {
@@ -97,6 +102,7 @@ impl AreaRead {
             projection: Box::new(Self {
                 sample: self.sample,
                 name: Some((region, area, after)),
+                pages: self.pages.saturating_add(1),
             }),
         })
     }
@@ -157,7 +163,9 @@ impl ExchangeProjection for AreaRead {
             match atlas_name(&reply, region, area, after) {
                 Ok(Ok(name)) => (name, None),
                 Ok(Err(next)) => {
-                    let child = self.next_page(region, area, next);
+                    let child = (self.pages < MAX_ATLAS_PAGES)
+                        .then(|| self.next_page(region, area, next))
+                        .flatten();
                     (
                         format!("{unnamed} · {}", tr!("The atlas page limit was exceeded.")),
                         child,
@@ -286,4 +294,56 @@ fn atlas_name(
     page.next
         .map(Err)
         .ok_or(tr!("The atlas has no name for this subarea."))
+}
+
+#[cfg(test)]
+mod paging_properties {
+    use super::*;
+
+    #[test]
+    fn subarea_bounds_strictly_advancing_atlas_pages() -> Result<(), Box<dyn std::error::Error>> {
+        let (link, _commands, _outbox) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        for width in [1_u16, 2, 3] {
+            let mut read: Box<dyn ExchangeProjection> = Box::new(AreaRead {
+                sample: Some(0),
+                name: Some((1, u32::MAX, 0)),
+                pages: 1,
+            });
+            let mut stopped = false;
+            for page in 0..64 {
+                let after = page * width;
+                let payload = atlas::encode_reply(&atlas::Reply::Areas(atlas::AreaPage {
+                    parent: 1,
+                    after,
+                    next: Some(after + width),
+                    areas: (0..width)
+                        .map(|index| atlas::Area {
+                            id: u32::from(after + index) + 2,
+                            parent: 1,
+                            name: "area".into(),
+                        })
+                        .collect(),
+                }))
+                .map_err(|error| format!("{error:?}"))?;
+                let reply = ExchangeReply::Feature(GatedCommandResult {
+                    command_id: u64::from(page) + 1,
+                    status: CommandStatus::Accepted,
+                    server_sequence: u64::from(page) + 1,
+                    payload,
+                });
+                match read.reduce(&mut mailbox, reply, false) {
+                    ExchangeReduction::Continue(child) => {
+                        read = child.projection;
+                    }
+                    _ => {
+                        stopped = true;
+                        break;
+                    }
+                }
+            }
+            assert!(stopped, "atlas did not stop within 64 pages, width={width}");
+        }
+        Ok(())
+    }
 }

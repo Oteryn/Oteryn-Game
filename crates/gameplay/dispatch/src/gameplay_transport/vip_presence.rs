@@ -20,6 +20,15 @@ struct Known {
     target: [u8; 16],
     visible: bool,
     value: PresenceEntry,
+    // Track the initial or last announced session independently of
+    // quiet updates to the displayed status.
+    seen_session: Option<GameSessionId>,
+}
+
+struct Hint {
+    online: bool,
+    session: Option<GameSessionId>,
+    expires: Instant,
 }
 
 struct Watcher {
@@ -29,7 +38,7 @@ struct Watcher {
     due: Instant,
     dirty: bool,
     known: BTreeMap<u64, Known>,
-    hints: BTreeMap<[u8; 16], bool>,
+    hints: BTreeMap<[u8; 16], Hint>,
 }
 
 /// The existing Channel chat runtime owns this bounded index of its own sessions.
@@ -42,7 +51,7 @@ pub(super) struct VipPresenceRuntime {
 struct ReadPlan {
     generation: u64,
     serial: u64,
-    hints: BTreeMap<[u8; 16], bool>,
+    hints: BTreeMap<[u8; 16], Hint>,
 }
 
 enum Refresh {
@@ -57,7 +66,8 @@ impl VipPresenceRuntime {
         }
     }
 
-    pub(super) fn hint(&self, target: CharacterId, online: bool) {
+    pub(super) fn hint(&self, target: CharacterId, online: bool, session: Option<GameSessionId>) {
+        let expires = Instant::now() + CONFIRM;
         if let Ok(mut sessions) = self.sessions.lock() {
             for watcher in sessions.values_mut() {
                 if watcher.ready
@@ -66,7 +76,14 @@ impl VipPresenceRuntime {
                         .values()
                         .any(|entry| entry.target == *target.as_bytes())
                 {
-                    watcher.hints.insert(*target.as_bytes(), online);
+                    watcher.hints.insert(
+                        *target.as_bytes(),
+                        Hint {
+                            online,
+                            session,
+                            expires,
+                        },
+                    );
                 }
             }
         }
@@ -116,6 +133,9 @@ impl VipPresenceRuntime {
             watcher.ready = false;
             watcher.dirty = false;
             watcher.hints.clear();
+            for known in watcher.known.values_mut() {
+                known.visible = false;
+            }
             return changed.then(|| Refresh::Send(unconfirm(watcher)));
         }
         if !watcher.ready {
@@ -124,6 +144,7 @@ impl VipPresenceRuntime {
             // Missed transitions after LISTEN reconnect are correction, never login notices.
             watcher.hints.clear();
         }
+        watcher.hints.retain(|_, hint| now < hint.expires);
         if !watcher.dirty && watcher.hints.is_empty() && now < watcher.due {
             return None;
         }
@@ -152,6 +173,13 @@ impl VipPresenceRuntime {
         }
         let Some(rows) = rows.filter(|rows| rows.len() <= wire::MAX_ENTRIES) else {
             watcher.due = now + CONFIRM;
+            // A failed read only demotes the view. Keep a fresh-login hint
+            // until it can be checked, unless a newer hint arrived meanwhile.
+            for (target, hint) in plan.hints {
+                if hint.session.is_some() && now < hint.expires {
+                    watcher.hints.entry(target).or_insert(hint);
+                }
+            }
             return Some((unconfirm(watcher), Vec::new()));
         };
         let previous = std::mem::take(&mut watcher.known);
@@ -161,9 +189,8 @@ impl VipPresenceRuntime {
             let prior = previous
                 .get(&row.entry)
                 .filter(|entry| entry.target == *row.target.as_bytes());
-            // Crystal player_vip.cpp:48-66; accepted VIP0 section 8.2 additionally requires
-            // an authoritative read confirming the hinted transition. Initial snapshots,
-            // consent/privacy changes, stale hints and periodic correction never announce.
+            // VIP0 §8.2 requires authoritative confirmation of the hinted
+            // transition. Capability 513 separately announces Channel changes.
             let moved = row.notify
                 && row.visible
                 && row.status == Status::Online
@@ -172,22 +199,37 @@ impl VipPresenceRuntime {
                         && old.value.status == Status::Online
                         && matches!((old.value.channel, row.channel), (Some(a), Some(b)) if a != b)
                 });
-            if moved {
+            let announced_transition = row.notify
+                && row.visible
+                && prior.is_some_and(|old| {
+                    old.visible
+                        && plan.hints.get(row.target.as_bytes()).is_some_and(|hint| {
+                            if let Some(session) = hint.session {
+                                return row.online_session == Some(session)
+                                    && old.seen_session != Some(session)
+                                    && now < hint.expires;
+                            }
+                            matches!(
+                                (old.value.status, row.status, hint.online),
+                                (Status::Offline, Status::Online, true)
+                                    | (Status::Online, Status::Offline, false)
+                            )
+                        })
+                });
+            if moved && !announced_transition {
                 channel_moves.push(row.entry);
             }
-            let announce = moved
-                || row.notify
-                    && row.visible
-                    && prior.is_some_and(|old| {
-                        old.visible
-                            && matches!(
-                                (old.value.status, row.status),
-                                (Status::Offline, Status::Online)
-                                    | (Status::Online, Status::Offline)
-                            )
-                            && plan.hints.get(row.target.as_bytes())
-                                == Some(&(row.status == Status::Online))
-                    });
+            let seen_session = if announced_transition
+                || moved
+                || !row.notify
+                || !row.visible
+                || prior.is_none_or(|old| !old.visible)
+            {
+                row.online_session
+            } else {
+                prior.and_then(|old| old.seen_session)
+            };
+            let announce = moved || announced_transition;
             let value = PresenceEntry {
                 channel: row.channel.filter(|_| row.status == Status::Online),
                 entry: row.entry,
@@ -206,6 +248,7 @@ impl VipPresenceRuntime {
                     target: *row.target.as_bytes(),
                     visible: row.visible,
                     value: value.clone(),
+                    seen_session,
                 },
             );
             entries.push(value);
@@ -239,20 +282,34 @@ fn unconfirm(watcher: &mut Watcher) -> PresenceBatch {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called after committed login/terminal logout, including sessions without CHAT.
-    /// The caller supplies the CharacterId from the admission or canonical terminal row,
-    /// never a client target. Only a confirmed coarse status change can later announce.
-    pub(super) async fn vip_presence_publish_target(&self, target: CharacterId, online: bool) {
+    /// The caller supplies the CharacterId from the admission or canonical terminal row.
+    /// A login carries the committed session for the watcher’s authoritative recheck.
+    pub(super) async fn vip_presence_publish_target(
+        &self,
+        target: CharacterId,
+        online_session: Option<GameSessionId>,
+    ) {
         let Some(relay) = self.states.chat.relay() else {
             return;
         };
-        let (Ok(name), Ok(text)) = (CharacterName::parse("Game"), ChatText::parse("presence"))
-        else {
+        let evidence = online_session.map(|session| super::canonical_uuid(session.as_bytes()));
+        let (Ok(name), Ok(text)) = (
+            CharacterName::parse("Game"),
+            ChatText::parse(evidence.as_deref().unwrap_or("presence")),
+        ) else {
             return;
         };
         // No durable gameplay result depends on a best-effort relay send; the existing relay
         // bound and replay window apply and the indexed correction read recovers lost hints.
         let _ = relay
-            .send(RelayDestination::Presence { target, online }, name, text)
+            .send(
+                RelayDestination::Presence {
+                    target,
+                    online: online_session.is_some(),
+                },
+                name,
+                text,
+            )
             .await;
     }
 

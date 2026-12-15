@@ -340,20 +340,68 @@ async fn durable_party(bot: &Bot<'_, '_>) -> TestResult<Vec<(String, String, Str
     Ok(rows)
 }
 
+fn profile_panel(selected_capabilities: &[u32]) -> panel::CyclopediaCharacterPanel {
+    panel::CyclopediaCharacterPanel {
+        selected: true,
+        limit: 50,
+        extensions: panel::TabExtensions {
+            vocation: selected_capabilities
+                .contains(&character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
+            death_details: selected_capabilities
+                .contains(&character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
+        },
+        movement_speed_selected: selected_capabilities
+            .contains(&character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn mp_profile_panel_accepts_the_negotiated_general_stats_extensions() -> TestResult {
+    let vocation = character::vocation_id("knight").ok_or("knight vocation")?;
+    let stats = character::GeneralStats::default();
+    let speed = character::MovementSpeed {
+        current: 229,
+        base: 220,
+    };
+    let mut payload = character::TabView::GeneralStats(stats)
+        .encode_extended(&character::TabExtension {
+            vocation_id: Some(vocation),
+            ..Default::default()
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    character::MovementSpeed::encode_suffix(Some(speed), &mut payload);
+    let mut view = profile_panel(&[
+        character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+        character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    ]);
+    panel::request(
+        &mut view,
+        panel::Intent::SelectTab(character::CharacterTab::GeneralStats),
+    )
+    .ok_or("MP01 character tab request absent")?;
+    let reply = oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    };
+    assert!(
+        panel::apply_result(&mut view, &reply),
+        "{:?}",
+        view.feedback
+    );
+    assert_eq!(view.vocation_id, Some(vocation));
+    assert_eq!(view.movement_speed, Some(speed));
+    Ok(())
+}
+
 pub(super) async fn tab(
     bot: &mut Bot<'_, '_>,
     tab: character::CharacterTab,
 ) -> TestResult<panel::CyclopediaCharacterPanel> {
     let client = bot.client()?;
-    let mut view = panel::CyclopediaCharacterPanel {
-        selected: true,
-        limit: 50,
-        extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
-            death_details: client.selected_capabilities().contains(&488),
-        },
-        ..Default::default()
-    };
+    let mut view = profile_panel(client.selected_capabilities());
     let command = panel::request(&mut view, panel::Intent::SelectTab(tab))
         .ok_or("MP01 character tab request absent")?;
     let reply = client

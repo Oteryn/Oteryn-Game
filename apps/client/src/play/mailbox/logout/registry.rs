@@ -550,7 +550,9 @@ impl ExchangeRegistry {
             }
             Ok(ExchangeReply::DecodeFailed { command_id, error })
                 if mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
+                    // A duplicate after a held reply is ignored like a decoded duplicate.
                     entry.progress.command_id() == Some(command_id)
+                        && entry.held.is_none()
                         && !(entry.request.kind == ExchangeKind::ReadContinuation
                             && entry.request.projection.slot() == Some(ExchangeSlot::Stash)
                             && entry

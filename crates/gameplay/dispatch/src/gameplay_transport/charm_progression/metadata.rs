@@ -52,7 +52,9 @@ pub(super) fn project(catalogue: &CanonicalCharmCatalogue, after: u16) -> Option
                 value % 100
             );
         }
-        cards.push(Card { echo_warden_completed: None,
+        cards.push(Card {
+            echo_warden_completed: None,
+            tracker_key: None,
             outfit_look_type: 0,
             object_look_type: None,
             race: (index + 1).try_into().ok()?,

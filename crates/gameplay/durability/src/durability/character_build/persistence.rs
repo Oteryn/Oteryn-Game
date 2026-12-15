@@ -360,23 +360,69 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let state = sqlx::query(concat!(
-                        "SELECT b.vocation, ", family_columns!("b.", ""),
-                        ", ", durable_build_binding_column!(), " FROM game_character_build_state b
-                          WHERE b.character_id = encode($1,'hex')::uuid"
-                    ))
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .map(|row| DurableBuildState::stored_with_mana_policy(&row))
-                    .transpose()?
-                    .unwrap_or_default();
+                    let state = read_current_build_state(&mut tx, character_id).await?;
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
             })
             .await?
     }
+
+    /// Keep the Character revision bracket and its owned reads in one holder pass.
+    pub async fn read_character_cast_inputs(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterCastInputs> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let character = *character_id.as_bytes();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let Some(before) =
+                        read_current_character_in_transaction(&mut tx, character).await?
+                    else {
+                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                    };
+                    let build = read_current_build_state(&mut tx, character_id).await?;
+                    let progression = read_current_progression(&mut tx, character_id).await?;
+                    let Some(after) =
+                        read_current_character_in_transaction(&mut tx, character).await?
+                    else {
+                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(CharacterCastInputs {
+                        before,
+                        build,
+                        progression,
+                        after,
+                    }))
+                })
+            })
+            .await?
+    }
+}
+
+async fn read_current_build_state(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableBuildState, DurabilityError> {
+    Ok(sqlx::query(concat!(
+        "SELECT b.vocation, ", family_columns!("b.", ""),
+        ", ", durable_build_binding_column!(), " FROM game_character_build_state b
+          WHERE b.character_id = encode($1,'hex')::uuid"
+    ))
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|row| DurableBuildState::stored_with_mana_policy(&row))
+    .transpose()?
+    .unwrap_or_default())
 }
 
 /// The complete intent (A13 §4.2 "Occurrence key"): character, expected revision, occurrence,
