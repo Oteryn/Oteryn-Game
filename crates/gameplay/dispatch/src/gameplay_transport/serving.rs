@@ -147,6 +147,9 @@ pub async fn serve_gameplay(
         store: owners
             .store
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+        coins: owners
+            .coins
+            .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
         store_purchases: owners.store_purchases,
     };
     #[cfg(feature = "qualification-clock")]
