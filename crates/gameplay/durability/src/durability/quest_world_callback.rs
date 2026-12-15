@@ -11,6 +11,7 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+mod portable_output;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
@@ -623,6 +624,7 @@ pub(super) async fn consume(
     callback: &Callback,
     changes: &mut [oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
+    native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     now: i64,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -754,6 +756,25 @@ pub(super) async fn consume(
         .await?;
         if level.is_none_or(|level| level < i64::from(minimum)) {
             return Ok(false);
+        }
+    }
+    if let Some(boss) = &callback.effects.requires_boss_ready {
+        use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
+        // The quest writer already holds the Character root, including for an absent row.
+        let key = BossRewardKey::new(fence.character_id, boss)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let cooldown = read_boss_cooldown_data(tx, &key)
+            .await
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if let Some(cooldown) = cooldown {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            if cooldown.available_at > now {
+                return Ok(false);
+            }
         }
     }
     if !ground_stack::require(
@@ -894,6 +915,8 @@ pub(super) async fn consume(
         world_id,
         channel_id,
         survey_offering.as_ref(),
+        native,
+        scope_guard,
         reward_roll,
     )
     .await?;
@@ -979,6 +1002,11 @@ async fn consume_inputs(
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
     survey_offering: Option<&oteryn_gameplay_quests::quest::world_callbacks::Offering>,
+    native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
+    scope_guard: (
+        &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+        &super::runtime_scope_assignment::NodeIncarnationProof,
+    ),
     reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     // Resolve and lock every input before any write, including replacement preconditions.
@@ -1026,6 +1054,9 @@ async fn consume_inputs(
             replacement: required.replacement.clone(),
         };
         if input.replacement.is_some() && (input.count != 1 || input.quantity != 1) {
+            return Ok(false);
+        }
+        if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
             return Ok(false);
         }
         lock_location(tx, &input).await?;
@@ -1237,6 +1268,48 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
+    if let Some(subtype) = callback.effects.pour_fluid {
+        use super::item_use::{ItemUseError, fluid::empty_for_quest};
+        let tool = context
+            .selected_tool
+            .as_ref()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let transaction_id = sqlx::types::Uuid::parse_str(&transaction)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        match empty_for_quest(
+            tx,
+            &fence.item_fence(),
+            command.command_id().get(),
+            *transaction_id.as_bytes(),
+            tool.source,
+            subtype,
+            &tool.intent,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(_) => return Err(DurabilityError::InvalidStoredState),
+        }
+    }
+    let output = if let Some(scene) = callback
+        .effects
+        .scene
+        .as_ref()
+        .filter(|scene| scene.portable_output)
+    {
+        let ([input], [edit], Some(native)) = (inputs.as_slice(), scene.open.as_slice(), native)
+        else {
+            return Ok(false);
+        };
+        let Some(output) = portable_output::prepare(tx, native, edit, input, context).await? else {
+            return Ok(false);
+        };
+        Some(output)
+    } else {
+        None
+    };
     for input in inputs {
         let mut proof = serde_json::json!({
             "callback": callback, "context": context,
@@ -1248,6 +1321,9 @@ async fn consume_inputs(
         });
         if let Some(ticket) = reward_roll {
             proof["reward_roll"] = ticket.into();
+        }
+        if let Some(output) = &output {
+            proof["portable_output"] = output.proof();
         }
         let proof = serde_json::to_vec(&proof).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query(
@@ -1273,6 +1349,11 @@ async fn consume_inputs(
         .execute(&mut **tx)
         .await?;
         apply_input(tx, permit, fence, &input, &transaction).await?;
+    }
+    if let Some(output) = output {
+        return output
+            .write(tx, permit, fence, scope_guard, &transaction)
+            .await;
     }
     Ok(true)
 }

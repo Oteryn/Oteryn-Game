@@ -1437,7 +1437,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 if source_flame {
                     3
-                } else if callback.effects.place_item.is_some()
+                } else if callback
+                    .effects
+                    .scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.portable_output)
+                    || callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
                     || (callback.effects.random_outcome.is_some() && projection.is_some())
                     || matches!(
@@ -2873,6 +2878,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && projection.is_none()
                 && scene_moves.is_none();
             let apply_scene = || {
+                if callback.effects.item_reward_cooldown.is_some() {
+                    return true;
+                }
                 if let Some(reservation) = fenced_scene {
                     let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
                     else {

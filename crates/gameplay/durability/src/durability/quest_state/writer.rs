@@ -2300,9 +2300,9 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &mut changes, context, now, (&recovery, &node), reward_roll).await?
-                    { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    if let (Some(callback), Some((permit, context, native))) = (&callback, &context)
+                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &mut changes, context, *native, now, (&recovery, &node), reward_roll).await?
+                    { tx.rollback().await?; return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     use oteryn_gameplay_quests::quest::lightbearer;
                     let timed_occurrence = if let Some(callback) = &callback
                         && let Some(action) = lightbearer::action(&callback.key) {
@@ -2375,7 +2375,9 @@ impl DurabilityRoot {
                     }
                     if !chance_missed
                         && let Some(world) = &callback
-                        && world.item_reward.is_none() && world.state_operations.is_empty()
+                        && world.item_reward.is_none()
+                        && (world.state_operations.is_empty() || world.effects.item_reward_cooldown.is_some())
+                        && world.world_reward_due(&changes)
                         && !world.storage.iter().any(|storage| storage.add.is_some())
                         && let Some(reward) = world.effects.item_reward.as_ref().or_else(|| drawn.and_then(|entry| entry.reward.as_ref()))
                     {

@@ -350,7 +350,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        let pour_target = intent.use_with_position.and_then(|position| {
+            quest_objects::fluid_pour_target(self.bundle_map()?, self.callback_content(), position)
+        });
         let target = match &intent.use_with_map_item {
+            None if pour_target.is_some() => pour_target.as_ref(),
             Some(MapUseTarget::Object(target)) => Some(target),
             None if intent.use_with.is_none() && intent.use_with_position.is_none() => None,
             _ => return Ok(None),
@@ -390,6 +394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback.item_on_target.as_ref()?,
                         resolved.placement_key,
                         callback.effects.weapon_destruction.is_some(),
+                        callback.effects.pour_fluid,
                     ))
             }));
         } else {
@@ -417,6 +422,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     callback.item_on_target.as_ref()?,
                     key,
                     callback.effects.weapon_destruction.is_some(),
+                    callback.effects.pour_fluid,
                 ))
             }));
         }
@@ -439,9 +445,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|entry| &entry.item)
             .chain(&inventory.equipment)
             .find_map(|item| {
-                let (required, key, roll) = tools.iter().copied().find(|(required, _, _)| {
-                    quest_objects::is_required_tool(required, &item.definition.production_key)
-                })?;
+                let (required, key, roll, _) =
+                    tools.iter().copied().find(|(required, _, _, fluid)| {
+                        if pour_target.is_some() && fluid.is_none() {
+                            return false;
+                        }
+                        if let Some(subtype) = fluid
+                            && (source != Some(item.item_instance_id)
+                                || inventory.fluids.get(&item.item_instance_id) != Some(subtype))
+                        {
+                            return false;
+                        }
+                        quest_objects::is_required_tool(required, &item.definition.production_key)
+                    })?;
                 let definition = self
                     .active_generation
                     .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -462,7 +478,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((item, required, key, roll))
             });
         let Some((selected, required, key, roll)) = selected else {
-            return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
+            return Ok(target
+                .filter(|_| tools.iter().any(|t| t.3.is_none()))
+                .map(|_| outcome(UseDisposition::NothingToUse)));
         };
         let weapon_attack = if roll {
             let definition = &selected.definition;
@@ -502,6 +520,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 expected_revision: map.facts.object_revision(key),
             };
             &derived_target
+        };
+        let normalized;
+        let intent = if pour_target.is_some() {
+            normalized = UseIntent {
+                use_with_position: None,
+                use_with_map_item: Some(MapUseTarget::Object(target.clone())),
+                ..intent.clone()
+            };
+            &normalized
+        } else {
+            intent
         };
         let intent =
             oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;

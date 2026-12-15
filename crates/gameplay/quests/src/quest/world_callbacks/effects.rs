@@ -376,6 +376,12 @@ pub struct CallbackEffects {
     /// Source-authored renewable pickup: one mint for each admitted USE command.
     #[serde(default, skip_serializing_if = "is_false")]
     pub item_reward_per_use: bool,
+    /// Route access gated by the Character's current boss cooldown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_boss_ready: Option<String>,
+    /// The bound clock operation controls the mint while this Use still transfers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_reward_cooldown: Option<super::per_use_reward::RewardCooldown>,
     /// Equally likely alternatives to the primary per-use reward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternative_rewards: Vec<super::super::reward_callbacks::ItemReward>,
@@ -416,6 +422,9 @@ pub struct CallbackEffects {
     pub random_relocation: Option<RandomRelocation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_transform: Option<TargetTransform>,
+    /// Empty the exact selected vessel only when this liquid is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pour_fluid: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paired_transform: Option<PairedTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1483,7 +1492,21 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }) {
         return false;
     }
-    if effects.item_reward_per_use && !super::per_use_reward::admitted(callback) {
+    if effects.requires_boss_ready.as_ref().is_some_and(|boss| {
+        !boss.starts_with("oteryn:boss.")
+            || !super::super::valid_quest_key(boss)
+            || !callback.requires_world_admission
+            || callback.trigger != Trigger::Use
+            || !callback.has_state_writes()
+            || callback.selector.native.is_none()
+            || callback.teleport.is_none()
+    }) {
+        return false;
+    }
+    if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))
+        || (effects.item_reward_cooldown.is_some()
+            && !super::per_use_reward::admitted_cooldown(callback))
+    {
         return false;
     }
     if effects

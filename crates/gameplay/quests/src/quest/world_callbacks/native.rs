@@ -148,6 +148,11 @@ impl Callback {
     /// Presentation follows a newly committed receipt. Replayed receipts do not
     /// repeat success text; the dispatch owner supplies that distinction.
     pub fn committed_message<'a>(&'a self, changes: &[QuestTrackChange]) -> Option<&'a str> {
+        if let Some(clock) = &self.effects.item_reward_cooldown
+            && !self.world_reward_due(changes)
+        {
+            return Some(&clock.empty_message);
+        }
         if self
             .key
             .starts_with("oteryn:quest-callback/qc-twenty-miles-statue-")

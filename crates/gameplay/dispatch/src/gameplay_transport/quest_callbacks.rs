@@ -1976,6 +1976,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                     })
                     && (!direct || c.effects.direct_use_area.is_some())
+                    && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && c.key != oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY

@@ -2217,6 +2217,16 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         .contains(&key)
                     })
             })
+            || callback.effects.pour_fluid.is_some_and(|subtype| {
+                !(1..=20).contains(&subtype)
+                    || callback.trigger != Trigger::Use
+                    || callback.selector.native.is_none()
+                    || callback.effects.target_transform.is_none()
+                    || !callback.has_personal_state()
+                    || !callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.selected_instance && tool.reusable && tool.ingredients.is_empty()
+                    })
+            })
             || (!callback.offerings.is_empty() && !callback.has_personal_state())
             || (callback.key.starts_with("oteryn:quest-callback/m01b/")
                 && !imported_explore::admitted(callback))
@@ -2319,7 +2329,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > if callback.effects.weapon_destruction.is_some() { 255 } else { 3 }
+                    || item.alternatives.len() > if callback.effects.weapon_destruction.is_some() { 255 } else if callback.effects.pour_fluid.is_some() {23} else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives

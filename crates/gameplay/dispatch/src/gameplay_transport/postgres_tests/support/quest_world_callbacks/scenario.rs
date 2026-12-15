@@ -156,6 +156,7 @@ fn scenario_case(
     let dread_lord = name == "dreamer-dread-lord-scroll";
     use super::super::m07_dreamer_riddle_fixtures;
     let dreamer_riddle = m07_dreamer_riddle_fixtures::matches(name);
+    let nightmare_document = name == super::super::nightmare_document_levers_fixtures::NIGHTMARE_DOCUMENT;
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
@@ -304,6 +305,7 @@ fn scenario_case(
         || m07_dreamer
         || dreamer_riddle
         || dread_lord
+        || nightmare_document
         || qready_workbench
         || qready_craft
         || iglues
@@ -442,6 +444,8 @@ fn scenario_case(
         })
     } else if m07_lion {
         super::super::m07_lion_offerings_fixtures::start(name)
+    } else if nightmare_document {
+        super::super::nightmare_document_levers_fixtures::NIGHTMARE_START
     } else if dread_lord {
         super::super::m07_dreamer_levers_fixtures::DREAD_LORD_START
     } else if dreamer_riddle {
@@ -1837,6 +1841,11 @@ fn scenario_case(
                     .strip_prefix("oteryn:quest-callback/")
                     .ok_or("Lion callback key")?,
             )?
+        } else if nightmare_document {
+            super::super::nightmare_document_levers_fixtures::nightmare_world(
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                &callback,
+            )?
         } else if dread_lord {
             super::super::m07_dreamer_levers_fixtures::dread_lord_world(
                 generation
@@ -2427,7 +2436,7 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if regional_hunt_dialogue
+        let eligibility_premium = if nightmare_document || regional_hunt_dialogue
             || feaster
             || cyclops_amulet
             || name == "catalogue-npc-inventory"
@@ -3039,6 +3048,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if nightmare_document {
+            Box::pin(super::super::nightmare_document_levers_fixtures::exercise_nightmare_document(
+                &mut owner, &mut admitted, &h, fence.item_fence(), &callback,
+            )).await?;
         } else if dread_lord {
             pin_scenario_future!(
                 super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
@@ -3676,6 +3689,11 @@ fn scenario_case(
                 &h,
                 &callback,
                 trigger,
+            ))
+            .await?;
+        } else if name == "galthen-tree" {
+            Box::pin(super::super::world_callback_clocks_fixtures::exercise_galthen_tree(
+                &owner, &mut admitted, &h, &callback, variant == "full",
             ))
             .await?;
         } else if name == "qengine-rewards-smith-story" {
