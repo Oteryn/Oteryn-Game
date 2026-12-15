@@ -1036,6 +1036,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::super::pvp_live::pz_blocked(states, actor, session, self.owner_now());
+        // The lowered N4 bindings preserve the exact Crystal mechanism source.
+        // Its default teleportTo call uses FLAG_NOLIMIT and derives arrival facing.
+        let yalahar_mechanism = callback.key.as_str()
+            .strip_prefix("oteryn:quest-callback/batch3/in_service_of_yalahar/mechanism-")
+            .and_then(|uid| uid.parse::<u16>().ok())
+            .filter(|uid| matches!(*uid, 1018 | 1019 | 3091..=3102))
+            .filter(|_| callback.trigger == Trigger::Use
+                && callback.effects.teleport_departure_effect
+                && callback.remote_teleport.is_none()
+                && callback.sources.iter().any(|source| source.starts_with(
+                    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/actions_mechanism.lua:"
+                )));
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
@@ -1193,6 +1205,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(3) => Some(MovementFacing::West),
             Some(_) => return UseDisposition::Rejected,
         };
+        use crate::map::floor::QuestTeleportPolicy;
+        let default_policy = if callback.effects.scripted_teleport {
+            QuestTeleportPolicy::Scripted
+        } else {
+            QuestTeleportPolicy::Strict
+        };
         let mut teleport = if let Some(recipe) =
             oteryn_gameplay_quests::quest::carried_step::recipe(&callback.key)
         {
@@ -1207,7 +1225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if ghost_swimming_blocked(runtime, map, actor, local(to)) {
                     return None;
                 }
-                crate::map::floor::prepare_scripted_quest_teleport_facing(
+                crate::map::floor::prepare_quest_teleport_with_policy(
                     runtime,
                     self.movement_cells(),
                     actor,
@@ -1217,7 +1235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     blocked,
                     &closed,
                     facing.or(callback.effects.facing.map(super::effects::facing)),
-                    callback.effects.scripted_teleport,
+                    default_policy,
                 )
                 .ok()
             };
@@ -1369,7 +1387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         rule.minimum.floor.into(),
                         rule.maximum.floor.into(),
                     )?;
-                    crate::map::floor::prepare_scripted_quest_teleport_facing(
+                    crate::map::floor::prepare_quest_teleport_with_policy(
                         runtime,
                         self.movement_cells(),
                         actor,
@@ -1383,17 +1401,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         blocked,
                         &closed,
                         facing,
-                        false,
+                        QuestTeleportPolicy::Strict,
                     )
                     .ok()
                 })
             }
         } else {
+            let policy = if yalahar_mechanism.is_some() {
+                QuestTeleportPolicy::SourceNoLimit
+            } else {
+                default_policy
+            };
             match destination {
                 Some(to) if ghost_swimming_blocked(runtime, map, actor, local(to)) => {
                     return UseDisposition::NotPossible;
                 }
-                Some(to) => match crate::map::floor::prepare_scripted_quest_teleport_facing(
+                Some(to) => match crate::map::floor::prepare_quest_teleport_with_policy(
                     runtime,
                     self.movement_cells(),
                     actor,
@@ -1403,7 +1426,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     blocked,
                     &closed,
                     facing.or(callback.effects.facing.map(super::effects::facing)),
-                    callback.effects.scripted_teleport,
+                    policy,
                 ) {
                     Ok(proof) => Some(proof),
                     Err(error) => {
@@ -2866,6 +2889,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && replacements.is_empty()
                 && projection.is_none()
                 && scene_moves.is_none();
+            // These source mechanisms only move the player. Both uses of a
+            // projected revision must leave the shared scenery unchanged.
+            let public_yalahar_travel = matches!(yalahar_mechanism, Some(1018 | 1019));
             let apply_scene = || {
                 if let Some(reservation) = fenced_scene {
                     let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
@@ -2957,6 +2983,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_use_preserves_object
+                && !public_yalahar_travel
                 && callback.effects.timed_obstruction.is_none()
             {
                 if let Some(proof) = teleport.take() {
@@ -3060,6 +3087,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(snapshot) = result else {
                 return UseDisposition::Rejected;
             };
+            if callback.effects.teleport_departure_effect
+                && let Some(effect) = callback.effects.teleport_effect
+                && let Some(origin) = native(expected.position())
+            {
+                map.facts.emit_movement_effect(origin, effect);
+            }
             committed_teleport = Some(snapshot);
         }
         if let Some(snapshot) = committed_teleport {
