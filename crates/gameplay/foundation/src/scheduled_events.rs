@@ -39,6 +39,7 @@ pub struct EventRates {
     pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
+    pub double_daily_rewards: bool,
     pub exaltation_overload: bool,
 }
 
@@ -50,6 +51,7 @@ impl Default for EventRates {
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
+            double_daily_rewards: false,
             exaltation_overload: false,
         }
     }
@@ -123,6 +125,8 @@ struct SourceRates {
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
+    #[serde(default)]
+    double_daily_rewards: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,6 +191,7 @@ impl Schedule {
                     boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
+                    double_daily_rewards: event.ingame.double_daily_rewards,
                     exaltation_overload: event.name == EXALTATION_OVERLOAD,
                 },
             });
@@ -259,6 +264,8 @@ impl Schedule {
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
+                double_daily_rewards: active.double_daily_rewards
+                    || event.rates.double_daily_rewards,
                 exaltation_overload: active.exaltation_overload || event.rates.exaltation_overload,
             })
     }
@@ -494,6 +501,20 @@ pub mod test_clock {
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn double_daily_rewards_window() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Double Daily Rewards","startdate":"10/02/2026","starthour":"04:00","enddate":"10/06/2026","endhour":"04:00","ingame":{"double_daily_rewards":true}}]}"#,
+        )?;
+        let start = utc_instant("10/02/2026", "04:00").expect("start");
+        let end = utc_instant("10/06/2026", "04:00").expect("end");
+        assert!(!schedule.rates_at(start - 1).double_daily_rewards);
+        assert!(schedule.rates_at(start).double_daily_rewards);
+        assert!(schedule.rates_at(end).double_daily_rewards);
+        assert!(!schedule.rates_at(end + 1).double_daily_rewards);
+        Ok(())
+    }
 
     #[test]
     fn exaltation_overload_only_during_the_scheduled_window() -> Result<(), &'static str> {
