@@ -79,6 +79,7 @@ pub mod native_kills;
 pub mod native_rules;
 pub mod npc_magic;
 pub mod npc_rules;
+pub mod pick_quest;
 pub mod planegazer_finale;
 pub mod podzilla;
 mod published_quest_pins;

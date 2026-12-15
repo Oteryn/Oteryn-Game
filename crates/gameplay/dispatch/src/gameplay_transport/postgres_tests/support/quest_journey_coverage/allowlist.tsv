@@ -201,7 +201,6 @@ journey-uncovered	oteryn:quest.outfit_and_addon_quests	content/quests/definition
 journey-uncovered	oteryn:quest.overhunting_world_change	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.panpipe_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.parchment_room_quest	content/quests/definitions/quests-00000-00099.json:1	C6
-journey-uncovered	oteryn:quest.pick_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.poison_daggers_quest	content/quests/definitions/quests-00000-00099.json:1	C6
 journey-uncovered	oteryn:quest.poltergeist_outfits_quest	content/quests/definitions/quests-00100-00199.json:1	C6
 journey-uncovered	oteryn:quest.power_bolts_quest	content/quests/definitions/quests-00000-00099.json:1	C6

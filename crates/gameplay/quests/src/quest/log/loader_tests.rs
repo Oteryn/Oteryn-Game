@@ -38,7 +38,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         matches!(&first.missions[0].journal, super::super::QuestJournal::PerStage(entries) if entries.len() == 2)
     );
     let source: serde_json::Value = serde_json::from_str(QUESTS).expect("source");
-    // Source missions retain their order, except for the native Monk pilgrimage journal.
+    // Source missions retain their order, except where native routes supply their own missions.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
             .as_str()
@@ -80,6 +80,13 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         } else if key == super::super::super::sea_serpent::QUEST {
             // The source files both missions under Tibia Tales; the native journal owns them.
             vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
+        } else if key == "oteryn:quest.pick_quest" {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(
+                admitted.missions[0].track,
+                super::super::super::pick_quest::TRACK
+            );
+            vec!["Al Dee's Pick"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

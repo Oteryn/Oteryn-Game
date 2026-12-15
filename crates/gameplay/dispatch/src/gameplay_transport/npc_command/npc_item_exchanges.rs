@@ -154,6 +154,7 @@ pub(super) async fn talk(
     // New Sinatuki hand-ins use the quest reward transaction, while the
     // receipt read above keeps already committed fixed exchanges replayable.
     let mut confirmed = false;
+    let mut pick_quest_exchange = false;
     let step = if let Some(recipe) = recipe {
         Some(quest_dialogue::prepare(
             admission,
@@ -161,7 +162,7 @@ pub(super) async fn talk(
             command,
             intent,
             &runtime,
-            |context, topic, fresh, _| {
+            |context, topic, fresh, tracks| {
                 if context.2 != recipe.npc {
                     return None;
                 }
@@ -177,6 +178,10 @@ pub(super) async fn talk(
                     && yes
                 {
                     confirmed = true;
+                    pick_quest_exchange = recipe.npc == PICK_RECIPE.npc
+                        && tracks
+                            .get(oteryn_gameplay_quests::quest::pick_quest::TRACK)
+                            .is_some_and(|stage| *stage >= 1);
                     (Some(recipe.success), 0)
                 } else if !fresh
                     && topic.number == 1
@@ -188,7 +193,8 @@ pub(super) async fn talk(
                     return None;
                 };
                 Some(quest_dialogue::Choice {
-                    transition: None,
+                    transition: pick_quest_exchange
+                        .then(|| oteryn_gameplay_quests::quest::pick_quest::EXCHANGE.to_owned()),
                     next_topic: Some(quest_dialogue::Topic {
                         number: next,
                         value: (next == 1).then(|| recipe.output.to_owned()),
@@ -245,6 +251,11 @@ pub(super) async fn talk(
         .physical_service(command.game_session_id)
     {
         return Some(rejected());
+    }
+    // The authored route completes and exchanges custody in the Quest writer.
+    if pick_quest_exchange {
+        drop(permit);
+        return Some(quest_dialogue::apply(admission, actor, command, intent.clone(), step?).await);
     }
     let Some(native) = admission
         .active_generation
