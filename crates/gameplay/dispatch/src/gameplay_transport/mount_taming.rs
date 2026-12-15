@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod music_box_cues;
 pub(super) mod quest_objects;
 
 use super::{
@@ -205,7 +206,12 @@ impl ScopeCreatureReservationProof for TamingSubject {
 }
 
 impl TamingSubject {
-    fn settle(&self, runtime: &mut ChannelRuntimeV1, outcome: Option<u8>) -> Option<()> {
+    fn settle(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        outcome: Option<u8>,
+        facts: Option<&crate::map::facts::BundleFacts>,
+    ) -> Option<()> {
         // Recovery can follow a successful live projection whose result was lost.
         if !self.current_for(runtime) {
             return Some(());
@@ -219,6 +225,11 @@ impl TamingSubject {
         }
         let reservation = runtime.prepare_scope_creature_reservation(self).ok()?;
         if remove {
+            // Capture the speaker while the exact reserved incarnation is still live.
+            let cues = facts.filter(|_| outcome == Some(0)).and_then(|facts| {
+                music_box_cues::capture(runtime, self.actor, &self.rule)
+                    .map(|speech| (facts, speech))
+            });
             runtime
                 .remove_scope_creature_after_observed_outcome(
                     reservation,
@@ -227,7 +238,11 @@ impl TamingSubject {
                     &self.rule.creature_key,
                     self.content,
                 )
-                .ok()
+                .ok()?;
+            if let Some((facts, speech)) = cues {
+                music_box_cues::publish(facts, speech);
+            }
+            Some(())
         } else {
             runtime
                 .release_scope_creatures_after_observed_outcome(reservation, self)
@@ -260,7 +275,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
-            subject.settle(&mut runtime, outcome)?;
+            subject.settle(
+                &mut runtime,
+                outcome,
+                self.bundle_map().map(|map| &map.facts),
+            )?;
         }
         ingress.complete_item_use(
             command,
@@ -973,7 +992,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
             if subject
-                .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
+                .settle(
+                    &mut runtime,
+                    attempted.map(|receipt| receipt.outcome),
+                    self.bundle_map().map(|map| &map.facts),
+                )
                 .is_none()
             {
                 if attempted.is_some() {
