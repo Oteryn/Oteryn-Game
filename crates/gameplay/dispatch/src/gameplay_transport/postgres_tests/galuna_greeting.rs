@@ -3,6 +3,9 @@ use super::full_world_support::*;
 
 #[test]
 fn galuna_opens_a_conversation_on_the_first_greeting() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("galuna-greeting", scenario)
 }
 

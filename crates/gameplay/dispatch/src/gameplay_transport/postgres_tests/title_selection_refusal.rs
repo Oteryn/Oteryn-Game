@@ -12,6 +12,9 @@ use oteryn_protocol_oteryn::character_info::{
 
 #[test]
 fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "title_refusal", true, false).await?;

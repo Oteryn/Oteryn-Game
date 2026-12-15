@@ -614,6 +614,7 @@ mod tests {
                 Ok(NpcQuoteDetails {
                     name: name.into(),
                     maximum_quantity: 1,
+                    packed: None,
                 })
             })
             .collect::<TestResult<Vec<_>>>()?;
