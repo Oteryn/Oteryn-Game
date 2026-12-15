@@ -61,11 +61,23 @@ const INSTANCE_INTENT_BINDING_VERSION: u8 = 2;
 #[derive(Clone, Copy)]
 enum NewMintFormat {
     Canonical,
+    ElementalClockRecovery,
     // Faithfully create a pre-merge reservation through the same SQL authority,
     // fences, audit and work-budget owner. Never callable in production builds.
     #[cfg(test)]
     LegacyInstanceV1,
 }
+
+enum CorpseMintWork<'a> {
+    Individual,
+    AtomicBatch,
+    ElementalClock(&'a ItemMintCandidate),
+}
+
+// A reservation-only work budget for the altar's clock closure. The
+// reservation binds the exact death and placement, and only the original D3
+// MINT can write an item, receipt or outbox event.
+const ELEMENTAL_CLOCK_RECOVERY_PURPOSE: &str = "ELEMENTAL_BOSS_CLOCK_RECOVERY";
 
 const EVENT_TYPE_ID: i64 = audit::EVENT_TYPE_ID as i64;
 
@@ -491,6 +503,8 @@ pub enum ItemMintError {
     InvalidInput,
     /// A registered DUR-03 ceiling (including RL-08) was exceeded.
     CapacityExceeded,
+    /// No durable work units remain for an uncommitted atomic kill batch.
+    WorkBudgetExhausted,
     /// The current recovery, runtime-scope or node-incarnation fence rejected
     /// the MINT. Under D52 a death whose generation ended is never minted.
     AuthorityRejected,
@@ -521,6 +535,7 @@ impl std::fmt::Display for ItemMintError {
         match self {
             Self::InvalidInput => formatter.write_str("invalid item MINT input"),
             Self::CapacityExceeded => formatter.write_str("item MINT capacity exceeded"),
+            Self::WorkBudgetExhausted => formatter.write_str("item MINT work budget exhausted"),
             Self::AuthorityRejected => formatter.write_str("item MINT authority rejected"),
             Self::ConflictingCause => {
                 formatter.write_str("MINT cause was reused with different semantics")
@@ -748,6 +763,11 @@ impl DurabilityRoot {
         pending_parent: bool,
         format: NewMintFormat,
     ) -> Result<ItemMintCandidate> {
+        if (request.cause.purpose_key == ELEMENTAL_CLOCK_RECOVERY_PURPOSE)
+            != matches!(format, NewMintFormat::ElementalClockRecovery)
+        {
+            return Err(ItemMintError::InvalidInput);
+        }
         validate_request(&request, corpse_entry.as_ref())?;
         let recovery = authority
             .record_for(self)
@@ -799,7 +819,7 @@ impl DurabilityRoot {
                     }
 
                     let (request, encx_v2) = match format {
-                        NewMintFormat::Canonical => {
+                        NewMintFormat::Canonical | NewMintFormat::ElementalClockRecovery => {
                             let request = canonical_native_request(request, corpse_entry.as_ref());
                             let encx_v2 = matches!(
                                 request.cause.death.runtime_scope,
@@ -905,40 +925,11 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let used = bind_cause!(
-                        sqlx::query(concat!(
-                            "UPDATE game_item_mint_reservations \
-                                SET work_units_used = work_units_used + 1 WHERE ",
-                            cause_key!(),
-                            " AND transaction_id = encode($11,'hex')::uuid \
-                              AND work_units_used < $12 RETURNING work_units_used"
-                        )),
-                        &cause
-                    )
-                    .bind(transaction_id.as_slice())
-                    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let Some(used) = used else {
-                        let reserved = bind_cause!(
-                            sqlx::query(concat!(
-                                "SELECT 1 FROM game_item_mint_reservations WHERE ",
-                                cause_key!(),
-                                " AND transaction_id = encode($11,'hex')::uuid"
-                            )),
-                            &cause
-                        )
-                        .bind(transaction_id.as_slice())
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        return Ok(Err(if reserved.is_some() {
-                            ItemMintError::CapacityExceeded
-                        } else {
-                            ItemMintError::ConflictingCandidate
-                        }));
-                    };
-                    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let used =
+                        match increment_mint_work_unit(&mut tx, &cause, transaction_id).await? {
+                            Ok(used) => used,
+                            Err(error) => return Ok(Err(error)),
+                        };
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(used))
                 })
@@ -1144,17 +1135,19 @@ impl DurabilityRoot {
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
     ) -> Result<ItemMintOutcome> {
         let mut outcomes = self
-            .commit_kill_loot_mints(
+            .commit_kill_loot_mints_inner(
                 permit,
                 authority,
                 node,
                 candidate,
                 &mut [],
-                top_damage_character_id,
+                Some(top_damage_character_id),
                 boss,
                 None,
                 None,
                 None,
+                None,
+                CorpseMintWork::Individual,
             )
             .await?;
         outcomes.pop().ok_or(ItemMintError::InvalidInput)
@@ -1194,8 +1187,65 @@ impl DurabilityRoot {
             bank_robbery,
             achievement,
             None,
+            CorpseMintWork::AtomicBatch,
         )
         .await
+    }
+
+    /// Close an altar clock that still needs its physical corpse. The required
+    /// write has its own durable retry budget even if the loot batch used all
+    /// of the original reservation's work. Both paths use the same corpse
+    /// identity, fenced writer and clock transition.
+    pub async fn commit_required_elemental_boss_corpse(
+        &self,
+        permit: &SpellLanePermit,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        corpse: &mut ItemMintCandidate,
+        top_damage_character_id: [u8; 16],
+        boss: (String, u64, oteryn_gameplay_content::content::BossPolicy),
+    ) -> Result<ItemMintOutcome> {
+        if !boss.0.starts_with("qn1.elemental:") {
+            return Err(ItemMintError::InvalidInput);
+        }
+        permit.check_scope(corpse.request.cause.death.runtime_scope)?;
+        if let Some(committed) = self
+            .reconcile_kill_corpse_mint(authority, corpse, top_damage_character_id)
+            .await?
+        {
+            return Ok(ItemMintOutcome::AlreadyCommitted(committed));
+        }
+
+        let mut request = corpse.request.clone();
+        request.cause.purpose_key = ELEMENTAL_CLOCK_RECOVERY_PURPOSE.into();
+        request.cause.corpse_race = None;
+        let recovery_reservation = self
+            .freeze_mint_format(
+                authority,
+                node,
+                request,
+                None,
+                false,
+                NewMintFormat::ElementalClockRecovery,
+            )
+            .await?;
+        let mut outcomes = self
+            .commit_kill_loot_mints_inner(
+                permit,
+                authority,
+                node,
+                corpse,
+                &mut [],
+                Some(top_damage_character_id),
+                Some(boss),
+                None,
+                None,
+                None,
+                None,
+                CorpseMintWork::ElementalClock(&recovery_reservation),
+            )
+            .await?;
+        outcomes.pop().ok_or(ItemMintError::InvalidInput)
     }
 
     /// Internal physical writer port. Its sole source-event facade validates
@@ -1221,6 +1271,7 @@ impl DurabilityRoot {
                 None,
                 None,
                 Some(source),
+                CorpseMintWork::Individual,
             )
             .await?;
         result.pop().ok_or(ItemMintError::InvalidInput)
@@ -1249,6 +1300,7 @@ impl DurabilityRoot {
             None,
             None,
             Some(source),
+            CorpseMintWork::Individual,
         )
         .await
     }
@@ -1273,6 +1325,7 @@ impl DurabilityRoot {
             super::account_achievement::BossDeathAchievementWork,
         )>,
         source: Option<source_death::SourceCorpseMintProof<'_>>,
+        work: CorpseMintWork<'_>,
     ) -> Result<Vec<ItemMintOutcome>> {
         if candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY {
             return Err(ItemMintError::InvalidInput);
@@ -1317,22 +1370,18 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemMintError::AuthorityRejected)?;
-        self.charge_item_mint_work_unit(recovery.clone(), candidate)
-            .await?;
-        let mut parents = vec![candidate.item_instance_id];
-        let mut frozen_children = Vec::with_capacity(children.len());
         if children.len() > 4096 {
             return Err(ItemMintError::CapacityExceeded);
         }
-        for child in children {
+        let mut parents = vec![candidate.item_instance_id];
+        let mut frozen_children = Vec::with_capacity(children.len());
+        for child in children.iter() {
             let placement = child.corpse_entry.ok_or(ItemMintError::InvalidInput)?;
             if child.request.cause.death != candidate.request.cause.death
                 || !parents.contains(&placement.corpse_item_instance_id)
             {
                 return Err(ItemMintError::InvalidInput);
             }
-            self.charge_item_mint_work_unit(recovery.clone(), child)
-                .await?;
             frozen_children.push((FrozenMint::of(child), placement));
             parents.push(child.item_instance_id);
         }
@@ -1379,6 +1428,36 @@ impl DurabilityRoot {
                 return Err(ItemMintError::InvalidInput);
             }
         }
+        match work {
+            CorpseMintWork::Individual => {
+                for mint in std::iter::once(&mut *candidate).chain(children.iter_mut()) {
+                    self.charge_item_mint_work_unit(recovery.clone(), mint)
+                        .await?;
+                }
+            }
+            CorpseMintWork::AtomicBatch => {
+                self.charge_atomic_kill_work(
+                    permit,
+                    recovery.clone(),
+                    node,
+                    candidate,
+                    children,
+                    None,
+                )
+                .await?;
+            }
+            CorpseMintWork::ElementalClock(recovery_reservation) => {
+                self.charge_atomic_kill_work(
+                    permit,
+                    recovery.clone(),
+                    node,
+                    candidate,
+                    children,
+                    Some(recovery_reservation),
+                )
+                .await?;
+            }
+        }
         let frozen = FrozenMint::of(candidate);
         let node = node.clone();
         let mut context = permit;
@@ -1393,34 +1472,31 @@ impl DurabilityRoot {
                     lock_cause(&mut tx, &frozen.request.cause).await?;
 
                     if let Some(row) = load_receipt(&mut tx, &frozen.request.cause).await? {
-                        let stored: Vec<u8> = row.try_get("intent_binding")?;
-                        if stored != frozen.intent_binding {
-                            return Ok(Err(ItemMintError::ConflictingCause));
-                        }
-                        // D132/§4.3: the committed top-damage CharacterId is
-                        // part of this corpse's frozen intent even though it
-                        // is bound only at commit; a replay carrying another
-                        // winner must never silently return the first
-                        // winner's outcome as its own.
-                        let stored_top_damage: Option<String> =
-                            row.try_get("corpse_top_damage_character_id")?;
-                        let stored_top_damage = stored_top_damage
-                            .map(|value| uuid_text(&value))
-                            .transpose()?;
-                        if stored_top_damage != top_damage_character_id {
-                            return Ok(Err(ItemMintError::ConflictingCause));
-                        }
+                        let committed = match decode_corpse_receipt(
+                            &row,
+                            &frozen.intent_binding,
+                            top_damage_character_id,
+                        )? {
+                            Ok(committed) => committed,
+                            Err(error) => return Ok(Err(error)),
+                        };
                         if let Some(source) = &source
                             && !source.matches_committed(&mut tx, &frozen).await?
                         {
                             return Ok(Err(ItemMintError::ConflictingCause));
                         }
-                        let committed = decode_receipt(&row)?;
                         let mut outcomes = vec![ItemMintOutcome::AlreadyCommitted(committed)];
                         for (child, _) in &frozen_children {
                             let Some(row) = load_receipt(&mut tx, &child.request.cause).await?
                             else {
-                                return Ok(Err(ItemMintError::ConflictingCandidate));
+                                let live =
+                                    fence_is_live(&mut tx, &child.request.cause.death, &node)
+                                        .await?;
+                                return Ok(Err(if live {
+                                    ItemMintError::ConflictingCandidate
+                                } else {
+                                    ItemMintError::AuthorityRejected
+                                }));
                             };
                             if row.try_get::<Vec<u8>, _>("intent_binding")? != child.intent_binding
                             {
@@ -1647,6 +1723,142 @@ impl DurabilityRoot {
                     let mut outcomes = vec![ItemMintOutcome::Committed(committed)];
                     outcomes.extend(child_outcomes);
                     Ok(Ok(outcomes))
+                })
+            })
+            .await?
+    }
+
+    /// A terminal corpse needs no more write work. Charge all fresh batch
+    /// causes together. For required altar corpses, charge the clock's work
+    /// reservation only after checking for room to write.
+    async fn charge_atomic_kill_work(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        corpse: &mut ItemMintCandidate,
+        children: &mut [ItemMintCandidate],
+        recovery_reservation: Option<&ItemMintCandidate>,
+    ) -> Result<()> {
+        let root = corpse.request.cause.clone();
+        let request = corpse.request.clone();
+        let placement =
+            recovery_reservation.map(|_| (corpse.request.ground.clone(), corpse.item_instance_id));
+        let causes: Vec<_> = match recovery_reservation {
+            Some(recovery_reservation) => vec![(
+                recovery_reservation.request.cause.clone(),
+                recovery_reservation.transaction_id,
+            )],
+            None => std::iter::once(&*corpse)
+                .chain(children.iter())
+                .map(|mint| (mint.request.cause.clone(), mint.transaction_id))
+                .collect(),
+        };
+        let node = node.clone();
+        let mut context = permit;
+        let charged = self
+            .try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, permit| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_cause(&mut tx, &root).await?;
+                    if load_receipt(&mut tx, &root).await?.is_some() {
+                        commit_semantic_transaction(tx, deadline).await?;
+                        return Ok(Ok(Vec::new()));
+                    }
+                    if placement.is_some()
+                        && !corpse_ground_admits(&mut tx, &request).await?
+                    {
+                        return Ok(Err(ItemMintError::CapacityExceeded));
+                    }
+                    if !fence_is_live(&mut tx, &root.death, &node).await? {
+                        return Ok(Err(ItemMintError::AuthorityRejected));
+                    }
+                    if let Some((ground, item)) = &placement
+                        && let Err(error) =
+                            super::ground_cell_limit::check_ground_cell_root_insert_with_recovery(
+                                &mut tx,
+                                permit,
+                                &recovery,
+                                &node,
+                                (
+                                    root.death.runtime_scope,
+                                    root.death.scope_ownership_generation.get(),
+                                ),
+                                ground,
+                                item,
+                            )
+                            .await
+                    {
+                        return Ok(Err(error.into_item_mint_error()));
+                    }
+                    let mut charged = Vec::with_capacity(causes.len());
+                    for (cause, transaction) in causes {
+                        match increment_mint_work_unit(&mut tx, &cause, transaction).await? {
+                            Ok(used) => charged.push(used),
+                            Err(ItemMintError::CapacityExceeded) => {
+                                return Ok(Err(ItemMintError::WorkBudgetExhausted));
+                            }
+                            Err(error) => return Ok(Err(error)),
+                        }
+                    }
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(charged))
+                })
+            })
+            .await??;
+        if recovery_reservation.is_none() {
+            for (mint, used) in std::iter::once(corpse)
+                .chain(children.iter_mut())
+                .zip(charged)
+            {
+                mint.work_units_used = used;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read a historical corpse for a refused child. Qualify the complete frozen
+    /// corpse intent and winner without spending write work or opening a live fence.
+    pub async fn reconcile_kill_corpse_mint(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        candidate: &ItemMintCandidate,
+        top_damage_character_id: [u8; 16],
+    ) -> Result<Option<CommittedItemMint>> {
+        if candidate.corpse_entry.is_some()
+            || candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY
+            || candidate.request.cause.draw_ordinal != 0
+        {
+            return Err(ItemMintError::InvalidInput);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemMintError::AuthorityRejected)?;
+        let cause = candidate.request.cause.clone();
+        let binding = candidate.intent_binding;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_cause(&mut tx, &cause).await?;
+                    let receipt = load_receipt(&mut tx, &cause).await?;
+                    let receipt = match receipt {
+                        Some(row) => match decode_corpse_receipt(
+                            &row,
+                            &binding,
+                            Some(top_damage_character_id),
+                        )? {
+                            Ok(committed) => Some(committed),
+                            Err(error) => return Ok(Err(error)),
+                        },
+                        None => None,
+                    };
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(receipt))
                 })
             })
             .await?
@@ -2165,6 +2377,65 @@ async fn lock_cause(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+async fn increment_mint_work_unit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    cause: &ItemMintCause,
+    transaction_id: [u8; 16],
+) -> std::result::Result<Result<u8>, DurabilityError> {
+    let used = bind_cause!(
+        sqlx::query(concat!(
+            "UPDATE game_item_mint_reservations \
+                SET work_units_used = work_units_used + 1 WHERE ",
+            cause_key!(),
+            " AND transaction_id = encode($11,'hex')::uuid \
+              AND work_units_used < $12 RETURNING work_units_used"
+        )),
+        cause
+    )
+    .bind(transaction_id.as_slice())
+    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(used) = used else {
+        let reserved = bind_cause!(
+            sqlx::query(concat!(
+                "SELECT 1 FROM game_item_mint_reservations WHERE ",
+                cause_key!(),
+                " AND transaction_id = encode($11,'hex')::uuid"
+            )),
+            cause
+        )
+        .bind(transaction_id.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        return Ok(Err(if reserved.is_some() {
+            ItemMintError::CapacityExceeded
+        } else {
+            ItemMintError::ConflictingCandidate
+        }));
+    };
+    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(Ok(used))
+}
+
+// D132 §4.3: the receipt's winner is part of the frozen intent even
+// though it is first bound at commit.
+fn decode_corpse_receipt(
+    row: &sqlx::postgres::PgRow,
+    binding: &[u8; 33],
+    winner: Option<[u8; 16]>,
+) -> std::result::Result<Result<CommittedItemMint>, DurabilityError> {
+    let stored: Vec<u8> = row.try_get("intent_binding")?;
+    let stored_winner: Option<String> = row.try_get("corpse_top_damage_character_id")?;
+    if stored != binding.as_slice()
+        || stored_winner.as_deref().map(uuid_text).transpose()? != winner
+    {
+        return Ok(Err(ItemMintError::ConflictingCause));
+    }
+    Ok(Ok(decode_receipt(row)?))
 }
 
 async fn load_receipt(

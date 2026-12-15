@@ -450,15 +450,8 @@ fn ground_placement(
     }
 }
 
-/// Runs the loot descendant (D3 §4.1): plans and preflights the whole plan,
-/// mints the corpse first (an ordinary Ground MINT at the corpse's position,
-/// carrying the owner's top-damage winner), then mints each loot entry, in
-/// table order, into `Container(parent = that corpse)` ordinal `i + 1`,
-/// stopping at the first MINT failure (a fence failure mid batch would reject
-/// every remaining entry too; nothing is gained by continuing past it).
-/// Already-committed entries stay committed: this never retries or undoes a
-/// prior `freeze`/`commit`, so a generation that ends mid-plan leaves the
-/// corpse holding only the entries that did commit (D52).
+/// A fresh corpse and its children commit together. An old generation can
+/// return a historical corpse receipt without minting a newly requested child (D52).
 #[allow(clippy::too_many_arguments)]
 async fn settle_loot(
     permit: &SpellLanePermit,
@@ -475,7 +468,7 @@ async fn settle_loot(
     corpse_source: Option<TypedDefinitionRef>,
     bank_robbery: Option<[u8; 16]>,
     tutorial_corruptor: Option<crate::durability::tutorial_corruptor::TutorialCorruptorClaim>,
-    atomic_source_loot: bool,
+    _atomic_source_loot: bool,
     boss_achievement: Option<crate::durability::account_achievement::BossDeathAchievementWork>,
 ) -> Result<Option<CommittedCorpseLoot>, CombatDeathRewardLootError> {
     let (corpse_item, loot_table_ref) = match (corpse_item, loot_table_ref) {
@@ -565,6 +558,106 @@ async fn settle_loot(
     )
     .map_err(CombatDeathRewardLootError::Capacity)?;
 
+    let mut corpse_candidate =
+        freeze_corpse(session, death, corpse, ground, corpse_item, corpse_source).await?;
+    let mut children = Vec::with_capacity(plan.entries.len());
+    for entry in &plan.entries {
+        let parent = match entry.parent {
+            Some(index) => children.get(index).map(
+                |candidate: &crate::durability::item_mint::ItemMintCandidate| {
+                    *candidate.item_instance_id()
+                },
+            ),
+            None => Some(*corpse_candidate.item_instance_id()),
+        }
+        .ok_or(CombatDeathRewardLootError::Corpse(
+            ItemMintError::InvalidInput,
+        ))?;
+        let request = CorpseLootMintRequest {
+            cause: ItemMintCause::from_creature_death(
+                death,
+                to_typed_definition(&plan.loot_table),
+                entry.purpose_key.clone(),
+                entry.draw_ordinal,
+            )
+            .map_err(CombatDeathRewardLootError::Corpse)?,
+            item: to_typed_definition(&entry.item),
+            quantity: entry.quantity,
+            placement: CorpseContainerPlacement {
+                corpse_item_instance_id: parent,
+                placement_ordinal: entry.placement_ordinal,
+                fluid_subtype: entry.fluid_subtype(),
+            },
+            content_revision: ground.content_revision.clone(),
+            ruleset_revision: ground.ruleset_revision.clone(),
+            sim_revision: ground.sim_revision.clone(),
+        };
+        match session
+            .root
+            .freeze_kill_loot_entry(session.authority, session.node, request)
+            .await
+        {
+            Ok(child) => children.push(child),
+            Err(error) => {
+                return Err(classify_loot_mint_refusal(
+                    session,
+                    &corpse_candidate,
+                    top_damage_character_id,
+                    error,
+                )
+                .await);
+            }
+        }
+    }
+    let outcomes = match session
+        .root
+        .commit_kill_loot_mints(
+            permit,
+            session.authority,
+            session.node,
+            &mut corpse_candidate,
+            &mut children,
+            top_damage_character_id,
+            ground.boss_spawn.clone(),
+            tutorial_corruptor,
+            bank_robbery,
+            boss_achievement.map(|work| (death, work)),
+        )
+        .await
+    {
+        Ok(outcomes) => outcomes,
+        Err(error) => {
+            return Err(classify_loot_mint_refusal(
+                session,
+                &corpse_candidate,
+                top_damage_character_id,
+                error,
+            )
+            .await);
+        }
+    };
+    let mut outcomes = outcomes.into_iter().map(committed);
+    let corpse = outcomes.next().ok_or(CombatDeathRewardLootError::Corpse(
+        ItemMintError::InvalidInput,
+    ))?;
+    let entries: Vec<_> = outcomes.collect();
+    committed_loot.extend(
+        entries
+            .iter()
+            .zip(&plan.entries)
+            .map(|(mint, entry)| (mint.clone(), entry.item.clone(), entry.quantity)),
+    );
+    Ok(Some(CommittedCorpseLoot { corpse, entries }))
+}
+
+async fn freeze_corpse(
+    session: &DurabilitySession<'_, '_, '_>,
+    death: CreatureDeathOccurrenceKey,
+    corpse: MovementLocalPosition,
+    ground: &DeathGroundContext,
+    corpse_item: &LootDefinitionRef,
+    corpse_source: Option<TypedDefinitionRef>,
+) -> Result<crate::durability::item_mint::ItemMintCandidate, CombatDeathRewardLootError> {
     // The corpse's cause reuses the loot-cause tuple with the reserved
     // sentinel purpose key, draw ordinal 0 and the corpse's own definition in
     // place of a loot table (D3 §4.1).
@@ -590,176 +683,75 @@ async fn settle_loot(
         ruleset_revision: ground.ruleset_revision.clone(),
         sim_revision: ground.sim_revision.clone(),
     };
-    let mut corpse_candidate = session
+    session
         .root
         .freeze_item_mint(session.authority, session.node, corpse_request)
         .await
-        .map_err(CombatDeathRewardLootError::Corpse)?;
-    if bank_robbery.is_some()
-        || boss_achievement.is_some()
-        || atomic_source_loot
-        || tutorial_corruptor.is_some()
-        || plan.entries.iter().any(|entry| entry.parent.is_some())
-    {
-        let mut children = Vec::with_capacity(plan.entries.len());
-        for entry in &plan.entries {
-            let parent = match entry.parent {
-                Some(index) => children.get(index).map(
-                    |candidate: &crate::durability::item_mint::ItemMintCandidate| {
-                        *candidate.item_instance_id()
-                    },
-                ),
-                None => Some(*corpse_candidate.item_instance_id()),
-            }
-            .ok_or(CombatDeathRewardLootError::Corpse(
-                ItemMintError::InvalidInput,
-            ))?;
-            let request = CorpseLootMintRequest {
-                cause: ItemMintCause::from_creature_death(
-                    death,
-                    to_typed_definition(&plan.loot_table),
-                    entry.purpose_key.clone(),
-                    entry.draw_ordinal,
-                )
-                .map_err(CombatDeathRewardLootError::Corpse)?,
-                item: to_typed_definition(&entry.item),
-                quantity: entry.quantity,
-                placement: CorpseContainerPlacement {
-                    corpse_item_instance_id: parent,
-                    placement_ordinal: entry.placement_ordinal,
-                    fluid_subtype: entry.fluid_subtype(),
-                },
-                content_revision: ground.content_revision.clone(),
-                ruleset_revision: ground.ruleset_revision.clone(),
-                sim_revision: ground.sim_revision.clone(),
-            };
-            children.push(
-                session
-                    .root
-                    .freeze_kill_loot_entry(session.authority, session.node, request)
-                    .await
-                    .map_err(CombatDeathRewardLootError::Corpse)?,
-            );
-        }
-        let outcomes = session
-            .root
-            .commit_kill_loot_mints(
-                permit,
-                session.authority,
-                session.node,
-                &mut corpse_candidate,
-                &mut children,
-                top_damage_character_id,
-                ground.boss_spawn.clone(),
-                tutorial_corruptor,
-                bank_robbery,
-                boss_achievement.map(|work| (death, work)),
-            )
-            .await
-            .map_err(CombatDeathRewardLootError::Corpse)?;
-        let mut outcomes = outcomes.into_iter().map(committed);
-        let corpse = outcomes.next().ok_or(CombatDeathRewardLootError::Corpse(
+        .map_err(CombatDeathRewardLootError::Corpse)
+}
+
+/// An altar lease requires the physical corpse even when there is no eligible
+/// Character to receive its loot. The clock and empty corpse use one Channel write.
+pub async fn settle_boss_death_corpse(
+    permit: &SpellLanePermit,
+    session: &DurabilitySession<'_, '_, '_>,
+    facts: ProjectedCreatureDeathFacts,
+    ground: &DeathGroundContext,
+    corpse_item: &LootDefinitionRef,
+    corpse_race: Option<BestiaryRace>,
+) -> Result<CommittedItemMint, CombatDeathRewardLootError> {
+    let boss = ground
+        .boss_spawn
+        .clone()
+        .ok_or(CombatDeathRewardLootError::Corpse(
             ItemMintError::InvalidInput,
         ))?;
-        let entries: Vec<_> = outcomes.collect();
-        committed_loot.extend(
-            entries
-                .iter()
-                .zip(&plan.entries)
-                .map(|(mint, entry)| (mint.clone(), entry.item.clone(), entry.quantity)),
-        );
-        return Ok(Some(CommittedCorpseLoot { corpse, entries }));
-    }
-    let corpse_outcome = if let Some(boss) = &ground.boss_spawn {
-        session
-            .root
-            .commit_boss_corpse_mint(
-                permit,
-                session.authority,
-                session.node,
-                &mut corpse_candidate,
-                top_damage_character_id,
-                boss.clone(),
-            )
-            .await
-    } else if let Some(receipt) = corpse_candidate
-        .confirmed_receipt(Some(top_damage_character_id))
-        .map_err(CombatDeathRewardLootError::Corpse)?
-    {
-        Ok(ItemMintOutcome::AlreadyCommitted(receipt.clone()))
-    } else {
-        session
-            .root
-            .commit_corpse_mint(
-                permit,
-                session.authority,
-                session.node,
-                &mut corpse_candidate,
-                top_damage_character_id,
-            )
-            .await
-    }
-    .map_err(CombatDeathRewardLootError::Corpse)?;
-    let corpse_mint = committed(corpse_outcome);
+    let mut corpse = freeze_corpse(
+        session,
+        facts.death,
+        facts.corpse,
+        ground,
+        corpse_item,
+        corpse_race.map(|race| TypedDefinitionRef {
+            family: "Creature".into(),
+            production_key: race.key().into(),
+            revision_ref: race.definition_revision().into(),
+        }),
+    )
+    .await?;
+    session
+        .root
+        .commit_required_elemental_boss_corpse(
+            permit,
+            session.authority,
+            session.node,
+            &mut corpse,
+            *facts.top_damage_character.as_bytes(),
+            boss,
+        )
+        .await
+        .map(committed)
+        .map_err(CombatDeathRewardLootError::Corpse)
+}
 
-    let mut entries = Vec::with_capacity(plan.entries.len());
-    for (index, entry) in plan.entries.iter().enumerate() {
-        let request = CorpseLootMintRequest {
-            cause: ItemMintCause::from_creature_death(
-                death,
-                to_typed_definition(&plan.loot_table),
-                entry.purpose_key.clone(),
-                entry.draw_ordinal,
-            )
-            .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?,
-            item: to_typed_definition(&entry.item),
-            quantity: entry.quantity,
-            placement: CorpseContainerPlacement {
-                corpse_item_instance_id: corpse_mint.item_instance_id,
-                // The preflight bounds `index` by the container capacity.
-                placement_ordinal: u32::try_from(index + 1).map_err(|_| {
-                    CombatDeathRewardLootError::Mint(
-                        ItemMintError::InvalidInput,
-                        corpse_mint.clone(),
-                    )
-                })?,
-                fluid_subtype: entry.fluid_subtype(),
-            },
-            content_revision: ground.content_revision.clone(),
-            ruleset_revision: ground.ruleset_revision.clone(),
-            sim_revision: ground.sim_revision.clone(),
-        };
-        let mut candidate = session
+async fn classify_loot_mint_refusal(
+    session: &DurabilitySession<'_, '_, '_>,
+    corpse: &crate::durability::item_mint::ItemMintCandidate,
+    top_damage_character_id: [u8; 16],
+    error: ItemMintError,
+) -> CombatDeathRewardLootError {
+    if matches!(error, ItemMintError::AuthorityRejected) {
+        return match session
             .root
-            .freeze_corpse_loot_mint(session.authority, session.node, request)
+            .reconcile_kill_corpse_mint(session.authority, corpse, top_damage_character_id)
             .await
-            .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?;
-        let outcome = match candidate
-            .confirmed_receipt(None)
-            .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?
         {
-            Some(receipt) => Ok(ItemMintOutcome::AlreadyCommitted(receipt.clone())),
-            None => {
-                session
-                    .root
-                    .commit_corpse_loot_mint(
-                        permit,
-                        session.authority,
-                        session.node,
-                        &mut candidate,
-                    )
-                    .await
-            }
-        }
-        .map_err(|error| CombatDeathRewardLootError::Mint(error, corpse_mint.clone()))?;
-        let mint = committed(outcome);
-        committed_loot.push((mint.clone(), entry.item.clone(), entry.quantity));
-        entries.push(mint);
+            Ok(Some(committed)) => CombatDeathRewardLootError::Mint(error, committed),
+            Ok(None) => CombatDeathRewardLootError::Corpse(error),
+            Err(error) => CombatDeathRewardLootError::Corpse(error),
+        };
     }
-    Ok(Some(CommittedCorpseLoot {
-        corpse: corpse_mint,
-        entries,
-    }))
+    CombatDeathRewardLootError::Corpse(error)
 }
 
 fn committed(outcome: ItemMintOutcome) -> CommittedItemMint {
