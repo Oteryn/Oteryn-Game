@@ -98,7 +98,16 @@ pub struct SpawnPoint {
     pub direction: Direction,
     pub respawn_ms: u32,
     pub boss_policy: Option<spawn::BossPolicy>,
+    pub owner: SpawnOwner,
     pub weight: Option<NonZeroU32>,
+}
+
+/// Which runtime owns this placement. Ordinary `Spawn.Source` points default to the World.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum SpawnOwner {
+    #[default]
+    World,
+    Encounter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,10 +122,8 @@ pub struct SpawnSource {
 pub struct CreatureFacts {
     /// `spawn_eligibility.period`, as authored.
     pub period: String,
-    /// A `bosstiary` block or `reward_boss`: BOSS-RAID-0's, never realized by a spawn.
+    /// A `bosstiary` block or `reward_boss`: a world point requires a boss scheduling policy.
     pub boss: bool,
-    /// Bound to an Encounter: never realized by a spawn (E3).
-    pub encounter_bound: bool,
 }
 
 fn format(what: impl Into<String>) -> Error {
@@ -301,6 +308,8 @@ struct PointRecord {
     respawn_ms: u32,
     #[serde(default)]
     boss_policy: Option<spawn::BossPolicy>,
+    #[serde(default)]
+    owner: SpawnOwner,
     weight: Option<NonZeroU32>,
 }
 
@@ -389,6 +398,7 @@ impl Families {
                     direction,
                     respawn_ms: point.respawn_ms,
                     boss_policy: point.boss_policy,
+                    owner: point.owner,
                     weight: point.weight,
                 });
             }
@@ -423,26 +433,6 @@ impl Families {
                         .pointer("/authoring/profile/details/system_eligibility/reward_boss")
                         .and_then(Value::as_bool)
                         .ok_or_else(|| format(format!("{key} has no reward_boss flag")))?,
-                encounter_bound: record
-                    .pointer("/authoring/profile/encounters")
-                    .and_then(Value::as_array)
-                    .is_some_and(|list| {
-                        list.iter().any(|encounter| {
-                            // Ordinary world actors use these two source-core cast
-                            // rules. Their spawn entries own placement.
-                            !matches!(
-                                (key, encounter.get("key").and_then(Value::as_str)),
-                                (
-                                    "oteryn:creature.rootthing_amber_shaper",
-                                    Some("oteryn:encounter.source_core_rootthing_amber_shaper")
-                                ) | (
-                                    "oteryn:creature.rootthing_nutshell",
-                                    Some("oteryn:encounter.source_core_rootthing_nutshell")
-                                )
-                            ) || encounter["family"] != "Encounter"
-                                || encounter["revision"] != "definition-r1"
-                        })
-                    }),
             };
             if self.creatures.insert(key.to_owned(), facts).is_some() {
                 return Err(format(format!("Creature key {key} given twice")));
