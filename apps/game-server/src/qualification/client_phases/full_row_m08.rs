@@ -41,7 +41,9 @@ const CASES: [(&str, u32, u16, u16); 6] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+            .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step=journey observed=timeout-after-300s need=responsive-server".into()),
@@ -148,12 +150,6 @@ async fn buy(
     use oteryn_dev_client::client_runtime::npc_shop as shop;
     let definitions = provisioning::item_index()?;
     let reference = provisioning::item_reference(&definitions, id)?;
-    if inventory_item(client, reference).is_some() {
-        return Err(format!(
-            "step=1-buy-{id} observed=reply-not-sent-item-already-present need=live-buy-reply-and-inventory-delta"
-        )
-        .into());
-    }
     let records: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let key = format!("oteryn:item.tibia.i{id}");
     for record in records["records"]
@@ -239,11 +235,9 @@ async fn buy(
                     return Err(format!("step=vendor-{slug}-hi observed=missing-open-delta").into());
                 }
             } else {
-                let window = qualification_npc_trade_window(
-                    &delta.payload,
-                    client.selected_capabilities(),
-                )
-                    .map_err(|e| format!("trade-window:{e:?}"))?;
+                let window =
+                    qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                        .map_err(|e| format!("trade-window:{e:?}"))?;
                 let (index, offer) = window
                     .offers
                     .iter()
@@ -253,6 +247,14 @@ async fn buy(
                             && offer.item_definition_ref == reference.get()
                     })
                     .ok_or_else(|| format!("step=buy-{id} observed=offer-missing vendor={slug}"))?;
+                let prior_items: Vec<_> = client
+                    .inventory()
+                    .ok_or("step=buy observed=missing-inventory-before-purchase")?
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.item_definition_ref == reference)
+                    .copied()
+                    .collect();
                 let reply = shop::buy(
                     client.session_mut(),
                     &npc::NpcTradeIntent {
@@ -269,13 +271,36 @@ async fn buy(
                     return Err(format!("step=buy-{id} observed={reply:?} vendor={slug} price={} need=player-earnable-funds", offer.unit_price).into());
                 }
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-                while inventory_item(client, reference).is_none()
-                    && tokio::time::Instant::now() < deadline
-                {
+                let item = loop {
+                    let inventory = client
+                        .inventory()
+                        .ok_or("step=buy observed=missing-inventory-after-purchase")?;
+                    let mut additions = inventory.entries.iter().filter(|entry| {
+                        entry.item_definition_ref == reference
+                            && !prior_items.iter().any(|prior| prior.handle == entry.handle)
+                    });
+                    let addition = additions.next().copied();
+                    if additions.next().is_some()
+                        || addition.is_some_and(|entry| entry.count.get() != 1)
+                        || prior_items
+                            .iter()
+                            .any(|prior| !inventory.entries.contains(prior))
+                    {
+                        return Err(format!(
+                            "step=buy-{id} observed=unexpected-tool-inventory-delta"
+                        )
+                        .into());
+                    }
+                    if let Some(item) = addition {
+                        break item;
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(
+                            format!("step=buy-{id} observed=missing-new-item-handle").into()
+                        );
+                    }
                     client.service_liveness(Duration::from_millis(25)).await?;
-                }
-                let item = inventory_item(client, reference)
-                    .ok_or_else(|| format!("step=buy-{id} observed=missing-inventory-delta"))?;
+                };
                 evidence(&format!(
                     "M08_CHECK acquire-{id} PASS vendor={slug} reply=Ok inventory=present"
                 ));
@@ -328,9 +353,11 @@ fn contains_placement_tile_delta(events: &[SessionEvent], object: Object) -> boo
             .tiles
             .iter()
             .any(|tile| tile_at(tile, object.at)),
-        SessionEvent::WorldMapSnapshot(delta) => {
-            delta.value.tiles.iter().any(|tile| tile_at(tile, object.at))
-        }
+        SessionEvent::WorldMapSnapshot(delta) => delta
+            .value
+            .tiles
+            .iter()
+            .any(|tile| tile_at(tile, object.at)),
         _ => false,
     })
 }
@@ -342,6 +369,30 @@ fn tile_at(tile: &MapTile, position: TilePos) -> bool {
             y: i32::from(position.y),
             floor: -i16::from(position.floor),
         }
+}
+
+pub(super) fn require_committed_tool_reply(
+    reply: &oteryn_dev_client::native_session::GatedCommandResult,
+    appearance: u16,
+) -> TestResult {
+    let identity = || {
+        format!(
+            "step=use-{appearance} status={:?} command_id={} server_sequence={} payload_len={}",
+            reply.status,
+            reply.command_id,
+            reply.server_sequence,
+            reply.payload.len()
+        )
+    };
+    if reply.status != CommandStatus::Accepted {
+        return Err(identity().into());
+    }
+    let disposition = decode_use_result(&reply.payload)
+        .map_err(|error| format!("{} decode_error={error:?}", identity()))?;
+    if disposition != UseDisposition::Committed {
+        return Err(format!("{} disposition={disposition:?} need=Committed", identity()).into());
+    }
+    Ok(())
 }
 
 async fn use_tool(
@@ -359,19 +410,8 @@ async fn use_tool(
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|e| format!("tool-intent:{e:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition =
-        decode_use_result(&reply.payload).map_err(|e| format!("tool-result:{e:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!(
-            "step=use-{} observed=status:{:?},reply:{disposition:?} need=Committed",
-            object.appearance, reply.status
-        )
-        .into());
-    }
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    require_committed_tool_reply(&reply, object.appearance)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let events = client.take_events();
@@ -413,9 +453,15 @@ async fn verify_after_relog(
         return Err(format!("step=relog-{name} observed=reused-session").into());
     }
     approach(client, world, &[object], object.appearance).await?;
-    let snapshot = client.session_mut().world_map_snapshot()
+    let snapshot = client
+        .session_mut()
+        .world_map_snapshot()
         .ok_or("step=relog observed=missing-map-snapshot")?;
-    if !snapshot.tiles.iter().any(|tile| tile_has(tile, object, after)) {
+    if !snapshot
+        .tiles
+        .iter()
+        .any(|tile| tile_has(tile, object, after))
+    {
         return Err(format!(
             "step=relog-{name} observed=transformed-placement-missing position={:?} expected={after}",
             object.at
@@ -437,6 +483,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let objects = objects(&bytes)?;
     let mut client = connect_world(clients, 0xd8).await?;
+    // Provision a spending budget through live gameplay before traveling to the shops.
+    // This is a funding floor. Individual purchases still use their live quoted prices.
+    full_e2ef7::earn_gold(&mut client, world, 600).await?;
     let mut pick = None;
     for (name, id, before, after) in CASES {
         let item = buy(&mut client, world, &metadata.npcs, id).await?;
@@ -465,7 +514,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.take_events();
     let reply = client
         .session_mut()
-        .world_context_use(&encode_item_use_intent(&stale).map_err(|e| format!("stale-intent:{e:?}"))?)
+        .world_context_use(
+            &encode_item_use_intent(&stale).map_err(|e| format!("stale-intent:{e:?}"))?,
+        )
         .await?;
     let refusal = decode_use_result(&reply.payload).map_err(|e| format!("stale-result:{e:?}"))?;
     if reply.status != CommandStatus::Accepted || refusal == UseDisposition::Committed {
@@ -503,6 +554,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terrain_use_refusal_preserves_wire_status_and_identity() -> TestResult {
+        let reply = oteryn_dev_client::native_session::GatedCommandResult {
+            command_id: 132,
+            status: CommandStatus::Rejected,
+            server_sequence: 412,
+            payload: Vec::new(),
+        };
+        let Err(error) = require_committed_tool_reply(&reply, 593) else {
+            return Err("empty refusal passed the terrain-use assertion".into());
+        };
+        assert_eq!(
+            error.to_string(),
+            "step=use-593 status=Rejected command_id=132 server_sequence=412 payload_len=0"
+        );
+        Ok(())
+    }
+
     #[test]
     fn crowbar_route_uses_the_ape_city_action_id() {
         assert!(!matches_terrain_action(4848, None));
