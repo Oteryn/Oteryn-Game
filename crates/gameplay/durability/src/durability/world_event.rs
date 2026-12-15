@@ -64,6 +64,12 @@ pub const WINTERLIGHT_WINDOW: SeasonalWindow = SeasonalWindow {
     end: (1, 10),
 };
 
+/// TibiaWiki's recurring Tibia Anniversary, January 7 to the January 10 server save.
+pub const TIBIA_ANNIVERSARY_WINDOW: SeasonalWindow = SeasonalWindow {
+    start: (1, 7),
+    end: (1, 10),
+};
+
 async fn active_server_save_day(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
@@ -562,6 +568,13 @@ pub(super) async fn change_active(
     lock_admission_relations(tx).await?;
     if key == creature_cycle::HORSE_STATION.key || key == creature_cycle::HORSE_STATION_STABLED {
         return creature_cycle::station_active(tx, world, key).await;
+    }
+    if key == "tibia_anniversary" {
+        // Quote and settlement use the same committed server-save calendar as
+        // seasonal NPCs. The active day stays locked through the transaction.
+        return Ok(active_server_save_day(tx, world)
+            .await?
+            .is_some_and(|(_, _, (month, day))| TIBIA_ANNIVERSARY_WINDOW.contains(month, day)));
     }
     let row: Option<(String,bool)> = sqlx::query_as("SELECT s.reset_epoch::text,s.active FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.change_key=$2 FOR SHARE OF s")
         .bind(world.as_bytes().as_slice()).bind(key).fetch_optional(&mut **tx).await?;

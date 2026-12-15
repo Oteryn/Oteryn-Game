@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 pub(crate) mod audit;
+pub(in crate::durability) mod carried_debit;
 mod crusher;
 mod elemental_energy;
 mod enchanting;

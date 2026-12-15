@@ -54,6 +54,7 @@ pub(super) async fn request(
     Ok(PaidTravelRequest {
         command: CommandRef::new(session, CommandId::new(command).map_err(debug)?),
         postman_catalogue: None,
+        sail_pass_content_digest: None,
         arrival: crate::durability::npc_travel::PendingArrival {
             occurrence,
             world_id: owner.world_id,

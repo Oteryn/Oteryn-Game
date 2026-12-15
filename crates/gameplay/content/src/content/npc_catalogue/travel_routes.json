@@ -208,13 +208,13 @@
   {
     "key": "oteryn:service.travel.captain_bluebear/targuna",
     "keyword": "targuna",
-    "price": 110,
+    "price": 5000,
     "premium": false,
     "x": 31974,
     "y": 31893,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
     "native_addition": true
   },
@@ -729,6 +729,21 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.captain_indigo/thais",
+    "keyword": "thais",
+    "aliases": ["passage", "sail"],
+    "price": 5000,
+    "premium": false,
+    "x": 32312,
+    "y": 32208,
+    "floor": 6,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "crystal_callback": true,
+    "native_addition": true
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
@@ -773,14 +788,15 @@
     "key": "oteryn:service.travel.captain_max/yalahar",
     "keyword": "yalahar",
     "price": 400,
-    "premium": true,
+    "premium": false,
     "x": 32804,
     "y": 31270,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
-    "native_addition": true
+    "native_addition": true,
+    "quest_gate": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar"
   },
   {
     "key": "oteryn:service.travel.captain_max_calassa/liberty_bay",
@@ -1140,7 +1156,7 @@
     "y": 32480,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1152,7 +1168,7 @@
     "y": 31764,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1164,7 +1180,7 @@
     "y": 32892,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1176,7 +1192,7 @@
     "y": 32784,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1205,7 +1221,7 @@
     "y": 32022,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -2776,13 +2792,14 @@
     "key": "oteryn:service.travel.kendra_thais/nostalgia",
     "keyword": "nostalgia",
     "price": 180,
-    "premium": true,
+    "premium": false,
     "x": 33494,
     "y": 31059,
     "floor": 7,
     "postman": true,
-    "held": true,
-    "carpet": false
+    "held": false,
+    "carpet": false,
+    "world_changes": ["tibia_anniversary"]
   },
   {
     "key": "oteryn:service.travel.lorek/banuta",

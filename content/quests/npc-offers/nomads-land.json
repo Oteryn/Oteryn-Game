@@ -2,6 +2,75 @@
   "schema": 1,
   "offers": [
     {
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "hello",
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "source_dialogue": true,
+      "reply": [
+        "Thank god you are back!! Did you find....err...what we were talking about??"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "nomads"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "msg_contains": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7533",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "reply": [
+        "What?? My name on a deathlist which you retrieved from a nomad?? Show me!! ...",
+        "Oh my god! They found me! You must help me! Please !!!! Are you willing to do that?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "msg_contains": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "And what did they say?? Do I have to give up everything here? Come on tell me!!"
+      ]
+    },
+    {
       "npc": "oteryn:npc.muhad",
       "keywords": [
         "arito"
