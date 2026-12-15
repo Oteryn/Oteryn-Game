@@ -315,8 +315,37 @@ impl PlayerSpellState {
         shielding: u32,
         now_us: u64,
     ) -> Option<u32> {
-        let magnitude = self.after_player_baseline(magnitude, kind, shielding, now_us)?;
+        self.after_player_block_with_equipment(magnitude, kind, shielding, now_us, Some)
+    }
+
+    /// Inserts the equipment owner’s protection between baseline mitigation and Wheel defenses.
+    pub fn after_player_block_with_equipment(
+        &self,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        shielding: u32,
+        now_us: u64,
+        protect: impl FnOnce(u32) -> Option<u32>,
+    ) -> Option<u32> {
+        let magnitude = protect(self.after_player_baseline(magnitude, kind, shielding, now_us)?)?;
         self.after_wheel_block(magnitude, kind, now_us)
+    }
+
+    /// Native reflection calls Combat::doCombatHealth for every return element,
+    /// including mana drain. Its drain component skips baseline mitigation.
+    pub fn after_reflection_block(
+        &self,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        shielding: u32,
+        now_us: u64,
+        protect: impl FnOnce(u32) -> Option<u32>,
+    ) -> Option<u32> {
+        if kind == crate::player_lethal::PlayerHitKind::ManaDrain {
+            self.after_wheel_block(protect(magnitude)?, kind, now_us)
+        } else {
+            self.after_player_block_with_equipment(magnitude, kind, shielding, now_us, protect)
+        }
     }
 
     pub(crate) fn after_player_baseline(

@@ -223,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             };
                             permit.check_scope(scope)?;
-                            let (Ok(mut runtime), Ok(states)) =
+                            let (Ok(mut runtime), Ok(mut states)) =
                                 (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
                             else {
                                 return Ok(());
@@ -244,7 +244,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(());
                             }
                             **disposition = owner.commit_creature_push(
-                                &mut runtime, &states, target, from, destination,
+                                &mut runtime, &mut states, target, from, destination,
                             );
                             Ok(())
                         })
@@ -315,7 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     fn commit_creature_push(
         &self,
         runtime: &mut ChannelRuntimeV1,
-        states: &ChannelSpellStates,
+        states: &mut ChannelSpellStates,
         target: ExactActorRef,
         from: MovementLocalPosition,
         destination: MovementLocalPosition,
