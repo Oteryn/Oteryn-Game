@@ -626,13 +626,23 @@ fn target(
         y: at.y,
         floor: at.floor,
     };
-    let ordinal = (0..64)
-        .find(|ordinal| {
-            map.facts
-                .base_entry(tile, *ordinal, 0)
-                .is_some_and(|entry| entry.appearance_id == appearance)
+    let source = map
+        .overlay
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .ok_or("TBI target tile")?;
+    let ordinal = source
+        .ids()
+        .iter()
+        .zip(source.depths())
+        .filter(|(_, depth)| **depth == 0)
+        .enumerate()
+        .find_map(|(index, (&id, _))| {
+            let ordinal = u8::try_from(index).ok()?;
+            (map.facts.base_entry(tile, ordinal, id)?.appearance_id == appearance)
+                .then_some(ordinal)
         })
-        .ok_or("TBI source object")?;
+        .ok_or_else(|| format!("missing TBI appearance {appearance} at {at:?}"))?;
     let key = crate::map::view::placement_key(tile, ordinal).ok_or("TBI target")?;
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
