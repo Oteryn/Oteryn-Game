@@ -944,6 +944,19 @@ impl Callback {
         .then_some(member.from)
     }
 
+    /// A stateless player teleport can qualify directly on the live character level.
+    pub fn level_only_step(&self) -> Option<u32> {
+        self.minimum_level.filter(|_| {
+            self.trigger == Trigger::StepIn
+                && self.actor_kind == ActorKind::Player
+                && !self.has_personal_state()
+                && self.teleport.is_some()
+                && self.selector.position.is_some()
+                && self.selector.ordinal == Some(0)
+                && self.return_on_failure
+        })
+    }
+
     /// Canary action_horn.lua:38-50: mammoth progress requires a currently active
     /// Drunk condition, never the historical mead counters or a cached quest flag.
     pub fn requires_live_drunk(&self) -> bool {
@@ -1034,6 +1047,9 @@ fn load_callback_documents(
     )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/ape-city.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/royal-bounacean-advisor.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/isle-of-evil.json"
@@ -2151,7 +2167,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback.storage.len() + callback.operation_count() > MAX_EFFECTS
             || callback
                 .minimum_level
-                .is_some_and(|level| level == 0 || (!callback.has_personal_state()
+                .is_some_and(|level| level == 0 || (!callback.has_personal_state() && callback.level_only_step().is_none()
                     && !(matches!(callback.key.as_str(), "oteryn:quest-callback/galthen-forest-entry" | "oteryn:quest-callback/galthen-forest-return")
                         && callback.trigger == Trigger::StepIn && callback.teleport.is_some() && callback.return_on_failure)))
             || callback.admission.as_ref().is_some_and(|a| {

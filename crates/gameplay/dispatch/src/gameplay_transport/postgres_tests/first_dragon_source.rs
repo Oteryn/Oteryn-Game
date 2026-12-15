@@ -51,6 +51,7 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     lease_generation: fence.character_lease_generation,
                     position,
                     dealt_damage: false,
+                    protected_victory: None,
                     top_damage_character: None,
                 }),
             };

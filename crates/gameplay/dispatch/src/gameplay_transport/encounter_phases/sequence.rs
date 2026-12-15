@@ -170,6 +170,7 @@ impl Fight {
                                 lease_generation: participant.lease_generation,
                                 position: [at.x, at.y, -i32::from(at.floor)],
                                 dealt_damage: false,
+                                protected_victory: None,
                                 top_damage_character: None,
                             }),
                         },

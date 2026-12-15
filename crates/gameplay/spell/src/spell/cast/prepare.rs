@@ -350,7 +350,7 @@ pub fn prepare_ordinary_owner_cast_with_target(
     )>,
     draw: &mut dyn FnMut(i64, i64) -> i64,
     wheel: crate::spell::wheel_formula::WheelFormulaMagic,
-    rune_player_target: bool,
+    rune_support_target: bool,
 ) -> Result<PaidOrdinaryCast, SpellCastDisposition> {
     prepare_ordinary_owner_cast_with_refusal(
         book,
@@ -363,7 +363,7 @@ pub fn prepare_ordinary_owner_cast_with_target(
         chain,
         draw,
         wheel,
-        rune_player_target,
+        rune_support_target,
     )
     .map_err(|refusal| refusal.disposition)
 }
@@ -383,7 +383,7 @@ pub fn prepare_ordinary_owner_cast_with_refusal(
     )>,
     draw: &mut dyn FnMut(i64, i64) -> i64,
     wheel: crate::spell::wheel_formula::WheelFormulaMagic,
-    rune_player_target: bool,
+    rune_support_target: bool,
 ) -> Result<PaidOrdinaryCast, OwnerCastRefusal> {
     admit_condition_gates(state, spell, now)?;
     // OwnedCastFacts qualifies effective magic, including loyalty and equipped proficiency
@@ -406,13 +406,13 @@ pub fn prepare_ordinary_owner_cast_with_refusal(
     {
         return Err(SpellCastDisposition::Rejected.into());
     }
-    let mut player_healing;
-    let spell = if rune_player_target
+    let mut support_healing;
+    let spell = if rune_support_target
         && oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
     {
-        player_healing = spell.clone();
-        player_healing.allowed_targets = crate::spell::target::AllowedTargets::Any;
-        &player_healing
+        support_healing = spell.clone();
+        support_healing.allowed_targets = crate::spell::target::AllowedTargets::Any;
+        &support_healing
     } else {
         spell
     };

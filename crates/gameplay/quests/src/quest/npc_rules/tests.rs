@@ -1950,6 +1950,51 @@ fn m54_citizen_source_aliases_require_both_local_sagas() -> Result<(), NpcRuleEr
 }
 
 #[test]
+fn royal_bounacean_john_requires_preservation_base_entitlement_and_night()
+-> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let inventory = NpcInventorySnapshot::default();
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage".to_owned();
+    let owned = BTreeMap::from([(1436, 0)]);
+    let empty = BTreeMap::new();
+    for (stage, minute, outfits, eligible) in [
+        (2, 59, &owned, false),
+        (3, 59, &empty, false),
+        (3, 44, &owned, false),
+        (3, 45, &owned, true),
+        (3, 14, &owned, true),
+        (3, 15, &owned, false),
+        (4, 59, &owned, false),
+    ] {
+        let plan = catalogue.plan_outfit_exchange(&NpcRuleInput {
+            npc: "oteryn:npc.john_bounac",
+            trigger: NpcRuleTrigger::Say,
+            message: "Yselda",
+            player_name: None,
+            topic: 0,
+            tracks: &BTreeMap::from([(track.clone(), stage)]),
+            inventory: &inventory,
+            now_epoch_seconds: minute * 60,
+            calendar_month: 1,
+            premium_current: true,
+            level: 250,
+            vocation: "",
+            sex: 1,
+            outfits,
+        })?;
+        assert_eq!(plan.is_some(), eligible, "stage={stage} minute={minute}");
+        if let Some(plan) = plan {
+            assert!(
+                plan.effects
+                    .iter()
+                    .any(|effect| matches!(effect, NpcRuleEffect::OutfitAddon { addon: 1, .. }))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn measurements_offer_reopens_at_the_stored_deadline() -> Result<(), NpcRuleError> {
     let catalogue = NpcRuleCatalog::runtime()?;
     let mut facts = Facts::empty();

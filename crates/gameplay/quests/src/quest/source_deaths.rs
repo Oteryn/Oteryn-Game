@@ -89,6 +89,8 @@ pub struct Rule {
     /// Crystal onDeathForParty uses the present top-damage player's shared-XP roster.
     #[serde(default)]
     pub top_damage_party: bool,
+    #[serde(default)]
+    pub protected_victory: Option<bool>,
     define_transition: bool,
     #[serde(default)]
     completes: bool,
@@ -106,6 +108,13 @@ pub struct Rule {
     pub quest: String,
 }
 impl Rule {
+    /// False requires an admitted protected encounter victory, either outcome.
+    /// True requires all of the exact protected actors to survive that victory.
+    pub fn admits_protected_survivors(&self, observed: Option<bool>) -> bool {
+        self.protected_victory
+            .is_none_or(|preserved| observed.is_some_and(|survived| !preserved || survived))
+    }
+
     pub fn matches_creature(&self, creature: &str) -> bool {
         self.creature == creature || self.creature_aliases.iter().any(|alias| alias == creature)
     }
@@ -205,6 +214,9 @@ const DOCUMENTS: &[&[u8]] = &[
     LIBRARY_DEATHS,
     include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
     include_bytes!(
+        "../../../../../content/quests/native-death-bindings/royal-bounacean-advisor.json"
+    ),
+    include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
     include_bytes!(
@@ -295,6 +307,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
                 requires_damage: false,
                 top_damage_only: false,
                 top_damage_party: false,
+                protected_victory: None,
                 define_transition: true,
                 completes: false,
                 encounter_only: false,
@@ -316,6 +329,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
         _inputs: IgnoredAny,
         _scope: IgnoredAny,
         rules: vec![Rule {
+            protected_victory: None,
             creature: "oteryn:creature.necromancer_servant".into(),
             creature_aliases: Vec::new(),
             transition: DREFIA_SERVANT_TRANSITION.into(),
@@ -356,6 +370,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
         _inputs: IgnoredAny,
         _scope: IgnoredAny,
         rules: vec![Rule {
+            protected_victory: None,
             creature: "oteryn:creature.rat".into(),
             creature_aliases: Vec::new(),
             transition: ROOKIE_GUARD_RAT_DEATH.into(),
@@ -431,6 +446,7 @@ fn dark_trails_deaths() -> Document {
         ]
         .into_iter()
         .map(|(creature, event, mission, party)| Rule {
+            protected_victory: None,
             creature: format!("oteryn:creature.{creature}"),
             creature_aliases: Vec::new(),
             transition: dark_trails::transition_key(event),
@@ -486,6 +502,7 @@ fn feaster_of_souls_deaths() -> Document {
                 max: 1,
             },
             Rule {
+                protected_victory: None,
                 creature: format!("oteryn:creature.{creature}"),
                 creature_aliases: Vec::new(),
                 transition: format!("oteryn:quest-transition/feaster-of-souls/{creature}-death"),
@@ -541,6 +558,7 @@ fn kilmaresh_demon_deaths() -> Document {
         rules: ["bragrumol", "mozradek", "xogixath"]
             .into_iter()
             .map(|boss| Rule {
+                protected_victory: None,
                 creature: format!("oteryn:creature.{boss}"),
                 creature_aliases: Vec::new(),
                 transition: format!(
@@ -598,6 +616,7 @@ fn liquid_black_deaths() -> Document {
                     max: 1,
                 },
                 Rule {
+                    protected_victory: None,
                     creature: format!("oteryn:creature.{boss}"),
                     creature_aliases: Vec::new(),
                     transition: format!("oteryn:quest-transition/liquid-black/{boss}-death"),
@@ -707,6 +726,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
+        protected_victory: None,
         define_transition: true,
         completes: false,
         encounter_only: false,
@@ -767,6 +787,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         requires_damage: false,
         top_damage_only: false,
         top_damage_party: false,
+        protected_victory: None,
         define_transition: true,
         completes: false,
         encounter_only: false,
@@ -1444,6 +1465,30 @@ mod tests {
     }
 }
 
+#[test]
+fn royal_bounacean_victories_require_room_proof_and_second_win_preservation() -> Result<(), String>
+{
+    let prefix = "oteryn:quest-transition/royal-bounacean-advisor/";
+    let first = rule(&format!("{prefix}first-victory")).ok_or("base victory")?;
+    let preserved = rule(&format!("{prefix}preserved-victory")).ok_or("preserved victory")?;
+    assert!(first.admits_protected_survivors(Some(false)));
+    assert!(!first.admits_protected_survivors(None));
+    assert!(!preserved.admits_protected_survivors(None));
+    assert!(!preserved.admits_protected_survivors(Some(false)));
+    assert!(preserved.admits_protected_survivors(Some(true)));
+    assert!(!preserved.active(&BTreeMap::new()));
+    let catalogue = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        catalogue
+            .catalogue()
+            .transition(&preserved.transition)
+            .is_some()
+    );
+    super::log::loader::load_embedded_quest_log(&catalogue)?;
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(), String> {
@@ -1532,4 +1577,11 @@ fn achievement_without_encounter_source_is_only_an_arena_sequence_death() -> Res
         assert!(validate_rule(&rule).is_err(), "{field}");
     }
     Ok(())
+}
+
+#[test]
+fn royal_bounacean_preservation_has_a_distinct_victory_binding() {
+    let first = rule("oteryn:quest-transition/royal-bounacean-advisor/first-victory");
+    let preserved = rule("oteryn:quest-transition/royal-bounacean-advisor/preserved-victory");
+    assert!(first.is_some() && preserved.is_some());
 }

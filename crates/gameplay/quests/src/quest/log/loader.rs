@@ -273,6 +273,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(costume_journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    if let Some(journal) = royal_bounacean_journal(lowered) {
+        entries.push(journal);
+    }
+
     super::civic::append(&mut entries)?;
     let journal = measuring_tibia_journal()?;
     if lowered
@@ -644,6 +648,39 @@ fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
             end_value: 4,
             journal: QuestJournal::PerStage(
                 (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
+            ),
+        }],
+    })
+}
+
+fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
+    let quest = &lowered.catalogue().track(track)?.quest;
+    let stages = [
+        "Report your victory over Megasylvan Yselda to Kesar the Younger.",
+        "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive.",
+        "Tell John the Carpenter about Yselda at night to claim the first addon.",
+        "Finish the Order of the Stag and ask Kesar about your role as advisor.",
+        "You earned both addons for the Royal Bounacean Advisor outfit.",
+    ];
+    Some(QuestLogQuest {
+        key: quest.clone(),
+        title: "Royal Bounacean Advisor Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Royal Bounacean Advisor".into(),
+            track: track.into(),
+            start_value: 1,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                (1..)
+                    .zip(stages)
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
             ),
         }],
     })
