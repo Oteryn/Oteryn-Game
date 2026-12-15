@@ -346,6 +346,27 @@
       ]
     },
     {
+      "npc": "oteryn:npc.mr_brandon",
+      "keywords": [
+        "lost ring",
+        "wedding ring",
+        "ring"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/twenty-miles-beneath-the-sea/ring-search",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "I lost my wedding ring. Will you help me find it?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.oswald",
       "keywords": [
         "invitation"
