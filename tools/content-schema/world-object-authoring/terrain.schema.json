@@ -314,6 +314,14 @@
         "source": {
           "oneOf": [
             {
+              "const": {
+                "engine": "official_client",
+                "profile": "OTERYN_COOK_STATIC_APPEARANCES/v1",
+                "source": "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat",
+                "evidence": "https://www.tibiawiki.com.br/index.php?curid=61193&oldid=445567"
+              }
+            },
+            {
               "type": "object",
               "additionalProperties": false,
               "properties": {
@@ -659,6 +667,28 @@
         "fields"
       ],
       "anyOf": [
+        {
+          "properties": {
+            "source": {
+              "properties": {
+                "profile": {
+                  "const": "OTERYN_COOK_STATIC_APPEARANCES/v1"
+                }
+              }
+            },
+            "route": {
+              "const": {
+                "owner": "WorldObject",
+                "reason": "object"
+              }
+            }
+          },
+          "not": {
+            "required": [
+              "item_pointer"
+            ]
+          }
+        },
         {
           "required": [
             "item_pointer"

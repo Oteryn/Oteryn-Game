@@ -311,6 +311,14 @@ def generated(root):
             raise ValueError("Missing or ambiguous inventory seam: " + path)
         result[path] = text
 
+    # Chayenne binds a wiki page to an existing donor creature.
+    for field in ("ctgap_wiki_pages", "ctgap_wiki_creatures"):
+        replace(
+            "apps/game-server/tests/content_world_project_repository.rs",
+            rf"assert_eq!\({field}\.len\(\), [0-9_]+\);",
+            f"assert_eq!({field}.len(), {ctgap_creatures + 1});",
+        )
+
     replace(
         "crates/gameplay/monster-ai/src/ai_think/profile_schedule/tests.rs",
         r'assert_eq!\(creatures.len\(\), [0-9_]+, "complete canonical Creature corpus"\);',

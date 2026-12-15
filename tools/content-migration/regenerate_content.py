@@ -996,6 +996,24 @@ def rewrite_source_cohort_field(path: Path, pattern: str, replacement: str) -> N
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def refresh_static_surface_counts() -> None:
+    registry = json.loads((WORLD / "source-static-definitions.json").read_bytes())
+    count = len(registry["records"])
+    for path, names in (
+        ("crates/gameplay/content/src/content/activity_static_surface.rs", ("facts", "rows")),
+        ("tools/world-bundle-compiler/src/resolve/static_surfaces.rs", ("records",)),
+    ):
+        rewrite_source_cohort_field(
+            ROOT / path, r"records\.len\(\) != [0-9]+", f"records.len() != {count}"
+        )
+        for name in names:
+            rewrite_source_cohort_field(
+                ROOT / path,
+                rf"assert_eq!\({name}\.len\(\), [0-9]+\);",
+                f"assert_eq!({name}.len(), {count});",
+            )
+
+
 def refresh_source_catalogue_limits(world: Path = WORLD, root: Path = ROOT) -> dict[str, int | str]:
     """Size the typed writer for the exact staged cohort."""
     measured = source_cohort_extent(world)
@@ -1319,6 +1337,10 @@ def main() -> int:
                 "python3", "tools/content-migration/world_project_v2_to_tree.py",
                 "--items-only",
             ])
+            # The materializer verifies the source receipt before installing the cohort.
+            from ctgap_creature_admission import refresh_authoring
+
+            refresh_authoring(ROOT, WORLD)
             materialize_world()
         finally:
             if previous is None:
@@ -1359,6 +1381,8 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
+    refresh_static_surface_counts()
+    run(["python3", "tools/content-schema/world-authoring/draccoon_rescue_fixtures.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/m01c_key_doors.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py"])
