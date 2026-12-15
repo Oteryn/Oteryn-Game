@@ -68,6 +68,9 @@ pub use corpse_transform::{CorpseOutcome, CorpseOutcomeEffect, CorpseTransform};
 mod counterparts;
 pub mod court_warlock;
 pub mod cradle;
+pub mod shared_offerings;
+pub(super) mod shared_ritual;
+pub use shared_ritual::{RitualWave, SharedRitual};
 mod craft_epoch;
 mod creature_removal;
 pub use creature_removal::CreatureRemoval;
@@ -1114,6 +1117,9 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/hot-cuisine-books.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/ice-islands-ritual.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/ice-islands-seals.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1184,6 +1190,7 @@ fn load_callback_documents(
         "../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"
     ))?);
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
+    callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
@@ -1934,10 +1941,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && ((!callback.has_state_writes() && callback.effects.reward_draw.is_none()
+                && ((!callback.has_state_writes() && callback.effects.shared_ritual.is_none() && callback.shared_encounter_offering().is_none() && callback.effects.reward_draw.is_none()
                     && !callback.has_fenced_scene())
                     || callback.native_rule.is_some()))
-            || (callback.opening_only
+            || !shared_offerings::valid(callback)
+ || (callback.opening_only
                 && (callback.trigger != Trigger::Use
                     || callback.lever.is_none()
                     || !callback.reversible

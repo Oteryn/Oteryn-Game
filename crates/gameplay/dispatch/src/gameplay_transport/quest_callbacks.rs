@@ -2605,7 +2605,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            if scene_items.is_some() || callback.effects.source_appearance.is_some()
+            if scene_items.is_some() || callback.shared_encounter_offering().is_some() || callback.effects.source_appearance.is_some()
                 || callback.effects.weapon_destruction.is_some()
                 || (callback.effects.direct_use_area.is_some()
                     && callback.effects.place_item.is_some())
@@ -2865,7 +2865,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let entered = self.step_arena_exit(permit, actor, session, entered).await;
         let entered = self
-            .step_dynamic_quest_portal(permit, actor, session, entered)
+            .step_dynamic_quest_portal(permit, actor, session, origin, entered)
             .await;
         if let Some(arrived) = self
             .step_rotating_daily_passage(permit, actor, session, origin, entered)

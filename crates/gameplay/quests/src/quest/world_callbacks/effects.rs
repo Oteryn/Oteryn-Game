@@ -224,6 +224,13 @@ pub struct SharedLatch {
     pub reset_after_ms: u32,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SharedOfferings {
+    pub threshold: u16,
+    pub despawn_after_ms: u32,
+}
+
 impl SharedLatch {
     pub fn contains(&self, position: Position) -> bool {
         position.floor == self.room_min.floor
@@ -306,6 +313,9 @@ impl RewardChance {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_ritual: Option<super::SharedRitual>,
+
     /// Draw one item after proving which mount pool the character can use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount_filtered_rewards: Option<super::super::reward_callbacks::MountFilteredRewards>,
@@ -908,6 +918,9 @@ impl EncounterDeployment {
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "king_zelos")]
+    KingZelos,
+
     #[serde(rename = "cradle_of_monsters")]
     Cradle,
     #[serde(rename = "opposed_forces")]
@@ -1062,6 +1075,8 @@ impl Encounter {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EncounterTiming {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_offerings: Option<SharedOfferings>,
     pub spawn_after_ms: u32,
     pub reset_after_ms: u32,
     /// Immediate solo admission uses the normal encounter commit and this exit deadline.
@@ -1219,6 +1234,9 @@ pub struct EncounterRecovery {
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {
+    if let Some(ritual) = &callback.effects.shared_ritual {
+        return super::shared_ritual::valid(callback, ritual);
+    }
     if callback
         .effects
         .shared_trial
@@ -1949,6 +1967,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    let shared_offering = callback.shared_encounter_offering().is_some();
     let merchant_wave = callback.starts_merchant_wave();
     if effects.direct_use_area.is_none()
         && effects.place_item.is_some_and(|appearance| {
@@ -2103,6 +2122,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !exact_cradle
+                && !shared_offering
                 && !exact_library
                 && !super::exact_timed_encounter(callback)
                 && !effects
@@ -2429,7 +2449,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !source_party
                 && deployment.is_none()
                 && encounter.group_lease.is_none()
-                && !callback.starts_merchant_wave())
+                && !callback.starts_merchant_wave()
+                && !shared_offering)
             || if let Some(timing) = encounter.timing {
                 (if let Some(exit) = timing.eject_to {
                     !super::personal_trial::solo_room(callback)
@@ -2441,6 +2462,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 }) || !callback.offerings.is_empty()
                     || (callback.item_on_target.is_some()
                         && !callback.starts_merchant_wave()
+                        && !shared_offering
                         && super::spike_mound::chances(callback).is_none())
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
@@ -3264,6 +3286,38 @@ mod encounter_deployment_tests {
             let transition = loaded.catalogue().transition(&row.key).ok_or(&row.key)?;
             assert_eq!(transition.completes, row.key.ends_with("report-10"));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod king_zelos_tests {
+    use super::*;
+
+    #[test]
+    fn king_zelos_ritual_is_loaded_from_the_grave_danger_lever() -> Result<(), String> {
+        let rows = super::super::load()?;
+        let lever = rows
+            .iter()
+            .find(|row| row.key.ends_with("questpc7-grave-zelos-lever"))
+            .ok_or("King Zelos lever")?;
+        let encounter = lever
+            .effects
+            .encounter
+            .as_ref()
+            .ok_or("King Zelos encounter")?;
+        assert_eq!(encounter.phase, Some(EncounterPhase::KingZelos));
+        assert!(
+            encounter
+                .monsters
+                .iter()
+                .any(|monster| monster.creature == "oteryn:creature.king_zelos")
+        );
+        let objective = crate::quest::death_objectives::load()?
+            .iter()
+            .find(|rule| rule.key == crate::quest::grave_danger::ZELOS_DEATH)
+            .ok_or("King Zelos death objective")?;
+        assert!(objective.guardian.is_none());
         Ok(())
     }
 }

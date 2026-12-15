@@ -433,6 +433,8 @@ pub(super) fn lower_embedded_quest_state(
     retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
+    super::source_deaths::retain_computed_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     super::targuna_arrival::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
@@ -1441,6 +1443,7 @@ mod tests {
             ),
             include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
+            include_str!("../../../../../content/quests/world-callbacks/ice-islands-ritual.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),

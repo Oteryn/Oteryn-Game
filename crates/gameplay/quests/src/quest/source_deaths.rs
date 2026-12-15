@@ -4,6 +4,7 @@
 //! MagmaBubbleDeath: creaturescripts_magma_bubble_death.lua:12-23 (damage map);
 //! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (damaging players).
 //! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, local top-damage recipient.
+
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
@@ -42,6 +43,7 @@ impl Comparison {
             "eq" => Ok(QuestComparison::Eq(self.value)),
             "ne" => Ok(QuestComparison::Ne(self.value)),
             "lt" => Ok(QuestComparison::Lt(self.value)),
+            "le" => Ok(QuestComparison::Le(self.value)),
             "ge" => Ok(QuestComparison::Ge(self.value)),
             "between" if self.value <= self.maximum => {
                 Ok(QuestComparison::Between(self.value, self.maximum))
@@ -55,6 +57,7 @@ impl Comparison {
             "eq" => value == self.value,
             "ne" => value != self.value,
             "lt" => value < self.value,
+            "le" => value <= self.value,
             "ge" => value >= self.value,
             "between" => (self.value..=self.maximum).contains(&value),
             _ => false,
@@ -108,6 +111,14 @@ pub struct Rule {
     pub quest: String,
 }
 impl Rule {
+    fn ratmiral_credit(&self) -> bool {
+        self.creature == "oteryn:creature.ratmiral_blackwhiskers"
+            && self.transition
+                == "oteryn:quest-transition/crystalserver/quest/u12_60/apirates_tail/ratmiral_killed/creature_event_1"
+            && self.base_outfit.as_deref() == Some("oteryn:outfit.rascoohan/quest-grant/0")
+            && !self.define_transition
+    }
+
     /// False requires an admitted protected encounter victory, either outcome.
     /// True requires all of the exact protected actors to survive that victory.
     pub fn admits_protected_survivors(&self, observed: Option<bool>) -> bool {
@@ -151,6 +162,13 @@ impl Rule {
             None => dealt_damage,
         }
     }
+    fn computed_predecessor(mut transition: QuestTransition) -> QuestTransition {
+        for effect in &mut transition.effects {
+            effect.effect = QuestEffectKind::Computed;
+        }
+        transition
+    }
+
     pub(super) fn transition(&self) -> Result<QuestTransition, String> {
         Ok(QuestTransition {
             key: self.transition.clone(),
@@ -227,6 +245,9 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-heart_of_destruction.json"
+    ),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/quest-batch3-c-rascoohan_outfits_quest.json"
     ),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_order_of_the_stag.json"
@@ -928,7 +949,7 @@ fn validate_rule(rule: &Rule) -> Result<(), String> {
             rule.room.is_none() || !source.starts_with("oteryn:quest-callback/")
         })
         || rule.base_outfit.as_ref().is_some_and(|key| {
-            rule.encounter_source.is_none()
+            (rule.encounter_source.is_none() && !rule.ratmiral_credit())
                 || !key.strip_suffix("/quest-grant/0").is_some_and(|outfit| {
                     outfit.starts_with("oteryn:outfit.") && super::valid_quest_key(outfit)
                 })
@@ -1001,6 +1022,37 @@ fn black_knight_loads_the_avin_damage_objective() -> Result<(), String> {
             value == 1
         );
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn ratmiral_source_death_binds_the_existing_damage_credit_transition() -> Result<(), String> {
+    let catalogue = super::loader::load_embedded_quest_state("q115-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let rule = rules()?
+        .iter()
+        .find(|rule| rule.matches_creature("oteryn:creature.ratmiral_blackwhiskers"))
+        .ok_or("Ratmiral source death rule")?;
+    assert_eq!(
+        catalogue.catalogue().transition(&rule.transition),
+        Some(&rule.transition()?)
+    );
+    let mut previous = catalogue.catalogue().transitions.clone();
+    previous.insert(
+        rule.transition.clone(),
+        Rule::computed_predecessor(rule.transition()?),
+    );
+    let hash = super::definition_hash(&rule.quest, &catalogue.catalogue().tracks, &previous);
+    assert!(super::npc_rules::legacy_defaults(catalogue.catalogue(), &rule.quest, &hash).is_some());
+    assert_eq!(
+        rule.base_outfit.as_deref(),
+        Some("oteryn:outfit.rascoohan/quest-grant/0")
+    );
+    assert!(rule.recipient([0, 0, -7], true));
+    assert!(!rule.recipient([0, 0, -7], false));
+    assert!(rule.active(&BTreeMap::new()));
+    assert!(rule.active(&BTreeMap::from([(rule.effects[0].track.clone(), 1)])));
     Ok(())
 }
 
@@ -1114,7 +1166,18 @@ fn extend_catalogue(
         .sum::<usize>();
     let shared_rule_count = registry.rules.len() - entry_rule_count;
     for (index, rule) in registry.rules.iter().enumerate() {
-        if rule.define_transition {
+        if rule.ratmiral_credit() {
+            let candidate = rule.transition()?;
+            if transitions.get(&rule.transition)
+                != Some(&Rule::computed_predecessor(candidate.clone()))
+            {
+                return Err(format!(
+                    "source death computed predecessor missing: {}",
+                    rule.transition
+                ));
+            }
+            transitions.insert(rule.transition.clone(), candidate);
+        } else if rule.define_transition {
             let candidate = rule.transition()?;
             if let Some(existing) = transitions.insert(rule.transition.clone(), candidate.clone())
                 && (index >= shared_rule_count || existing != candidate)
@@ -1137,6 +1200,42 @@ fn extend_catalogue(
         transitions.into_values().collect(),
     )
     .map_err(|error| format!("{error:?}"))
+}
+
+/// Keep the exact prior definition for saves pinned before source qualification.
+pub(super) fn retain_computed_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let mut previous = BTreeMap::new();
+    for rule in rules()?.iter().filter(|rule| rule.ratmiral_credit()) {
+        let Some(current) = catalogue.transition(&rule.transition) else {
+            continue;
+        };
+        let transitions = previous.entry(&rule.quest).or_insert_with(|| {
+            catalogue
+                .transitions
+                .iter()
+                .filter(|(_, transition)| transition.quest == rule.quest)
+                .map(|(key, transition)| (key.clone(), transition.clone()))
+                .collect::<BTreeMap<_, _>>()
+        });
+        transitions.insert(
+            rule.transition.clone(),
+            Rule::computed_predecessor(current.clone()),
+        );
+    }
+    for (quest, transitions) in previous {
+        let hash = super::definition_hash(quest, &catalogue.tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.clone())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: Default::default(),
+            });
+    }
+    Ok(())
 }
 
 /// Closed donor callback owned atomically by the native death settlement.

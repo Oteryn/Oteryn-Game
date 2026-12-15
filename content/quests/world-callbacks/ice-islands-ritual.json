@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/ice-islands/awaken-yakchal",
+      "quest": "oteryn:quest.the_ice_islands_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32205,
+            "y": 31002,
+            "floor": -14
+          },
+          "ordinal": 3,
+          "appearance": 7362
+        }
+      },
+      "requires_world_admission": true,
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3249",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "The sarcophagus is still cold from the last ritual. Try again after the cooldown.",
+      "effects": {
+        "shared_ritual": {
+          "cooldown_ms": 86400000,
+          "consume_one_in": 2,
+          "first": {
+            "position": {
+              "x": 32205,
+              "y": 31002,
+              "floor": -14
+            },
+            "creature": "oteryn:creature.yakchal"
+          },
+          "area_min": {
+            "x": 32193,
+            "y": 30985,
+            "floor": -14
+          },
+          "area_max": {
+            "x": 32215,
+            "y": 31014,
+            "floor": -14
+          },
+          "waves": [
+            {
+              "delay_ms": 0,
+              "creature": "oteryn:creature.ice_golem",
+              "attempts": 70,
+              "spawn_one_in": 2
+            },
+            {
+              "delay_ms": 10000,
+              "creature": "oteryn:creature.ice_witch",
+              "attempts": 70,
+              "spawn_one_in": 3
+            },
+            {
+              "delay_ms": 20000,
+              "creature": "oteryn:creature.crystal_spider",
+              "attempts": 70,
+              "spawn_one_in": 4
+            },
+            {
+              "delay_ms": 30000,
+              "creature": "oteryn:creature.frost_dragon",
+              "attempts": 70,
+              "spawn_one_in": 5
+            }
+          ],
+          "spawn_effect": 11,
+          "retained_message": "Yakchal rises from the sarcophagus.",
+          "consumed_message": "The frozen starlight breaks as Yakchal rises."
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ice_islands_quest/actions_yakchal.lua:1-44"
+      ]
+    }
+  ]
+}

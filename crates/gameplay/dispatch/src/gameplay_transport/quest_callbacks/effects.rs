@@ -142,6 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
+        origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
@@ -150,17 +151,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(pos) = native(entered.position()) else {
             return entered;
         };
-        let Some(to) = map
+        let dynamic_to = map
             .facts
-            .quest_portal_destination(pos, self.owner_now().get())
-        else {
+            .quest_portal_destination(pos, self.owner_now().get());
+        use oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::{GATE, LEGACY_EXIT};
+        if !matches!(entered.position(), GATE | LEGACY_EXIT) && dynamic_to.is_none() {
             return entered;
-        };
-        self.commit_callback_portal(permit, actor, session, entered, (pos, to), || {
-            map.facts
-                .quest_portal_destination(pos, self.owner_now().get())
-                == Some(to)
-        })
+        }
+        self.resolve_callback_portal(
+            permit,
+            actor,
+            session,
+            entered,
+            (pos, dynamic_to),
+            Some(origin),
+            || true,
+        )
         .await
     }
 
@@ -171,6 +177,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         entered: MovementPositionSnapshot,
         (pos, to): (TilePos, TilePos),
+        still_admitted: impl FnOnce() -> bool + Send,
+    ) -> MovementPositionSnapshot {
+        self.resolve_callback_portal(
+            permit,
+            actor,
+            session,
+            entered,
+            (pos, Some(to)),
+            None,
+            still_admitted,
+        )
+        .await
+    }
+    async fn resolve_callback_portal(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: MovementPositionSnapshot,
+        (pos, dynamic_to): (TilePos, Option<TilePos>),
+        origin: Option<MovementPositionSnapshot>,
         still_admitted: impl FnOnce() -> bool + Send,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
@@ -209,6 +236,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !still_admitted() {
             return entered;
         }
+        let to = if let Some(origin) = origin {
+            let zelos_gate = entered.position()
+                == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::GATE;
+            let zelos_legacy_exit = entered.position()
+                == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::LEGACY_EXIT;
+            let to = if zelos_gate {
+                let destination = states.encounter_phases.zelos_gate_destination(
+                    &runtime,
+                    actor,
+                    session,
+                    entered.position(),
+                    self.owner_now().get() / 1000,
+                );
+                if destination.is_none() {
+                    self.states.chat.push_quest_feedback(
+                        session,
+                        "Defeat all four Lich Knights to break the ritual.",
+                    );
+                }
+                destination.unwrap_or(origin.position())
+            } else if zelos_legacy_exit
+                && !states.encounter_phases.zelos_active(&runtime)
+                && self.zelos_eligible(session)
+            {
+                // A save parked inside the former guardian room can still reach the new lever.
+                let Some(staging) = self
+                    .callback_content()
+                    .iter()
+                    .find(|callback| {
+                        callback.key == "oteryn:quest-callback/questpc7-grave-knight-passage-4"
+                    })
+                    .and_then(|callback| callback.teleport)
+                else {
+                    return entered;
+                };
+                local(staging)
+            } else {
+                let Some(to) = dynamic_to.filter(|to| {
+                    map.facts
+                        .quest_portal_destination(pos, self.owner_now().get())
+                        == Some(*to)
+                }) else {
+                    return entered;
+                };
+                local(Position {
+                    x: to.x,
+                    y: to.y,
+                    floor: to.floor,
+                })
+            };
+            to
+        } else if let Some(to) = dynamic_to {
+            local(Position {
+                x: to.x,
+                y: to.y,
+                floor: to.floor,
+            })
+        } else {
+            return entered;
+        };
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
         let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
@@ -217,11 +304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             session,
             entered,
-            local(Position {
-                x: to.x,
-                y: to.y,
-                floor: to.floor,
-            }),
+            to,
             blocked,
             &closed,
         ) else {
@@ -231,9 +314,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return entered;
         };
         if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
-            && to == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)
+            && dynamic_to
+                == Some(tile(
+                    oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION,
+                ))
+            && let Some(destination) = native(to)
         {
-            map.facts.emit_movement_effect(to, 11);
+            map.facts.emit_movement_effect(destination, 11);
         }
         states.stage_special_movement_step(
             &runtime,

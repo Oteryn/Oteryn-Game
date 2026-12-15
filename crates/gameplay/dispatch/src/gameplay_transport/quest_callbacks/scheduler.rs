@@ -42,6 +42,15 @@ impl<T> QuestScheduler<T> {
         self.pending.push(Scheduled { due_us, event });
     }
 
+    pub(super) fn find_mut(
+        &mut self,
+        mut matches: impl FnMut(&T) -> bool,
+    ) -> Option<(&mut u64, &mut T)> {
+        self.pending
+            .iter_mut()
+            .find(|entry| matches(&entry.event))
+            .map(|entry| (&mut entry.due_us, &mut entry.event))
+    }
     pub(super) fn next_due_us(&self) -> Option<u64> {
         self.pending.iter().map(|entry| entry.due_us).min()
     }

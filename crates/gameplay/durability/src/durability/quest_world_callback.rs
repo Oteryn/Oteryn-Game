@@ -319,7 +319,8 @@ fn read_only_pin_allows(
 /// can debit a physical input. Conditional recipes reserve the same release
 /// window until the exact branch of their receipt is known.
 pub fn may_debit(callback: &Callback) -> bool {
-    (callback.effects.paired_transform.is_some() && callback.teleport.is_some())
+    callback.effects.shared_ritual.is_some()
+        || (callback.effects.paired_transform.is_some() && callback.teleport.is_some())
         || callback
             .effects
             .party_transfer
@@ -1132,7 +1133,18 @@ async fn consume_inputs(
                 ice_islands_seals::consumes_paint(seal, changes)
                     .map_err(|_| DurabilityError::InvalidStoredState)?
             }
-            _ => spends_source(required),
+            _ => callback.effects.shared_ritual.as_ref().map_or_else(
+                || spends_source(required),
+                |ritual| {
+                    ritual.consumes(
+                        &oteryn_gameplay_quests::quest::world_callbacks::SharedRitual::seed(
+                            context.actor_placement,
+                            command.game_session_id().as_bytes(),
+                            command.command_id().get(),
+                        ),
+                    )
+                },
+            ),
         };
         if consume {
             inputs.push(input);

@@ -2210,6 +2210,7 @@ fn record_quest_encounter_kill(
     {
         record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
     }
+    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
@@ -3174,7 +3175,7 @@ fn accept_encounter_kill(
             lethal_unix_micros,
             room_source.as_deref(),
         );
-        super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+        super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
     if matches!(
         entry.creature.as_str(),

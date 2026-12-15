@@ -151,6 +151,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                         .any(|(quest, prefix)| {
                             callback.quest == *quest && callback.key.starts_with(prefix)
                         })))
+            || callback.effects.shared_ritual.is_some()
+            || callback.shared_encounter_offering().is_some()
             || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)

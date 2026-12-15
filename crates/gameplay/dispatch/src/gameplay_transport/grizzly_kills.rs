@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 mod encounters;
 pub(super) use encounters::{KosheiVisitClaim, PreparedEncounter};
 mod guardians;
+pub(super) use guardians::note_projected_death as note_guardian_death;
 pub(super) mod native_goals;
 
 use oteryn_gameplay_quests::quest::{
@@ -245,6 +246,7 @@ fn freeze_at(
     corpse: Option<crate::foundation::MovementLocalPosition>,
     hunt_at: Option<i64>,
     snapshots: &[TaskSnapshot],
+    guardian_terminal: Option<&str>,
 ) -> FrozenGrizzlyDeath {
     freeze_with_raid(
         source,
@@ -255,6 +257,7 @@ fn freeze_at(
         hunt_at,
         None,
         snapshots,
+        guardian_terminal,
     )
 }
 fn freeze_with_raid(
@@ -266,6 +269,7 @@ fn freeze_with_raid(
     hunt_at: Option<i64>,
     raid: Option<oteryn_gameplay_entities::RaidSpawnIdentity>,
     snapshots: &[TaskSnapshot],
+    guardian_terminal: Option<&str>,
 ) -> FrozenGrizzlyDeath {
     let death_position =
         corpse.map(|position| [position.x, position.y, i32::from(position.floor).abs()]);
@@ -416,6 +420,8 @@ fn freeze_with_raid(
             .iter()
             .filter(|objective| {
                 (character == principal || (source.party_id.is_some() && objective.party_credit))
+                    && (objective.guardian_phase().is_none()
+                        || guardian_terminal == Some(objective.key.as_str()))
                     && !death_objectives::is_grave_boss(&objective.key)
                     && snapshot.objective_keys.contains(&objective.key)
                     && corpse.is_some_and(|position| {
@@ -461,7 +467,9 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, None, snapshots)
+    freeze_at(
+        source, principal, present, creature, None, None, snapshots, None,
+    )
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -550,6 +558,11 @@ pub(super) fn capture(
         .flatten()
         .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
         .cloned();
+    let guardian_terminal = cache
+        .guardians
+        .iter()
+        .find_map(|slot| slot.terminal_credit(runtime, entry.target))
+        .map(str::to_owned);
     entry.grizzly = Some(
         cache.remember(entry.target, entry.facts.occurrence, |cache| {
             let live: Vec<_> = cache.sessions
@@ -573,6 +586,7 @@ pub(super) fn capture(
                 lethal_unix_micros,
                 runtime.raid_identity_for_actor_including_dead(entry.target).ok().flatten(),
                 &live,
+                guardian_terminal.as_deref(),
             );
             let corpse = entry.facts.corpse;
             let position = [corpse.x, corpse.y, i32::from(corpse.floor).abs()];

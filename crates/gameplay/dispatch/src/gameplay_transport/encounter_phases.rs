@@ -8,6 +8,7 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
     interactions::{Action, InteractionEncounter, Rules},
+    king_zelos::{self, KingZelosEncounter},
     secret_library::LibraryEncounter,
 };
 use oteryn_gameplay_quests::quest::podzilla;
@@ -56,6 +57,7 @@ pub(super) struct ActivePhase {
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
+    KingZelos(Box<KingZelosEncounter>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
     SecretLibrary(Box<LibraryEncounter>),
@@ -77,6 +79,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
+            Self::KingZelos(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
             Self::SecretLibrary(fight) => fight.is_current(runtime),
@@ -97,6 +100,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
+            Self::KingZelos(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
             Self::SecretLibrary(fight) => fight.contains(actor),
@@ -115,6 +119,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
+            Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
             Self::SecretLibrary(fight) => fight.contains_terminal(actor),
@@ -138,6 +143,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
+            Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_us / 1000),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
             Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
@@ -166,6 +172,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
+            Self::KingZelos(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
             Self::SecretLibrary(fight) => fight.victors(runtime),
@@ -199,6 +206,54 @@ impl Registry {
             .iter()
             .filter_map(|phase| phase.pending_fire_due_us(runtime))
             .min()
+    }
+
+    pub(super) fn zelos_gate_destination(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        tile: MovementLocalPosition,
+        now_ms: u64,
+    ) -> Option<MovementLocalPosition> {
+        self.active
+            .lock()
+            .ok()?
+            .iter()
+            .find_map(|phase| {
+                let Fight::KingZelos(fight) = &phase.fight else {
+                    return None;
+                };
+                fight.gate_destination(runtime, actor, session, tile, now_ms)
+            })
+            .flatten()
+    }
+
+    pub(super) fn zelos_active(&self, runtime: &ChannelRuntimeV1) -> bool {
+        self.active.lock().map_or(true, |phases| {
+            phases.iter().any(|phase| {
+                matches!(phase.fight, Fight::KingZelos(_)) && phase.fight.is_current(runtime)
+            })
+        })
+    }
+
+    pub(super) fn zelos_participants(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+    ) -> Option<Vec<(ExactActorRef, GameSessionId)>> {
+        self.active.lock().ok()?.iter().find_map(|phase| {
+            let Fight::KingZelos(fight) = &phase.fight else {
+                return None;
+            };
+            fight.contains_terminal(target).then(|| {
+                fight
+                    .victors(runtime)
+                    .ok()
+                    .flatten()
+                    .map_or_else(Vec::new, <[_]>::to_vec)
+            })
+        })
     }
 
     pub(super) fn blocks_channel_switch(
@@ -243,6 +298,7 @@ impl Registry {
             if matches!(
                 phase.fight,
                 Fight::CourtWarlock(_)
+                    | Fight::KingZelos(_)
                     | Fight::Cradle(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
@@ -581,6 +637,7 @@ impl Registry {
             if matches!(
                 phase.fight,
                 Fight::CourtWarlock(_)
+                    | Fight::KingZelos(_)
                     | Fight::Cradle(_)
                     | Fight::RoomDeaths(_)
                     | Fight::SecretLibrary(_)
@@ -832,6 +889,21 @@ pub(super) fn bind(
             library_deadline: None,
         });
     }
+    if encounter.phase == Some(EncounterPhase::KingZelos) {
+        let fight = KingZelosEncounter::bind(runtime, players, actors, now_us / 1_000)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::KingZelos(Box::new(fight)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::CourtWarlock) {
         let local =
             |p: oteryn_gameplay_quests::quest::world_callbacks::Position| MovementLocalPosition {
@@ -1067,7 +1139,7 @@ pub(super) fn tick_linked_waves(
     }
 }
 
-fn placement(
+pub(super) fn placement(
     cells: &crate::content::NativeEntryMovementCells,
     runtime: &ChannelRuntimeV1,
     at: MovementLocalPosition,
@@ -1318,6 +1390,59 @@ pub(super) fn tick(
     tick_phases(runtime, states, now_us, true)
 }
 
+/// Dispatch source life-drain through the existing player-vitals and lethal owner.
+pub(super) fn dispatch_shard_explosions(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    now: crate::foundation::owner_timer::SemanticTimeMicros,
+) {
+    let Ok(mut registry) = states.encounter_phases.active.lock() else {
+        return;
+    };
+    let explosions: Vec<_> = registry
+        .iter_mut()
+        .filter_map(|phase| {
+            let Fight::KingZelos(fight) = &mut phase.fight else {
+                return None;
+            };
+            let explosions = fight.take_shard_explosions();
+            (!explosions.is_empty()).then(|| (explosions, phase.participants.clone()))
+        })
+        .collect();
+    drop(registry);
+    for (explosions, participants) in explosions {
+        for (shard, center) in explosions {
+            let occurrence = format!(
+                "magnor-shard:{:x?}:{}",
+                shard.placement_identity(),
+                shard.actor_local_generation()
+            );
+            for &(actor, session) in &participants {
+                if runtime.read_actor_position(actor).is_ok_and(|p| {
+                    let p = p.position();
+                    p.floor == center.floor
+                        && p.x.abs_diff(center.x) <= 2
+                        && p.y.abs_diff(center.y) <= 2
+                }) && !states.is_dead(actor)
+                    && !states.has_pending_spell_commit(actor, session)
+                    && runtime.assert_actor_spell_unreserved(actor).is_ok()
+                {
+                    let _ = states.apply_typed_attack_damage_from(
+                        runtime,
+                        actor,
+                        session,
+                        2_000,
+                        crate::player_lethal::PlayerHitKind::LifeDrain,
+                        &occurrence,
+                        now,
+                        oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                    );
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn tick_due_fire(
     runtime: &mut ChannelRuntimeV1,
     states: &ChannelSpellStates,
@@ -1420,6 +1545,40 @@ fn tick_phases(
                     Ok(keep) => return keep,
                     Err(error) => Err(error),
                 }
+            }
+            Fight::KingZelos(fight) => {
+                let cells = &phase.cells;
+                let occupied = phase.participants.iter().any(|&(actor, session)| {
+                    !states.is_dead(actor)
+                        && runtime.player_control_facts(actor, session).is_ok()
+                        && runtime.read_actor_position(actor).is_ok_and(|at| {
+                            super::quest_callbacks::room_contains(&phase.room, at.position())
+                        })
+                });
+                if occupied && !fight.exit_due(now_ms) {
+                    if let Err(error) =
+                        fight.advance(runtime, now_ms, |runtime, at| placement(cells, runtime, at))
+                    {
+                        super::operator_event(&format!(
+                            "encounter_phase_deferred key={} reason={error:?}",
+                            phase.key
+                        ));
+                    }
+                    return true;
+                }
+                let Ok(census) = runtime.positioned_melee_census() else {
+                    return true;
+                };
+                let players = census
+                    .into_iter()
+                    .filter(|(_, at, session)| {
+                        session.is_some()
+                            && super::quest_callbacks::room_contains(&phase.room, at.position())
+                    })
+                    .collect();
+                return eject_room(runtime, cells, players, king_zelos::EXIT)
+                    .and_then(|()| fight.retire(runtime))
+                    .is_err();
             }
             Fight::CourtWarlock(fight) => {
                 match tick_court_warlock(runtime, fight, &phase.cells, now_us) {

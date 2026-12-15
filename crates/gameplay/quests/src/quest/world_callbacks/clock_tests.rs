@@ -348,3 +348,85 @@ fn cradle_battle_has_four_antennae_and_doctor_marrow() -> Result<(), String> {
     assert!(battle.phase.is_some());
     Ok(())
 }
+
+#[test]
+fn q115_zelos_lever_binds_the_five_ritual_bosses() -> Result<(), String> {
+    let rows = load()?;
+    let battle = rows
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/questpc7-grave-zelos-lever")
+        .and_then(|row| row.effects.encounter.as_ref())
+        .ok_or("King Zelos lever")?;
+    assert!(battle.phase.is_some());
+    for name in [
+        "king_zelos",
+        "rewar_the_bloody",
+        "nargol_the_impaler",
+        "magnor_mournbringer",
+        "the_red_knight",
+    ] {
+        assert!(
+            battle
+                .monsters
+                .iter()
+                .any(|m| m.creature == format!("oteryn:creature.{name}")),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn q115_yakchal_ritual_has_timed_spawn() -> Result<(), String> {
+    let rows = load()?;
+    let ritual = rows
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/ice-islands/awaken-yakchal")
+        .ok_or("Yakchal ritual")?;
+    let shape = serde_json::to_value(ritual).map_err(|e| e.to_string())?;
+    let effect = &shape["effects"]["shared_ritual"];
+    assert_eq!(effect["first"]["creature"], "oteryn:creature.yakchal");
+    assert!(
+        effect["waves"]
+            .as_array()
+            .is_some_and(|waves| !waves.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn q115_norest_miniboss_offerings_require_selected_items() -> Result<(), String> {
+    let rows = load()?;
+    let mut offered = rows.iter().filter(|row| {
+        row.key
+            .starts_with("oteryn:quest-callback/shared-offering/nrwicked/")
+    });
+    assert_eq!(offered.clone().count(), 3);
+    assert!(offered.all(|row| {
+        row.item_on_target
+            .as_ref()
+            .is_some_and(|tool| tool.selected_instance)
+    }));
+    Ok(())
+}
+
+#[test]
+fn q115_ferumbras_shell_uses_linked_guardian_phase() -> Result<(), String> {
+    let row = crate::quest::death_objectives::load()?
+        .iter()
+        .find(|row| row.creature == "oteryn:creature.ferumbras_mortal_shell")
+        .ok_or("Ferumbras shell")?;
+    let shape = serde_json::to_value(row).map_err(|e| e.to_string())?;
+    assert_eq!(shape["guardian"]["phase"], "ferumbras");
+    Ok(())
+}
+
+#[test]
+fn q115_ratmiral_damage_has_rascoohan_base_grant() -> Result<(), String> {
+    let rule=crate::quest::source_deaths::rule("oteryn:quest-transition/crystalserver/quest/u12_60/apirates_tail/ratmiral_killed/creature_event_1").ok_or("Ratmiral credit")?;
+    assert_eq!(
+        rule.base_outfit.as_deref(),
+        Some("oteryn:outfit.rascoohan/quest-grant/0")
+    );
+    Ok(())
+}

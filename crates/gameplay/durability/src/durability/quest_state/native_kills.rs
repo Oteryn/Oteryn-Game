@@ -103,6 +103,12 @@ impl NativeQuestDeath {
         catalogue: &QuestStateCatalogue,
         native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     ) -> bool {
+        if matches!(self.source, NativeDeathSource::Source(_))
+            && let Some(grant) = oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
+                .and_then(|rule|rule.base_outfit.as_deref())
+        {
+            return native.zip(grant.strip_suffix("/quest-grant/0")).is_some_and(|(content,key)|super::super::character_appearance::quest_grants::outfit_targets_compatible(content,&oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward{outfit:key.to_owned(),addons:0,sex:None},true));
+        }
         let Some(reward) = counter_for(catalogue, &self.transition).and_then(|c| c.outfit_reward) else {
             return true;
         };

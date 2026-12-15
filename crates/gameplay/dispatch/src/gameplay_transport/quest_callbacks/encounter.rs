@@ -777,6 +777,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "one owner turn binds party, native carrier, map and exact lever revision"
     )]
+    pub(super) fn zelos_eligible(&self, session: GameSessionId) -> bool {
+        use oteryn_gameplay_quests::quest::{death_objectives, grave_danger};
+        let Some(catalogue) = self.quest_catalogue.as_deref() else {
+            return false;
+        };
+        let Some(objective) = death_objectives::load()
+            .ok()
+            .and_then(|rows| rows.iter().find(|row| row.key == grave_danger::ZELOS_DEATH))
+        else {
+            return false;
+        };
+        self.states.quest_sessions.lock().is_ok_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|entry| entry.copy.as_ref())
+                .and_then(|copy| copy.read_tracks(catalogue))
+                .is_some_and(|tracks| objective.active(&tracks))
+        })
+    }
+
     pub(super) fn execute_quest_encounter(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -1533,6 +1553,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Rejected;
             }
+            if encounter.phase
+                == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
+                && !self.zelos_eligible(member_session)
+            {
+                return UseDisposition::Rejected;
+            }
             let blocked =
                 super::super::pvp_live::pz_blocked(states, who, member_session, self.owner_now());
             // Court Warlock requires a clear centre before the party relocates.
@@ -1797,7 +1823,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if native_koshei.is_some() && prepared.is_none() {
             return UseDisposition::Rejected;
         }
-        let credits = if encounter.phase.is_some() {
+        let credits = if encounter.phase
+            == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
+        {
+            // Grave Danger uses its own native damage-contributor quest objectives.
+            Some(Vec::new())
+        } else if encounter.phase.is_some() {
             let Ok(credits) =
                 super::super::grizzly_kills::capture_encounter_admission(self, runtime, &party)
             else {

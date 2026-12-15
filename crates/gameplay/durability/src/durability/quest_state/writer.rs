@@ -1010,9 +1010,28 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let shared_ritual = context.is_some()
+            && matches!(request.cause, QuestCause::Use(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && callback.effects.shared_ritual.is_some()
+                    && catalogue.transition(&request.transition_key).is_some_and(|transition| {
+                        oteryn_gameplay_quests::quest::world_callbacks::primary_transition(callback)
+                            .is_ok_and(|expected| expected == *transition)
+                    })
+            });
+        let shared_offering = context.is_some()
+            && matches!(request.cause, QuestCause::Use(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_callback(callback)
+            })
+            && catalogue.transition(&request.transition_key).is_some_and(
+                oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_transition,
+            );
         if reward_callback.is_none()
             && world_handover.is_none()
-            && !shared_entrance
+            && !shared_entrance && !shared_ritual && !shared_offering
             && catalogue
                 .transition(&request.transition_key)
                 .is_some_and(|t| t.effects.is_empty() && !t.completes)
@@ -2469,6 +2488,14 @@ impl DurabilityRoot {
                         grant_quest_outfit(
                             &mut tx, fence.character_id, occurrence.as_bytes(), QuestOutfitGrant::FiendSlayer,
                         ).await?;
+                    }
+                    if let Some(Death(death)) = &native
+                        && matches!(death.source,super::native_kills::NativeDeathSource::Source(_))
+                        && let Some(grant)=oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition).and_then(|rule|rule.base_outfit.as_deref())
+                    {
+                        use super::super::character_appearance::{QuestOutfitGrant,grant_quest_outfit};
+                        let QuestCause::CreatureDeath(occurrence)=request.cause else {return Err(DurabilityError::InvalidStoredState);};
+                        grant_quest_outfit(&mut tx,fence.character_id,occurrence.as_bytes(), QuestOutfitGrant::EncounterBase(grant)).await?;
                     }
                     if let Some(Death(death)) = &native
                         && let super::native_kills::NativeDeathSource::EncounterRoom { death: occurrence, .. } = &death.source
