@@ -29,7 +29,7 @@ fn journey(name: &'static str) -> TestResult {
         return Ok(());
     };
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 1 << 30, move || {
         super::quest_world_callbacks_fixtures::scenario(name, TOMB_STATUE, false)
     })?;
     println!(
