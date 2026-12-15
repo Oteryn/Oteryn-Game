@@ -611,7 +611,7 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 6);
+        assert_eq!(schedule.events.len(), 7);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -626,6 +626,7 @@ mod tests {
             ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
             ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),
             ("11/20/2026", "11/23/2026", "05:00", 200, 100, 200),
+            ("12/04/2026", "12/07/2026", "05:00", 100, 500, 100),
         ] {
             // The World reset calendar uses 06:00 Europe/Berlin.
             let start = utc_instant(start, hour).expect("start");
