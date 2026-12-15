@@ -816,6 +816,9 @@ pub(super) async fn exercise(
     hidden_journal(owner, admitted).await?;
 
     // Re-enter through Senja to repeat both chest commands in range.
+    // Follow the same corridor as the first visit, avoiding the blocked shortcut north of the stairs.
+    walk(owner, admitted, position(32181, 31634, -8)).await?;
+    walk(owner, admitted, position(32187, 31629, -8)).await?;
     walk(owner, admitted, SENJA_APPROACH).await?;
     step(owner, admitted, StepDirection::North).await?;
     assert_eq!(at(owner, admitted).await?, local(VAULT_ARRIVAL));
