@@ -150,6 +150,8 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) encounter_move_locked: bool,
+    pub(super) encounter_damage_rule: Option<super::encounter_damage::EncounterDamageRule>,
     /// Minimum HP this exact creature can reach through native damage.
     pub(super) encounter_damage_floor: Option<i64>,
     pub(super) encounter_reflection_percent: u32,
@@ -196,6 +198,8 @@ impl ActorCombatState {
         self.reentry = None;
         self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.encounter_damage_rule = None;
+        self.encounter_move_locked = false;
         self.mimar_shield = None;
         self.encounter_health_floor = 0;
         self.encounter_hits = 0;

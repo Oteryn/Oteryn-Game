@@ -1337,13 +1337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
         if preflight && cradle {
-            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
-                return UseDisposition::Rejected;
-            };
-            // The next entrant can arrive before the periodic encounter sweep.
-            visits
-                .live
-                .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+            states.encounter_phases.retire_empty_cradle(runtime, states);
         }
         let Ok(mut census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
