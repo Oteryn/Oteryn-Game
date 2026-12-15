@@ -407,7 +407,6 @@ pub(super) async fn prepare_experience(
 #[derive(Debug, Clone)]
 pub(super) struct ForgeDeath {
     pub kind: crate::domain::forge_creature::ForgeCreature,
-    pub roll: u8,
     pub origin: crate::foundation::MovementLocalPosition,
     pub recipients: Vec<(
         ExactActorRef,
@@ -704,12 +703,12 @@ impl KillSettlementQueue {
         let receipts = self.analyser_receipts(runtime, target);
         if let Ok(mut receipts) = receipts.lock()
             && !receipts.boss_defeated
-        {
-            receipts.boss_defeated = true;
-            hub.send_current(
+            && hub.send_current(
                 lethal.session,
                 oteryn_protocol_oteryn::zones_nologout::ServerMessage::BossDefeated(creature),
-            );
+            )
+        {
+            receipts.boss_defeated = true;
         }
     }
 
@@ -2739,7 +2738,6 @@ pub fn record_creature_kill(
         }
         Some(ForgeDeath {
             kind,
-            roll: facts.occurrence[15],
             origin,
             recipients,
         })

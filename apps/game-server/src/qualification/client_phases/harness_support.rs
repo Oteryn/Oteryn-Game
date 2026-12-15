@@ -1,6 +1,7 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
+mod recording;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
@@ -22,8 +23,9 @@ use oteryn_protocol_oteryn::{
     CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
     decode_state_delta, decode_wire_envelope,
 };
+pub(super) use recording::{ObservedWire, RecordingWire};
 use std::time::Duration;
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
@@ -292,18 +294,32 @@ pub(in crate::qualification) async fn drain_through_logout(
     .map_err(|_| "logout reply was not received before the drain deadline")?
 }
 
-/// Looks up an NPC or creature in the current visibility store or in the
+/// The next read after the accepted result must be clean EOF. Even a partial
+/// frame is trailing data, so read a byte instead of treating a framing EOF as closure.
+pub(super) async fn require_logout_eof(stream: &mut (impl AsyncRead + Unpin)) -> TestResult {
+    let mut byte = [0];
+    let count = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut byte))
+        .await
+        .map_err(|_| "transport did not close after accepted logout")??;
+    if count != 0 {
+        return Err("trailing bytes after accepted logout".into());
+    }
+    Ok(())
+}
+
+/// Looks up a named player, NPC or creature in the current visibility store or in the
 /// entries from a specific snapshot or visibility delta.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
 pub(in crate::qualification) fn exact_visible_actor<'a>(
     entries: impl IntoIterator<Item = &'a WorldSpatialEntity>,
     id: EntityRef,
+    kind: EntityKind,
     name: &str,
 ) -> TestResult<&'a WorldSpatialEntity> {
     let mut matches = entries.into_iter().filter(|entry| {
         entry.entity == id
-            && matches!(entry.kind, EntityKind::Npc | EntityKind::Creature)
+            && entry.kind == kind
             && entry
                 .display_name
                 .as_ref()

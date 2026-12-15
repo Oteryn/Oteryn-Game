@@ -570,6 +570,7 @@ async fn serve_idle_successor(
                 GameplaySeamOwners {
                     premium_client: None,
                     platform_enforcement_enabled: false,
+                    chat_relay_keys_file: None,
                     cast: None,
                     activity_templates: &[],
                     soulpit_template: None,

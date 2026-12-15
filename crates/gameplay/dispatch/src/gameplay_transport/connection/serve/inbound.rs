@@ -106,7 +106,7 @@ where
 {
     let background = matches!(
         next,
-        Next::Serene | Next::QuestLog | Next::Chat | Next::Combat | Next::Npc
+        Next::Serene | Next::QuestLog | Next::Chat | Next::ChatLines | Next::Combat | Next::Npc
     );
     let work = start_receive_inner(stream, authority, session, next);
     if background {
@@ -282,6 +282,10 @@ where
                 refresh::chat(stream, authority, session).await?;
                 return Ok(None);
             }
+            Next::ChatLines => {
+                refresh::chat_lines(stream, authority, session).await?;
+                return Ok(None);
+            }
             Next::Npc => {
                 refresh::npc(stream, authority, session).await?;
                 return Ok(None);
@@ -389,6 +393,12 @@ where
                 return Err(ServeEnd::FrameReadFailed(error.kind()));
             }
             Next::Probe => {
+                session.team_finder_lapse_retired = authority
+                    .retire_lapsed_team_finder_listing(
+                        session.admitted,
+                        session.team_finder_lapse_retired,
+                    )
+                    .await;
                 // Idle work (including the durable logout) stays within the existing database
                 // pass deadline. Timeout follows ordinary control-loss reconciliation.
                 match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {

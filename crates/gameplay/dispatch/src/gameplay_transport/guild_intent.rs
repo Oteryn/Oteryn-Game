@@ -1,13 +1,13 @@
 //! Basic Guild wire composition. Only native Guild writers decide roles and durable effects.
-use super::ComposedFreshAdmission;
-use super::connection::AdmittedSession;
+use super::connection::{AdmissionRefusal, AdmittedSession};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::domain::{
     CharacterId,
     guild::{GuildId, GuildName},
 };
 use crate::durability::guild::{
-    GuildCommand, GuildError, GuildFoundRequest, GuildOperationIdentity, GuildOutcome,
-    GuildRankRequest, GuildRequest,
+    GuildCommand, GuildEditRanksRequest, GuildError, GuildFoundRequest, GuildOperationIdentity,
+    GuildOutcome, GuildRankRequest, GuildRequest, GuildResult, GuildTextRequest,
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
@@ -42,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Keep Channel custody across the durable decision, as Guild chat does. The native writer
         // independently checks recovery, admission, node, session generation, roots and Guild.
-        let runtime = self.runtime.lock().await;
+        let mut runtime = self.runtime.lock().await;
         let house_query = command_type == wire::COMMAND_TYPE_GUILD_QUERY
             && guild_session_current(&runtime, admitted, fence)
             && admitted.runtime_actor.is_some_and(|actor| {
@@ -138,13 +138,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .unwrap_or(GuildReply::Rejected);
         }
-        if command_type != wire::COMMAND_TYPE_GUILD_INTENT {
-            return GuildReply::Rejected;
-        }
-        let Ok(intent) = wire::decode_guild_intent(payload) else {
-            return GuildReply::Rejected;
-        };
-        if wire::encode_guild_intent(&intent).is_err() {
+        let text_edit = command_type == wire::COMMAND_TYPE_GUILD_TEXT_INTENT;
+        if text_edit
+            && !admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_GUILD_TEXT_V1)
+        {
             return GuildReply::Rejected;
         }
         let Ok(id) = CommandId::new(command_id) else {
@@ -167,6 +167,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             occurred_at_unix_ms: now,
             wire_digest: Some(Sha256::digest(payload).into()),
         };
+        if text_edit {
+            let Ok(intent) = wire::decode_guild_text_intent(payload) else {
+                return GuildReply::Rejected;
+            };
+            let retry = AdmissionRetryBudget::for_command(self.root);
+            loop {
+                let outcome = self
+                    .edit_guild_text(fence, identity.clone(), command, &intent)
+                    .await;
+                if !matches!(
+                    &outcome,
+                    Err(GuildError::Unavailable(error)) if error.is_holder_unavailable()
+                ) {
+                    return reply(intent.guild, outcome, true);
+                }
+                // An earlier attempt may have committed before this holder was busy.
+                // Release the actor custody while waiting and prove it again before retrying.
+                drop(runtime);
+                if !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return GuildReply::Unavailable;
+                }
+                runtime = self.runtime.lock().await;
+                if !guild_fence_current(&runtime, admitted, fence) {
+                    return GuildReply::Unavailable;
+                }
+            }
+        }
+        if command_type != wire::COMMAND_TYPE_GUILD_INTENT {
+            return GuildReply::Rejected;
+        }
+        let Ok(intent) = wire::decode_guild_intent(payload) else {
+            return GuildReply::Rejected;
+        };
+        if wire::encode_guild_intent(&intent).is_err() {
+            return GuildReply::Rejected;
+        }
         let guild = match &intent {
             GuildIntent::Found { .. } => derived(b"oteryn:guild-wire-guild:v1"),
             GuildIntent::Invite { guild, .. }
@@ -268,20 +307,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
             }
         };
-        match outcome {
-            Ok(GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) => {
-                let Ok(code) = u8::try_from(receipt.result.code() + 1) else {
-                    return GuildReply::Unavailable;
-                };
-                wire::encode_guild_intent_result(&wire::GuildIntentResult {
-                    code,
-                    guild,
-                    revision: receipt.revision,
-                })
-                .map_or(GuildReply::Unavailable, GuildReply::Payload)
+        reply(guild, outcome, false)
+    }
+
+    async fn edit_guild_text(
+        &self,
+        fence: CurrentCharacterItemFence,
+        identity: GuildOperationIdentity,
+        command: CommandRef,
+        intent: &wire::GuildTextIntent,
+    ) -> Result<GuildOutcome, GuildError> {
+        use wire::GuildTextEdit::{Message, RankName, Title};
+        let guild_id = GuildId::from_bytes(intent.guild).map_err(|_| GuildError::InvalidInput)?;
+        let operation = match &intent.edit {
+            Message(_) => GuildCommand::SetMessage,
+            Title { character, .. } => GuildCommand::SetTitle(
+                CharacterId::from_bytes(*character).map_err(|_| GuildError::InvalidInput)?,
+            ),
+            RankName { .. } => GuildCommand::EditRanks,
+        };
+        let request = GuildRequest {
+            identity,
+            command,
+            guild_id,
+            operation,
+        };
+        let revision = intent.expected_revision;
+        match &intent.edit {
+            Message(text) | Title { title: text, .. } => {
+                let edit = GuildTextRequest::new(request, revision, text)?;
+                self.root
+                    .commit_guild_text(self.character, self.holder, fence, edit)
+                    .await
             }
-            Err(error) => failure(error),
+            RankName { level, names } => {
+                let edit = GuildEditRanksRequest::rename(request, revision, *level, names.clone())?;
+                self.root
+                    .commit_guild_edit_ranks(self.character, self.holder, fence, edit)
+                    .await
+            }
         }
+    }
+}
+
+
+fn reply(
+    guild: [u8; 16],
+    outcome: Result<GuildOutcome, GuildError>,
+    private_edit: bool,
+) -> GuildReply {
+    match outcome {
+        Ok(GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) => {
+            // Legacy refusals can carry the revision or closed state of an unreadable Guild.
+            // Apply the same public projection on first delivery and on receipt replay.
+            let (result, revision) = if private_edit
+                && matches!(
+                    receipt.result,
+                    GuildResult::NotAllowed | GuildResult::GuildDisbanding
+                ) {
+                (GuildResult::NotAllowed, None)
+            } else {
+                (receipt.result, receipt.revision)
+            };
+            let Ok(code) = u8::try_from(result.code() + 1) else {
+                return GuildReply::Unavailable;
+            };
+            wire::encode_guild_intent_result(&wire::GuildIntentResult {
+                code,
+                guild,
+                revision,
+            })
+            .map_or(GuildReply::Unavailable, GuildReply::Payload)
+        }
+        Err(error) => failure(error),
     }
 }
 pub(super) fn guild_fence_current(
@@ -326,8 +424,22 @@ fn failure(error: GuildError) -> GuildReply {
         GuildError::Unavailable(_) => GuildReply::Unavailable,
     }
 }
+
+pub(super) fn offer_guild_text(
+    base: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    base.iter()
+        .copied()
+        .filter(|offer| available || offer.id != wire::CAPABILITY_GUILD_TEXT_V1)
+        .collect()
+}
+
 macro_rules! authority_methods {
     () => {
+        fn guild_text_available(&self) -> bool {
+            false
+        }
         fn guild_wire_records_available(&self) -> bool {
             false
         }
@@ -369,6 +481,9 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        fn guild_text_available(&self) -> bool {
+            true
+        }
         fn guild_wire_records_available(&self) -> bool {
             true
         }

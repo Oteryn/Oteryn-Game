@@ -2474,7 +2474,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     assert_eq!(
         ids.len(),
-        245,
+        246,
         "review the parked exit codec for each new command ID before updating this count"
     );
     use crate::gameplay_transport::WriteState;

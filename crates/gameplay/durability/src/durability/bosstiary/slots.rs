@@ -46,7 +46,12 @@ impl DurabilityRoot {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if let Err(e)=assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(e));}
+            let current = if matches!(request, BossSlotRequest::Query) {
+                super::super::character_progression::assert_item_only_fence(&mut tx,&fence.item_fence(),&node).await?
+            } else {
+                assert_gameplay_fence(&mut tx,&fence,&node).await?
+            };
+            if let Err(e)=current {return Ok(Err(e));}
             let retained:Option<(Vec<u8>,Vec<u8>)>=sqlx::query_as("SELECT request,reply FROM game_character_boss_slot_operations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await?;
             if let Some((before,reply))=retained {
@@ -90,7 +95,7 @@ impl DurabilityRoot {
             let mut paid=0;
             match &request {
                 BossSlotRequest::Detailed(_)=>return Ok(Err(CharacterProgressionError::InvalidInput)),
-                BossSlotRequest::Query=>{tx.commit(deadline).await?;return Ok(Ok(reply));}
+                BossSlotRequest::Query=>{commit_semantic_read(tx.into_inner(),deadline).await?;return Ok(Ok(reply));}
                 BossSlotRequest::Equip {slot,boss}=>{
                     let at=usize::from(*slot-1);
                     reply.status=if !slot_unlocked(*slot,points,prowess) || boss==&boosted || !qualifies(boss) {1}
