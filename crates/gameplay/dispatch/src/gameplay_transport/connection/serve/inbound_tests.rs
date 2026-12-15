@@ -134,11 +134,12 @@ fn frame_error_classifies_serve_termination() -> TestResult {
                     line.split_once(" event=frame_error ")
                         .map(|(_, fields)| fields)
                 });
-                // A read failure also names the pending command and frame length.
+                // A read failure also names its error kind, the pending command and frame length.
                 let event = events.next().ok_or("frame_error event")?;
                 if read_failed {
                     assert!(
-                        event.starts_with(&format!("{expected} command_type=")),
+                        event.starts_with(&format!("{expected} frame_error="))
+                            && event.contains(" command_type="),
                         "{event}"
                     );
                 } else {

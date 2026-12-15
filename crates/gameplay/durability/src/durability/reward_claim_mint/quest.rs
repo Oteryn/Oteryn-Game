@@ -589,6 +589,11 @@ pub(crate) async fn apply(
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
     let equipment_exchange = callback.npc == "oteryn:npc.gnomally" && callback.give.is_some();
+    let missing_payment = if callback.world_claim.is_none() {
+        QuestRefusal::SourceOfferingMissing
+    } else {
+        QuestRefusal::StageMismatch
+    };
     if !equipment_exchange
         && !super::super::quest_world_callback::consume_reward_inputs(
             tx,
@@ -600,7 +605,7 @@ pub(crate) async fn apply(
         )
         .await?
     {
-        return Ok(Err(QuestRefusal::StageMismatch));
+        return Ok(Err(missing_payment));
     }
     if let Some(item) = callback.recovery_item()
         && !twenty_miles_recovery::missing(tx, fence, callback, item).await?
@@ -698,7 +703,7 @@ pub(crate) async fn apply(
         )
         .await?
     {
-        return Ok(Err(QuestRefusal::StageMismatch));
+        return Ok(Err(missing_payment));
     }
     let progress_event = Sha256::new()
         .chain_update(fence.character_id.as_bytes())

@@ -44,6 +44,8 @@ mod snapshot;
 mod spell_catalog;
 mod spell_repair;
 pub(in crate::gameplay_transport) mod stash_recovery;
+#[cfg(feature = "qualification-clock")]
+pub(in crate::gameplay_transport) mod step_clock_trace;
 mod target_move;
 mod wake_exit;
 #[cfg(test)]

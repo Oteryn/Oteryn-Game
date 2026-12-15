@@ -101,7 +101,7 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                 );
                 let _ = crate::gameplay_transport::within_operation(deadline, async {
-                    record_actor_step(
+                    let _moved_at = record_actor_step(
                         &mut session.pacer,
                         authority,
                         session.actor,
@@ -110,6 +110,15 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     )
                     .await;
                     if outcome.disposition == StepDisposition::Moved {
+                        #[cfg(feature = "qualification-clock")]
+                        if let Some(duration) = duration {
+                            step_clock_trace::moved(
+                                session,
+                                command.command_id,
+                                _moved_at,
+                                duration,
+                            );
+                        }
                         authority
                             .committed_paced_movement(session.admitted, outcome.moved_to)
                             .await;
@@ -302,11 +311,14 @@ where
                     break;
                 }
             }
-            let mut logout = std::pin::pin!(super::super::super::logout::with_logout_command(
+            let logout = super::super::super::logout::with_logout_command(
                 session.generation,
                 command.command_id,
                 authority.logout_command(session.admitted, command.command_id),
-            ));
+            );
+            #[cfg(feature = "qualification-clock")]
+            let logout = step_clock_trace::observe_logout(logout);
+            let mut logout = std::pin::pin!(logout);
             let reply = loop {
                 let reading = !outcome.lost_while_logging_out
                     && session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
@@ -339,6 +351,12 @@ where
                     Err(Err(_)) => outcome.lost_while_logging_out = true,
                 }
             };
+            #[cfg(feature = "qualification-clock")]
+            let (reply, release) = reply;
+            #[cfg(feature = "qualification-clock")]
+            {
+                outcome.logout_release = release;
+            }
             Dispatch::logout(reply, original)
         },
     )

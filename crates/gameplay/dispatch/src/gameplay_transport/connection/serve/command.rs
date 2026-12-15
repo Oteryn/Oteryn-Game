@@ -40,6 +40,8 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
 }
 
 pub(super) struct CommandOutcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(super) logout_release: Option<tokio::time::Instant>,
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
@@ -1113,21 +1115,38 @@ where
         && replay.is_none()
         && !guard_deferred
         && training_action
-        && !with_issuance_deadline(
+        && let ready @ (None | Some(false)) = with_issuance_deadline(
             issuance_deadline,
             authority.training_activity(session.admitted, command.command_type),
         )
         .await
     {
-        if woken || store_prewrite_command(command.command_type) {
+        if ready == Some(false) || woken || store_prewrite_command(command.command_type) {
             drop(input_permit.take());
-            let dispatch = wake_exit::resolve(
-                &session.admitted,
-                command,
-                crate::gameplay_transport::current_write(),
-                false,
-                session.item_view.as_mut(),
-            )?;
+            // A deferred exercise stop has not dispatched the command. Return its
+            // normal typed refusal without running any post-dispatch effects.
+            let dispatch = match (ready, command.command_type) {
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                ) => Dispatch::Spell(SpellCastOutcome::rejected()),
+                (
+                    Some(false),
+                    oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+                    | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+                ) => Dispatch::ItemMove(
+                    oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                    Vec::new(),
+                    None,
+                ),
+                _ => wake_exit::resolve(
+                    &session.admitted,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    false,
+                    session.item_view.as_mut(),
+                )?,
+            };
             return finish_unavailable(stream, authority, session, command, dispatch).await;
         }
         return Err(ServeEnd::ControlLost("training_activity_unavailable"));
@@ -1138,6 +1157,8 @@ where
         npc_relocation,
         training_logged_out: false,
         refresh_capacity: false,
+        #[cfg(feature = "qualification-clock")]
+        logout_release: None,
     };
     let mut before_use =
         if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
@@ -1207,6 +1228,8 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+        #[cfg(feature = "qualification-clock")]
+        let previous = session.pacer.next_due();
         match crate::durability::with_holder_deadline(
             execution_deadline,
             Box::pin(route::step(
@@ -1268,7 +1291,14 @@ where
             )) if tokio::time::Instant::now() >= execution_deadline => {
                 Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())
             }
-            route::StepAction::Dispatch(dispatch) => dispatch,
+            route::StepAction::Dispatch(dispatch) => {
+                #[cfg(feature = "qualification-clock")]
+                if matches!(&dispatch, Dispatch::Step(step, _) if step.disposition == StepDisposition::TooEarly)
+                {
+                    step_clock_trace::refused(session, command.command_id, received_at, previous);
+                }
+                dispatch
+            }
         }
     } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
         routing::npc_trade::retain_packed_trade(authority, &session.admitted, command)
@@ -1925,6 +1955,8 @@ pub(super) async fn finish_unavailable(
             npc_relocation: None,
             training_logged_out: false,
             refresh_capacity: false,
+            #[cfg(feature = "qualification-clock")]
+            logout_release: None,
         },
     )
     .await
@@ -1943,6 +1975,7 @@ pub(super) async fn training_ready(
         || authority
             .training_activity(admitted, command.command_type)
             .await
+            == Some(true)
 }
 
 async fn bank_inventory<A>(
