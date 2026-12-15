@@ -827,8 +827,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return fish_refusal(RefusalDetail::FishingMissingBait);
                 };
-                let now =
-                    u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+                let now = self.owner_now().get();
                 let skill = {
                     let runtime = self.runtime.lock().await;
                     let states = self.states.spell_states.lock().await;
@@ -838,29 +837,97 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .and_then(|value| u16::try_from(value).ok())
                         .unwrap_or(10)
                 };
-                let digest = Sha256::new()
-                    .chain_update(b"oteryn.fishing.catch.v1")
-                    .chain_update(command.game_session_id.as_bytes())
-                    .chain_update(command.command_id.to_be_bytes())
-                    .chain_update(&request.intent)
-                    .finalize();
-                let mut occurrence = [0; 16];
-                occurrence.copy_from_slice(&digest[..16]);
-                let draw = deterministic_decision_u64(
-                    &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                    DecisionOccurrenceId::from_bytes(occurrence),
-                    "fishing.catch",
-                    0,
-                )
-                .ok()?;
-                let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
+                let rolls = fishing_rolls(
+                    native.source_digest(),
+                    command.game_session_id,
+                    command.command_id,
+                    &request.intent,
+                )?;
+                let roll = rolls.catch;
                 catch_roll = roll;
                 fishing_skill = skill;
                 attempt.fishing_try = Some(Arc::new(FishingTry {
                     at: now,
                     credited: AtomicBool::new(false),
                 }));
-                if !oteryn_gameplay_items::fishing::catches(skill, roll) {
+                let caught = oteryn_gameplay_items::fishing::catches(skill, roll);
+                if use_sewer_nail {
+                    use crate::durability::character_death::PlayerDeathOccurrence;
+                    use oteryn_gameplay_items::fishing::{
+                        MechanicalSewerAttempt, mechanical_sewer_attempt,
+                    };
+                    let shocked =
+                        mechanical_sewer_attempt(target_id, true, true, caught, rolls.shock)
+                            == MechanicalSewerAttempt::Shocked;
+                    let runtime = self.runtime.lock().await;
+                    let mut states = self.states.spell_states.lock().await;
+                    if runtime.owner_fence().is_err() {
+                        return disposition(UseDisposition::StaleState);
+                    }
+                    if shocked
+                        && (!self
+                            .states
+                            .player_trades
+                            .physical(command.game_session_id, Some(source))
+                            || states.is_dead(actor)
+                            || !states.spell_idle(&runtime, actor, command.game_session_id))
+                    {
+                        return disposition(UseDisposition::Rejected);
+                    }
+                    let map = self.bundle_map()?;
+                    let (MapEntryKey::Base(placement), revision, _, _) = map_target? else {
+                        return disposition(UseDisposition::StaleState);
+                    };
+                    if map.facts.pinned().object_revision(placement) != revision {
+                        return disposition(UseDisposition::StaleState);
+                    }
+
+                    map.facts.emit_movement_effect(target_pos, 2);
+                    if shocked {
+                        let session = command.game_session_id;
+                        let Some(current) = states.get(&runtime, actor, session) else {
+                            return disposition(UseDisposition::StaleState);
+                        };
+                        let (mut next, hit) =
+                            crate::spell::actor_conditions::stage_item_health_loss(
+                                current, 35, now,
+                            )
+                            .ok()?;
+                        let death = if hit.health_after == 0 {
+                            states.deaths.try_reserve(1).ok()?;
+                            let occurrence = PlayerDeathOccurrence::from_bytes(
+                                super::SecureIdentifiers.source_think_event_id()?,
+                            )
+                            .ok()?;
+                            Some(super::actor_spell::PlayerDeath {
+                                occurrence,
+                                public_cause: None,
+                                cell: runtime.read_actor_position(actor).ok()?.position(),
+                            })
+                        } else {
+                            let _ = stage_sewer_shock_outfit(&mut next, native, now, &rolls);
+                            next.source_set_batch_revision(current.revision().checked_add(1)?);
+                            None
+                        };
+                        if !states.commit(&runtime, actor, session, next) {
+                            return disposition(UseDisposition::StaleState);
+                        }
+                        if let Some(death) = death {
+                            states.deaths.push((actor, session, death));
+                        }
+                        map.facts.emit_movement_effect(target_pos, 12); // CONST_ME_ENERGYHIT
+                        self.states.chat.publish_quest_speech(
+                            &runtime,
+                            actor,
+                            session,
+                            "Yikes! That DID hurt!",
+                        );
+                        states.owner_wake.notify_one();
+
+                        return disposition(UseDisposition::Committed);
+                    }
+                }
+                if !caught {
                     return fish_refusal(RefusalDetail::FishingNoCatch);
                 }
                 request.tool = Some(rod);
@@ -1172,3 +1239,78 @@ pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_r
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
+pub(super) struct FishingRolls {
+    pub(super) catch: u32,
+    pub(super) shock: u32,
+    root: GameplayDecisionRoot,
+    occurrence: DecisionOccurrenceId,
+}
+
+pub(super) fn fishing_rolls(
+    source_digest: [u8; 32],
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    intent: &[u8],
+) -> Option<FishingRolls> {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.fishing.catch.v1")
+        .chain_update(session.as_bytes())
+        .chain_update(command_id.to_be_bytes())
+        .chain_update(intent)
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+    let root = GameplayDecisionRoot::from_bytes(source_digest);
+    let catch = deterministic_decision_u64(&root, occurrence, "fishing.catch", 0).ok()?;
+    let shock = deterministic_decision_u64(&root, occurrence, "fishing.sewer_shock", 0).ok()?;
+    Some(FishingRolls {
+        catch: u32::try_from(crate::spell::uniform_draw(catch, 1, 100_000)).ok()?,
+        shock: u32::try_from(crate::spell::uniform_draw(shock, 1, 100)).ok()?,
+        root,
+        occurrence,
+    })
+}
+
+fn stage_sewer_shock_outfit(
+    next: &mut crate::spell::cast::PlayerSpellState,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    now: u64,
+    rolls: &FishingRolls,
+) -> Option<()> {
+    use crate::foundation::{
+        ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
+    };
+    let appearance = native
+        .spell_appearances()?
+        .for_creature("oteryn:creature.skeleton", "definition-r1")?;
+    let definition = ConditionDefinition::new(
+        "fishing.sewer_shock",
+        1,
+        ConditionValues::Outfit {
+            look_type: appearance.look_type(),
+            duration_ms: 4_000,
+        },
+    )?
+    .with_appearance(appearance.selection())?;
+    let base_speed = u16::try_from(next.owned_base_speed()).ok()?;
+    next.conditions
+        .apply(
+            &definition,
+            None,
+            ConditionSourceKind::SelfUse,
+            &[],
+            &ApplicationFacts {
+                now,
+                base_speed,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &rolls.root,
+                occurrence: rolls.occurrence,
+            },
+        )
+        .ok()?;
+    Some(())
+}

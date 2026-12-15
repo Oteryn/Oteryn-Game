@@ -14,7 +14,8 @@ impl<S> ConditionInstance<S> {
         // Spatial effects are rebuilt by the map. A DOT with no end timestamp
         // is finite when it has a remaining damage budget.
         let environment = self.provenance.source_kind == ConditionSourceKind::Field
-            && self.provenance.lineage.is_none();
+            && self.provenance.lineage.is_none()
+            && self.ends_at.is_none();
         if environment
             || self.definition.permanent_outfit
             || self

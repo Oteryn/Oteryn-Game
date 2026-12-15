@@ -682,6 +682,11 @@ fn m09_gathering_wire_mechanical_sewer_water_reaches_complete_classifier() -> Te
     run_gathering(9306, 4597, Some(4609), Some(9307), true)
 }
 #[test]
+fn m09_mechanical_sewer_shock_replay_does_not_apply_twice() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none(){ return Ok(()); }
+    run_gathering_at(9306,4597,Some(4597),None,false,true,SculptureSetup::Base)
+}
+#[test]
 fn fishing_use_route_missing_mechanical_nail_never_trains() -> TestResult {
     run_gathering_at(9306, 4597, Some(4597), None, false, true, SculptureSetup::MissingBait)
 }
@@ -1356,6 +1361,7 @@ fn gathering_scenario(
         // Resume after a valid prior handle history. The next inventory snapshot issues the
         // carried tool at the third handle, as in the existing fishing fixture. The carried
         // sculpture material is issued the second handle, ahead of the tool.
+        let shock = sewer && !committed && setup == SculptureSetup::Base;
         let counter = (admitted.continuity.item_view.handle_counter..).take(100_000)
             .find(|counter| {
                 if deposit { return true; }
@@ -1370,29 +1376,9 @@ fn gathering_scenario(
                 let Ok(actual) = encode_item_use_intent(&candidate) else {
                     return false;
                 };
-                use sha2::{Digest, Sha256};
-                let digest = Sha256::new()
-                    .chain_update(b"oteryn.fishing.catch.v1")
-                    .chain_update(session.as_bytes())
-                    .chain_update(command_id.to_be_bytes())
-                    .chain_update(&actual)
-                    .finalize();
-                let mut occurrence = [0; 16];
-                occurrence.copy_from_slice(&digest[..16]);
-                let draw = oteryn_simulation_determinism::deterministic_decision_u64(
-                    &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
-                        native.source_digest(),
-                    ),
-                    oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
-                    "fishing.catch",
-                    0,
-                )
-                .ok();
-                let catch_roll = draw
-                    .map(|draw| {
-                        u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).unwrap_or(0)
-                    })
-                    .unwrap_or(0);
+                let Some(rolls)=crate::gameplay_transport::item_craft::fishing_rolls(native.source_digest(),session,command_id,&actual) else {return false};
+                let catch_roll=rolls.catch;
+                if shock { return catch_roll>50_000 && rolls.shock<=10; }
                 let roll = crate::gameplay_transport::item_craft::gathering_roll(
                     native.source_digest(),
                     session,
@@ -1424,6 +1410,27 @@ fn gathering_scenario(
         }
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         admitted.continuity.item_view.handle_counter = counter;
+        let _clock = shock.then_some(()).map(|_| owner.freeze_owner_clock_for_test());
+        let read_player = async || -> TestResult<_> {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, deps.actor, session)
+                .ok_or("fishing player")?;
+            let now = owner.owner_now().get();
+            let conditions = state.owned_conditions();
+            Ok((
+                state.vitals().health,
+                conditions.outfit_at(now),
+                conditions.outfit_at(now + 3_999_999),
+                conditions.outfit_at(now + 4_000_000),
+            ))
+        };
+        let before_shock = if shock {
+            Some(read_player().await?)
+        } else {
+            None
+        };
         let (next, result, actual) = if nested || dropped || setup == SculptureSetup::Offered {
             use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
             if setup == SculptureSetup::Offered {
@@ -1524,7 +1531,7 @@ fn gathering_scenario(
         }
         assert_eq!(
             result,
-            if committed {
+            if committed || shock {
                 UseDisposition::Committed
             } else {
                 UseDisposition::NothingToUse
@@ -1539,6 +1546,36 @@ fn gathering_scenario(
             (committed && !item_target).then(|| after.map_or(0, i64::from))
         );
         let map = owner.bundle_map().ok_or("bundle map")?;
+        if let Some((health, _, _, _)) = before_shock {
+            let after_shock = read_player().await?;
+            assert_eq!(after_shock, (health - 35, Some(33), Some(33), None));
+            let effects = map.facts.movement_effects_since(0);
+            assert_eq!(
+                effects
+                    .iter()
+                    .map(|&(_, pos, effect)| (pos, effect))
+                    .collect::<Vec<_>>(),
+                [(target_pos, 2), (target_pos, 12)],
+            );
+            {
+                let (_, replay, _) = exchange(&owner, next, command_id, &actual, None).await?;
+                assert_eq!(replay, UseDisposition::Committed);
+                assert_eq!(read_player().await?, after_shock);
+                assert_eq!(map.facts.movement_effects_since(0), effects);
+            }
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
+                    .fetch_one(&harness.pool)
+                    .await?,
+                0
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_instances WHERE definition_production_key IN ('oteryn:item.tibia.i9307', 'oteryn:item.tibia.i3578')"
+                ).fetch_one(&harness.pool).await?,
+                0
+            );
+        }
         let tile = crate::map::view::compose_tile(&map.overlay, &map.facts.pinned(), target_pos)
             .map_err(debug)?
             .ok_or("target tile")?;
