@@ -657,7 +657,7 @@ mod main_native_contract {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
         // The claims include three Devil Helmet markers and one Dragon Corpse marker.
-        assert_eq!(additions.len(), 82);
+        assert_eq!(additions.len(), 87);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -702,7 +702,8 @@ mod main_native_contract {
         // Kilmaresh adds three investigation tracks; the q115 batches add their own.
         // Lightbearer adds the mission and first deed claim tracks.
         // Stealth Ring, Steel Helmet and Strong Potions each add a discovery stage.
-        assert_eq!(before.tracks.len(), 2_695);
+        // The four cave journeys contribute six more tracks.
+        assert_eq!(before.tracks.len(), 2_701);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

@@ -264,6 +264,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    append_chest_journals(lowered.catalogue(), &mut entries)?;
     super::civic::append(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
@@ -675,6 +676,76 @@ fn ape_city_mission(name: String) -> QuestLogMission {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestJourney {
+    quest: String,
+    title: String,
+    missions: Vec<ChestMission>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestMission {
+    name: String,
+    track: String,
+    goal: i64,
+    text: String,
+}
+
+fn append_chest_journals(
+    state: &super::super::QuestStateCatalogue,
+    entries: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
+    let journeys: Vec<ChestJourney> = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut registered = std::collections::BTreeSet::new();
+    for journey in journeys {
+        if !registered.insert(journey.quest.clone())
+            || journey.missions.iter().any(|mission| mission.goal < 1)
+        {
+            return Err("duplicate chest journey or invalid mission goal".into());
+        }
+        let start = journey
+            .missions
+            .first()
+            .ok_or("chest journey has no entry mission")?
+            .track
+            .clone();
+        if journey.missions.iter().any(|mission| {
+            state.track(&mission.track).is_none()
+                && state
+                    .completion_tracks(&journey.quest)
+                    .any(|track| track == mission.track)
+        }) {
+            continue;
+        }
+        entries.retain(|entry| entry.key != journey.quest);
+        entries.push(QuestLogQuest {
+            key: journey.quest,
+            title: journey.title,
+            kind: QuestLogKind::Storyline,
+            start: Some((start, 1)),
+            shown_in_quest_log: true,
+            hide_when_completed: false,
+            missions: journey
+                .missions
+                .into_iter()
+                .map(|mission| QuestLogMission {
+                    name: mission.name,
+                    track: mission.track,
+                    start_value: 1,
+                    end_value: mission.goal,
+                    journal: QuestJournal::Fixed(super::JournalText::Text(mission.text)),
+                })
+                .collect(),
+        });
+    }
+    Ok(())
+}
 
 fn nomads_camp_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     let track = "oteryn:quest-progress/nomads_mini/stage";

@@ -268,6 +268,35 @@ pub fn required_mint_claim(transition: &str) -> Result<Option<&'static str>, Str
         .map(|m| m.claim.as_str()))
 }
 
+fn omitted_authored_progress(
+    base: &QuestStateCatalogue,
+    quest: &str,
+    key: &str,
+    minimum: i64,
+) -> Result<bool, String> {
+    if base
+        .authored_bindings()
+        .is_some_and(|bindings| bindings.quests.iter().any(|binding| binding.quest == quest))
+    {
+        return Ok(false);
+    }
+    static REGISTERED: std::sync::OnceLock<
+        Result<Option<super::authored_bindings::Bindings>, String>,
+    > = std::sync::OnceLock::new();
+    let registered = REGISTERED
+        .get_or_init(super::authored_bindings::embedded::load)
+        .as_ref()
+        .map_err(Clone::clone)?;
+    Ok(registered.as_ref().is_some_and(|bindings| {
+        bindings.quests.iter().any(|binding| {
+            binding.quest == quest
+                && binding.tracks.iter().any(|track| {
+                    track.key == key && (track.minimum..=track.maximum).contains(&minimum)
+                })
+        })
+    }))
+}
+
 pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let declarations = declarations()?;
     let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
@@ -303,17 +332,18 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
             let valid = if let Some(track) = base.track(key) {
                 track.quest == *quest && (track.min..=track.max).contains(minimum)
             } else {
-                // World callbacks register their tracks after claim sets.
-                super::world_callbacks::embedded_callbacks()?
-                    .iter()
-                    .any(|callback| {
-                        callback.quest == *quest
-                            && callback.track_initials.contains_key(key)
-                            && callback
-                                .storage
-                                .iter()
-                                .any(|storage| storage.track == *key && storage.maximum >= *minimum)
-                    })
+                // Explicit binding snapshots can omit the canonical kill stage.
+                // Its threshold remains present but cannot be earned in that catalogue.
+                omitted_authored_progress(&base, quest, key, *minimum)?
+                    || super::world_callbacks::embedded_callbacks()?
+                        .iter()
+                        .any(|callback| {
+                            callback.quest == *quest
+                                && callback.track_initials.contains_key(key)
+                                && callback.storage.iter().any(|storage| {
+                                    storage.track == *key && storage.maximum >= *minimum
+                                })
+                        })
             };
             if !valid {
                 return Err("completion requires its exact quest progress tracks".into());
@@ -565,10 +595,46 @@ pub(super) fn journey_predecessors(
             },
         );
     }
+    // Helheim and Okolnir already record their Premium cave entries.
+    for quest in [
+        "oteryn:quest.berserk_potion_quest",
+        "oteryn:quest.frost_dragon_quest",
+    ] {
+        if bindings.quests.iter().any(|binding| binding.quest == quest)
+            && let Some(hash) = catalogue.definition_hash(quest)
+        {
+            predecessors.insert(
+                quest.into(),
+                super::NpcDefinitionPredecessor {
+                    hash,
+                    defaults: BTreeMap::new(),
+                },
+            );
+        }
+    }
     Ok(predecessors)
 }
 
 impl QuestStateCatalogue {
+    /// Claim markers for journeys added after their chests were already live.
+    pub fn historical_mint_tracks(&self, quest: &str) -> impl Iterator<Item = (&str, String)> {
+        self.completion_sets
+            .get(quest)
+            .filter(|rule| rule.mint_only && !rule.required_progress.is_empty())
+            .into_iter()
+            .flat_map(|rule| &rule.groups)
+            .flatten()
+            .filter_map(|track| {
+                let source = track
+                    .strip_prefix("oteryn:quest-progress/")?
+                    .strip_suffix("/claimed")?;
+                Some((
+                    track.as_str(),
+                    format!("oteryn:reward-claim.{}", source.replace('/', ".")),
+                ))
+            })
+    }
+
     pub fn completion_tracks(&self, quest: &str) -> impl Iterator<Item = &str> {
         self.completion_sets
             .get(quest)
@@ -638,7 +704,7 @@ mod tests {
         let catalogue = lowered.catalogue();
         // Devil Helmet and Dragon Corpse add two source claim sets.
         let shared = parse(SHARED_CLAIM_SETS)?;
-        assert_eq!(shared.len(), 31);
+        assert_eq!(shared.len(), 35);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
             let rule = &catalogue.completion_sets[quest];
@@ -662,7 +728,7 @@ mod tests {
                     rule.groups.len(),
                     match quest.as_str() {
                         "oteryn:quest.steel_helmet_quest" => 4,
-                        "oteryn:quest.stealth_ring_quest" => 2,
+                        "oteryn:quest.stealth_ring_quest" | "oteryn:quest.wedding_ring_quest" => 2,
                         _ => 1,
                     }
                 );

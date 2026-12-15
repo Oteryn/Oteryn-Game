@@ -1243,6 +1243,9 @@ const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
 // The Kazordoon hideout archway halves are non-solid WorldObjects routed to Item keys.
 const KAZORDOON_ARCHWAY: [&str; 2] = ["oteryn:item.tibia.i1125", "oteryn:item.tibia.i1126"];
 
+// Helheim staircase landings are non-solid decorations. The stair heads own the floor-change masks.
+const HELHEIM_STAIR_LANDINGS: [&str; 2] = ["oteryn:item.tibia.i6910", "oteryn:item.tibia.i6916"];
+
 /// Whether the catalogue says the entry `key` names changes floors and can be walked onto: the
 /// compiler routes stairs and holes to Item entries that production definitions leave without a
 /// solidity fact, and a solid floor-change object (`SOLID_FLOOR_CHANGE`) is not one of them.
@@ -1379,6 +1382,7 @@ fn palette_facts(
                 entry.key != CURSED_CRYSTAL_STAIR
                     && entry.key != FACELESS_BANE_RETURN_CARPET
                     && !KAZORDOON_ARCHWAY.contains(&entry.key.as_str())
+                    && !HELHEIM_STAIR_LANDINGS.contains(&entry.key.as_str())
                     && !walkable_floor_change(&entry.key)
                     && !terrain_floor(entry)
                     && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
@@ -2326,6 +2330,30 @@ mod tests {
                 .find(|record| record["identity"]["key"] == object)
                 .expect("Kazordoon archway");
             let blocks = &record["collision"]["blocks_movement"];
+            assert_eq!(blocks["state"], "KNOWN");
+            assert_eq!(blocks["value"], false);
+            assert!(!item_solid(key));
+        }
+    }
+
+    #[test]
+    fn helheim_stair_landings_inherit_source_collision() {
+        let source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/world/objects/objects-02000-02499.json"
+        ))
+        .expect("WorldObject catalogue");
+        for key in HELHEIM_STAIR_LANDINGS {
+            let appearance = key
+                .strip_prefix("oteryn:item.tibia.")
+                .expect("native item key");
+            let expected = format!("oteryn:world-object.tibia.{appearance}");
+            let landing = source["records"]
+                .as_array()
+                .expect("WorldObject records")
+                .iter()
+                .find(|record| record["identity"]["key"] == expected)
+                .expect("Helheim landing");
+            let blocks = &landing["collision"]["blocks_movement"];
             assert_eq!(blocks["state"], "KNOWN");
             assert_eq!(blocks["value"], false);
             assert!(!item_solid(key));

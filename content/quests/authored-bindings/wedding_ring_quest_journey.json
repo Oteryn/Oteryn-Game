@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.wedding_ring_quest",
+      "recipe_sha256": "5560b9cf5c90395ede8f6175993d13cb8977d3fb315d61136215836ddf540a8e",
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/0/definition/oteryn_recipe/payload/recipe:sha256:5560b9cf5c90395ede8f6175993d13cb8977d3fb315d61136215836ddf540a8e",
+        "content/world/spawns/spawns-52000-53999.json#/records/493/declaration/points",
+        "content/world/spawns/spawns-52000-53999.json#/records/496/declaration/points",
+        "https://www.tibiawiki.com.br/index.php?title=The_Hero_Cave_Quest&oldid=401566"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2-hero",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/cqj/wedding_ring_quest/hero",
+              "creature": "oteryn:creature.hero",
+              "track": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2",
+              "gate": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s1",
+              "gate_value": 1,
+              "maximum": 3,
+              "death_area": {
+                "minimum": [
+                  33152,
+                  31617,
+                  15
+                ],
+                "maximum": [
+                  33158,
+                  31626,
+                  15
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

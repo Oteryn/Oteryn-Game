@@ -2000,7 +2000,7 @@ impl DurabilityRoot {
                         } else { None }
                     } else { refusal };
                     // Reading all Grizzly inputs does not reserve capacity for untouched tracks.
-                    let written_keys: Vec<&str> = if let Some(plan) = &counter_reset_plan {
+                    let mut written_keys: Vec<&str> = if let Some(plan) = &counter_reset_plan {
                         plan.iter().map(|change|change.track.as_str()).collect()
                     } else if oteryn_gameplay_quests::quest::shared_world_progress::accepted_task(&request.transition_key).is_some() {
                         transition.effects.iter().map(|effect|effect.track.as_str()).collect()
@@ -2012,6 +2012,24 @@ impl DurabilityRoot {
                                 || !catalogue.completion_tracks(quest).any(|read| read == *key)).collect(),
                         |plan| plan.changes.iter().map(|change| change.track.as_str()).collect(),
                     ) };
+                    let historical_claims: BTreeMap<_, _> = catalogue.historical_mint_tracks(quest)
+                        .filter(|(track, _)| !stored.contains_key(*track) && !written_keys.contains(track))
+                        .map(|(track, claim)| (claim, track)).collect();
+                    let historical_tracks = if refusal.is_none() && !historical_claims.is_empty() {
+                        let claim_keys: Vec<_> = historical_claims.keys().map(String::as_str).collect();
+                        let claims: Vec<String> = sqlx::query_scalar(
+                            "SELECT c.claim_production_key FROM game_reward_claims c
+                             JOIN game_reward_claim_mint_receipts r ON r.transaction_id = c.claimed_transaction_id
+                             WHERE c.character_id = encode($1,'hex')::uuid AND c.claim_family = 'RewardClaim'
+                               AND c.claim_production_key = ANY($2::text[]) AND c.next_allowed_at IS NULL
+                               AND r.character_id = c.character_id AND r.claim_family = c.claim_family
+                               AND r.claim_production_key = c.claim_production_key
+                               AND NOT EXISTS (SELECT 1 FROM game_character_quest_obligations o
+                                   WHERE o.claim_game_session_id = r.game_session_id AND o.claim_command_id = r.command_id)",
+                        ).bind(id).bind(claim_keys).fetch_all(&mut *tx).await?;
+                        claims.iter().filter_map(|claim| historical_claims.get(claim).copied()).collect::<Vec<_>>()
+                    } else { Vec::new() };
+                    written_keys.extend(historical_tracks.iter().copied());
                     let new_tracks = written_keys.iter().filter(|key| !stored.contains_key(**key)).count();
                     let refusal = match refusal {
                         Some(refusal) => Some(refusal),
@@ -2195,6 +2213,9 @@ impl DurabilityRoot {
                         changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
                             && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
                     }
+                    changes.extend(historical_tracks.into_iter().map(|track| QuestTrackChange {
+                        track: track.to_owned(), before: 0, after: 1,
+                    }));
                     let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     // Repeat deaths can still qualify while leaving every quest track unchanged.
                     if matches!(&native, Some(Death(_)))
