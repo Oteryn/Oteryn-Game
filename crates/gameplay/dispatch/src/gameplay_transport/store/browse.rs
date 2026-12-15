@@ -57,11 +57,13 @@ pub(super) async fn execute(
     if admitted.continuity.selected_capabilities.contains(250) {
         catalogues.push(HIRELING_CATALOGUE.as_ref().ok_or(RefusalDetail::CatalogueUnavailable)?);
     }
+    let xp_tier = if recent { None } else { current_xp_tier(owner, admitted).await };
     let mut products = Vec::new();
     let mut offer_orders = BTreeMap::new();
     for catalogue in catalogues {
         for offer in catalogue.entries() {
-            if !character_services::visible(&offer.key, admitted) {
+            if catalogue::xp_tier(&offer.key).is_some_and(|tier| Some(tier) != xp_tier)
+                || !character_services::visible(&offer.key, admitted) {
                 continue;
             }
             if let Some(order) = catalogue.offer_order(&offer.key) {

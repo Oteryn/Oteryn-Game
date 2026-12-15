@@ -18,6 +18,7 @@ mod prey_purchase;
 mod purchase;
 mod purchase_history;
 mod storage;
+mod xp_boost;
 pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
 pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};
 pub use codec::{

@@ -53,6 +53,7 @@ struct Item {
 
 pub(super) const PERMANENT_PREY_SLOT_UNLOCK: &str = "permanent-prey-slot";
 pub(super) const PREY_EXPANSION_UNLOCK: &str = "prey-list-expansion";
+pub(super) use rules::xp_tier;
 pub(super) const CHARM_EXPANSION_UNLOCK: &str = "charm-expansion";
 pub(super) const BLESSING_CATEGORY: &str = "consumables.blessings";
 pub(super) const BLESSING_OFFER_PREFIX: &str = "store:blessing:";
@@ -179,6 +180,7 @@ impl RuntimeCatalogue {
             }
             let unlock_key = if !is_item && hireling.is_none() && offer_order.is_none() {
                 if !matches!(grant, CHARM_EXPANSION_UNLOCK | PERMANENT_PREY_SLOT_UNLOCK | PREY_EXPANSION_UNLOCK)
+                    && !(grant == key && xp_tier(key).is_some())
                     && !crate::content::store_cosmetics::offer(key)
                         .is_some_and(|offer| offer.unlock_key == grant)
                 {
@@ -286,7 +288,8 @@ impl RuntimeCatalogue {
                         rules::Eligibility::default(),
                     ),
                     (None, Some(unlock_key))
-                        if offer.category == BLESSING_CATEGORY
+                        if (xp_tier(&offer.key).is_some() && *unlock_key == offer.key)
+                            || offer.category == BLESSING_CATEGORY
                             && blessing_storage_key(unlock_key)
                                 .and_then(|key| key.strip_prefix("oteryn:blessing."))
                                 .is_some_and(|suffix| {

@@ -542,6 +542,51 @@
         "charges": 500
       },
       "source_line": 668
+    },
+    {
+      "key": "store:xp-boost:1",
+      "category": "boosts",
+      "title": "XP Boost",
+      "price": 30,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "store:xp-boost:1",
+      "source_line": 0
+    },
+    {
+      "key": "store:xp-boost:2",
+      "category": "boosts",
+      "title": "XP Boost",
+      "price": 45,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "store:xp-boost:2",
+      "source_line": 0
+    },
+    {
+      "key": "store:xp-boost:3",
+      "category": "boosts",
+      "title": "XP Boost",
+      "price": 90,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "store:xp-boost:3",
+      "source_line": 0
+    },
+    {
+      "key": "store:xp-boost:4",
+      "category": "boosts",
+      "title": "XP Boost",
+      "price": 180,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "store:xp-boost:4",
+      "source_line": 0
+    },
+    {
+      "key": "store:xp-boost:5",
+      "category": "boosts",
+      "title": "XP Boost",
+      "price": 360,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "store:xp-boost:5",
+      "source_line": 0
     }
   ]
 }

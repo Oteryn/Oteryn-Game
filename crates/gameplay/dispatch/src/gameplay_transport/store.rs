@@ -645,6 +645,14 @@ async fn twist_of_fate_available(
 }
 
 /// One page of a category, keyed after the cursor's offer key, with the Platform balances.
+async fn current_xp_tier(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Option<i16> {
+    let fence = gameplay_fence(owner, admitted).await?;
+    owner.root.next_store_xp_boost_tier(owner.character, owner.holder, fence, *admitted.channel_id.as_bytes()).await.ok()?
+}
+
 async fn catalogue_page(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -662,6 +670,10 @@ async fn catalogue_page(
     } else {
         String::new()
     };
+    if rows.iter().any(|row| catalogue::xp_tier(&row.key).is_some()) {
+        let tier = current_xp_tier(owner, admitted).await;
+        rows.retain(|row| catalogue::xp_tier(&row.key).is_none_or(|value| Some(value) == tier));
+    }
     rows.retain(|row| character_services::visible(&row.key, admitted));
     if rows.iter().any(|row| row.key == TWIST_OF_FATE_OFFER)
         && !twist_of_fate_available(owner, admitted).await?
@@ -1102,6 +1114,7 @@ async fn purchase_retained_or_new(
     {
         return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
     }
+    let xp_tier = catalogue::xp_tier(&binding.offer_key);
     let charm_expansion = matches!(
         &catalogue.rules.offer(&binding.offer_key)?.delivery,
         rules::DeliveryKind::Unlock { unlock_key } if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK
@@ -1110,7 +1123,7 @@ async fn purchase_retained_or_new(
         });
     // Capture the controller before calling Platform. Its session fence is
     // checked again by the transaction that keeps the answer or releases a hold.
-    let service_fence = if character_service.is_some() || prey_product.is_some() || charm_expansion
+    let service_fence = if character_service.is_some() || xp_tier.is_some() || prey_product.is_some() || charm_expansion
         || twist_of_fate
     {
         Some(gameplay_fence(owner, admitted).await?)
@@ -1186,7 +1199,10 @@ async fn purchase_retained_or_new(
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
-            let reserved = if cosmetic.is_some() {
+            let reserved = if let Some(tier) = xp_tier {
+                owner.root.reserve_store_xp_boost(owner.character, owner.holder, service_fence?, journal.clone(), tier)
+                    .await.inspect_err(purchase_recovery::flag).ok()?
+            } else if cosmetic.is_some() {
                 let fence = gameplay_fence(owner, admitted).await?;
                 let content = owner.active_generation?.native_gameplay()?.cosmetics()?.clone();
                 pending.is_some() || owner.root.reserve_store_cosmetic(
@@ -1233,7 +1249,7 @@ async fn purchase_retained_or_new(
     purchase_recovery::platform(&binding, &journal, checkout_world, platform_currency, unit_kind,
     );
     purchase_recovery::platform_sent();
-    if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
+    if xp_tier.is_some() || prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         // Each of these offers has exactly one effect, so validate the retained order
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
@@ -1452,7 +1468,13 @@ async fn deliver(
     )
     .ok()?;
     if let [rules::DeliveryEffect::GrantUnlock { unlock_key }] = effects.as_slice() {
-        let receipt = if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
+        let receipt = if catalogue::xp_tier(unlock_key).is_some() && *unlock_key == binding.offer_key {
+            let fence = gameplay_fence(owner, admitted).await?;
+            owner.root.grant_store_xp_boost(owner.character, owner.holder, fence,
+                DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() },
+                operation_id, *binding.purchase_request_id.as_bytes(),
+            ).await.inspect_err(purchase_recovery::delivery_failure).ok()?
+        } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
             let fence = gameplay_fence(owner, admitted).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() ,

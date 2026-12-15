@@ -57,8 +57,16 @@ pub enum CatalogueError {
     EmptyRevision,
     EmptyOfferKey,
     DuplicateOfferKey,
+    InvalidXpBoost,
     ZeroPageSize,
     PageTooLarge,
+}
+
+pub fn xp_tier(key: &str) -> Option<i16> {
+    match key.strip_prefix("store:xp-boost:")?.as_bytes() {
+        [n @ b'1'..=b'5'] => Some(i16::from(n - b'0')),
+        _ => None,
+    }
 }
 
 impl Catalogue {
@@ -74,6 +82,16 @@ impl Catalogue {
         for offer in offers {
             if offer.key.is_empty() {
                 return Err(CatalogueError::EmptyOfferKey);
+            }
+            if offer.key.starts_with("store:xp-boost:") {
+                let tier = xp_tier(&offer.key).ok_or(CatalogueError::InvalidXpBoost)?;
+                if offer.price_coins != [30, 45, 90, 180, 360][tier as usize - 1]
+                    || offer.currency != CurrencyKind::TibiaCoin
+                    || offer.kind != OfferKind::Service
+                    || !matches!(&offer.delivery, DeliveryKind::Unlock { unlock_key } if unlock_key == &offer.key)
+                {
+                    return Err(CatalogueError::InvalidXpBoost);
+                }
             }
             if admitted.insert(offer.key.clone(), offer).is_some() {
                 return Err(CatalogueError::DuplicateOfferKey);
@@ -121,3 +139,25 @@ impl Catalogue {
 #[cfg(test)]
 #[path = "tests/catalogue_tests.rs"]
 mod tests;
+
+#[test]
+fn xp_boost_only_admits_the_five_server_save_prices_and_matching_grants() {
+    for (index, price) in [30, 45, 90, 180, 360].into_iter().enumerate() {
+        let key = format!("store:xp-boost:{}", index + 1);
+        let mut offer = AdmittedOffer {
+            key: key.clone(),
+            category: "boosts".into(),
+            price_coins: price,
+            currency: CurrencyKind::TibiaCoin,
+            kind: OfferKind::Service,
+            delivery: DeliveryKind::Unlock { unlock_key: key },
+            eligibility: Eligibility::default(),
+        };
+        assert!(Catalogue::admit("xp", [offer.clone()]).is_ok());
+        offer.price_coins += 1;
+        assert!(Catalogue::admit("xp", [offer.clone()]).is_err());
+        offer.price_coins = price;
+        offer.delivery = DeliveryKind::Service;
+        assert!(Catalogue::admit("xp", [offer]).is_err());
+    }
+}

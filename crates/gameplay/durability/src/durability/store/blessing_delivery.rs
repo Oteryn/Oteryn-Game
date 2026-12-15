@@ -119,8 +119,38 @@ impl DurabilityRoot {
         {
             return Err(StoreValidationError::InvalidText.into());
         }
-        if plan.identity.character_id != *fence.character_id.as_bytes()
-            || plan.identity.world_id != *fence.runtime_scope.world_id().as_bytes()
+        let key = format!("store-blessing:{}", plan.blessing_key);
+        self.deliver_store_entitlement(authority, node, fence, plan.identity, plan.operation_id, plan.purchase_request_id, key).await
+    }
+
+    pub async fn grant_store_xp_boost(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        identity: DeliveryIdentity,
+        operation_id: [u8; 16],
+        purchase_request_id: [u8; 16],
+    ) -> Result<DeliveryReceipt, StoreDurabilityError> {
+        identity.validate()?;
+        if !uuid_v7(&operation_id) || !uuid_v7(&purchase_request_id) {
+            return Err(StoreValidationError::InvalidUuid.into());
+        }
+        self.deliver_store_entitlement(authority, node, fence, identity, operation_id, purchase_request_id, "store-xp-boost".into()).await
+    }
+
+    async fn deliver_store_entitlement(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        identity: DeliveryIdentity,
+        operation_id: [u8; 16],
+        purchase_request_id: [u8; 16],
+        entitlement_key: String,
+    ) -> Result<DeliveryReceipt, StoreDurabilityError> {
+        if identity.character_id != *fence.character_id.as_bytes()
+            || identity.world_id != *fence.runtime_scope.world_id().as_bytes()
         {
             return Err(StoreDurabilityError::AuthorityRejected);
         }
@@ -133,14 +163,13 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             sqlx::query(
                 "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:store-delivery:'||encode($1,'hex'),0))",
-            ).bind(plan.operation_id.as_slice()).execute(&mut *tx).await?;
+            ).bind(operation_id.as_slice()).execute(&mut *tx).await?;
             lock_admission_relations(&mut tx).await?;
             if !assert_store_fence(&mut tx, &fence, &node, None).await?
-                || !account_matches(&mut tx, &fence, &plan.identity.account_id).await?
+                || !account_matches(&mut tx, &fence, &identity.account_id).await?
             {
                 return Ok(Err(StoreDurabilityError::AuthorityRejected));
             }
-            let entitlement_key = format!("store-blessing:{}", plan.blessing_key);
             let existing: Option<(bool, Vec<u8>)> = sqlx::query_as(
                 "SELECT (ROW(account_id, character_id, world_id, fulfilment_unit_id,
                              purchase_request_id, entitlement_key) IS NOT DISTINCT FROM
@@ -149,12 +178,12 @@ impl DurabilityRoot {
                          receipt
                    FROM store_delivery_receipts WHERE operation_id=encode($1,'hex')::uuid",
             )
-            .bind(plan.operation_id.as_slice())
-            .bind(plan.identity.account_id.as_slice())
-            .bind(plan.identity.character_id.as_slice())
-            .bind(plan.identity.world_id.as_slice())
-            .bind(&plan.identity.fulfilment_unit_id)
-            .bind(plan.purchase_request_id.as_slice())
+            .bind(operation_id.as_slice())
+            .bind(identity.account_id.as_slice())
+            .bind(identity.character_id.as_slice())
+            .bind(identity.world_id.as_slice())
+            .bind(&identity.fulfilment_unit_id)
+            .bind(purchase_request_id.as_slice())
             .bind(&entitlement_key)
             .fetch_optional(&mut *tx)
             .await?;
@@ -165,10 +194,10 @@ impl DurabilityRoot {
                 None => match write_receipt(
                     &mut tx,
                     &recovery,
-                    plan.operation_id,
-                    &plan.identity,
+                    operation_id,
+                    &identity,
                     ReceiptPayload {
-                        purchase_request_id: Some(plan.purchase_request_id),
+                        purchase_request_id: Some(purchase_request_id),
                         entitlement_key: Some(&entitlement_key),
                         ..ReceiptPayload::default()
                     },

@@ -30,6 +30,14 @@ const SWORD_ITEM: &str = "oteryn:item.tibia.i28552";
 const CHARM_EXPANSION: &str = "store:charm-expansion";
 
 #[test]
+fn store_xp_boost_replays_expires_and_resets_price() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-xp", || scenario_with_answer(Case::XpBoost))
+}
+
+#[test]
 fn store_real_dispatch_pages_purchases_mints_once_and_replays() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -193,6 +201,7 @@ fn scenario() -> TestResult {
 #[derive(Clone, Copy)]
 enum Case {
     Normal,
+    XpBoost,
     AntidupInterrupted,
     AntidupRelog,
     Malformed,
@@ -604,6 +613,45 @@ fn scenario_with_answer(case: Case) -> TestResult {
             &[wire::CAPABILITY_STORE_V1],
         )
         .ok_or("selection")?;
+
+        if matches!(case, Case::XpBoost) {
+            super::daily_reward_fixtures::epoch(&harness, 1).await?;
+            super::journal_inventory::runtime_role(owner.root).await?;
+            ledger.lock().expect("ledger").enforce_active_import = true;
+            let first = purchase_request(70, "store:xp-boost:1", 30)?;
+            let second = purchase_request(71, "store:xp-boost:2", 45)?;
+            assert_eq!(purchase(&owner, &mut admitted, second).await?.code, wire::StorePurchaseCode::OfferUnavailable);
+            let bought = purchase(&owner, &mut admitted, first.clone()).await?;
+            assert_eq!(bought.code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(purchase(&owner, &mut admitted, first).await?, bought);
+            assert_eq!(count(&harness, "SELECT count(*) FROM game_character_store_xp_boosts WHERE percent=50 AND expires_at-starts_at=interval '1 hour' AND game_daily_effect_now() BETWEEN starts_at AND expires_at").await?, 1);
+            let overlapping = purchase_request(72, "store:xp-boost:2", 45)?;
+            assert_eq!(purchase(&owner, &mut admitted, overlapping).await?.code, wire::StorePurchaseCode::OfferUnavailable);
+            assert_eq!(ledger.lock().expect("ledger").debits, [30]);
+            ledger.lock().expect("ledger").balance = 1000;
+            sqlx::raw_sql("CREATE TABLE xp_test_clock(hours integer NOT NULL);
+                INSERT INTO xp_test_clock VALUES(0);
+                GRANT SELECT ON xp_test_clock TO oteryn_game_runtime;
+                CREATE OR REPLACE FUNCTION game_daily_effect_now() RETURNS timestamptz LANGUAGE sql VOLATILE
+                AS $$ SELECT clock_timestamp() + make_interval(hours => hours) FROM public.xp_test_clock $$")
+                .execute(&harness.pool).await?;
+            for (seed, tier, price) in [(73,2,45),(74,3,90),(75,4,180),(76,5,360)] {
+                advance_xp_clock(&harness, tier).await?;
+                let request = purchase_request(seed, &format!("store:xp-boost:{tier}"), price)?;
+                assert_eq!(purchase(&owner, &mut admitted, request).await?.code, wire::StorePurchaseCode::Accepted);
+            }
+            advance_xp_clock(&harness, 6).await?;
+            let capped = purchase_request(77, "store:xp-boost:1", 30)?;
+            assert_eq!(purchase(&owner, &mut admitted, capped).await?.code, wire::StorePurchaseCode::OfferUnavailable);
+            super::daily_reward_fixtures::epoch(&harness, 2).await?;
+            let reset = purchase_request(78, "store:xp-boost:1", 30)?;
+            assert_eq!(purchase(&owner, &mut admitted, reset).await?.code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(ledger.lock().expect("ledger").debits, [30,45,90,180,360,30]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
 
         if matches!(case, Case::LastSlot) {
             ledger.lock().expect("ledger").balance = 2_000;
@@ -1710,5 +1758,12 @@ async fn verify_crystal_charge_purchases(
     let unavailable = purchase(owner, admitted, purchase_request(seed, "store:ultimate-health-keg", 175)?).await?;
     assert_eq!(unavailable.code, wire::StorePurchaseCode::OfferUnavailable);
     assert_eq!(ledger.lock().expect("ledger").purchases, 13);
+    Ok(())
+}
+
+async fn advance_xp_clock(harness: &Harness, hours: u8) -> TestResult {
+    sqlx::query("UPDATE xp_test_clock SET hours=$1")
+        .bind(i32::from(hours))
+        .execute(&harness.pool).await?;
     Ok(())
 }

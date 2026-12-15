@@ -71,8 +71,16 @@ def prey_offer(config: dict, product: str, schema: str) -> dict:
     } | {"source_line": 0}
 
 
-def with_prey_offers(catalogue: dict) -> dict:
+def with_owner_offers(catalogue: dict) -> dict:
+    # Each server-save tier needs its own immutable Platform quote.
     authored = {}
+    for tier, price in enumerate((30, 45, 90, 180, 360), start=1):
+        key = f"store:xp-boost:{tier}"
+        authored[key] = {
+            "key": key, "category": "boosts", "title": "XP Boost",
+            "price": price, "currency": "TIBIA_COIN", "unlock_key": key,
+            "source_line": 0,
+        }
     for product, schema in PREY_PRODUCTS.items():
         config = json.loads((STORE / f"{product}.json").read_text(encoding="utf-8"))
         offer = prey_offer(config, product, schema)
@@ -285,7 +293,7 @@ def build(lua: str) -> dict:
                 "source_line": offer["line"],
             }
         )
-    return with_character_services(with_prey_offers(catalogue))
+    return with_character_services(with_owner_offers(catalogue))
 
 
 def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> bytes:
@@ -392,9 +400,9 @@ def check(platform_base: dict | None = None) -> list[str]:
     keys = [offer["key"] for offer in catalogue["offers"]]
     if keys != sorted(set(keys)) or not keys:
         errors.append("offer keys are not unique and sorted")
-    expected = with_prey_offers(catalogue)
+    expected = with_owner_offers(catalogue)
     if catalogue != expected:
-        errors.append("Prey offer needs regeneration")
+        errors.append("Owner offers need regeneration")
     if catalogue != with_character_services(catalogue):
         errors.append("Character service offers need regeneration")
     if catalogue != with_crystal_charged(catalogue, items):
@@ -417,7 +425,7 @@ def check(platform_base: dict | None = None) -> list[str]:
     for offer in catalogue["offers"]:
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.
-        if offer.get("unlock_key") in PREY_PRODUCTS:
+        if offer.get("unlock_key") in PREY_PRODUCTS or offer["key"].startswith("store:xp-boost:"):
             continue
         if offer.get("unlock_key") == "charm-expansion":
             if offer.get("item") is not None:
@@ -458,7 +466,7 @@ def main() -> int:
     if args.refresh_owner_offers:
         catalogue = json.loads(OUT.read_text(encoding="utf-8"))
         catalogue = with_crystal_charged(
-            with_character_services(with_prey_offers(catalogue)), admitted_items()
+            with_character_services(with_owner_offers(catalogue)), admitted_items()
         )
         OUT.write_text(json.dumps(catalogue, indent=2) + "\n", encoding="utf-8")
     platform_base = (

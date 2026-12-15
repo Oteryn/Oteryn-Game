@@ -440,3 +440,17 @@ fn store_catalogue_loads_every_crystal_default_charge_offer() -> Result<(), &'st
     assert_eq!(catalogue.item_revision(&offer.key), Some("definition-r1"));
     Ok(())
 }
+
+#[test]
+fn store_xp_boost_quotes_match_server_save_tiers() {
+    let catalogue = CATALOGUE.as_ref().expect("active catalogue");
+    let offers = catalogue.rules.offers_in_category("boosts", None, 10).expect("boosts");
+    assert_eq!(offers.len(), 5);
+    for (index, price) in [30, 45, 90, 180, 360].into_iter().enumerate() {
+        let key = format!("store:xp-boost:{}", index + 1);
+        let offer = catalogue.rules.offer(&key).expect("XP tier");
+        assert_eq!(offer.price_coins, price);
+        assert_eq!(platform_unit_kind(catalogue.rules.revision(), &key), Some("COSMETIC"));
+        assert!(matches!(&offer.delivery, rules::DeliveryKind::Unlock { unlock_key } if unlock_key == &key));
+    }
+}

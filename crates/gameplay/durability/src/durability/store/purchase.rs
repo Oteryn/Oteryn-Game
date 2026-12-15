@@ -417,6 +417,7 @@ impl DurabilityRoot {
                              WHERE purchase_request_id=encode($1,'hex')::uuid AND state=1",
                         ).bind(request.purchase_request_id.as_slice()).execute(&mut *tx).await?;
                         for sql in [
+                            "DELETE FROM game_store_xp_checkouts WHERE purchase_id=encode($1,'hex')::uuid AND operation_id IS NULL",
                             "DELETE FROM game_store_item_reservations WHERE purchase_request_id=encode($1,'hex')::uuid",
                             "DELETE FROM game_character_store_cosmetics WHERE purchase_id=encode($1,'hex')::uuid AND operation_id IS NULL",
                         ] {
