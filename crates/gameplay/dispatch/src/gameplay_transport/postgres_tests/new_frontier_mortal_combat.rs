@@ -2,7 +2,6 @@ use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{CommandId, CommandRef, GameSessionId, OwnerDamageCommand};
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::{
     encounter_phases,
     kill_reward::{DrainOutcome, KillSink, record_creature_kill},
@@ -162,7 +161,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         let mut runtime = owner.runtime.lock().await;
         runtime.initialize_first_entry_position(first).map_err(debug)?;
         runtime.bind_attacker_lease(first, session, first_lease).map_err(debug)?;
-        owner.states.spell_states.lock().await.initialize(
+        owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?.initialize(
             &runtime, first, session, crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0), owner.owner_now(),
         ).ok_or("first spell state")?;
     }
@@ -173,29 +172,29 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         placement.extend_from_slice(&key.to_be_bytes());
         Ok(WorldObjectTarget { placement, expected_revision: world.facts().object_revision(key) })
     };
-    let use_lever = |command_id| UseCommand { game_session_id: session, command_id, item_fence: Some(first_fence.item_fence()) };
-    let early = owner.use_object(first, use_lever(1), trigger(2, address)?).await;
-    assert_eq!(early.disposition, UseDisposition::Rejected, "both pads are required");
+    use super::questpc8_authored_programmes_fixtures::use_target;
+    let early = use_target(&mut owner, &mut admitted, 1, &trigger(2, address)?).await?;
+    assert_eq!(early, UseDisposition::Rejected, "both pads are required");
     let second = {
         let mut runtime = owner.runtime.lock().await;
         let reservation = runtime.reserve_fresh_session(peer).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
         runtime.initialize_pinned_test_position(actor, local(room.players[1].from)).map_err(debug)?;
         runtime.bind_attacker_lease(actor, peer, second_lease).map_err(debug)?;
-        owner.states.spell_states.lock().await.initialize(
+        owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?.initialize(
             &runtime, actor, peer, crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0), owner.owner_now(),
         ).ok_or("peer spell state")?;
         actor
     };
     owner.refresh_quest_session(peer, true).await;
     let before = owner.owner_now().get();
-    let entered = owner.use_object(first, use_lever(2), trigger(2, address)?).await;
-    assert_eq!(entered.disposition, UseDisposition::Committed);
+    let entered = use_target(&mut owner, &mut admitted, 2, &trigger(2, address)?).await?;
+    assert_eq!(entered, UseDisposition::Committed);
     let after = owner.owner_now().get();
     if timeout {
         {
             let mut runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
+            let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
             encounter_phases::tick(&mut runtime, &states, sequence.timeout(after).ok_or("timeout")?);
             for actor in [first, second] {
                 assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(sequence.timeout_exit));
@@ -208,9 +207,10 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         drop(seal);
         return h.cleanup().await;
     }
+    let queue = owner.states.attack.lock().await.kills().clone();
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         for (actor, pad) in [first, second].into_iter().zip(&room.players) {
             assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(pad.to));
         }
@@ -239,7 +239,6 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         }
         let terminal = runtime.current_live_creature_census().map_err(debug)?.into_iter()
             .find(|actor| runtime.matches_live_creature_identity(*actor, rule.creature.as_bytes())).ok_or("Tirecz")?;
-        let queue = owner.states.attack.lock().await.kills().clone();
         let health = runtime.companion_snapshot(terminal).map_err(debug)?.health;
         let observed = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
             sequence.wave_deadline(after, sequence.waves.len() - 1).ok_or("last wave clock")?,
@@ -259,7 +258,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
     assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Drained);
     {
         let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         encounter_phases::tick(&mut runtime, &states, sequence.timeout(after).ok_or("timeout")?);
         for actor in [first, second] {
             assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), local(sequence.victory_exit));
@@ -285,9 +284,11 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         ).map_err(debug)?;
         runtime.commit_source_step(proof).map_err(debug)?;
     }
-    let fence = owner.current_quest_fence(session).await.map_err(debug)?.ok_or("wardrobe fence")?;
-    let claim = owner.use_object(first, UseCommand { game_session_id: session, command_id: 4, item_fence: Some(fence.item_fence()) }, trigger(4, wardrobe)?).await;
-    assert_eq!(claim.disposition, UseDisposition::Committed);
+    admitted.item_fence = Some(
+        owner.current_quest_fence(session).await.map_err(debug)?.ok_or("wardrobe fence")?.item_fence(),
+    );
+    let claim = use_target(&mut owner, &mut admitted, 4, &trigger(4, wardrobe)?).await?;
+    assert_eq!(claim, UseDisposition::Committed);
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;
     assert_eq!(outfits, 1);

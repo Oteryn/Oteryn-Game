@@ -492,3 +492,53 @@ fn m33_feaster_registered_routes_choose_the_source_destination_by_programme() ->
     }
     Ok(())
 }
+
+#[test]
+fn committed_nested_requirements_and_effects_reject_drift() -> Result<(), String> {
+    let document: serde_json::Value = serde_json::from_str(EMBEDDED).map_err(|e| e.to_string())?;
+    let authored = document["callbacks"]
+        .as_array()
+        .ok_or("authored callbacks")?;
+    let row = |suffix: &str| {
+        authored
+            .iter()
+            .find(|row| row["key"].as_str().is_some_and(|key| key.ends_with(suffix)))
+            .cloned()
+            .ok_or_else(|| format!("missing callback {suffix}"))
+    };
+
+    let mut paired = row("elemental_spheres/entry-1")?;
+    paired["effects"]["paired_transform"]["position"] = paired["selector"]["position"].clone();
+    let mut latch = row("elemental_spheres/lord-switch-1")?;
+    latch["effects"]["shared_latch"]["stations"]
+        .as_array_mut()
+        .ok_or("stations")?
+        .truncate(2);
+    let mut party = row("elemental_spheres/lord-admission")?;
+    party["requires_world_admission"] = false.into();
+    let fountain = row("lions-rock/fountain")?;
+    let mut appearance = fountain.clone();
+    appearance["effects"]["transform"] = appearance["effects"]["source_appearance"].clone();
+    let mut count = fountain.clone();
+    count["effects"]["item_reward"]["count"] = true.into();
+    let mut clock = fountain;
+    clock["state_operations"] = serde_json::json!([]);
+    let mut requirement = base();
+    requirement["world_requirements"] = serde_json::json!([true]);
+    let mut initial = base();
+    initial["track_initials"] = serde_json::json!({"oteryn:quest-progress/missing": 0});
+
+    for invalid in [
+        paired,
+        latch,
+        party,
+        appearance,
+        count,
+        clock,
+        requirement,
+        initial,
+    ] {
+        assert!(callbacks(invalid).is_err());
+    }
+    Ok(())
+}

@@ -38,7 +38,7 @@ pub use elemental_summons::{
 pub(super) mod first_move_decay;
 mod floor_assembly;
 mod ground_add;
-pub use ground_add::{GroundAddReceipt, GroundAddTarget};
+pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
@@ -2149,7 +2149,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             Target::Ground(ground) => {
                 write_loop_ground(
                     tx,
-                    ground_authority.as_ref().ok_or(DurabilityError::InvalidStoredState)?,
+                    ground_authority
+                        .as_ref()
+                        .ok_or(DurabilityError::InvalidStoredState)?,
                     placed_item,
                     ground,
                 )
@@ -2726,9 +2728,10 @@ impl DurabilityRoot {
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         self.commit_loop_with_source(
-            permit, recovery, node, fence, command, content, request, depot, house,
-            slot, hops, current, reprove, None,
-        ).await
+            permit, recovery, node, fence, command, content, request, depot, house, slot, hops,
+            current, reprove, None,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]

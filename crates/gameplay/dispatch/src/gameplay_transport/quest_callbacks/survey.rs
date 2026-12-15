@@ -157,6 +157,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         });
+        drop(runtime);
         let outcome = slot
             .commit_world_callback_with_items_selected(
                 self.root,
@@ -179,7 +180,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if tool.role == SurveyRole::Probe {
             self.states.loop_ground.invalidate();
         }
-        drop(runtime);
         drop(slot);
         drop(permit);
 
@@ -191,12 +191,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|change| change.track == tool.target_track)
                 {
                     let message = match tool.role {
-                        SurveyRole::Probe => "You collected the survey data.",
-                        SurveyRole::Detector if change.before == 0 => "The detector is calibrated.",
-                        SurveyRole::Detector if tool.detects(change.after, position) => {
-                            "The detector indicates a nearby probing site."
+                        SurveyRole::Probe => "You have successfully gathered the data.",
+                        SurveyRole::Detector if change.before == 0 => {
+                            "The probe has been adjusted."
                         }
-                        SurveyRole::Detector => "The detector found no survey signal here.",
+                        SurveyRole::Detector if tool.detects(change.after, position) => {
+                            "The device reads: 'abnormal glooth structure detected, possible probing location'"
+                        }
+                        SurveyRole::Detector => {
+                            "Hm... the device reads: 0,0,zero,0,zero which may roughly translate to: NOTHING OF INTEREST HERE"
+                        }
                     };
                     self.states
                         .chat

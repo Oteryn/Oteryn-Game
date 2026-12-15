@@ -1,4 +1,5 @@
 //! Authored memberships and save transitions for the shared Shadowthorn phase.
+use crate::variants::{distinct_positions, valid_position, valid_spawn};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -34,15 +35,21 @@ pub fn membership() -> Option<&'static Membership> {
             "../../../../content/encounters/world-changes/thornfire-membership.json"
         ))
         .ok()?;
-        let distinct = data
-            .normal
-            .iter()
-            .map(|home| home.0)
-            .collect::<std::collections::BTreeSet<_>>();
-        (!data.normal.is_empty()
-            && data.normal.len() < 64
-            && distinct.len() == data.normal.len()
+        let valid_homes = |homes: &[Home]| {
+            (1..64).contains(&homes.len())
+                && distinct_positions(homes.iter().map(|home| home.0))
+                && homes
+                    .iter()
+                    .all(|(_, creature, delay)| valid_spawn(creature, *delay))
+        };
+        (valid_homes(&data.normal)
+            && valid_homes(&data.burning)
             && data.extinguishing_goal > 0
+            && (1..=1024).contains(&data.stations.len())
+            && data
+                .stations
+                .iter()
+                .all(|(at, appearance)| valid_position(*at) && *appearance > 0)
             && data.stations.windows(2).all(|pair| pair[0] < pair[1]))
         .then_some(data)
     })

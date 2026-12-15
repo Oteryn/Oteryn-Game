@@ -2,8 +2,10 @@
 use super::*;
 use oteryn_gameplay_world_change::bindings::NativeBindings;
 
-fn encoded(day: &DailyWorldChanges) -> Result<Vec<u8>, DurabilityError> {
-    let bytes = NativeBindings::compile(day)
+fn encoded(
+    binding: Result<NativeBindings, oteryn_gameplay_world_change::bindings::InvalidNativeBinding>,
+) -> Result<Vec<u8>, DurabilityError> {
+    let bytes = binding
         .and_then(|binding| binding.encoded())
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     if bytes.is_empty() || bytes.len() > 65536 {
@@ -17,7 +19,7 @@ pub(super) async fn capture(
     world: WorldId,
     day: &DailyWorldChanges,
 ) -> Result<(), DurabilityError> {
-    let bytes = encoded(day)?;
+    let bytes = encoded(NativeBindings::compile(day))?;
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     sqlx::query("INSERT INTO game_world_change_native_bindings(world_id,reset_epoch,bindings,bindings_digest) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4) ON CONFLICT DO NOTHING")
         .bind(world.as_bytes().as_slice()).bind(day.reset_epoch.to_string())
@@ -31,18 +33,21 @@ pub(super) async fn verify(
     day: &DailyWorldChanges,
     required: bool,
 ) -> Result<(), DurabilityError> {
-    let expected = encoded(day)?;
     let stored: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as("SELECT bindings,bindings_digest FROM game_world_change_native_bindings WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(day.reset_epoch.to_string())
         .fetch_optional(&mut **tx).await?;
     if let Some((bytes, digest)) = stored {
-        if bytes != expected || Sha256::digest(&bytes).as_slice() != digest {
+        if Sha256::digest(&bytes).as_slice() != digest
+            || (bytes != encoded(NativeBindings::compile(day))?
+                && bytes != encoded(NativeBindings::compile_legacy(day))?)
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
     } else if required {
         return Err(DurabilityError::InvalidStoredState);
     } else {
         // Only legacy-writer decisions can take this one-time upgrade path.
+        let expected = encoded(NativeBindings::compile_legacy(day))?;
         let digest: [u8; 32] = Sha256::digest(&expected).into();
         sqlx::query("INSERT INTO game_world_change_native_bindings(world_id,reset_epoch,bindings,bindings_digest) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4) ON CONFLICT DO NOTHING")
             .bind(world.as_bytes().as_slice()).bind(day.reset_epoch.to_string())

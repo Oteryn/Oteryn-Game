@@ -73,6 +73,29 @@ use {
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+#[cfg(oteryn_dispatch_test_archive = "dedicated")]
+#[test]
+fn dedicated_postgres_archive_reaches_database() -> TestResult {
+    let admin = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL")
+        .map_err(|_| "Dedicated PostgreSQL tests require OTERYN_TEST_POSTGRES_ADMIN_URL")?;
+    self::kill_reward_e2e_fixtures::scenario_thread::run(
+        "dedicated-postgres-connection",
+        move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let pool = sqlx::postgres::PgPoolOptions::new()
+                        .max_connections(1)
+                        .connect(&admin)
+                        .await?;
+                    sqlx::query("SELECT 1").execute(&pool).await?;
+                    Ok(())
+                })
+        },
+    )
+}
+
 type ClientExercise<H = Harness> = for<'a, 'f, 's, 'r> fn(
     &'a H,
     &'a crate::gameplay_transport::ComposedFreshAdmission<'f, 's, 'r>,

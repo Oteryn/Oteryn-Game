@@ -23,6 +23,7 @@ pub(super) async fn exercise(
         .and_then(|generation| generation.native_gameplay())
         .ok_or("native content")?;
     let death_at = owner.owner_now();
+    let queue = owner.states.attack.lock().await.kills().clone();
     {
         let mut runtime = owner.runtime.lock().await;
         native
@@ -32,8 +33,11 @@ pub(super) async fn exercise(
             .bound_attacker_lease(actor, session)
             .map_err(debug)?;
         let pin = runtime.content_pin().clone();
-        let attack = owner.states.attack.lock().await;
-        let states = owner.states.spell_states.lock().await;
+        let states = owner
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(|_| "fixture spell state is busy")?;
         let count = if variant == "one" {
             1
         } else {
@@ -75,7 +79,7 @@ pub(super) async fn exercise(
                 KillSink {
                     prey: Some(&states),
                     activity: &[],
-                    queue: attack.kills(),
+                    queue: &queue,
                     rewards: native.reward_table(),
                     charms: None,
                 },
@@ -140,5 +144,73 @@ pub(super) async fn exercise(
             0
         }
     );
+    Ok(())
+}
+
+pub(super) async fn exercise_reward(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    h: &super::fixture::Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    world: &crate::map::boot::BundleWorld,
+    trigger: oteryn_gameplay_quests::quest::world_callbacks::Position,
+) -> TestResult {
+    use super::classic_quests_fixtures::{install, progress, talk};
+    use super::quest_world_callbacks_fixtures::wire;
+    use super::questpc2_henricus_fixtures::PREFIX;
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+    use oteryn_protocol_oteryn::world_object::{decode_use_result, encode_use_intent};
+
+    let version: String = sqlx::query_scalar("SHOW server_version_num")
+        .fetch_one(&h.pool)
+        .await?;
+    eprintln!("POSTGRES_STARTED inquisition_reward server={version}");
+    let [npc] = install(owner, admitted, ["oteryn:npc.henricus"]).await?;
+    let questline = format!("{PREFIX}questline");
+    let mission = format!("{PREFIX}mission07");
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(questline.clone(), 23), (mission.clone(), 3)],
+        139,
+    )
+    .await?;
+    let tile = world
+        .base()
+        .tile(trigger.x, trigger.y, trigger.floor)
+        .ok_or("chest tile")?;
+    let ordinal = (0..=u8::MAX)
+        .find(|&ordinal| {
+            tile.unique(ordinal)
+                .is_some_and(|entry| entry.unique == 1300)
+        })
+        .ok_or("retained Inquisition reward UID 1300")?;
+    let key =
+        oteryn_world_bundle::bundle::placement_key(trigger.floor, trigger.x, trigger.y, ordinal)
+            .ok_or("chest placement")?;
+    let mut placement = world.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let target = WorldObjectTarget {
+        placement,
+        expected_revision: 0,
+    };
+    let payload = encode_use_intent(&target).map_err(debug)?;
+    let before = wire(owner, admitted, 30_000, 2, payload.clone()).await?;
+    assert_ne!(
+        decode_use_result(&before).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    talk(owner, admitted, npc, 30_001, "hi").await?;
+    talk(owner, admitted, npc, 30_002, "addon").await?;
+    assert_eq!(progress(owner, admitted, authority, &questline).await?, 24);
+    assert_eq!(progress(owner, admitted, authority, &mission).await?, 4);
+    let after = wire(owner, admitted, 30_003, 2, payload).await?;
+    assert_eq!(
+        decode_use_result(&after).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert_eq!(progress(owner, admitted, authority, &questline).await?, 25);
+    assert_eq!(progress(owner, admitted, authority, &mission).await?, 5);
     Ok(())
 }

@@ -26,6 +26,7 @@ struct SceneReceiptIntent {
     original_use: Option<CommandRef>,
     command: CommandRef,
     request: LoopMoveRequest,
+    ground_arrival: Option<movement::GroundSceneArrival>,
 }
 
 #[derive(Default)]
@@ -439,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn reconcile_pending_scene_items(&self, map: &BundleMap, key: u64) -> bool {
-        self.reconcile_parked_scene_items(self.scene_receipt_key(map, key))
+        self.reconcile_parked_scene_items(self.scene_receipt_key(map, key), None)
             .await
     }
 
@@ -456,14 +457,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         for key in keys {
-            if !self.reconcile_parked_scene_items(key).await {
+            if !self.reconcile_parked_scene_items(key, None).await {
                 return false;
             }
         }
         true
     }
 
-    async fn reconcile_parked_scene_items(&self, key: SceneKey) -> bool {
+    async fn reconcile_parked_scene_items(
+        &self,
+        key: SceneKey,
+        permit: Option<&SpellLanePermit>,
+    ) -> bool {
         let mut attempt = match self
             .states
             .quest_callbacks
@@ -475,6 +480,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(()) => return false,
         };
         match self.read_scene_item_receipt(&attempt.intent).await {
+            Ok(SourceSceneReceipt::Committed)
+                if let Some(arrival) = attempt.intent.ground_arrival =>
+            {
+                let Some(map) = self
+                    .bundle_map()
+                    .filter(|map| self.scene_receipt_key(map, key.2) == key)
+                else {
+                    return false;
+                };
+                let acquired;
+                let permit = match permit {
+                    Some(permit) => permit,
+                    None => {
+                        acquired = self.spell_lane_permit().await;
+                        let Ok(permit) = &acquired else {
+                            return false;
+                        };
+                        permit
+                    }
+                };
+                if self
+                    .publish_ground_scene_arrival(map, permit, arrival)
+                    .await
+                    .is_none()
+                {
+                    return false;
+                }
+                self.states.loop_ground.invalidate();
+                attempt.settled = true;
+                true
+            }
             Ok(SourceSceneReceipt::Committed | SourceSceneReceipt::Absent) => {
                 self.states.loop_ground.invalidate();
                 // The original USE cannot report a closed scene: only custody
@@ -536,6 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         };
         let intent = SceneReceiptIntent {
+            ground_arrival: None,
             character: prepared.fence.character_id,
             original_use: Some(original_use),
             command: last.command,

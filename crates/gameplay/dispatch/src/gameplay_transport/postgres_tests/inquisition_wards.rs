@@ -43,3 +43,21 @@ fn run(variant: &'static str) -> TestResult {
         )
     })
 }
+
+#[test]
+fn henricus_addon_dialogue_unlocks_the_first_inquisition_reward_chest() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("henricus_addon_chest", || {
+        scenario(
+            "inquisition-reward-1300",
+            Position {
+                x: 32330,
+                y: 32245,
+                floor: -9,
+            },
+            false,
+        )
+    })
+}

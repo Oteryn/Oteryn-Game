@@ -15,9 +15,11 @@ use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
 pub mod civic;
+#[cfg(test)]
+mod counter_upgrade_tests;
 pub mod counters;
-pub(crate) mod timed_hatch;
 pub mod seasonal;
+pub(crate) mod timed_hatch;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -120,8 +122,13 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
-            Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
-                .iter().any(|event| event.key == key) => continue,
+            Some(key)
+                if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                    .iter()
+                    .any(|event| event.key == key) =>
+            {
+                continue;
+            }
             // Spirit Grounds rolls its passage in the world-change day, not here.
             Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
                 if entry["trigger"].is_null() =>
@@ -238,7 +245,10 @@ pub(super) async fn record(
          ) reset
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
@@ -250,12 +260,14 @@ pub(super) async fn record(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some((previous_epoch, decision)) = previous {
-        let previous_epoch = previous_epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-        let previous: DailyWorldChanges = serde_json::from_value(decision)
+        let previous_epoch = previous_epoch
+            .parse()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        selected.lake_state = previous.lake_state.at_save(
-            tally(tx, world, previous_epoch, ContributionKind::Corpses).await?,
-        );
+        let previous: DailyWorldChanges =
+            serde_json::from_value(decision).map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.lake_state = previous
+            .lake_state
+            .at_save(tally(tx, world, previous_epoch, ContributionKind::Corpses).await?);
     }
     counters::at_reset(
         tx,
@@ -393,3 +405,6 @@ pub async fn tally(
         .transpose()
         .map(|v| v.unwrap_or(0))
 }
+
+#[cfg(test)]
+mod upgrade_tests;

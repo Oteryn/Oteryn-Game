@@ -34,7 +34,7 @@ impl PaidArrival {
         })
     }
 
-    pub(super) fn matches(
+    pub(in crate::durability) fn matches(
         &self,
         character: [u8; 16],
         lease_generation: u64,
@@ -49,7 +49,7 @@ impl PaidArrival {
             && self.destination() == Some(destination)
     }
 
-    pub(super) async fn write(
+    pub(in crate::durability) async fn write(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<bool, DurabilityError> {

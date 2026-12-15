@@ -1,5 +1,6 @@
 //! Beregar's exact gap and tunnel selectors through the normal STEP owner.
 use super::{TestResult, quest_world_callbacks_fixtures};
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 #[test]
 fn beregar_gap_and_tunnel_use_native_step_selectors() -> TestResult {
@@ -7,12 +8,16 @@ fn beregar_gap_and_tunnel_use_native_step_selectors() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("beregar-railway", || {
-        for suffix in ["the_hidden_city_of_beregar/gap", "the_hidden_city_of_beregar/tunnel"] {
+        // Crystal's gap and tunnel movement scripts specify these endpoints.
+        for (suffix, x, y) in [
+            ("the_hidden_city_of_beregar/gap", 32569, 31507),
+            ("the_hidden_city_of_beregar/tunnel", 32616, 31514),
+        ] {
             let callback = quest_world_callbacks_fixtures::callback(suffix)?;
             quest_world_callbacks_fixtures::stateless_scenario(
                 suffix,
                 callback.selector.position.ok_or("Beregar entry")?,
-                callback.teleport.ok_or("Beregar landing")?,
+                Position { x, y, floor: -9 },
             )?;
         }
         Ok(())

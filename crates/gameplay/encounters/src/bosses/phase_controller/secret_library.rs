@@ -53,6 +53,7 @@ struct Ghulosh {
     book_home: MovementLocalPosition,
     threshold: usize,
     deathgaze: bool,
+    wrath_pending: bool,
     next_beam: u64,
     reflected_damage_left: u64,
 }
@@ -145,6 +146,7 @@ impl LibraryEncounter {
                     book_home,
                     threshold: 0,
                     deathgaze: false,
+                    wrath_pending: false,
                     next_beam: 0,
                     reflected_damage_left: 0,
                 }),
@@ -156,7 +158,7 @@ impl LibraryEncounter {
             .into_iter()
             .any(|key| runtime.matches_live_creature_identity(boss, key.as_bytes()))
         {
-            let (phase, fight) = FormFight::bind(runtime, boss, players, now)?;
+            let (phase, fight) = FormFight::bind(runtime, boss, players, now, actors)?;
             (phase, Mechanic::Forms(fight))
         } else {
             let mut phase = NativePhaseOwner::bind(
@@ -222,7 +224,9 @@ impl LibraryEncounter {
                 }
                 Mechanic::Gorzindel(fight) => fight.tome == Some(actor),
                 Mechanic::Finale(_) | Mechanic::Oberon(_) => false,
-                Mechanic::Forms(fight) => fight.knowledge() == Some(actor),
+                Mechanic::Forms(fight) => {
+                    fight.knowledge() == Some(actor) || fight.tracks_wild_knowledge(actor)
+                }
             }
     }
 
@@ -281,6 +285,18 @@ impl LibraryEncounter {
             return Ok(true);
         }
         if let Mechanic::Forms(fight) = &mut self.mechanic
+            && fight.tracks_wild_knowledge(actor)
+        {
+            let death = runtime.borrow_combat_death();
+            let (_, at) = death.projected_death(actor)?;
+            let now = death
+                .projected_death_at_ms(actor)?
+                .unwrap_or_default()
+                .saturating_mul(1000);
+            fight.note_wild_knowledge_death(actor, at, now);
+            return Ok(true);
+        }
+        if let Mechanic::Forms(fight) = &mut self.mechanic
             && fight.knowledge() == Some(actor)
         {
             runtime.borrow_combat_death().projected_death(actor)?;
@@ -291,10 +307,13 @@ impl LibraryEncounter {
     }
 
     pub fn take_speech(&mut self) -> Option<(ExactActorRef, &'static str)> {
-        let Mechanic::Oberon(fight) = &mut self.mechanic else {
-            return None;
-        };
-        fight.take_cue()
+        match &mut self.mechanic {
+            Mechanic::Oberon(fight) => fight.take_cue(),
+            Mechanic::Ghulosh(fight) => {
+                std::mem::take(&mut fight.wrath_pending).then_some((fight.boss, "FEEL MY WRATH!!"))
+            }
+            _ => None,
+        }
     }
 
     pub fn answer_oberon(
@@ -508,6 +527,7 @@ impl Ghulosh {
                 } else {
                     1
                 };
+                self.wrath_pending = true;
                 self.next_beam = now.saturating_add(BEAM_INTERVAL_US);
             }
             return Ok(());

@@ -1,5 +1,5 @@
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::fixture::{Harness, debug, id};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 
@@ -73,6 +73,35 @@ pub(super) async fn exercise(
     let premium = owner.premium_coordinator.take();
     let mut command = 1;
     raise_level(owner, admitted, 249, 201).await?;
+    let [charles, spectulus, gail, dedoras] = install_npcs(owner, admitted).await?;
+    say(
+        owner,
+        admitted,
+        dedoras,
+        &mut command,
+        &[
+            "hi", "museum", "desert", "fishmen", "order", "asuri", "isle",
+        ],
+    )
+    .await?;
+    for mission in [
+        "mo_ta",
+        "darashia",
+        "liquid_death",
+        "falcon_bastion",
+        "asuras",
+        "small_islands",
+    ] {
+        let track =
+            format!("oteryn:quest-progress/quest/u11_80/the_secret_library/{mission}/questline");
+        let stage: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        ).bind(id(41).as_slice()).bind(track).fetch_one(&h.pool).await?;
+        assert_eq!(
+            stage, 1,
+            "Dedoras starts {mission} before level 250 and without Premium"
+        );
+    }
     step(owner, admitted, command, StepDirection::East).await?;
     command += 1;
     assert_eq!(progress(h, "stage").await?, -1);
@@ -93,7 +122,6 @@ pub(super) async fn exercise(
     step(owner, admitted, command, StepDirection::East).await?;
     command += 1;
     assert_eq!(progress(h, "stage").await?, 0);
-    let [charles, spectulus, gail] = install_npcs(owner, admitted).await?;
     travel(owner, admitted, 32529, 32782, 6).await?;
     say(owner, admitted, charles, &mut command, &["hi", "raft"]).await?;
     assert_eq!(progress(h, "stage").await?, 1);
@@ -184,7 +212,8 @@ pub(super) async fn exercise(
     );
     travel(owner, admitted, 32621, 32737, 6).await?;
     refresh(owner, admitted).await;
-    super::qcx_the_secret_library_fixtures::assert_gail_reply(owner, admitted, gail, command).await?;
+    super::qcx_the_secret_library_fixtures::assert_gail_reply(owner, admitted, gail, command)
+        .await?;
     command += 2;
     assert_eq!(progress(h, "stage").await?, 7);
     travel(owner, admitted, 32671, 32736, 11).await?;
@@ -235,7 +264,8 @@ pub(super) async fn exercise(
         let admit = super::boss_rewards_fixtures::privacy::admit_gameplay_peer;
         let peer = admit(h, peers, 1).await?;
         let departing = admit(h, peers, 2).await?;
-        let peer_actor = oberon_peer_damage(owner, admitted, target, command, creature, peer, deps).await?;
+        let peer_actor =
+            oberon_peer_damage(owner, admitted, target, command, creature, peer, deps).await?;
         owner
             .runtime
             .lock()
@@ -287,8 +317,12 @@ pub(super) async fn exercise(
         sqlx::query("DROP TRIGGER reject_second_oberon_recipient ON game_account_achievement_grant_requests")
             .execute(&h.pool).await?;
         terminalize_oberon_peer(h, departing).await?;
-        owner.runtime.lock().await
-            .remove_terminal_session(departing, departing_actor).map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .remove_terminal_session(departing, departing_actor)
+            .map_err(debug)?;
         assert!(
             owner
                 .current_quest_fence(departing)
@@ -623,7 +657,7 @@ async fn travel(
 async fn install_npcs(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
-) -> TestResult<[EntityRef; 3]> {
+) -> TestResult<[EntityRef; 4]> {
     use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
     use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
     use crate::gameplay_transport::npc_talk::NpcTalkBook;
@@ -638,6 +672,7 @@ async fn install_npcs(
         "oteryn:npc.charles",
         "oteryn:npc.spectulus",
         "oteryn:npc.gail",
+        "oteryn:npc.dedoras",
     ];
     owner.states.chat.install_npc_talk(std::sync::Arc::new(
         NpcTalkBook::from_model_with_native_quests(&model, &keys),
@@ -668,7 +703,12 @@ async fn install_npcs(
         .map_err(debug)?;
     let mut npcs = keys
         .into_iter()
-        .zip([(32529, 32783, -6), (33268, 31835, -1), (32621, 32738, -6)])
+        .zip([
+            (32529, 32783, -6),
+            (33268, 31835, -1),
+            (32621, 32738, -6),
+            (32031, 32464, -7),
+        ])
         .map(|(key, (x, y, floor))| NpcPlacements {
             key: key.into(),
             placements: vec![NpcPlacement {

@@ -32,6 +32,11 @@ fn serpentine_close_publishes_when_commit_crosses_use_deadline() -> TestResult {
     run("serpentine-tower-lever#deadline")
 }
 
+#[test]
+fn serpentine_close_recovers_after_the_invoker_moves() -> TestResult {
+    run("serpentine-tower-lever#moved")
+}
+
 fn run(name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

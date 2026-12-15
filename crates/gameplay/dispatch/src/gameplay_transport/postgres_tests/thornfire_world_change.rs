@@ -180,6 +180,7 @@ async fn exercise(h: &Harness) -> TestResult {
                     decay: Vec::new(),
                 },
                 attempt,
+                fishing_credit: None,
             }),
         })
     };
