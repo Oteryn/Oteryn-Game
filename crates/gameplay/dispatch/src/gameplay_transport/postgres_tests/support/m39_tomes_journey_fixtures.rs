@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug, id};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::m39_bone_journey_fixtures::{carried, grant, stage, use_at};
 
@@ -41,11 +41,18 @@ pub(super) async fn exercise(
         .await?;
     println!("POSTGRES_PLAYER_JOURNEY m39a-tomes server_version={version}");
     // Crystal NpcHandler:setInteraction creates topic zero on greeting.
-    assert_eq!(owner.states.npc_conversations.fixture_optional_quest_topic(admitted.game_session_id)?, None);
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_optional_quest_topic(admitted.game_session_id)?,
+        None
+    );
     assert_eq!(stage(h, COUNTER).await?, None);
     assert_eq!(carried(h, 10217).await?, 0, "no seeded books");
     let shared_claim = name.ends_with("-legacy-first") || name.ends_with("-world-first");
-    prerequisites::install(owner, admitted, !shared_claim).await?;
+    let horizons = name.ends_with("-new-horizons");
+    prerequisites::install(owner, admitted, !shared_claim, horizons).await?;
     let mut selected = admitted
         .continuity
         .selected_capabilities
@@ -64,12 +71,34 @@ pub(super) async fn exercise(
     if shared_claim {
         return once_identity(owner, admitted, h, name.ends_with("-legacy-first")).await;
     }
-    let [cael, curos, zalamon] = super::classic_quests_fixtures::install_above(
-        owner,
-        admitted,
-        ["oteryn:npc.cael", "oteryn:npc.curos", "oteryn:npc.zalamon"],
-    )
-    .await?;
+    let ([cael, curos, zalamon], reports) = if horizons {
+        let [cael, curos, zalamon, chrak, ongulf, chemar] =
+            super::classic_quests_fixtures::install_with_offsets(
+                owner,
+                admitted,
+                [
+                    "oteryn:npc.cael",
+                    "oteryn:npc.curos",
+                    "oteryn:npc.zalamon",
+                    "oteryn:npc.chrak",
+                    "oteryn:npc.ongulf",
+                    "oteryn:npc.chemar",
+                ],
+                Some([(0, -1), (1, -1), (2, -1), (-1, -1), (-1, 0), (-1, 1)]),
+            )
+            .await?;
+        ([cael, curos, zalamon], Some((chrak, ongulf, chemar)))
+    } else {
+        (
+            super::classic_quests_fixtures::install_above(
+                owner,
+                admitted,
+                ["oteryn:npc.cael", "oteryn:npc.curos", "oteryn:npc.zalamon"],
+            )
+            .await?,
+            None,
+        )
+    };
     prerequisites::apply(owner, admitted, "frontier-ready", 18_000).await?;
     assert_eq!(
         grant(owner, admitted, cael, "l2-cael-tome-1").await?.0,
@@ -129,6 +158,32 @@ pub(super) async fn exercise(
             refuse_busy_offer(owner, admitted, cael).await?;
             assert_eq!(carried(h, 10217).await?, 6);
             prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
+            if let Some((chrak, ongulf, _)) = reports {
+                let before = extra::xp(h).await?;
+                for (npc, key, value) in [
+                    (chrak, "l2-new-horizons-chrak", 1),
+                    (ongulf, "l2-new-horizons-ongulf", 2),
+                ] {
+                    assert_eq!(
+                        grant(owner, admitted, npc, key).await?.0,
+                        NpcIntentDisposition::Ok
+                    );
+                    assert_eq!(
+                        stage(h, &format!("{FRONTIER}mission10_1")).await?,
+                        Some(value)
+                    );
+                    assert_eq!(
+                        stage(h, &format!("{FRONTIER}questline")).await?,
+                        Some(27 + value)
+                    );
+                }
+                assert_eq!(extra::xp(h).await? - before, 8_000);
+                assert_eq!(stage(h, &format!("{FRONTIER}mission09_1")).await?, Some(3));
+                assert_eq!(
+                    stage(h, &format!("{FRONTIER}mission10/magic_carpet_door")).await?,
+                    Some(1)
+                );
+            }
         }
         let key = format!("l2-cael-tome-{n}");
         if n > 1 {
@@ -156,6 +211,16 @@ pub(super) async fn exercise(
     }
     for flag in ["snake_head_teleport", "corruption_hole", "zao_palace_doors"] {
         assert_eq!(stage(h, &format!("{FRONTIER}{flag}")).await?, Some(1));
+    }
+    if let Some((_, _, chemar)) = reports {
+        use super::classic_quests_fixtures::talk;
+        use super::kill_reward_e2e_fixtures::scenario_thread::pin_future;
+        pin_future(|| talk(owner, admitted, chemar, 19100, "hi")).await?;
+        let quote = pin_future(|| talk(owner, admitted, chemar, 19101, "zao")).await?;
+        assert!(
+            quote.iter().any(|line| line.ends_with("for 60 gold?")),
+            "{quote:?}"
+        );
     }
     if name.ends_with("-extra") {
         extra::exercise(owner, admitted, h, cael).await?;
@@ -450,16 +515,23 @@ async fn refuse_busy_offer(
     Ok(())
 }
 
-
-async fn elapse_tome_interval(h: &Harness, owner: &mut ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) -> TestResult {
+async fn elapse_tome_interval(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     let changed = sqlx::query(
         "UPDATE game_character_quest_tracks SET value=value-72000 WHERE track_key=$1 AND value>=72000"
     ).bind("oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery")
         .execute(&mut *tx).await?;
     assert_eq!(changed.rows_affected(), 1);
     tx.commit().await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     Ok(())
 }

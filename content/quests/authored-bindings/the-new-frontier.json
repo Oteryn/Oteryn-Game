@@ -103,7 +103,7 @@
           "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
           "initial": 0,
           "minimum": 0,
-          "maximum": 27
+          "maximum": 29
         },
         {
           "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access",

@@ -4276,6 +4276,7 @@ def build():
         "l2-cael-tome-",
         "l2-zalamon-",
         "l2-alliance-",
+        "l2-new-horizons-",
         "l2-bone-",
         "bone-pit-lost-sample",
     )
@@ -4731,6 +4732,8 @@ def build():
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(
         {"schema": 1, "tracks": [], "callbacks": ready_callbacks}
     )
+    binding, document = qmech_m39.frontier_binding(m39_callbacks)
+    generated[binding] = encoded(document)
     generated[qmech_m39.SHARD] = encoded(
         {
             "schema": 1,
