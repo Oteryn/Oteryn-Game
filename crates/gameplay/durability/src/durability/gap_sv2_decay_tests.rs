@@ -673,7 +673,11 @@ fn xdecay_postgres_stage(
                 )?;
                 let mut tx = h.pool.begin().await?;
                 let (permit, current) = player_authority(&mut tx, h, request.command).await?;
-                apply_spell_items_in_transaction(&mut tx, &current, &request, &SpellFieldOrigin::System)
+                let expected_scope = harness::scope()?;
+                let caster = SpellFieldOrigin::Player(std::sync::Arc::new(move |scope, generation, policy| {
+                    scope == expected_scope && generation == 1 && policy == harness::WORLD_POLICY_REVISION
+                }));
+                apply_spell_items_in_transaction(&mut tx, &current, &request, &caster)
                     .await.map_err(debug)?;
                 tx.commit().await?;
                 drop(permit);
