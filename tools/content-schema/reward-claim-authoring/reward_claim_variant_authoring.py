@@ -18,7 +18,7 @@ import reward_claim_variant_migration as migration
 PROFILE = 'authored_variant_v1'
 SCHEMA = 'OTERYN_REWARD_CLAIM_VARIANT_SHARD/v1'
 # Refreshed only by tools/content-migration/refresh_reward_stack_weight_proof.py.
-STACK_NORMALIZATION_PROOF_SHA256 = '913a53658ce1bd288d1d24b295b2e8ef6ef3c983ff04f349a823233504cd0954'
+STACK_NORMALIZATION_PROOF_SHA256 = '537bdfe26f2b3b3e6bb608bb7ddbcb5cac9a14252e16695e3e3e2c86d0cbfb1e'
 
 
 def canonical_schema(root):

@@ -49,16 +49,16 @@ and every alias has one.
 
 ## Weight errata (2026-11-15)
 
-`weight-corrections.json` is the import input for five decimal-place errors in the
-retained capture. The original bytes and capture manifest remain intact. The importer
-checks each original string before applying the correction, so a replacement capture
-cannot silently inherit stale errata. Units remain ounces, converted to centi-ounces
-by multiplying by 100; there is no global scale change. These corrections use known
-Tibia Global item weights (gold also corroborated by the pre-ITEMGLOB
-native Canary coin profile), rather than
-treating every captured wiki disagreement as authoritative. They are corrections to
-the capture, not a fresh native-client observation. Platinum and crystal coins already
-read 0.10 oz and need no correction.
+The importer checks the captured string before applying each of the four
+decimal-place corrections in `weight-corrections.json`. Weights are converted
+from ounces to centi-ounces by multiplying by 100.
+
+Tibia Global 15.12 reduced the gold coin to 0.01 oz and the small, medium and
+large empty potion flasks to 0.75, 1.00 and 1.35 oz. The retained capture agrees
+with these weights. It also records platinum and crystal coins at 0.10 oz.
+Canary's `items.xml` still lists gold at 0.10 oz and the old flask weights.
+[TibiaWiki 15.12 update](https://tibia.fandom.com/wiki/Updates/15.12.c7d92c)
+and [Gold Coin](https://tibia.fandom.com/wiki/Gold_Coin), fetched 2026-11-29.
 
 See [weight-change-audit.md](weight-change-audit.md) for every exact factor-ten
 change in #3213 and the disposition of each.
