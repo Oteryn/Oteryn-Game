@@ -142,7 +142,7 @@ BEGIN
  IF k.ground IS NOT NULL THEN
   IF (k.ground->>'channel_id')::uuid IS DISTINCT FROM s.runtime_scope_channel_id
    OR (k.ground->>'runtime_scope_ownership_generation')::numeric IS DISTINCT FROM p_generation
-   OR k.ground->>'map_revision' IS DISTINCT FROM p_map OR k.ground->>'content_revision' IS DISTINCT FROM p_digest
+   OR ('sha256:'||encode(sha256(convert_to(k.ground->>'map_revision','UTF8')),'hex')) IS DISTINCT FROM p_map OR k.ground->>'content_revision' IS DISTINCT FROM p_digest
    OR k.ground->>'native_room_placement_context' IS DISTINCT FROM ('\x'||encode(p_frame,'hex'))
    OR cardinality(p_position) IS DISTINCT FROM 3 OR array_position(p_position,NULL) IS NOT NULL
    OR p_position[1] NOT BETWEEN 0 AND 65535 OR p_position[2] NOT BETWEEN 0 AND 65535
