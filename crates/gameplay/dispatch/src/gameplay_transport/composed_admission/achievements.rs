@@ -1,4 +1,22 @@
 use super::*;
+use crate::durability::account_achievement::{AccountAchievementReadError, EarnedAchievement};
+
+async fn read_achievement_page(
+    budget: &AdmissionRetryBudget<'_>,
+    mut read: impl AsyncFnMut() -> Result<Vec<EarnedAchievement>, AccountAchievementReadError>,
+) -> Result<Vec<EarnedAchievement>, AccountAchievementReadError> {
+    loop {
+        match read().await {
+            Err(AccountAchievementReadError::Unavailable(error))
+                if error.is_holder_unavailable()
+                    && budget.retries_holder_until_deadline().await =>
+            {
+                continue;
+            }
+            result => return result,
+        }
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn observe_current_achievement_facts(
@@ -86,10 +104,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: AccountAchievementsRequest,
     ) -> AccountAchievementsReply {
         let limit = self.achievements.len().saturating_add(1);
-        match self
-            .root
-            .read_account_achievements(self.character, request.account_id, limit)
-            .await
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        match read_achievement_page(&budget, async || {
+            self.root
+                .read_account_achievements(self.character, request.account_id, limit)
+                .await
+        })
+        .await
         {
             Ok(facts) => {
                 account_achievements_reply(self.achievements, &facts, &request, &mut operator_event)
@@ -135,10 +156,28 @@ fn notice_facts(
     })
 }
 
+#[tokio::test]
+async fn achievement_page_retries_busy_checkout_but_stops_on_authority_rejection() {
+    let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+    let mut attempts = 0;
+    let result = read_achievement_page(&budget, async || {
+        attempts += 1;
+        if attempts == 1 {
+            return Err(crate::durability::DurabilityError::RootNotReady.into());
+        }
+        Err(AccountAchievementReadError::AuthorityRejected)
+    })
+    .await;
+    assert!(matches!(
+        result,
+        Err(AccountAchievementReadError::AuthorityRejected)
+    ));
+    assert_eq!(attempts, 2);
+}
+
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
-    use crate::durability::account_achievement::EarnedAchievement;
 
     #[test]
     fn p11_notice_facts_use_catalogue_metadata_without_a_timestamp_cursor()
