@@ -89,3 +89,11 @@ fn pvp_reconciliation_runtime_wait_leaves_the_durability_holder_ready() -> TestR
     }
     super::item_look_fixtures::large_stack(|| scenario(26))
 }
+
+#[test]
+fn pvp_queued_impact_rechecks_modes_after_payment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(25))
+}

@@ -78,22 +78,7 @@ impl ChannelRuntimeV1 {
                     source,
                     ordinal: u8::try_from(ordinal).map_err(|_| CarrierError::CapacityExceeded)?,
                 };
-                let mut timing = definition.timing(ordinal)?;
-                use oteryn_gameplay_foundation::scheduled_events::{
-                    current_rates, scale_respawn_delay_micros,
-                };
-                let rates = current_rates();
-                let rate = if let Some(generic) = rates.rapid_respawn
-                    && self.daily_boost.as_ref().is_some_and(|choice| {
-                        choice.creature == policy.sources()[usize::from(source)].3
-                    }) {
-                    // Rapid Respawn adds two hundred percentage points for the boosted creature.
-                    generic.saturating_mul(7)
-                } else {
-                    rates.spawn
-                };
-                timing.respawn_delay_micros =
-                    scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
+                let timing = self.spawn_definition_timing(&definition, ordinal, false)?;
                 let due = schedule
                     .creature_gone(point, timing, activated_at_micros)
                     .map_err(|_| CarrierError::CapacityExceeded)?;

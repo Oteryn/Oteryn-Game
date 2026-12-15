@@ -1256,6 +1256,26 @@ fn exercise_scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 .await?;
         assert_eq!(before_checkpoint, 0);
 
+        // A forced stop cannot succeed when the write itself is deferred, even
+        // when it is the last batch and there is no further rate boundary.
+        {
+            use crate::gameplay_transport::loop_training::EXERCISE_COMMIT_BARRIER;
+            let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let mut stopping = Box::pin(EXERCISE_COMMIT_BARRIER.scope(
+                Arc::clone(&barrier),
+                owner.training_before_save(deps.actor, admitted.game_session_id, true),
+            ));
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                result = stopping.as_mut() =>
+                    return Err(format!("exercise ended before checkpoint write: {result}").into()),
+            }
+            let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            assert!(!stopping.await, "a deferred write cannot release the trainer");
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            assert_eq!(owner.idle_training(admitted).await, Some(true));
+        }
         // Pause a real checkpoint before its live readback, then make only that
         // read unavailable. Both the run and its known receipt must survive.
         use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;

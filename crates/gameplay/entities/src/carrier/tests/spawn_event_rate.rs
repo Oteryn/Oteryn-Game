@@ -187,3 +187,37 @@ fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
         Some(now + SPAWN_DELAY)
     );
 }
+
+#[test]
+fn rapid_respawn_qualified_homes_stack_and_exclude_specials() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
+    use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/spells.manifest.json");
+    let native = callback_native_policy_fixture_at(&manifest).map_err(|err| format!("{err:?}"))?;
+    let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#).map_err(|err|format!("{err:?}"))?;
+    let _clock = test_clock::set(schedule, 1_893_456_000);
+    let rat = "canary:creature/rat";
+    let boss = "oteryn:creature.morgaroth";
+    for (key, improved, boosted, factor) in [
+        (rat,true,false,7), (rat,false,true,7), (rat,true,true,9),
+        (boss,false,false,1), ("oteryn:creature.wild_water_magic",false,false,1),
+        ("oteryn:creature.despair",false,false,1),
+    ] {
+        let definition = SpawnDefinition::new(vec![(DEN.x,DEN.y,DEN.floor),(DEN.x,DEN.y-1,DEN.floor)],2,SPAWN_DELAY,SPAWN_RETRY,key.into(),20)?;
+        let mut runtime = spawned_runtime(definition);
+        let mut policies = native.policies().clone();
+        policies.bind_qualified_outer_artifact(runtime.content_pin().server_artifact_digest())?;
+        runtime.install_companion_policies(policies)?;
+        if boosted {
+            runtime.install_daily_boost(DailyBoostSelection { reset_epoch: 0, creature: rat.into(), boss: boss.into() })?;
+        }
+        runtime.apply_cyclopedia_respawn(|_,_| improved)?;
+        let (point, _, live) = runtime.spawn_point_creatures()[0];
+        kill_creature(&mut runtime,live.ok_or("home spawn")?);
+        runtime.drive_spawn_respawns(0,reference_view)?;
+        assert_eq!(runtime.pending_respawn(point).map(|p|p.due_micros),Some(SPAWN_DELAY/factor),"{key}");
+    }
+    Ok(())
+}

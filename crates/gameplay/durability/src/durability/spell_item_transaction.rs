@@ -1110,6 +1110,17 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     generation: u64,
 ) -> Result<SpellItemScopeAuthority> {
     permit.check_scope(scope)?;
+    assert_spell_scope_bindings(tx,node,scope,generation).await?;
+    lock_ground_scope(tx, scope).await?;
+    bind_spell_scope_transaction(tx, scope, generation).await
+}
+
+async fn assert_spell_scope_bindings(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<()> {
     super::db::lock_admission_relations(tx).await?;
     let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
         .map_err(|_| SpellItemError::Rejected("scope generation"))?;
@@ -1119,7 +1130,14 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
             "current timer scope/node authority",
         ));
     }
-    lock_ground_scope(tx, scope).await?;
+    Ok(())
+}
+
+async fn bind_spell_scope_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<SpellItemScopeAuthority> {
     let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
@@ -1130,6 +1148,37 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
         channel: scope.channel_id().map(|channel| *channel.as_bytes()),
         ownership_generation: generation,
     })
+}
+
+/// The auto-attack taint lookup needs the current recovery, runtime scope and
+/// session fences. It returns only DATA and does not take the Ground/item lane.
+pub async fn read_auto_attack_soul_war_taints(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    observations: &[super::admission_journal::party_target_binding::CurrentVisibleActorObservation],
+) -> std::result::Result<Vec<super::quest_state::soul_war::CurrentSoulWarTaintFacts>, DurabilityError>
+{
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    assert_recovery_fence(tx, &record).await?;
+    assert_spell_scope_bindings(tx, node, scope, generation)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let authority = bind_spell_scope_transaction(tx, scope, generation)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    super::quest_state::soul_war::read_current_soul_war_taints_for_observations(
+        tx,
+        root,
+        &authority,
+        observations,
+    )
+    .await
 }
 
 /// Ground DATA from a scoped read. The transaction stays inside this

@@ -56,7 +56,7 @@ pub(super) struct SelectedSwing {
 pub(super) struct PvpSwing {
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
-    pub(super) modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    weapon_epoch: u64,
     pub(super) extension: bool,
     pub(super) train: bool,
     pub(super) target: ExactActorRef,
@@ -124,6 +124,30 @@ fn native_health_swing_targets(
     Ok(required)
 }
 
+fn soul_war_swing_source(
+    entry: &ActorAttack,
+    runtime: &ChannelRuntimeV1,
+    content: &NativeGameplayState,
+    now: SemanticTimeMicros,
+    constants: &AttackConstants,
+) -> Option<(ExactActorRef, CommandRef)> {
+    let (target, lineage) = entry.state.held_target_lineage()?;
+    if entry
+        .state
+        .next_due(constants.attack_interval_micros())
+        .is_some_and(|due| due > now)
+        || !content.qualifies_soul_war_callbacks(runtime.content_pin().server_artifact_digest())
+    {
+        return None;
+    }
+    let snapshot = runtime.companion_snapshot(target).ok()?;
+    content.policies().soul_war_health_policy(
+        &snapshot.state.policy.definition_key,
+        &snapshot.state.policy.definition_revision,
+    )?;
+    Some((target, lineage))
+}
+
 fn observe_native_attack_health(
     runtime: &ChannelRuntimeV1,
     names: Option<&crate::gameplay_transport::source_names::NativeHealthNamesData>,
@@ -187,6 +211,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if cloak_target && !self.ensure_source_map_initialized().await {
             return;
         }
+        use crate::durability::admission_journal::party_target_binding::observe_current_visible_actor_for_source_read;
+        let observed_at = now.unwrap_or_else(|| self.owner_now());
+        let (scope_binding, source_lineages, source_observations) = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let attack = self.states.attack.lock().await;
+            let mut lineages = std::collections::BTreeMap::new();
+            let mut observations = Vec::new();
+            for entry in &attack.entries {
+                if let Some(target_lineage) =
+                    soul_war_swing_source(entry, &runtime, content, observed_at, constants)
+                    && let Some(observation) = observe_current_visible_actor_for_source_read(
+                        &runtime,
+                        entry.actor,
+                        entry.session,
+                    )
+                {
+                    lineages.insert(
+                        (entry.actor.placement_identity(), entry.session),
+                        (
+                            target_lineage,
+                            observations.len(),
+                            states.cooldown_transport_generation(entry.actor, entry.session),
+                        ),
+                    );
+                    observations.push(observation);
+                }
+            }
+            (runtime.binding(), lineages, observations)
+        };
+        let source_facts = if !source_observations.is_empty()
+            && let crate::durability::CheckoutOutcome::Acquired(pass) =
+                self.root.checkout_semantic_pass().checkout_outcome()
+        {
+            let mut context = (self, &source_observations);
+            pass.run_with_context(&mut context, move |holder, deadline, context| {
+                Box::pin(async move {
+                    use crate::durability::spell_item_transaction::{
+                        begin_spell_owner_transaction, read_auto_attack_soul_war_taints,
+                    };
+                    let (owner, observations) = context;
+                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                    let facts = read_auto_attack_soul_war_taints(
+                        &mut tx,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        scope_binding.runtime_scope(),
+                        scope_binding.scope_generation().get(),
+                        observations,
+                    )
+                    .await?;
+                    tx.rollback().await?;
+                    Ok(facts)
+                })
+            })
+            .await
+            .ok()
+        } else {
+            None
+        };
         let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
@@ -288,86 +373,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-        // Only lineages already held by the real attack owner are read. The
-        // snapshot grants neither a swing nor payment; those are selected below.
-        let source_players: Vec<_> = attack
-            .entries
-            .iter()
-            .filter_map(|entry| {
-                let (target, lineage) = entry.state.held_target_lineage()?;
-                if entry
-                    .state
-                    .next_due(constants.attack_interval_micros())
-                    .is_some_and(|due| due > now)
-                {
-                    return None;
-                }
-                let target = runtime.companion_snapshot(target).ok()?;
-                content.policies().soul_war_health_policy(
-                    &target.state.policy.definition_key,
-                    &target.state.policy.definition_revision,
-                )?;
-                let control = runtime
-                    .player_control_facts(entry.actor, entry.session)
-                    .ok()?;
-                if control.control_loss.is_some() {
-                    return None;
-                }
-                Some((entry.actor, entry.session, lineage))
-            })
-            .collect();
-        let mut unavailable_source_players = std::collections::BTreeSet::new();
-        if !source_players.is_empty() {
-            let Some(active) = self.active_generation else {
-                return;
-            };
-            let read = match self.root.checkout_semantic_pass().checkout_outcome() {
-                crate::durability::CheckoutOutcome::Acquired(pass) => {
-                    let mut context = (
-                        self,
-                        &mut *runtime,
-                        &*states,
-                        &pvp_permit,
-                        active,
-                        room,
-                        &source_players,
-                    );
-                    pass.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
-                use crate::durability::spell_item_transaction::{begin_spell_owner_transaction,assert_spell_item_scope_in_transaction,check_scope_transaction};
-                let (owner,runtime,states,permit,active,room,sources)=context;
-                let mut tx=begin_spell_owner_transaction(holder,deadline).await?;
-                let authority=assert_spell_item_scope_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,
-                    runtime.binding().runtime_scope(),runtime.binding().scope_generation().get()).await
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_sources(
-                    &mut tx,owner.root,&authority,active,room,runtime,states,sources,now.get()).await?;
-                check_scope_transaction(&mut tx,&authority).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                tx.rollback().await?;
-                Ok(())
-            })).await
-                }
-                crate::durability::CheckoutOutcome::Busy(busy) => {
-                    crate::gameplay_transport::flag_busy(busy);
-                    Err(crate::durability::DurabilityError::RootNotReady)
-                }
-                crate::durability::CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
-                    Err(error)
-                }
-            };
-            if read.is_err() {
-                // An unavailable source enrichment refuses its own affected
-                // attackers. It cannot suppress unrelated ordinary combat.
-                unavailable_source_players.extend(
-                    source_players
-                        .iter()
-                        .map(|(actor, _, _)| actor.placement_identity()),
-                );
-            }
-            if runtime.owner_fence().is_err() {
-                return;
-            }
-        }
         let ChannelAttackStates {
             entries,
             pending_pvp,
@@ -407,9 +412,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.clear_target();
                 continue;
             }
-            if unavailable_source_players.contains(&entry.actor.placement_identity()) {
-                continue;
-            }
+            let source_fact = if let Some(target_lineage) =
+                soul_war_swing_source(entry, &runtime, content, now, constants)
+            {
+                let key = (entry.actor.placement_identity(), entry.session);
+                let Some(&(observed_lineage, index, generation)) = source_lineages.get(&key) else {
+                    continue;
+                };
+                let Some(fact) = source_facts.as_ref().and_then(|facts| facts.get(index)) else {
+                    continue;
+                };
+                if observed_lineage != target_lineage
+                    || fact.actor != entry.actor
+                    || fact.session != entry.session
+                    || !source_observations[index].matches(&runtime)
+                    || !states.current_cooldown_transport(entry.actor, entry.session, generation)
+                {
+                    continue;
+                }
+                Some(fact)
+            } else {
+                None
+            };
             let Ok(required_health) =
                 native_health_swing_targets(entry, &runtime, &states, room, digest, now, constants)
             else {
@@ -544,6 +568,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 ranged::ShotImpact::Ordinary
             };
+            let Some(active) = self.active_generation else {
+                return;
+            };
+            if let Some(fact) = source_fact
+                && crate::gameplay_transport::soul_war_callbacks::player_source::publish_auto_source(
+                    active, room, &mut runtime, &states, fact, selected.swing.lineage, now.get(),
+                ).is_none()
+            {
+                continue;
+            }
             if selected.weapon.ranged.is_some()
                 && content.training_formula().is_some_and(|formula| {
                     states
@@ -861,10 +895,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending_pvp.push_back(PvpSwing {
                         actor: entry.actor,
                         session: entry.session,
-                        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                            modes: entry.modes,
-                            expert: entry.expert_mode,
-                        },
+                        weapon_epoch: entry.weapon_epoch,
                         extension,
                         train,
                         target,
@@ -1349,6 +1380,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &runtime,
                         &mut states,
                         (entry.actor, entry.session),
+                        &race_key,
                         OwnerTime::from_micros(now.get()),
                     );
                 }
@@ -1951,6 +1983,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return true;
         }
+        // Payments can park an impact across owner turns. Read the latest
+        // secure mode and discard unpaid swings whose weapon or target changed.
+        let Some(index) = attack.index(hit.actor, hit.session) else {
+            return true;
+        };
+        let current = &attack.entries[index];
+        if hit.weapon.ranged.is_none()
+            && (current.weapon_epoch != hit.weapon_epoch
+                || current.state.held_target_lineage() != Some((hit.target, hit.lineage)))
+        {
+            return true;
+        }
+        let modes = attack.expert_modes(hit.actor, hit.session);
         if hit.weapon.content_digest != *digest {
             return true;
         }
@@ -1980,7 +2025,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.actor,
                 hit.target,
                 hit.lineage,
-                hit.modes,
+                modes,
             )
             .await
         {
@@ -2252,7 +2297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 objects,
                 batch,
                 hit.ordinal,
-                hit.modes,
+                modes,
                 super::super::pvp_live::PvpSwingProtection {
                     target: target_protection,
                     spends,

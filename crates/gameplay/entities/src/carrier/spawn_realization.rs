@@ -1091,9 +1091,19 @@ impl ChannelRuntimeV1 {
     ) -> Result<spawn::PointTiming, CarrierError> {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
+        self.spawn_definition_timing(definition, ordinal, true)
+    }
+
+    pub(super) fn spawn_definition_timing(
+        &self,
+        definition: &SpawnDefinition,
+        ordinal: usize,
+        standalone_boost: bool,
+    ) -> Result<spawn::PointTiming, CarrierError> {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
-        let mut rate = scheduled_events::current_rates().spawn;
+        let rates = scheduled_events::current_rates();
+        let mut rate = rates.spawn;
         let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
         if rate > scheduled_events::NEUTRAL_RATE
@@ -1110,11 +1120,35 @@ impl ChannelRuntimeV1 {
         } else {
             &definition_point.creature_target_identity
         };
-        if self
+        let boosted = self
             .daily_boost
             .as_ref()
-            .is_some_and(|choice| choice.creature == *creature)
+            .is_some_and(|choice| choice.creature == *creature);
+        if let Some(policies) = self.companion_policies.as_ref()
+            && policies.spawn_eligibility(creature).is_some()
         {
+            if !policies.cyclopedia_respawn_eligible(creature) {
+                timing.respawn_delay_micros = definition_point.respawn_delay_micros;
+            }
+            if let Some(generic) = rates.rapid_respawn {
+                rate = generic;
+                if policies.rapid_respawn_eligible(creature) {
+                    let rapid = 500
+                        + 200 * u32::from(definition_point.cyclopedia_improved)
+                        + 200 * u32::from(boosted);
+                    timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+                        definition_point.respawn_delay_micros,
+                        rapid,
+                    );
+                    timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+                        timing.respawn_delay_micros,
+                        generic,
+                    );
+                    return Ok(timing);
+                }
+            }
+        }
+        if boosted && standalone_boost {
             rate = rate.saturating_add(100);
         }
         timing.respawn_delay_micros =

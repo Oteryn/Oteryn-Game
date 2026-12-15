@@ -6,6 +6,8 @@
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::{analyser, monster_reflection};
+use crate::player_lethal::PlayerHitKind;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
@@ -22,6 +24,12 @@ struct Replacement {
     next: PlayerSpellState,
 }
 
+#[derive(Debug)]
+struct ReflectionInput {
+    source: analyser::HitSource,
+    parts: [(u32, PlayerHitKind); 2],
+}
+
 /// Construction is private. Its retained values describe a prepared transaction; each
 /// installation must independently compare the actual current actors and player state.
 #[derive(Debug)]
@@ -30,6 +38,7 @@ pub struct PlayerBatchPreflight {
     analyser_element: oteryn_protocol_oteryn::damage_element::DamageElement,
     analyser_leech: u32,
     analyser_parts: Vec<DamageSplit>,
+    analyser_reflections: Vec<ReflectionInput>,
     dodged: Vec<u16>,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
@@ -583,6 +592,15 @@ impl PlayerBatchPreflight {
         sealed_magnitude: bool,
     ) -> Result<(), SpellCastDisposition> {
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
+        enum ReturnHit {
+            Native {
+                parts: [(u32, PlayerHitKind); 2],
+                prey: u8,
+                reflector: ExactActorRef,
+            },
+            Lua(u32),
+            Phase(u32, PlayerHitKind, ExactActorRef),
+        }
         let element_key = |element| match element {
             Element::Physical => Some("physical"),
             Element::Fire => Some("fire"),
@@ -591,11 +609,19 @@ impl PlayerBatchPreflight {
             Element::Ice => Some("ice"),
             Element::Holy => Some("holy"),
             Element::Death => Some("death"),
+            Element::LifeDrain => Some("life_drain"),
+            Element::ManaDrain => Some("mana_drain"),
+            Element::Drowning => Some("drowning"),
             _ => None,
         };
-        let player_caster = runtime
-            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
-            .is_ok();
+        let actor = self.batch.caster;
+        let session = self.batch.command.game_session_id();
+        let now = self
+            .batch
+            .now_us
+            .map(|now| now.get())
+            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
+        let player_caster = runtime.player_control_facts(actor, session).is_ok();
         let mut reflected = Vec::new();
         for effect in &self.batch.effects {
             let (magnitude, healing) = match &effect.change {
@@ -622,12 +648,7 @@ impl PlayerBatchPreflight {
                 let incoming = observed.map_or([magnitude, 0], |(_, split)| split.post_block());
                 for amount in event.reflected_components(incoming, healing) {
                     if amount > 0 {
-                        lua_reflected.push((
-                            amount,
-                            crate::player_lethal::PlayerHitKind::from_element(None),
-                            true,
-                            None,
-                        ));
+                        lua_reflected.push(ReturnHit::Lua(amount));
                     }
                 }
             }
@@ -645,7 +666,8 @@ impl PlayerBatchPreflight {
                     (0, self.analyser_element),
                 ]
             };
-            for (amount, element) in parts {
+            let mut native_parts = [(0, PlayerHitKind::Mitigated); 2];
+            for (index, (amount, element)) in parts.into_iter().enumerate() {
                 let key = element_key(element);
                 let amount = u64::try_from(amount).map_err(|_| SpellCastDisposition::Rejected)?;
                 // CreatureEvent forwards signed health components to Lua:
@@ -664,12 +686,8 @@ impl PlayerBatchPreflight {
                         .checked_mul(u64::from(lua_percent))
                         .ok_or(SpellCastDisposition::Rejected)?
                         / 100;
-                    lua_reflected.push((
+                    lua_reflected.push(ReturnHit::Lua(
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
-                        crate::player_lethal::PlayerHitKind::from_element(key),
-                        true,
-                        // Lua attacker:addHealth invokes the nil-caster HP path.
-                        None,
                     ));
                 }
                 let phase_percent = runtime.encounter_reflection(effect.target);
@@ -679,12 +697,11 @@ impl PlayerBatchPreflight {
                         .ok_or(SpellCastDisposition::Rejected)?
                         / 100;
                     if reflected_amount > 0 {
-                        reflected.push((
+                        reflected.push(ReturnHit::Phase(
                             u32::try_from(reflected_amount)
                                 .map_err(|_| SpellCastDisposition::Rejected)?,
                             crate::player_lethal::PlayerHitKind::from_element(key),
-                            false,
-                            super::native_public_death_cause(runtime, effect.target),
+                            effect.target,
                         ));
                     }
                 }
@@ -725,14 +742,17 @@ impl PlayerBatchPreflight {
                 if amount == 0 {
                     continue;
                 }
-                reflected.push((
-                    amount,
-                    crate::player_lethal::PlayerHitKind::from_element(Some(element)),
-                    false,
-                    // Crystal game.cpp7398 reverses target/attacker for native
-                    // reflection. Freeze the actual reflector, not the original caster.
-                    super::native_public_death_cause(runtime, effect.target),
-                ));
+                native_parts[index] = (amount, PlayerHitKind::from_element(Some(element)));
+            }
+            if native_parts.iter().any(|(amount, _)| *amount > 0) {
+                let prey = std::str::from_utf8(definition).ok().map_or(0, |race| {
+                    monster_reflection::defense_prey(runtime, states, (actor, session), race, now)
+                });
+                reflected.push(ReturnHit::Native {
+                    parts: native_parts,
+                    prey,
+                    reflector: effect.target,
+                });
             }
             // combatBlockHit's native reflection precedes onHealthChange's
             // primary/secondary Lua calls for this exact target.
@@ -741,8 +761,6 @@ impl PlayerBatchPreflight {
         if reflected.is_empty() {
             return Ok(());
         }
-        let actor = self.batch.caster;
-        let session = self.batch.command.game_session_id();
         let index = states
             .index(actor, session)
             .ok_or(SpellCastDisposition::Rejected)?;
@@ -767,31 +785,58 @@ impl PlayerBatchPreflight {
             .iter_mut()
             .find(|replacement| replacement.index == index)
             .ok_or(SpellCastDisposition::Rejected)?;
-        let now = self
-            .batch
-            .now_us
-            .map(|now| now.get())
-            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
-        for (amount, kind, direct_lua, public_cause) in reflected {
+        for hit in reflected {
             if replacement.next.vitals().health == 0 {
                 break;
             }
-            let (next, damage) = if direct_lua {
-                crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                    &replacement.next,
-                    amount,
-                    now,
-                )?
-            } else {
-                crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    runtime,
-                    actor,
-                    &replacement.next,
-                    amount,
-                    kind,
-                    now,
-                )?
+            let ((next, damage), reflector) = match hit {
+                ReturnHit::Native {
+                    parts,
+                    prey,
+                    reflector,
+                } => {
+                    let (next, damage, primary) = monster_reflection::stage_hit(
+                        runtime,
+                        actor,
+                        &replacement.next,
+                        parts,
+                        now,
+                        prey,
+                    )?;
+                    if damage.applied > 0 {
+                        self.analyser_reflections.push(ReflectionInput {
+                            source: analyser::source(runtime, reflector),
+                            parts: [
+                                (primary, parts[0].1),
+                                (damage.applied - primary, parts[1].1),
+                            ],
+                        });
+                    }
+                    ((next, damage), Some(reflector))
+                }
+                ReturnHit::Phase(amount, kind, reflector) => (
+                    crate::spell::actor_conditions::stage_typed_hit_in_world(
+                        runtime,
+                        actor,
+                        &replacement.next,
+                        amount,
+                        kind,
+                        now,
+                    )?,
+                    Some(reflector),
+                ),
+                // Lua attacker:addHealth invokes the nil-caster HP path.
+                ReturnHit::Lua(amount) => (
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
+                        &replacement.next,
+                        amount,
+                        now,
+                    )?,
+                    None,
+                ),
             };
+            let public_cause =
+                reflector.and_then(|target| super::native_public_death_cause(runtime, target));
             if damage.health_after == 0 && !self.deaths.iter().any(|(held, _, _)| *held == actor) {
                 self.deaths.push((
                     actor,
@@ -1160,6 +1205,7 @@ fn stage_player_batch_inner(
         analyser_element,
         analyser_parts,
         analyser_leech: 0,
+        analyser_reflections: Vec::new(),
         dodged,
         batch: batch.clone(),
         replacements,
@@ -1270,7 +1316,15 @@ pub fn install_owner_batch(
         let element = preflight.analyser_element;
         let leech = preflight.analyser_leech;
         let split = std::mem::take(&mut preflight.analyser_parts);
+        let reflections = std::mem::take(&mut preflight.analyser_reflections);
         let batch = preflight.install(runtime, states);
+        for hit in reflections {
+            states.analyser.damage_input(
+                (batch.caster, batch.command.game_session_id()),
+                hit.source,
+                hit.parts,
+            );
+        }
         states.owner_wake.notify_one();
         // Advisory allocation follows both owner installations.
         states.analyser_batch(runtime, &batch, &receipt, element, &split);

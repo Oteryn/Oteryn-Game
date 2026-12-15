@@ -56,29 +56,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let native = self.active_generation?.native_gameplay()?;
+        let scoped = self.resolve_runtime_view(admitted).await.ok()?;
+        let owner = scoped.as_ref().unwrap_or(self);
+        let native = owner.active_generation?.native_gameplay()?;
         let actor = admitted.runtime_actor?;
         // Capacity can be the first Premium consumer at entry, especially when
         // the session's Wheel projection is deferred. Settle delivery before
         // the read-only transaction samples the live, account-keyed view.
-        self.session_premium_gate(admitted.game_session_id).await;
-        let timed = &self.states.timed_items;
+        owner.session_premium_gate(admitted.game_session_id).await;
+        let timed = &owner.states.timed_items;
+        // Checkpointing permits reconnect grace. A live capacity observation does not.
+        let live_scope =
+            |runtime: &crate::foundation::ChannelRuntimeV1,
+             states: &super::actor_spell::ChannelSpellStates| {
+                let house = Self::imbuement_fence_scope(states, runtime, actor, fence)?;
+                let control = if house {
+                    runtime.house_player_control_facts(actor, fence.game_session_id)
+                } else {
+                    runtime.player_control_facts(actor, fence.game_session_id)
+                }
+                .ok()?;
+                control.control_loss.is_none().then_some(house)
+            };
         // The advisory read can wait on storage while other actors use their clocks.
         let (house, revision, weights) = {
-            let (runtime, states) = self.runtime_with_spell_states().await;
-            let house = Self::imbuement_fence_scope(&states, &runtime, actor, fence)?;
+            let (runtime, states) = owner.runtime_with_spell_states().await;
+            let house = live_scope(&runtime, &states)?;
             let clocks = timed.imbuement_clocks();
             let clock = clocks.get(&fence.game_session_id);
-            let weights = NativeItemWeights(native).for_pickup(self, fence.game_session_id);
+            let weights = NativeItemWeights(native).for_pickup(owner, fence.game_session_id);
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
-        let (capacity, carried) = AdmissionRetryBudget::for_command(self.root)
+        let (capacity, carried) = AdmissionRetryBudget::for_command(owner.root)
             .retry_command_guard(async || {
-                self.root
+                owner
+                    .root
                     .read_inventory_capacity(
-                        self.character,
-                        self.holder,
+                        owner.character,
+                        owner.holder,
                         fence,
                         house_origin,
                         &weights,
@@ -87,8 +103,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .ok()??;
-        let (runtime, states) = self.runtime_with_spell_states().await;
-        if Self::imbuement_fence_scope(&states, &runtime, actor, fence)? != house {
+        let (runtime, states) = owner.runtime_with_spell_states().await;
+        if live_scope(&runtime, &states)? != house {
             return None;
         }
         let clocks = timed.imbuement_clocks();
