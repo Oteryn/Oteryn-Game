@@ -199,6 +199,16 @@ struct WeaponFacts {
     read_at: SemanticTimeMicros,
 }
 
+impl WeaponFacts {
+    // Levelling can unlock an earlier quiver entry even when the selected arrow remains legal.
+    fn matches_level(&self, level: Option<u32>) -> bool {
+        self.ranged
+            .as_ref()
+            .and_then(|ranged| ranged.ammunition_selection_level)
+            .is_none_or(|selected| Some(selected) == level)
+    }
+}
+
 /// The swing weapon of equipped hands, resolved by the pure Combat Rules owner.
 pub fn swing_weapon(content: &NativeGameplayState, items: &[EquippedItem]) -> Option<SwingWeapon> {
     oteryn_gameplay_combat_rules::resolution::swing_weapon(content, |slot| {
@@ -607,12 +617,14 @@ impl ChannelAttackStates {
         actor: ExactActorRef,
         session: GameSessionId,
         digest: &[u8; 32],
+        level: Option<u32>,
         now: SemanticTimeMicros,
     ) -> Option<u64> {
         let entry = &self.entries[self.index(actor, session)?];
         entry.state.target()?;
         let fresh = entry.weapon.as_ref().is_some_and(|facts| {
             &facts.content_digest == digest
+                && facts.matches_level(level)
                 && now
                     .elapsed_since(facts.read_at)
                     .is_ok_and(|age| age < WEAPON_REFRESH_MICROS)
@@ -1557,19 +1569,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let requested_at = now.unwrap_or_else(|| self.owner_now());
-        let digest = self
-            .runtime
-            .lock()
-            .await
-            .content_pin()
-            .server_artifact_digest();
-        let Some(epoch) =
-            self.states
-                .attack
-                .lock()
-                .await
-                .weapon_read_due(actor, session, &digest, requested_at)
-        else {
+        let (digest, level) = {
+            let runtime = self.runtime.lock().await;
+            let level = self.states.spell_states.try_lock().ok().and_then(|states| {
+                states
+                    .get(&runtime, actor, session)
+                    .map(|state| state.character_facts().level)
+            });
+            (runtime.content_pin().server_artifact_digest(), level)
+        };
+        let Some(epoch) = self.states.attack.lock().await.weapon_read_due(
+            actor,
+            session,
+            &digest,
+            level,
+            requested_at,
+        ) else {
             return;
         };
         let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
@@ -1617,19 +1632,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let level = if quiver_entries.is_empty() {
-            0
-        } else {
-            let runtime = self.runtime.lock().await;
-            let Ok(states) = self.states.spell_states.try_lock() else {
-                return;
-            };
-            let Some(state) = states.get(&runtime, actor, session) else {
-                return;
-            };
-            state.character_facts().level
-        };
-        let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries, level) else {
+        if !quiver_entries.is_empty() && level.is_none() {
+            return;
+        }
+        let Some(ranged) = ranged::loadout(
+            content,
+            &equipment,
+            &quiver_entries,
+            level.unwrap_or_default(),
+        ) else {
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {

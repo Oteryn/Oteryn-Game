@@ -240,8 +240,8 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
                 assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 2, &malformed)?),
                     Err(SessionError::Protocol(FoundationProtocolError::MalformedFrame))));
             }
-            assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 3, &notice)?),
-                Err(SessionError::UnregisteredDeltaType { domain_id: 57, delta_type: 3 })));
+            assert!(matches!(session.apply_state_delta(41, &payload(0, 1, 4, &notice)?),
+                Err(SessionError::UnregisteredDeltaType { domain_id: 57, delta_type: 4 })));
             assert!(session.apply_state_delta(41, &payload(1, 2, 2, &notice)?).is_err());
             assert_eq!(revision(&session), Some(0));
             let event = session.apply_state_delta(41, &payload(0, 1, 2, &notice)?)?;
@@ -277,6 +277,127 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
         })??;
     }
     Ok(())
+}
+
+#[test]
+fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, PartyLootNotice, encode_party_loot_delta,
+    };
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_PARTY_LOOT_NOTICE_V1));
+    for selected in [false, true] {
+        block_on(async {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let capabilities = if selected {
+                &[92, CAPABILITY_PARTY_LOOT_NOTICE_V1][..]
+            } else {
+                &[92][..]
+            };
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    capabilities,
+                    capabilities,
+                    &[],
+                    (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)),
+                    &[(57, 0, 1, vec![8, 1])],
+                )
+                .await
+            });
+            let mut session = Session::admit(client, admission_with(capabilities)?).await?;
+            peer.await??;
+            assert!(!session.is_selected(10));
+            let notice = PartyLootNotice {
+                dropped_tracker_fragments: 2,
+                text: "Loot of Rat: 1 × gold coin".into(),
+                tracker: None,
+            };
+            let frame = encode_party_loot_delta(1, 41, 0, 1, &notice)
+                .map_err(|error| format!("{error:?}"))?;
+            let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
+            if selected {
+                assert!(matches!(event?, SessionEvent::ServerMessage(delta)
+                    if delta.new_revision == 1 && delta.value == ServerMessage::PartyLoot(notice)));
+            } else {
+                assert!(matches!(
+                    event,
+                    Err(SessionError::CapabilityNotSelected {
+                        capability: CAPABILITY_PARTY_LOOT_NOTICE_V1,
+                    })
+                ));
+            }
+            Ok::<(), BoxError>(())
+        })??;
+    }
+    Ok(())
+}
+
+#[test]
+fn party_loot_backlog_cannot_interrupt_a_command_or_lose_announcements() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice, PartyLootTracker,
+        encode_party_loot_notice, encode_server_message,
+    };
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let capabilities = &[92, CAPABILITY_PARTY_LOOT_NOTICE_V1];
+        let peer = tokio::spawn(async move {
+            join_peer_with(&mut server, capabilities, capabilities, &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)), &[(57, 0, 1, vec![8, 1])]).await?;
+            read_frame(&mut server).await?;
+            let payload = encode_party_loot_notice(&PartyLootNotice {
+                dropped_tracker_fragments: 0,
+                text: "Loot of Rat: 1 × gold coin".into(),
+                tracker: Some(PartyLootTracker {
+                    race: None,
+                    items: vec![oteryn_protocol_oteryn::analyser::AnalyserItemCount {
+                        item_type: std::num::NonZeroU32::MIN,
+                        count: std::num::NonZeroU16::MIN,
+                    }],
+                }),
+            }).map_err(|error| format!("{error:?}"))?;
+            let warning = encode_server_message(&ServerMessage::Warning("A raid approaches.".into()))
+                .map_err(|error| format!("{error:?}"))?;
+            write_frame(&mut server, &encode_state_delta(1, 41, 57, 0, 1, 1, &warning)?).await?;
+            let count = u64::try_from(MAX_QUEUED_EVENTS)?;
+            for base in 1..=count + 1 {
+                write_frame(&mut server, &encode_state_delta(
+                    1, 41 + base, 57, base, base + 1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, &payload,
+                )?).await?;
+            }
+            let base = count + 2;
+            write_frame(&mut server, &encode_state_delta(1, 41 + base, 57, base, base + 1, 1, &warning)?).await?;
+            write_frame(&mut server, &encode_command_result(1, 42 + base, 7, CommandStatus::Accepted,
+                &encode_step_result(StepDisposition::Blocked))?).await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission_with(capabilities)?).await?;
+        let step = session.step(StepDirection::North).await;
+        peer.await??;
+        assert_eq!(step?.disposition, StepDisposition::Blocked);
+        let events = session.take_events();
+        assert!(matches!(events.first(), Some(SessionEvent::ServerMessage(delta))
+            if matches!(delta.value, ServerMessage::Warning(_)) && delta.new_revision == 1));
+        assert!(matches!(events.last(), Some(SessionEvent::ServerMessage(delta))
+            if matches!(delta.value, ServerMessage::Warning(_)) && delta.new_revision > 1));
+        assert!(events.len() < MAX_QUEUED_EVENTS);
+        let notices = events.iter().filter_map(|event| match event {
+            SessionEvent::ServerMessage(delta) => match &delta.value {
+                ServerMessage::PartyLoot(notice) => Some(notice),
+                _ => None,
+            },
+            _ => None,
+        });
+        let (confirmed, lost) = notices.fold((0, 0), |(confirmed, lost), notice| {
+            (
+                confirmed + u64::from(notice.tracker.is_some()),
+                lost + notice.dropped_tracker_fragments,
+            )
+        });
+        assert_eq!(confirmed, 32);
+        assert_eq!(confirmed + lost, u64::try_from(MAX_QUEUED_EVENTS)? + 1);
+        Ok(())
+    })?
 }
 
 #[test]

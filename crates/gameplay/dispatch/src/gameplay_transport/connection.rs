@@ -307,6 +307,10 @@ use crate::foundation::{
 };
 #[cfg(test)]
 pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
+#[cfg(test)]
+pub(super) use zones_nologout_transport::{
+    drain as test_drain_server_notices, emit_notification as test_emit_server_notice,
+};
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;

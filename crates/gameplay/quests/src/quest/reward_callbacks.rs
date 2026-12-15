@@ -3654,6 +3654,26 @@ pub fn primary_transition(callback: &RewardCallback) -> Result<QuestTransition, 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn rookie_guard_confirmation_limits_only_new_questlines() -> Result<(), String> {
+        let callbacks = super::embedded_callbacks()?;
+        for (key, topic, maximum) in [
+            ("rookie-start", 2, Some(5)),
+            ("rookie-resume", 2, None),
+            ("rookie-defence", 0, None),
+        ] {
+            let callback = callbacks
+                .iter()
+                .find(|callback| callback.key == format!("oteryn:quest-reward/{key}"))
+                .ok_or_else(|| format!("missing {key}"))?;
+            assert_eq!(callback.topic, topic);
+            assert_eq!(callback.keywords, ["yes"]);
+            assert_eq!(callback.maximum_level, maximum);
+            assert_eq!(callback.minimum_level, maximum.map(|_| 1));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn reviewed_quest_saves_resume_after_content_corrections() -> Result<(), String> {
         let loaded = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|err| format!("{err:?}"))?;

@@ -3587,6 +3587,20 @@ pub fn bind_settled_corpse(
         Err(error) => CorpseBind::Refused(error),
     }
 }
+fn xp_retryable(
+    xp: &Result<
+        crate::durability::character_progression::ExperienceCommitOutcome,
+        CombatDeathRewardXpError,
+    >,
+) -> bool {
+    matches!(
+        xp,
+        Err(CombatDeathRewardXpError::Progression(
+            CharacterProgressionError::Unavailable(_)
+        ))
+    )
+}
+
 fn classify(
     creature: &str,
     outcome: &mut Result<CreatureDeathRewardWithBestiaryOutcome, CreatureDeathRewardAdmissionError>,
@@ -4939,6 +4953,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         xp: Err(CombatDeathRewardXpError::Progression(error)),
                         slots: Vec::new(),
                         leveled: Vec::new(),
+                        shared_loot: None,
                     })
                 }
             }
@@ -4946,9 +4961,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             None
         };
         let party_was_settled = party.is_some();
-        let (party_xp, mut other_slots, mut leveled) = party
-            .map_or((None, Vec::new(), Vec::new()), |p| {
-                (Some(p.xp), p.slots, p.leveled)
+        let (party_xp, mut other_slots, mut leveled, shared_loot) = party
+            .map_or((None, Vec::new(), Vec::new(), None), |p| {
+                (Some(p.xp), p.slots, p.leveled, p.shared_loot)
             });
         let mut slot = if let Some(index) = other_slots
             .iter()
@@ -5230,16 +5245,21 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             )
             .await
         };
+        let loot_source_generation = admission
+            .states
+            .server_messages
+            .loot_generation(entry.facts.principal.session);
+        let mut party_loot = Vec::new();
         if let Ok(outcome) = &outcome {
             if entry.ground.boss_spawn.is_some() && matches!(outcome.rewards.loot, Ok(Some(_))) {
                 let _ = entry.boss_clock_settled.set(());
             }
-            admission
+            party_loot = admission
                 .analyser_loot(
-                    &permit,
                     &entry,
-                    &outcome.rewards.committed_loot,
+                    party_was_settled && xp_retryable(&outcome.rewards.xp),
                     matches!(outcome.rewards.loot, Ok(Some(_))),
+                    &outcome.rewards.committed_loot,
                 )
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
@@ -5326,6 +5346,14 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         drop(slot);
         drop(other_slots);
         drop(permit);
+        admission
+            .party_loot_notice(
+                &entry,
+                &party_loot,
+                loot_source_generation,
+                shared_loot.as_ref(),
+            )
+            .await;
         // Never complete the bounty while this death's Bestiary/loot receipt is unresolved.
         // Crystal creature.cpp:536-590 credits every contributor and enabled shared-XP party.
         if report

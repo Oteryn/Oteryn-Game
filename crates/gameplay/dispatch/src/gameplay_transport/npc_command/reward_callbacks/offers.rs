@@ -202,6 +202,32 @@ mod tests {
     }
 
     #[test]
+    fn rookie_guard_opens_with_yes_or_mission_before_confirmation() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let openings: Vec<_> = registered
+            .offers
+            .iter()
+            .filter(|offer| {
+                offer.matches_npc("oteryn:npc.vascalir")
+                    && offer.matches_topic(0)
+                    && offer.next_topic == 2
+            })
+            .collect();
+        assert_eq!(openings.len(), 2);
+        for offer in &openings {
+            assert!(offer.matches_keyword("yes"));
+            assert!(offer.matches_keyword("mission"));
+        }
+        assert!(
+            openings
+                .iter()
+                .any(|offer| offer.maximum_level == Some(5) && !offer.failure_reply.is_empty())
+        );
+        assert!(openings.iter().any(|offer| offer.maximum_level.is_none()));
+        Ok(())
+    }
+
+    #[test]
     fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
         let registered = embedded().ok_or("registered quest offers")?;
         let opening = registered
