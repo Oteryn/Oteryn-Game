@@ -152,6 +152,7 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
 
 
 def outputs(root, inputs, pin, load_module, lane):
+    from questpc7_forgotten_programme import shared_deaths
     import json
     import sys
 
@@ -192,7 +193,7 @@ def outputs(root, inputs, pin, load_module, lane):
             {"schema": 1, "callbacks": phase_routes}
         ),
         "content/quests/questpc7-death-objectives.json": encoded(
-            {"schema": 1, "objectives": objectives}
+            {"schema": 1, "objectives": objectives, "shared": shared_deaths()}
         ),
         "content/quests/native-world-callback-bindings.json": encoded(
             {"schema": 1, "bindings": bindings}

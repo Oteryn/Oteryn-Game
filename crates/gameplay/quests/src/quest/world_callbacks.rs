@@ -125,9 +125,9 @@ pub use effects::{
     EncounterPhase, EncounterPlayer, EncounterRecovery, EncounterSequence, EncounterSex,
     EncounterTiming, EncounterWave, EncounterWaveSequence, Facing, ItemCycle,
     ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform, PartyStation,
-    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch, Skirmish,
-    StartupTransform, StepInTransition, TargetTransform, TimedEncounterWave, TimedInteraction,
-    TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
+    PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor, SharedLatch,
+    Skirmish, StartupTransform, StepInTransition, TargetTransform, TimedEncounterWave,
+    TimedInteraction, TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,

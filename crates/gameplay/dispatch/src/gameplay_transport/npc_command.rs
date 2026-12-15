@@ -1344,8 +1344,12 @@ pub(super) async fn npc_bank_talk(
     let needs_clock = context.as_ref().is_some_and(|context| {
         reward_callbacks::needs_quest_clock(admission, command, &context.2, &intent.text)
     });
-    let needs_read = needs_inventory || alternate_opening.is_some() || needs_clock;
-    let (inventory, skip_opening, quest_now) = if needs_read {
+    let needs_quest_quote = context.as_ref().is_some_and(|context| {
+        premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
+    });
+    let needs_read =
+        needs_quest_quote || needs_inventory || alternate_opening.is_some() || needs_clock;
+    let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
             let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
@@ -1368,6 +1372,20 @@ pub(super) async fn npc_bank_talk(
         };
         // The Premium shortcuts and Crystal's confirmation sequences share
         // their opening keywords. The chosen callback still proves its gate in the writer.
+        let quest_level = if needs_quest_quote {
+            let Some(fence) = command.item_fence else {
+                return rejected();
+            };
+            admission
+                .root
+                .read_character_progression(admission.character, fence.character_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|state| state.level)
+        } else {
+            None
+        };
         let skip_opening = if alternate_opening.is_some()
             && reward_callbacks::prefer_source_start(admission, session).await
         {
@@ -1397,9 +1415,9 @@ pub(super) async fn npc_bank_talk(
         {
             return rejected();
         }
-        (inventory, skip_opening, quest_now)
+        (inventory, skip_opening, quest_now, quest_level)
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
     if let Some(step) = reward_callbacks::prepare(
         admission,
@@ -1620,7 +1638,9 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return planegazer_finale::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = premium_purchase::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) =
+        premium_purchase::prepare(admission, actor, command, &intent, &runtime, quest_level)
+    {
         drop(runtime);
         return premium_purchase::apply(admission, actor, command, intent, step).await;
     }

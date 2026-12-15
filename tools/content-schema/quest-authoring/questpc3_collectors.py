@@ -34,29 +34,66 @@ def build_pilgrimage(root=ROOT):
     rewards = recipe['reward_intents']
     if len(rewards) != 1 or (rewards[0]['kind'], rewards[0]['count'], rewards[0]['item']['key']) != ('item', 20, 'oteryn:item.tibia.i3035'):
         raise ValueError('M01C_PILGRIMAGE_REWARD_DRIFT')
-    npcs = ['guide_jonathan', 'norf', 'humphrey', 'edala', 'kawill', 'pydar', 'eremo', 'guide_jonathan']
-    npcs = ['oteryn:npc.' + name for name in npcs]
-    evidence = npc_sources(root, npcs)
+    route = [
+        ('guide_jonathan', None),
+        ('norf', 'the_spiritual_shielding'),
+        ('humphrey', 'the_embrace_of_tibia'),
+        ('edala', 'the_fire_of_the_suns'),
+        ('kawill', 'phoenix_prerequisite'),
+        ('pydar', 'the_spark_of_the_phoenix'),
+        ('eremo', 'the_wisdom_of_solitude'),
+        ('guide_jonathan', None),
+    ]
+    next_stop = {
+        'norf': 'Visit Humphrey near the stone circle north of Carlin.',
+        'humphrey': "Visit Edala at the Suntower southeast of Ab'Dendriel.",
+        'edala': 'In Kazordoon, visit Kawill in the earth temple first.',
+        'kawill': 'Visit Pydar in the fire temple in Kazordoon.',
+        'pydar': 'Visit Eremo on his island off Cormaya.',
+        'eremo': 'Return to Guide Jonathan with all five blessings intact.',
+    }
+    evidence = npc_sources(root, ['oteryn:npc.' + npc for npc, _ in route])
+    wiki = 'https://www.tibiawiki.com.br/index.php?oldid=432012'
     track = 'oteryn:quest-progress/m01c-pilgrimage-route'
     stages = []
-    for index, npc in enumerate(npcs):
-        final = index == 7
+    for index, (name, service) in enumerate(route):
+        npc = 'oteryn:npc.' + name
+        final = index == len(route) - 1
         stage_key = recipe['stages'][index]['key']
-        sources = [path + ':' + stage_key, evidence[npc]]
+        sources = [path + ':' + stage_key, evidence[npc], wiki]
         callback = {'key': 'oteryn:quest-reward/m01c-pilgrimage-' + stage_key,
-                    'quest': PILGRIMAGE, 'npc': npc, 'keywords': ['pilgrimage'],
-                    'topic': 0, 'next_topic': 0, 'completes': final, 'requires_premium': True,
+                    'quest': PILGRIMAGE, 'npc': npc,
+                    'keywords': ['mission', 'pilgrimage'] if service else ['pilgrimage', 'quest'],
+                    'topic': 0, 'next_topic': 0, 'completes': final,
+                    'requires_premium': name == 'eremo',
                     'storage': [{'track': track, 'minimum': index, 'maximum': index, 'set': index + 1}],
-                    'take': [], 'give': {'item': 'oteryn:item.tibia.i3035', 'count': 20, 'contents': [], 'premium': True} if final else None,
-                    'outfit': None, 'achievement': None,
-                    'reply': ['Your pilgrimage is complete. Here are twenty platinum coins.' if final else 'Your visit has been recorded. Continue your pilgrimage.'],
+                    'take': [], 'give': None, 'outfit': None, 'achievement': None,
+                    'reply': ['Visit Norf at the Whiteflower Temple and ask about your mission.'],
                     'sources': sources}
+        if service:
+            callback['blessing_purchase'] = {
+                'service': 'oteryn:service.blessing.' + service,
+                'discount_gold': 0 if name == 'kawill' else 1000,
+            }
+            callback['reply'] = [next_stop[name]]
+        if final:
+            callback['give'] = {'item': rewards[0]['item']['key'], 'count': rewards[0]['count'],
+                                'contents': [], 'premium': False}
+            callback['blessing_turn_in'] = {
+                'required': ['oteryn:blessing.' + key for _, key in route
+                             if key and key != 'phoenix_prerequisite'],
+                'refund_below_level': 25,
+            }
+            callback['reply'] = ['Your pilgrimage is complete.']
+            callback['failure_reply'] = ['You must hold all five blessings to complete your pilgrimage.']
         stages.append({'key': stage_key, 'completes': final,
                        'trigger': {'kind': 'npc_dialogue', 'callback': callback}})
+    premium_at = next(stage['trigger']['callback']['key'] for stage in stages
+                      if stage['trigger']['callback']['requires_premium'])
     raw = json.dumps(recipe, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
     return {'schema': 1, 'quests': [{'quest': PILGRIMAGE,
             'recipe_sha256': hashlib.sha256(raw).hexdigest(),
-            'admission': {'minimum_level': 0, 'premium': True},
+            'admission': {'minimum_level': 0, 'premium': True, 'premium_at': premium_at},
             'tracks': [{'key': track, 'initial': 0, 'minimum': 0, 'maximum': 8}],
             'stages': stages, 'sources': [path, *sorted(evidence.values())]}]}
 
@@ -132,7 +169,7 @@ def content(check=False):
                 raise ValueError('M01C_COLLECTOR_BINDING_DRIFT:' + str(output))
         else:
             path.write_text(json.dumps(expected, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n')
-    print('PASS M01c collectors: Pilgrimage ordered visits and final platinum; Stampede personal trial and achievement')
+    print('PASS M01c collectors: Pilgrimage ordered blessing purchases and conditional refund; Stampede personal trial and achievement')
 
 
 if __name__ == '__main__':

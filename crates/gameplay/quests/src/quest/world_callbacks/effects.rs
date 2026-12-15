@@ -920,6 +920,8 @@ pub enum EncounterPhase {
     CourtWarlock,
     #[serde(rename = "king_zelos")]
     KingZelos,
+    #[serde(rename = "rebirth")]
+    Rebirth(RebirthPhase),
 
     #[serde(rename = "cradle_of_monsters")]
     Cradle,
@@ -953,6 +955,19 @@ pub enum EncounterPhase {
     },
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RebirthPhase {
+    pub boss: String,
+    pub refuge: Position,
+    pub return_to: Position,
+    pub exit: Position,
+    pub heal: i64,
+    pub window_ms: u32,
+    pub attempt_ms: u32,
+    pub vulnerable_forms: Vec<String>,
+    pub dormant_forms: Vec<String>,
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EncounterWaveSequence {
@@ -2248,6 +2263,32 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let source_party = encounter.phase.is_some();
         let court = encounter.phase == Some(EncounterPhase::CourtWarlock);
         let delayed = court || (exact_library && callback.key.ends_with("/finale"));
+        if let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase
+            && (encounter
+                .monsters
+                .first()
+                .is_none_or(|boss| boss.creature != phase.boss)
+                || !(1..=8).contains(&phase.vulnerable_forms.len())
+                || encounter.monsters.len() != 1 + phase.vulnerable_forms.len()
+                || phase.dormant_forms.len() != phase.vulnerable_forms.len()
+                || phase
+                    .vulnerable_forms
+                    .iter()
+                    .chain(&phase.dormant_forms)
+                    .any(|key| {
+                        !key.starts_with("oteryn:creature.") || !super::super::valid_quest_key(key)
+                    })
+                || !in_room(phase.refuge)
+                || !in_room(phase.return_to)
+                || phase.refuge == phase.return_to
+                || !pos(phase.exit)
+                || in_room(phase.exit)
+                || !(1..=1_000_000).contains(&phase.heal)
+                || !(1..=60_000).contains(&phase.window_ms)
+                || !(phase.window_ms..=3_600_000).contains(&phase.attempt_ms))
+        {
+            return false;
+        }
         if let Some(deployment) = deployment {
             if !encounter.players.is_empty() || encounter.timing.is_some() || source_party {
                 return false;

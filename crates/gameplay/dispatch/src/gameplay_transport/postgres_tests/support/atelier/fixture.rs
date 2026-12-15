@@ -140,6 +140,7 @@ pub(in crate::gameplay_transport) async fn prepare(h: &Harness) -> TestResult<Np
         npc_key: "oteryn:npc.eremo".into(),
         npc_identity: id(203),
         npc_generation: 1,
+        quest_stage: None,
         service: PurchaseService::Promotion("oteryn:service.promotion.eremo".into()),
         coins: request(1, 20_000)?.change,
         expected_backpack: Some(id(210)),
@@ -147,7 +148,9 @@ pub(in crate::gameplay_transport) async fn prepare(h: &Harness) -> TestResult<Np
     })
 }
 
-pub(in super::super) fn fragment_definition(key: &str) -> crate::durability::item_mint::TypedDefinitionRef {
+pub(in super::super) fn fragment_definition(
+    key: &str,
+) -> crate::durability::item_mint::TypedDefinitionRef {
     crate::durability::item_mint::TypedDefinitionRef {
         family: "Item".into(),
         production_key: key.into(),
@@ -247,7 +250,11 @@ pub(in crate::gameplay_transport) async fn higher_level(h: &Harness) -> TestResu
     Ok(())
 }
 
-pub(in super::super) async fn small_fragment_stacks(h: &Harness, seeds: [u8; 3], first_ordinal: usize) -> TestResult {
+pub(in super::super) async fn small_fragment_stacks(
+    h: &Harness,
+    seeds: [u8; 3],
+    first_ordinal: usize,
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

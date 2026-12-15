@@ -283,7 +283,8 @@ impl DurabilityRoot {
         };
         let mut binding = request_binding(character, &request);
         opening.bind(&mut binding);
-        self.reconcile_quest_binding(authority, character, request, binding).await
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
     }
 
     async fn reconcile_quest_binding(
@@ -714,7 +715,7 @@ pub(super) async fn insert_xp_obligation(
 /// Version byte plus SHA-256 over the request only (§5.1): the Character, the cause (kind, id,
 /// ordinal) and the transition key. The fence, the revision and the definition are not inputs,
 /// so a retry after a reconnect, a revision move or a content change replays.
-pub(super) fn request_binding(
+pub(in super::super) fn request_binding(
     character: CharacterId,
     request: &QuestTransitionRequest,
 ) -> [u8; 33] {
@@ -913,7 +914,8 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
         use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
         if quest == DEMONS_LULLABY.quest {
-            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+            return (self.tracks.get(LULLABY_TRACK).copied()?
+                == i64::from(DEMONS_LULLABY.rules.goal) + 2)
                 .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
                     pinned_content_revision: "",
                     completed: true,

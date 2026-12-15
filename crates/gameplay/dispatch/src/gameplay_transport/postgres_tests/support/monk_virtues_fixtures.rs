@@ -230,6 +230,7 @@ pub(super) async fn scenario(
     let mut coins = request(1, 20_000)?.change;
     coins.backpack.definition.revision_ref = "definition-r1".into();
     let purchase = NpcPurchaseRequest {
+        quest_stage: None,
         command: CommandRef::new(player.1, CommandId::new(99).map_err(debug)?),
         occurrence: id(200),
         transaction_id: id(201),

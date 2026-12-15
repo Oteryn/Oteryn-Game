@@ -17,6 +17,27 @@ use durability::reward_claim_mint::QuestRewardAdmission;
 use std::sync::Arc;
 
 struct Premium([u8; 16]);
+use durability::npc_purchase::{
+    NpcPurchaseGate, NpcPurchaseRequest, PurchaseOutcome, PurchaseService, QuestBlessingOffer,
+};
+impl NpcPurchaseGate for Premium {
+    async fn authorize(
+        &self,
+        _: &mut durability::item_mint_audit::Type2Transaction<'_>,
+        account: [u8; 16],
+        _: &PurchaseService,
+    ) -> Result<bool, durability::DurabilityError> {
+        Ok(account == self.0)
+    }
+    async fn authorize_quest_premium(
+        &self,
+        _: &mut durability::item_mint_audit::Type2Transaction<'_>,
+        account: [u8; 16],
+    ) -> Result<bool, durability::DurabilityError> {
+        Ok(account == self.0)
+    }
+}
+
 impl durability::quest_state::grizzly::GrizzlyPremiumGate for Premium {
     async fn task_permitted(
         &self,
@@ -162,56 +183,156 @@ async fn pilgrimage(h: &f::Harness) -> f::TestResult {
         matches!(early, QuestTransitionOutcome::Refused(_)),
         "early collector must refuse"
     );
+    let character = f::id(f::CHARACTER);
+    let (bag,level):(Vec<u8>,i64)=sqlx::query_as("SELECT uuid_send(b.item_instance_id),s.level FROM game_item_container_slots b JOIN game_character_progression_state s USING(character_id) WHERE b.character_id=encode($1,'hex')::uuid").bind(character.as_slice()).fetch_one(&h.pool).await?;
+    let backpack: [u8; 16] = bag.try_into().map_err(|_| "backpack UUID")?;
+    let blessings =
+        oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue::load()?;
+    let purchase = |stage: u8, index: u8| -> f::TestResult<NpcPurchaseRequest> {
+        let transition = format!("oteryn:quest-reward/m01c-pilgrimage-s{stage}");
+        let callback = catalogue
+            .authored_bindings()
+            .ok_or("bindings")?
+            .reward_callbacks()
+            .find(|c| c.key == transition)
+            .ok_or("visit")?;
+        let terms = callback.blessing_purchase.as_ref().ok_or("price")?;
+        let price = if let Some(b) = blessings
+            .blessings
+            .iter()
+            .find(|b| b.service == terms.service)
+        {
+            b.price(u32::try_from(level)?) - terms.discount_gold
+        } else {
+            0
+        };
+        Ok(NpcPurchaseRequest {
+            command: reward_fixture::command(20100 + u64::from(index))?,
+            occurrence: f::id(80 + index),
+            transaction_id: f::id(90 + index),
+            event_id: f::id(100 + index),
+            account: premium.0,
+            npc_key: callback.npc.clone(),
+            npc_identity: f::id(110 + index),
+            npc_generation: 1,
+            quest_stage: Some(QuestBlessingOffer {
+                catalogue: catalogue.clone(),
+                transition,
+                price,
+            }),
+            service: PurchaseService::Blessing(terms.service.clone()),
+            coins: durability::item_fee_burn::test_support::request(10 + index, price.max(1))?
+                .change,
+            expected_backpack: Some(backpack),
+            occurred_at_unix_ms: 1_790_000_000_000,
+        })
+    };
     let out_of_order = slot
-        .commit_quest_reward(
+        .commit_npc_purchase(
             &h.root,
             &authority,
             &h.node,
             f::fence(1)?,
-            request(3, 20001)?,
-            Arc::clone(&catalogue),
-            admission,
+            purchase(3, 0)?,
             &premium,
         )
         .await
         .map_err(f::debug)?;
-    assert!(matches!(out_of_order, QuestTransitionOutcome::Refused(_)));
+    assert!(matches!(out_of_order, PurchaseOutcome::Refused(_)));
     for stage in 1..=8_u8 {
-        let req = request(stage, 20010 + u64::from(stage))?;
-        let result = slot
-            .commit_quest_reward(
-                &h.root,
-                &authority,
-                &h.node,
-                f::fence(u64::from(stage))?,
-                req.clone(),
-                Arc::clone(&catalogue),
-                admission,
-                &premium,
-            )
-            .await
-            .map_err(f::debug)?;
-        assert!(
-            matches!(result, QuestTransitionOutcome::Committed(_)),
-            "stage {stage}: {result:?}"
-        );
-        let replay = slot
-            .commit_quest_reward(
-                &h.root,
-                &authority,
-                &h.node,
-                f::fence(u64::from(stage))?,
-                req,
-                Arc::clone(&catalogue),
-                admission,
-                &premium,
-            )
-            .await
-            .map_err(f::debug)?;
-        assert!(matches!(
-            replay,
-            QuestTransitionOutcome::AlreadyCommitted(_)
-        ));
+        if (2..8).contains(&stage) {
+            if stage == 2 {
+                let bypass = slot
+                    .commit_quest_reward(
+                        &h.root,
+                        &authority,
+                        &h.node,
+                        f::fence(2)?,
+                        request(2, 20002)?,
+                        Arc::clone(&catalogue),
+                        admission,
+                        &premium,
+                    )
+                    .await;
+                assert!(matches!(
+                    bypass,
+                    Err(durability::character_progression::CharacterProgressionError::InvalidInput)
+                ));
+            }
+            let buy = purchase(stage, stage)?;
+            let price = buy.quest_stage.as_ref().ok_or("offer")?.price;
+            if price > 0 {
+                let seed = 120 + stage * 2;
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::raw_sql(sqlx::AssertSqlSafe(
+                    durability::item_fee_burn::test_support::item(
+                        seed,
+                        "oteryn:item.tibia.i3035",
+                        "definition-r1",
+                        u32::try_from(price / 100)?,
+                    ),
+                ))
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) SELECT character_id,item_instance_id,encode($2,'hex')::uuid,world_id,1,encode($3,'hex')::uuid FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid").bind(character.as_slice()).bind(f::id(seed).as_slice()).bind(f::id(seed+1).as_slice()).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            for attempt in [buy.clone(), buy] {
+                let result = slot
+                    .commit_npc_purchase(
+                        &h.root,
+                        &authority,
+                        &h.node,
+                        f::fence(u64::from(stage))?,
+                        attempt,
+                        &premium,
+                    )
+                    .await
+                    .map_err(f::debug)?;
+                assert!(
+                    matches!(result,PurchaseOutcome::Committed(ref receipt) if receipt.price==price)
+                );
+            }
+        } else {
+            let req = request(stage, 20010 + u64::from(stage))?;
+            let result = slot
+                .commit_quest_reward(
+                    &h.root,
+                    &authority,
+                    &h.node,
+                    f::fence(u64::from(stage))?,
+                    req.clone(),
+                    Arc::clone(&catalogue),
+                    admission,
+                    &premium,
+                )
+                .await
+                .map_err(f::debug)?;
+            assert!(
+                matches!(result, QuestTransitionOutcome::Committed(_)),
+                "stage {stage}: {result:?}"
+            );
+            let replay = slot
+                .commit_quest_reward(
+                    &h.root,
+                    &authority,
+                    &h.node,
+                    f::fence(u64::from(stage))?,
+                    req,
+                    Arc::clone(&catalogue),
+                    admission,
+                    &premium,
+                )
+                .await
+                .map_err(f::debug)?;
+            assert!(matches!(
+                replay,
+                QuestTransitionOutcome::AlreadyCommitted(_)
+            ));
+        }
         let coins:i64=sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key='oteryn:item.tibia.i3035' AND i.lifecycle=1")
             .bind(f::id(f::CHARACTER).as_slice()).bind(f::id(f::WORLD).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(

@@ -430,3 +430,27 @@ fn q115_ratmiral_damage_has_rascoohan_base_grant() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn q115_forgotten_lloyd_uses_a_rebirth_phase() -> Result<(), String> {
+    let rows = load()?;
+    let lever = rows
+        .iter()
+        .find(|r| r.key.ends_with("/questpc7-forgotten-lloyd-lever"))
+        .ok_or("Lloyd lever")?;
+    let phase = serde_json::to_value(&lever.effects.encounter).map_err(|e| e.to_string())?;
+    assert_eq!(phase["phase"]["rebirth"]["boss"], "oteryn:creature.lloyd");
+    Ok(())
+}
+
+#[test]
+fn q115_pilgrimage_binds_blessing_purchases() -> Result<(), String> {
+    let binding: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/authored-bindings/qmech-m01c-pilgrimage.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let text = binding.to_string();
+    assert!(text.contains("blessing_purchase"));
+    assert!(text.contains("blessing_turn_in"));
+    Ok(())
+}

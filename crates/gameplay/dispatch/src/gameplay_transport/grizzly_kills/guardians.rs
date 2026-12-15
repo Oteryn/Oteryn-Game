@@ -91,6 +91,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if runtime.player_control_facts(player, session).is_err() {
             return false;
         }
+        let encounter_boss = |creature: &str| {
+            self.callback_content().iter().any(|row| {
+            row.effects.encounter.as_ref().is_some_and(|encounter| {
+                matches!(&encounter.phase,
+                    Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::Rebirth(plan))
+                        if plan.boss == creature)
+            })
+        })
+        };
         let requested: Vec<_> = self
             .states
             .quest_sessions
@@ -106,6 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .iter()
                             .filter(|objective| {
                                 objective.guardian.is_some()
+                                    && !encounter_boss(&objective.creature)
                                     && objective.active(&tracks)
                                     && objective.matches(
                                         &objective.creature,

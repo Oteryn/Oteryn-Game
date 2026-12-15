@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator, ValidationError
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
 NATIVE_JOURNEY_OWNERS = {
     "podzilla.json": "oteryn:quest.authored.podzilla_quest",
+    "qmech-m01c-pilgrimage.json": "oteryn:quest.pilgrimage_of_ashes",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",
     "the-new-frontier.json": "oteryn:quest.the_new_frontier_quest",

@@ -161,7 +161,8 @@ pub struct ActorCombatState {
     pub(super) encounter_health_floor: i64,
     pub(super) encounter_hits: u64,
     pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
-    pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
+        pub(super) encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
+pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
     pub(super) mimar_shield: Option<super::mimar::MimarShield>,
     pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
@@ -200,6 +201,7 @@ impl ActorCombatState {
     /// gameplay conditions/vitals remain with their existing physical owners.
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
+        self.encounter_rebirth = None;
         self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
         self.encounter_damage_rule = None;

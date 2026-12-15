@@ -2219,6 +2219,12 @@ fn record_quest_encounter_kill(
         && first_projection
         && let Some(states) = sink.prey
     {
+        states.encounter_phases.shared_deaths.note_death(
+            runtime,
+            target,
+            &creature,
+            now_ms.saturating_mul(1000),
+        );
         states
             .quest_combat_gates
             .record(runtime, target, &creature, now_ms);

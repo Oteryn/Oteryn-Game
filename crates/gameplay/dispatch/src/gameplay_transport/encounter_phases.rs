@@ -34,6 +34,9 @@ use room_deaths::RoomDeaths;
 
 mod cradle;
 
+mod rebirth;
+mod shared_deaths;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -57,6 +60,7 @@ pub(super) struct ActivePhase {
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
+    Rebirth(Box<rebirth::Rebirth>),
     KingZelos(Box<KingZelosEncounter>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
@@ -79,6 +83,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
+            Self::Rebirth(fight) => fight.is_current(runtime),
             Self::KingZelos(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
@@ -100,6 +105,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
+            Self::Rebirth(fight) => fight.contains(actor),
             Self::KingZelos(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
@@ -119,6 +125,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
+            Self::Rebirth(fight) => fight.is_boss(actor),
             Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
@@ -143,6 +150,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
+            Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
             Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_us / 1000),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
@@ -172,6 +180,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
+            Self::Rebirth(fight) => fight.victors(runtime),
             Self::KingZelos(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
@@ -196,6 +205,7 @@ impl Fight {
 #[derive(Default, Debug)]
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
+    pub(super) shared_deaths: shared_deaths::SharedDeaths,
 }
 
 impl Registry {
@@ -423,6 +433,9 @@ impl Registry {
                 Fight::Cults(fight) => {
                     let _ =
                         fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
+                }
+                Fight::Rebirth(fight) if !fight.is_boss(actor) => {
+                    let _ = fight.advance(runtime, &phase.room, &phase.cells, now_us);
                 }
                 Fight::RoomDeaths(fight) if !fight.is_terminal(actor) => {
                     match fight.apply_linked_death(runtime, now_us) {
@@ -878,6 +891,22 @@ pub(super) fn bind(
             key,
             fight: Fight::Cradle(Box::new(cradle::MonsterFight::bind(
                 runtime, players, actors, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::Rebirth(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Rebirth(Box::new(rebirth::Rebirth::bind(
+                runtime, actors, players, plan, now_us,
             )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -1458,6 +1487,7 @@ fn tick_phases(
     periodic: bool,
 ) -> Vec<(GameSessionId, &'static str)> {
     let mut feedback = Vec::new();
+    states.encounter_phases.shared_deaths.tick(now_us);
     let Ok(mut active) = states.encounter_phases.active.lock() else {
         return feedback;
     };
@@ -1542,6 +1572,12 @@ fn tick_phases(
                 .map(|_| ()),
             Fight::Cradle(fight) => {
                 match fight.tick(runtime, &phase.cells, &phase.room, phase.key, now_us) {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::Rebirth(fight) => {
+                match fight.advance(runtime, &phase.room, &phase.cells, now_us) {
                     Ok(keep) => return keep,
                     Err(error) => Err(error),
                 }
