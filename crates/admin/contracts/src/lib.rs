@@ -10,6 +10,9 @@ mod effect;
 mod envelope;
 #[cfg(test)]
 mod gpo2_tests;
+mod gpo_8;
+#[cfg(test)]
+mod gpo_8_tests;
 mod gpo_9;
 #[cfg(test)]
 mod gpo_9_tests;
@@ -39,6 +42,7 @@ pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use gpo_8::{OutfitCorrectionParams, OutfitCorrectionResult, OutfitDisplayLook};
 pub use gpo_9::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;

@@ -219,6 +219,7 @@ operations! {
     CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
     CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
     CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
+    CharacterOutfitCorrect => ("character.outfit.correct", 3, Command, R2, "game.player.outfit.correct", crate::OutfitCorrectionParams, crate::OutfitCorrectionResult),
     CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
     CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
     CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
@@ -329,6 +330,11 @@ impl Operation {
                 .world_id
                 .as_ref()
                 .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
+            Self::CharacterOutfitCorrect => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::CharacterRescueTeleport => {
                 [&target.world_id, &target.character_id, &target.account_ref]
                     .into_iter()
@@ -488,6 +494,10 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
+        if self == Self::CharacterOutfitCorrect {
+            return serde_json::from_value::<crate::OutfitCorrectionParams>(value.clone())?
+                .validate();
+        }
         if self == Self::CharacterRenameStaff {
             return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
         }

@@ -2,6 +2,7 @@
 //! configuration, descriptor-based file checks and the operator file formats
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
+pub mod admin_outfit_correction;
 mod admin_socket;
 mod boot_report;
 pub mod broadcast;

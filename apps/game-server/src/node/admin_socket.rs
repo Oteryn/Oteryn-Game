@@ -139,6 +139,9 @@ pub(super) async fn serve(
     root: &DurabilityRoot,
     scope: Scope<'_>,
     rescue_map: RescuePlacementMap<'_>,
+    outfit_correction: Option<
+        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
+    >,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -179,6 +182,10 @@ pub(super) async fn serve(
         let reply = if socket_operation(&request.request.operation) {
             timeout(COMMAND_TIMEOUT, async {
                 match Operation::parse(&request.request.operation) {
+                    Some(Operation::CharacterOutfitCorrect) => match outfit_correction {
+                        Some(executor) => executor.execute_socket(&request).await,
+                        None => refused(E::AdmUnknownOperation),
+                    },
                     Some(Operation::CharacterRescueTeleport) => {
                         execute_character_rescue(root, &rescue_map, request).await
                     }
@@ -503,6 +510,9 @@ async fn execute_with_receipt(
     };
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
     let prepared = match input.command {
+        NodeCommand::CharacterOutfitCorrect(_) => {
+            return OfflineCharacterAdminReply::Node(refused(E::AdmUnknownOperation));
+        }
         NodeCommand::CharacterRenameStaff(ref params) => {
             staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
         }
@@ -1254,7 +1264,7 @@ fn admission_error(error: AdmissionError) -> Reply {
     }
 }
 
-async fn append_ledger(
+pub(super) async fn append_ledger(
     tx: &mut PgConnection,
     input: &NodeAdminRequest,
     result: &NodeResult,

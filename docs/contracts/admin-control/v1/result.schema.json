@@ -1750,6 +1750,9 @@
         "ADM_TARGET_NOT_FOUND",
         "ADM_TARGET_UNAVAILABLE",
         "ADM_UNKNOWN_OPERATION",
+        "APPEARANCE_COMBINATION_INVALID",
+        "APPEARANCE_NOT_REVERSIBLE",
+        "APPEARANCE_STATE_BUSY",
         "AUDIENCE_NOT_ALLOWED",
         "BROADCAST_EXPIRED",
         "BROADCAST_RATE_LIMITED",
@@ -1759,12 +1762,14 @@
         "CHAR_CMD_NAME_UNAVAILABLE",
         "CHAR_CMD_OWNER_MISMATCH",
         "CHAR_CMD_STALE_PRECONDITION",
+        "COSMETIC_NOT_ENTITLED",
         "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
         "EVENT_FAMILY_DENIED",
         "EVIDENCE_CUT_INCOMPLETE",
         "MESSAGE_INVALID",
+        "OUTFIT_UNKNOWN",
         "SCOPE_DENIED",
         "SESSION_GENERATION_MISMATCH",
         "SESSION_NOT_ACTIVE",
@@ -3635,6 +3640,9 @@
           "$ref": "#/$defs/NotationResult"
         },
         {
+          "$ref": "#/$defs/OutfitCorrectionResult"
+        },
+        {
           "$ref": "#/$defs/Overview"
         },
         {
@@ -3688,6 +3696,67 @@
         {
           "$ref": "#/$defs/WorldStateResult"
         }
+      ]
+    },
+    "OutfitCorrectionResult": {
+      "type": "object",
+      "properties": {
+        "appearance_revision": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "display_look": {
+          "$ref": "#/$defs/OutfitDisplayLook"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display_look",
+        "appearance_revision",
+        "character_revision",
+        "projection_revision"
+      ]
+    },
+    "OutfitDisplayLook": {
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "colours": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "mount_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outfit_key": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outfit_key",
+        "colours",
+        "addons"
       ]
     },
     "Overview": {
