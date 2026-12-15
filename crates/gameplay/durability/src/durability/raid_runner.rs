@@ -10,6 +10,7 @@ pub use feroxa_ground::clear_feroxa_ground_batch;
 mod feroxa_map_clock;
 pub use feroxa_map_clock::feroxa_map_elapsed_in_transaction;
 mod live_guard;
+mod pale_count;
 mod pending;
 pub use live_guard::raid_effect_pending_in_transaction;
 
