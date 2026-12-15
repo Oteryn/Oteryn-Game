@@ -227,8 +227,16 @@ impl NativeSoulpitHandoff {
             || admission.owner_now().get(),
         )
         .await;
-        self.drive_soulpit_locked(admission, now_micros, global_tick, cycle)
-            .await
+        self.drive_soulpit_locked(
+            admission,
+            now_micros,
+            global_tick,
+            cycle,
+            &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new(
+                "source_fixture",
+            ),
+        )
+        .await
     }
 
     pub(super) async fn drive_soulpit_locked(
@@ -237,6 +245,7 @@ impl NativeSoulpitHandoff {
         now_micros: u64,
         global_tick: bool,
         _cycle: tokio::sync::MutexGuard<'_, ()>,
+        holder_retry: &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry,
     ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
         let (channel, fence) = {
             let runtime = admission.runtime.lock().await;
@@ -282,11 +291,12 @@ impl NativeSoulpitHandoff {
                     // Discovery must yield the holder on SQL contention even when there are no rooms.
                     let bindings = admission
                         .root
-                        .with_periodic_lock_budget(owner.active_soulpits(
+                        .with_periodic_lock_budget(owner.active_soulpits_with_retry(
                             admission.character,
                             admission.holder,
                             world,
                             after,
+                            holder_retry,
                         ))
                         .await
                         .map_err(|error| {
@@ -478,14 +488,17 @@ async fn return_shared_soulpit<'a, 'f, 's>(
     let owner = ActivityHandoffOwner::new(admission.root.clone());
     let retry = AdmissionRetryBudget::for_command(admission.root);
     let mut after = None;
+    let mut holder_retry =
+        crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new("return_command");
     let binding = loop {
         let bindings = read_with_budget(&retry, async || {
             owner
-                .active_soulpits(
+                .active_soulpits_with_retry(
                     admission.character,
                     admission.holder,
                     admitted.world_id,
                     after,
+                    &mut holder_retry,
                 )
                 .await
         })

@@ -3843,6 +3843,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             BootErrorKind::DatabaseUnavailable,
         );
     }
+    crate::durability::report_holder_tag_summary();
     watcher.abort();
     drop(npc_catalogue);
     result

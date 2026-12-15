@@ -25,6 +25,7 @@ impl TransactionManager for PgTransactionManager {
             None => begin_ansi_transaction_sql(depth),
         };
 
+        let _profile = crate::oteryn_query_profile::StatementProfile::start();
         let rollback = Rollback::new(conn);
         rollback.conn.queue_simple_query(statement.as_str())?;
         // Claim the depth before the round trip, not after. `start_rollback` -- which both
@@ -68,6 +69,7 @@ impl TransactionManager for PgTransactionManager {
 
     fn start_rollback(conn: &mut PgConnection) {
         if conn.inner.transaction_depth > 0 {
+            let _profile = crate::oteryn_query_profile::StatementProfile::start();
             conn.queue_simple_query(
                 rollback_ansi_transaction_sql(conn.inner.transaction_depth).as_str(),
             )

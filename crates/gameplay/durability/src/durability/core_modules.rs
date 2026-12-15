@@ -180,7 +180,7 @@ pub use db::{
     HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
     fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
     observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
-    outside_holder_deadline,
+    outside_holder_deadline, report_holder_tag_summary,
     with_holder_contention, with_holder_deadline, with_holder_trace, with_pass_issuance_deadline,
 };
 #[cfg(any(test, feature = "test-support"))]
