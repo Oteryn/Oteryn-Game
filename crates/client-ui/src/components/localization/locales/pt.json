@@ -827,6 +827,8 @@
  "Subarea {} (region {})": "Subárea {} (região {})",
  "That item cannot be equipped or removed right now.": "Esse item não pode ser equipado nem removido agora.",
  "The Forge action result expired. Check Forge history before retrying.": "O resultado da forja expirou. Consulte o histórico da forja antes de tentar novamente.",
+ "Wait before using the Forge again.": "Aguarde antes de usar a forja novamente.",
+ "You have reached the Forge capacity limit.": "Você atingiu o limite de capacidade da forja.",
  "The Forge is busy.": "A forja está ocupada.",
  "The Forge is busy. Retry the same attempt.": "A forja está ocupada. Repita a mesma tentativa.",
  "The Forge outcome is unconfirmed. Retry the same attempt.": "O resultado da forja ainda não foi confirmado. Repita a mesma tentativa.",

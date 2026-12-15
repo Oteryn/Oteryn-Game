@@ -686,7 +686,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_loop_training(&mut admitted).await;
         }
         if matches!(case, Case::E11) {
-            owner.store = Some(super::e11::platform(&h).await?);
+            owner.coins = Some(super::e11::platform(&h).await?);
         }
         if matches!(case, Case::P04 | Case::P05) {
             let lowered =

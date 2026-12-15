@@ -827,6 +827,8 @@
  "Subarea {} (region {})": "Podobszar {} (region {})",
  "That item cannot be equipped or removed right now.": "Tego przedmiotu nie można teraz założyć ani zdjąć.",
  "The Forge action result expired. Check Forge history before retrying.": "Wynik operacji w kuźni wygasł. Sprawdź historię kuźni przed ponowieniem.",
+ "Wait before using the Forge again.": "Poczekaj przed ponownym użyciem kuźni.",
+ "You have reached the Forge capacity limit.": "Osiągnięto limit pojemności kuźni.",
  "The Forge is busy.": "Kuźnia jest zajęta.",
  "The Forge is busy. Retry the same attempt.": "Kuźnia jest zajęta. Ponów tę samą próbę.",
  "The Forge outcome is unconfirmed. Retry the same attempt.": "Wynik operacji w kuźni nie został potwierdzony. Ponów tę samą próbę.",

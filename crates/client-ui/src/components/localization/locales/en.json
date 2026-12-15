@@ -827,6 +827,8 @@
  "Subarea {} (region {})": "Subarea {} (region {})",
  "That item cannot be equipped or removed right now.": "That item cannot be equipped or removed right now.",
  "The Forge action result expired. Check Forge history before retrying.": "The Forge action result expired. Check Forge history before retrying.",
+ "Wait before using the Forge again.": "Wait before using the Forge again.",
+ "You have reached the Forge capacity limit.": "You have reached the Forge capacity limit.",
  "The Forge is busy.": "The Forge is busy.",
  "The Forge is busy. Retry the same attempt.": "The Forge is busy. Retry the same attempt.",
  "The Forge outcome is unconfirmed. Retry the same attempt.": "The Forge outcome is unconfirmed. Retry the same attempt.",

@@ -827,6 +827,8 @@
  "Subarea {} (region {})": "Delområde {} (region {})",
  "That item cannot be equipped or removed right now.": "Det föremålet kan inte utrustas eller tas av just nu.",
  "The Forge action result expired. Check Forge history before retrying.": "Smidesresultatet har gått ut. Kontrollera smideshistoriken innan du försöker igen.",
+ "Wait before using the Forge again.": "Vänta innan du använder smedjan igen.",
+ "You have reached the Forge capacity limit.": "Du har nått smedjans kapacitetsgräns.",
  "The Forge is busy.": "Smedjan är upptagen.",
  "The Forge is busy. Retry the same attempt.": "Smedjan är upptagen. Upprepa samma försök.",
  "The Forge outcome is unconfirmed. Retry the same attempt.": "Smidesresultatet har inte bekräftats. Upprepa samma försök.",
