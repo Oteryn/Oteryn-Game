@@ -507,6 +507,17 @@ async fn clear_defenders(
             .await,
         "capture the admitted hunter's current party presence"
     );
+    // Save healing for the lower half of the hunter’s health pool.
+    let heal_at_missing = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states
+            .get(&runtime, actor, admitted.game_session_id)
+            .ok_or("hunter state")?
+            .character_facts()
+            .max_health
+            / 2
+    };
     for (index, &(cell, creature)) in hunt.defenders.iter().enumerate() {
         let target = {
             let runtime = owner.runtime.lock().await;
@@ -534,7 +545,7 @@ async fn clear_defenders(
             target.actor,
             target.generation,
             super::annihilator_combat::KNIGHT_POTION,
-            1200,
+            heal_at_missing,
             ChaseMode::Chase,
         )
         .await?;
