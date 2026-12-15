@@ -1670,8 +1670,10 @@ fn non_ticking_expiry_removes_cleanse_immunity_without_replaying_removal() {
     assert!(store.commit_cleanse(plan));
     assert!(!store.expire_non_ticking(11_000 * MS - 1));
     assert_eq!(store.cleanse_immunities.len(), 1);
+    assert!(store.has_periodic_state());
     assert!(store.expire_non_ticking(11_000 * MS));
     assert!(store.cleanse_immunities.is_empty());
+    assert!(!store.has_periodic_state());
     assert!(!store.commit_cleanse(plan));
     assert!(!store.expire_non_ticking(11_000 * MS + 1));
 }
