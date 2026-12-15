@@ -1015,12 +1015,31 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn server_messages_joined(&self, admitted: AdmittedSession) -> bool {
-        !raid_notices::selected(admitted)
+        let joined = !raid_notices::selected(admitted)
             || self.states.server_messages.join_selected(
                 admitted.game_session_id,
                 admitted.continuity.connection_generation,
                 &admitted.continuity.selected_capabilities,
+            );
+        if joined
+            && raid_notices::selected(admitted)
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1)
+            && let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&admitted.game_session_id)
+            && entry.seasons.recovered_notice
+            && self.states.server_messages.send_current(
+                admitted.game_session_id,
+                oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                    "Your questlog has been updated.".into(),
+                ),
             )
+        {
+            entry.seasons.recovered_notice = false;
+        }
+        joined
     }
 
     fn server_messages_left(&self, admitted: AdmittedSession) {

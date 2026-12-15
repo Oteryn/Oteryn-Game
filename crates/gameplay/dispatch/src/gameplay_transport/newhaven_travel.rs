@@ -106,7 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .unwrap_or(false);
             if quest {
-                return npc_command::catalogue::resume(self, command)
+                return npc_command::catalogue::resume(self, command, None)
                     .await
                     .unwrap_or_else(|| npc_command::NpcTalkOutcome {
                         unknown: true,

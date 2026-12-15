@@ -200,6 +200,15 @@ pub(in crate::gameplay_transport) fn seasonal_track(key: &str) -> String {
 }
 
 impl QuestLogLines {
+    pub(in crate::gameplay_transport) fn receipt_progressed(
+        &self,
+        before: &crate::durability::quest_state::QuestStateCopy,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        let mut after = before.clone();
+        after.apply(receipt) && self.0.progressed(before, &after)
+    }
+
     /// `None` (the content does not load) when any quest's worst-case line is over the bound.
     pub fn new(content: QuestLogContent) -> Option<Self> {
         let fits = content.catalogues().all(|catalogue| {
