@@ -1664,6 +1664,13 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
 
 // Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    (
+        "oteryn:quest.ancient_aucar_outfits_quest",
+        hash(b"4221aebf42da88e86fd6cc7d22a06d7f36c8fb1a1483bd0215207dd23aacd556"),
+        &[hash(
+            b"15af870df9b81d3059e7a8d44bd291d726f5ec7675c62e631252aa7d6d90dfdc",
+        )],
+    ),
     // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
     (
         "oteryn:quest.25_years_of_tibia_quest",

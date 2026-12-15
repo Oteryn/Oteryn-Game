@@ -31,6 +31,7 @@ pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
 pub mod bewitched;
+pub mod capture_pickup;
 pub mod carried_demand;
 pub mod carried_step;
 pub mod children_puzzle;

@@ -1186,6 +1186,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             );
             state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
+            drop(states);
+            let attack = self.states.attack.lock().await;
+            attack
+                .kills()
+                .1
+                .lock()
+                .ok()?
+                .install_equipment(runtime, actor, session, equipment);
         }
         Some(())
     }

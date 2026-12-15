@@ -1,8 +1,52 @@
 //! Native death context is frozen at capture, then independently fenced in SQL.
 use super::*;
 
+use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+use oteryn_gameplay_quests::quest::{
+    authored_bindings::kills::{DeathArea, KillOutfitReward},
+    native_kills::counter_for,
+};
+mod outfit;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QualifiedDeath {
+    party: Arc<crate::foundation::PartySnapshot>,
+    occurrence: crate::foundation::CreatureDeathOccurrenceKey,
+    position: [i32; 3],
+    equipment: Option<(u64, Vec<EquippedItem>)>,
+    outfit: Option<oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward>,
+}
+
+impl QualifiedDeath {
+    pub fn capture(
+        party: Arc<crate::foundation::PartySnapshot>,
+        occurrence: crate::foundation::CreatureDeathOccurrenceKey,
+        position: [i32; 3],
+        reward: Option<&KillOutfitReward>,
+        equipment: Option<&EquipmentSnapshot>,
+    ) -> Option<Self> {
+        let mut captured = None;
+        if let Some(reward) = reward
+            && !reward.consume_equipped.is_empty()
+        {
+            let equipment = equipment?;
+            let items = reward.consume_equipped.iter().map(|input| {
+                equipment.items.iter().find(|item|
+                    item.slot == input.slot
+                        && item.definition.family == "Item"
+                        && item.definition.production_key == input.item
+                        && item.quantity == 1
+                ).cloned()
+            }).collect::<Option<Vec<_>>>()?;
+            captured = Some((equipment.revision, items));
+        }
+        Some(Self { party, occurrence, position, equipment: captured, outfit: None })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeDeathSource {
+    QualifiedParty(QualifiedDeath),
     Party(Arc<crate::foundation::PartySnapshot>),
     OrganismsPeer {
         party: Arc<crate::foundation::PartySnapshot>,
@@ -45,6 +89,48 @@ pub struct NativeQuestDeath {
 }
 
 impl NativeQuestDeath {
+    /// Qualify the captured reward against the same active cosmetics generation
+    /// as ordinary quest outfit grants. The writer re-resolves the authored rule.
+    pub fn qualify_outfit(
+        &mut self,
+        catalogue: &QuestStateCatalogue,
+        native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+    ) -> bool {
+        let Some(reward) = counter_for(catalogue, &self.transition).and_then(|c| c.outfit_reward) else {
+            return true;
+        };
+        let NativeDeathSource::QualifiedParty(source) = &mut self.source else {
+            return false;
+        };
+        let Some(native) = native else { return false; };
+        if !super::super::character_appearance::quest_grants::outfit_targets_compatible(native, &reward.outfit, false) {
+            return false;
+        }
+        source.outfit = Some(reward.outfit.clone());
+        true
+    }
+
+    pub(super) fn proves_authored_checkpoint(&self, catalogue: &QuestStateCatalogue) -> bool {
+        matches!(self.source, NativeDeathSource::QualifiedParty(_))
+            && counter_for(catalogue, &self.transition).is_some_and(|counter| counter.prerequisite_checkpoint)
+    }
+
+    pub(super) async fn apply_outfit(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        fence: CurrentCharacterGameplayFence,
+        request: &QuestTransitionRequest,
+        catalogue: &QuestStateCatalogue,
+    ) -> StoredResult<bool> {
+        let Some(reward) = counter_for(catalogue, &self.transition).and_then(|c| c.outfit_reward) else {
+            return Ok(true);
+        };
+        let NativeDeathSource::QualifiedParty(source) = &self.source else {
+            return Ok(false);
+        };
+        outfit::apply(tx, fence, request, reward, source).await
+    }
+
     pub(super) fn valid(
         &self,
         request: &QuestTransitionRequest,
@@ -56,6 +142,15 @@ impl NativeQuestDeath {
             && oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&self.transition)
                 == matches!(self.source, NativeDeathSource::PositionedParty { hunt_at: Some(_), .. })
             && match &self.source {
+                NativeDeathSource::QualifiedParty(source) => counter_for(catalogue, &self.transition)
+                    .is_some_and(|counter| {
+                        counter.creature == self.creature
+                            && counter.encounter_source.is_none()
+                            && self.definition_hash.is_some()
+                            && self.definition_hash == catalogue.definition_hash(counter.quest)
+                            && counter.death_area.is_none_or(|area: DeathArea| area.contains(source.position))
+                            && counter.outfit_reward.map(|reward| &reward.outfit) == source.outfit.as_ref()
+                    }),
                 NativeDeathSource::OrganismsPeer { uncredited_killer_value, .. } => {
                     oteryn_gameplay_quests::quest::native_kills::organisms_task(&self.transition)
                         && uncredited_killer_value.is_none_or(|value| (1..=50).contains(&value))
@@ -84,7 +179,7 @@ impl NativeQuestDeath {
                     )
                     .is_some_and(|counter| {
                         let spike = oteryn_gameplay_quests::quest::kill_objectives::party_hunt(counter.transition);
-                        counter.creature == self.creature
+                        counter.outfit_reward.is_none() && !counter.prerequisite_checkpoint && counter.creature == self.creature
                             && oteryn_gameplay_quests::quest::native_kills::death_position_matches(
                                 counter.transition,
                                 counter.death_area,
@@ -143,6 +238,8 @@ impl NativeQuestDeath {
 
     pub(super) fn permits_scope(&self, fence: &CurrentCharacterGameplayFence) -> bool {
         match &self.source {
+            NativeDeathSource::QualifiedParty(source) => source.occurrence.runtime_scope() == fence.runtime_scope
+                && source.occurrence.scope_ownership_generation() == fence.scope_ownership_generation,
             NativeDeathSource::InstanceBoss { death, .. } => {
                 self.transition == "oteryn:quest-transition/native-kills/first-dragon-selected"
                     && self.creature == "oteryn:creature.the_first_dragon"
@@ -156,6 +253,7 @@ impl NativeQuestDeath {
 
     pub(super) fn party(&self) -> Option<&crate::foundation::PartySnapshot> {
         match &self.source {
+            NativeDeathSource::QualifiedParty(source) => Some(&source.party),
             NativeDeathSource::OrganismsPeer { party: source, .. } | NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
             | NativeDeathSource::InstanceBoss { party: source, .. } => Some(source.as_ref()),
             NativeDeathSource::Source(_) | NativeDeathSource::EncounterRoom { .. } | NativeDeathSource::Encounter(_)  | NativeDeathSource::ArbazilothHard { .. } => None,
@@ -164,6 +262,24 @@ impl NativeQuestDeath {
 
     pub(super) fn bind(&self, binding: &mut [u8; 33]) -> Result<()> {
         match &self.source {
+            NativeDeathSource::QualifiedParty(source) => {
+                super::grizzly::bind_party(binding, &source.party)?;
+                let mut digest = Sha256::new().chain_update(*binding)
+                    .chain_update(b"qualified-native-death-v1")
+                    .chain_update(source.occurrence.native_bytes());
+                for axis in source.position {
+                    digest.update(axis.to_be_bytes());
+                }
+                if let Some((revision, items)) = &source.equipment {
+                    digest.update(revision.to_be_bytes());
+                    for item in items {
+                        digest.update([item.slot]);
+                        digest.update(item.item_instance_id);
+                        digest.update(item.state_revision.to_be_bytes());
+                    }
+                }
+                binding[1..].copy_from_slice(&digest.finalize());
+            }
             NativeDeathSource::Party(source) => super::grizzly::bind_party(binding, source)?,
             NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } => {
                 super::grizzly::bind_party(binding, party)?;

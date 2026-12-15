@@ -19,6 +19,8 @@ pub struct CounterRef<'a> {
     pub maximum: i64,
     pub death_area: Option<crate::quest::authored_bindings::kills::DeathArea>,
     pub encounter_source: Option<&'a str>,
+    pub prerequisite_checkpoint: bool,
+    pub outfit_reward: Option<&'a crate::quest::authored_bindings::kills::KillOutfitReward>,
 }
 
 impl Counter {
@@ -34,6 +36,8 @@ impl Counter {
             maximum: self.maximum,
             death_area: self.death_area,
             encounter_source: None,
+            outfit_reward: None,
+            prerequisite_checkpoint: false,
         }
     }
 }
@@ -43,6 +47,8 @@ fn spike_counter(rule: &KillObjective) -> Option<CounterRef<'static>> {
     let (x0, y0, z0) = rule.minimum;
     let (x1, y1, z1) = rule.maximum;
     Some(CounterRef {
+        outfit_reward: None,
+        prerequisite_checkpoint: false,
         transition: rule.transition,
         creature: rule.creature,
         quest: rule.quest,

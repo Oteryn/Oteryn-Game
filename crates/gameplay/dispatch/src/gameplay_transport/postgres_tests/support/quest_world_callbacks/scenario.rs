@@ -2364,7 +2364,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if foolish_basket || koshei || name.starts_with("authored-")
+        let premium = if name.starts_with("qengine-rewards-q115-") || foolish_basket || koshei || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"

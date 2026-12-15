@@ -2936,7 +2936,7 @@ impl DurabilityRoot {
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
+            super::CheckoutOutcome::Acquired((replay, _, _)) => Ok(replay),
             super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
@@ -2949,7 +2949,7 @@ impl DurabilityRoot {
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>)> {
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, Option<String>)> {
         let Ok(record) = recovery.record_for(self) else {
             return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
                 DurabilityError::Unavailable,
@@ -3014,6 +3014,18 @@ impl DurabilityRoot {
                         .fetch_optional(&mut *tx)
                         .await?,
                     };
+                    let capture:Option<(sqlx::types::Uuid,String)>=sqlx::query_as(
+                        "SELECT character_id, claim_production_key FROM game_reward_claim_mint_receipts
+                         WHERE game_session_id=$1 AND command_id=$2::text::numeric
+                         AND claim_production_key LIKE 'oteryn:capture-pickup/%'")
+                       .bind(sqlx::types::Uuid::from_bytes(*command.game_session_id().as_bytes()))
+                       .bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
+                    if let Some((owner,claim))=capture {
+                        super::db::commit_semantic_read(tx,deadline).await?;
+                        return Ok(if row.is_none() && owner.as_bytes()==character_id.as_bytes() {
+                            (LoopMoveReplay::Moved,None,Some(claim))
+                        } else {(LoopMoveReplay::Conflicting,None,None)});
+                    }
                     let replay = match row {
                         None => (LoopMoveReplay::Absent, None),
                         Some(row) => {
@@ -3028,7 +3040,7 @@ impl DurabilityRoot {
                         }
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(replay)
+                    Ok((replay.0,replay.1,None))
                 })
             })
             .await)

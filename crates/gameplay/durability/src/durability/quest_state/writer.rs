@@ -847,6 +847,7 @@ impl DurabilityRoot {
                 .transition_key
                 .starts_with("oteryn:quest-transition/native-kill/")
             || request.transition_key.starts_with("oteryn:quest-npc/")
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
             || oteryn_gameplay_quests::quest::committed_actions::owns_transition(&request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);
@@ -1679,6 +1680,7 @@ impl DurabilityRoot {
                         }
                     }
                     if owed_row.is_none()
+                        && !matches!(&native, Some(Death(death)) if death.proves_authored_checkpoint(&catalogue))
                         && !super::authored_admission::prerequisites_hold(
                             &mut tx,
                             id,
@@ -2190,6 +2192,11 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(refusal)));
                         }
                     };
+
+                    if let Some(Death(death)) = &native
+                        && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
 
                     // A native death reads its mission gate; it must not move that mission epoch.
                     if native.is_some() {

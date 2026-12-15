@@ -788,6 +788,7 @@ mod authored_admission;
 /// transaction's statement time and database randomness), the amount and the quest's pin.
 pub mod adventurers_stone;
 pub(super) mod capacity;
+pub mod capture_pickup;
 mod collection;
 pub mod collect_outcome;
 pub mod encounter_deaths;

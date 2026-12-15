@@ -14,6 +14,7 @@
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
 //!   Ground container trees within one tile on the actor's floor, under the Channel lane.
 
+mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
@@ -1156,17 +1157,18 @@ pub(super) async fn probe_loop_move_receipt(
     };
     let command = CommandRef::new(command.game_session_id, command_id);
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
-    let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
-        Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
-        Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
-        Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
-            return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
-        }
-        Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
-            return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
-        }
-        Err(busy) => return Err(busy),
-    };
+    let (replay, corpse, capture) =
+        match read_loop_move_receipt(admission, &budget, fence, command).await {
+            Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
+            Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
+            Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
+                return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
+            }
+            Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
+                return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
+            }
+            Err(busy) => return Err(busy),
+        };
     if replay == LoopMoveReplay::Moved {
         super::record_committed();
     }
@@ -1185,6 +1187,13 @@ pub(super) async fn probe_loop_move_receipt(
                 crate::gameplay_transport::ReceiptReadFailure::Unavailable,
             ),
         );
+    }
+    if let Some(claim) = capture
+        && !capture_pickup::reconcile(admission, &claim).await
+    {
+        return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+            super::ReceiptReadFailure::Unavailable,
+        ));
     }
     if let Some(item) = corpse {
         match retry_corpse_custody_publication(admission, &budget, fence, item).await {
@@ -1216,7 +1225,10 @@ async fn read_loop_move_receipt(
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
+) -> Result<
+    super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>, Option<String>)>,
+    super::HolderBusy,
+> {
     loop {
         match admission
             .root
@@ -1228,7 +1240,7 @@ async fn read_loop_move_receipt(
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _)) => {
+            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _, _)) => {
                 return Ok(super::ReceiptOutcome::not_issued());
             }
             super::CheckoutOutcome::Acquired(receipt) => {
@@ -1564,6 +1576,20 @@ async fn move_loop_item_attempt(
         .await;
         return finish_drag_equipment(admission, actor, command, budget, equipped_slot, result)
             .await;
+    }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission
+            .bundle_map()
+            .is_some_and(|map| map.facts.captured_movement_item(key).is_some())
+    {
+        let result = capture_pickup::pickup(admission, actor, command, request, &permit, key).await;
+        drop(permit);
+        if result == LoopMoveResult::Committed {
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+        }
+        return result;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
@@ -2251,16 +2277,17 @@ async fn move_loop_item_attempt(
     // keep the original command outstanding so replay reads the committed receipt.
     let publication = if replayed_ground {
         match read_loop_move_receipt(admission, budget, fence, command_ref).await {
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item)))) => {
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item), _))) => {
                 retry_corpse_custody_publication(admission, budget, fence, item).await
             }
-            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None, _))) => Ok(Some(())),
             Ok(
                 super::ReceiptOutcome::NotIssued
                 | super::ReceiptOutcome::ReceiptReadFailed(_)
                 | super::ReceiptOutcome::IssuedUnknown(_)
                 | super::ReceiptOutcome::Committed((
                     LoopMoveReplay::Absent | LoopMoveReplay::Conflicting,
+                    _,
                     _,
                 )),
             ) => Ok(None),
