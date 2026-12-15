@@ -9,7 +9,8 @@ fn thieves_guild_full_journey_earns_dagger_and_bert_trade() -> TestResult {
         return Ok(());
     };
     drop(admin);
-    super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || {
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(NAME, scenario_thread::LARGE_STACK_BYTES, || {
         callbacks::scenario(
             NAME,
             Position {
