@@ -403,7 +403,10 @@ impl DurabilityRoot {
                             let target = if request.action == QuickLootAction::UnassignLoot {
                                 None
                             } else {
-                                let target = assignment(request)?;
+                                let mut target = assignment(request)?;
+                                if let Recipient::GoldPouch(id) = target {
+                                    target = Recipient::GoldPouch(resolve_inbox_pouch(&mut tx, &fence, id).await?);
+                                }
                                 recipient(&mut tx, fence.character_id, world, content, target).await?;
                                 settings.fallback_to_main = request.fallback_to_main;
                                 Some(target)
@@ -636,6 +639,45 @@ fn assignment(request: QuickLootRequest) -> LoopResult<Recipient<[u8; 16]>> {
         (Some(QuickLootRecipient::MainContainer), None) => Ok(Recipient::MainContainer),
         (Some(QuickLootRecipient::Container), Some(id)) => Ok(Recipient::Container(id)),
         (Some(QuickLootRecipient::GoldPouch), Some(id)) => Ok(Recipient::GoldPouch(id)),
+        _ => refuse(LoopMoveRefusal::Rejected),
+    }
+}
+
+/// A Gold Pouch the Store delivered to the Inbox may be named by its fulfilment ID, which the
+/// client sees before the item is ever projected. Exact item IDs keep their meaning; only a
+/// distinct fulfilment ID of this character's committed, unconflicted Store delivery resolves.
+async fn resolve_inbox_pouch(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    id: [u8; 16],
+) -> LoopResult<[u8; 16]> {
+    let supplied = sqlx::types::Uuid::from_bytes(id);
+    let candidates: Vec<sqlx::types::Uuid> = sqlx::query_scalar(
+        "SELECT r.item_instance_id
+         FROM game_character_roots c
+         JOIN store_delivery_receipts r
+           ON r.account_id=c.account_id AND r.character_id=c.character_id
+         JOIN game_item_character_inbox_locations x
+           ON x.item_instance_id=r.item_instance_id
+           AND x.character_id=r.character_id AND x.world_id=r.world_id
+         WHERE c.character_id=$1 AND r.world_id=$2 AND r.fulfilment_unit_id=$3
+           AND r.item_instance_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM game_item_instances WHERE item_instance_id=$4)
+           AND NOT EXISTS (
+               SELECT 1 FROM game_store_restore_conflicts f
+               WHERE f.delivery_operation_id=r.operation_id OR f.operation_id=r.operation_id
+           )
+         LIMIT 2",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(*fence.character_id.as_bytes()))
+    .bind(sqlx::types::Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes()))
+    .bind(supplied.to_string())
+    .bind(supplied)
+    .fetch_all(&mut **tx)
+    .await?;
+    match candidates.as_slice() {
+        [] => Ok(id),
+        [item] => Ok(*item.as_bytes()),
         _ => refuse(LoopMoveRefusal::Rejected),
     }
 }

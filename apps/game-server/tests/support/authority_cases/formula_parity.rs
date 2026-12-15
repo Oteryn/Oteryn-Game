@@ -243,7 +243,7 @@ async fn dust_count_sweep(h: &Harness) -> TestResult {
         "
         CREATE TEMP TABLE game_character_forge_dust_entries(
             kind text, cause text, character_id int, cause_occurrence_id int,
-            transaction_id int, dust_limit_before int
+            transaction_id int, dust_limit_before int, dust_limit_after int
         );
         CREATE TEMP TABLE game_forge_reservations(
             character_id int, occurrence_id int, transaction_id int,
@@ -262,7 +262,7 @@ async fn dust_count_sweep(h: &Harness) -> TestResult {
     .execute(&mut *tx)
     .await?;
     const INSERT: &str = "
-        INSERT INTO game_character_forge_dust_entries VALUES ('LIMIT_RAISE','forge_dust_limit',1,1,1,$1)";
+        INSERT INTO game_character_forge_dust_entries VALUES ('LIMIT_RAISE','forge_dust_limit',1,1,1,$1,$1+20)";
     for count in 0..=DUST_LIMIT_UPGRADES_MAX {
         let limit = i32::from(DustLimit::from_upgrade_count(count)?.get());
         let mut case = tx.begin().await?;

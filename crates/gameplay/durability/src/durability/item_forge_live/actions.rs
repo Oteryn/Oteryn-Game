@@ -181,22 +181,33 @@ pub(super) async fn plan(
                 .await?;
             }
             // A successful pair retains its surviving ItemInstances and
-            // delivers them inside one Exaltation Chest.
+            // delivers them inside one Exaltation Chest. The rolls are fixed
+            // per occurrence, so the chest slot and its carried weight are
+            // checked for every pair before the roll's outcome is used: a
+            // pair without room is refused whatever the roll, and nothing is
+            // spent.
+            let chest = match inventory::chest_output(
+                tx,
+                fence,
+                native,
+                inventory,
+                content,
+                &inputs,
+                plan.cost.gold,
+            )
+            .await?
+            {
+                Ok(chest) => chest,
+                Err(reason) => return Ok(Err(reason)),
+            };
+            if let Err(reason) =
+                inventory::chest_weight_preflight(tx, fence, native, inventory, content, &inputs)
+                    .await?
+            {
+                return Ok(Err(reason));
+            }
             if plan.success {
-                match inventory::chest_output(
-                    tx,
-                    fence,
-                    native,
-                    inventory,
-                    content,
-                    &inputs,
-                    plan.cost.gold,
-                )
-                .await?
-                {
-                    Ok(chest) => outputs.push(chest),
-                    Err(reason) => return Ok(Err(inventory::chest_rejection(reason))),
-                }
+                outputs.push(chest);
             }
             (
                 plan.success,
@@ -376,21 +387,20 @@ pub(super) fn proof(
 
 // Keep the independently resolved fence/content and the immutable plan explicit
 // at this single physical-transaction composition boundary.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) async fn apply(
     tx: &mut Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     request: Request,
     reserved: &storage::Reservation,
-    contents: (
-        &NativeGameplayState,
-        &inventory::Inventory,
-        &dyn crate::durability::item_loop_move::ItemLoopContent,
-    ),
+    native: &NativeGameplayState,
+    inventory: &inventory::Inventory,
+    content: &dyn crate::durability::item_loop_move::ItemLoopContent,
     effects: &Effects,
 ) -> NativeResult<std::result::Result<(), Rejection>> {
-    let (native, inventory, content) = contents;
+    // A successful pair's only output is its Exaltation Chest. Its surviving
+    // operands leave carried custody here and enter the chest after the fee.
     let chest = effects
         .outputs
         .first()
@@ -548,7 +558,7 @@ pub(super) async fn apply(
                 .execute(&mut ***tx).await?;
         }
         if let Err(reason) = inventory::carried_capacity_check(tx, fence, content).await? {
-            return Ok(Err(inventory::chest_rejection(reason)));
+            return Ok(Err(reason));
         }
     }
     let envelope_hash:Vec<u8>=sqlx::query_scalar("SELECT envelope_sha256 FROM game_item_audit_outbox WHERE event_id=encode($1,'hex')::uuid AND transaction_id=encode($2,'hex')::uuid").bind(reserved.event.as_slice()).bind(reserved.transaction.as_slice()).fetch_one(&mut ***tx).await?;
@@ -568,13 +578,13 @@ async fn place_output(
     output: &Value,
 ) -> NativeResult<()> {
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,'Item',$1->>'key',$1->>'revision',($1->>'count')::bigint,1,encode($3,'hex')::uuid)")
-            .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
+        .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
     if output["location"]["kind"] == 1 {
         sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,($1->'location'->>'parent')::uuid,($1->'location'->>'ordinal')::numeric,encode($4,'hex')::uuid)")
-                .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
+            .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
     } else {
         sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,($1->'location'->>'parent')::uuid,($1->'location'->>'ordinal')::numeric,encode($3,'hex')::uuid)")
-                .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
+            .bind(output).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(transaction.as_slice()).execute(&mut ***tx).await?;
     }
     Ok(())
 }

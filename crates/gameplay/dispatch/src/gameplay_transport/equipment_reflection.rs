@@ -1,8 +1,13 @@
 //! EQMOD2: source monster hits reflect before HP and mana shield, never recursively.
 use super::actor_spell::ChannelSpellStates;
+use super::prey::PreyActivity;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use oteryn_gameplay_combat_rules::elite_bounty;
+use oteryn_gameplay_progression::prey::difficulty::PreyActivityKind;
+
+mod amount;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests;
 
 impl ChannelSpellStates {
     #[allow(clippy::too_many_arguments)]
@@ -99,16 +104,14 @@ impl ChannelSpellStates {
             distance,
             u64::try_from(snapshot.maximum_health).unwrap_or(0),
         );
-        let reflected = if self.elite_bounty(
+        let reflected = self.scale_equipment_reflection(
             runtime,
             target,
             session,
             &snapshot.state.policy.definition_key,
-        ) {
-            elite_bounty::outgoing(reflected)
-        } else {
-            reflected
-        };
+            reflected,
+            now,
+        );
         if reflected == 0 {
             return true;
         }
@@ -142,13 +145,22 @@ impl ChannelSpellStates {
         let Ok(result) = result else {
             return false;
         };
-        if result.applied {
+        if let Some(removed) = result.committed_health_loss() {
             self.analyser.impact_amount(
                 target,
                 session,
-                u64::try_from(result.health_before.saturating_sub(result.health_after))
-                    .unwrap_or(0),
+                removed.get(),
                 Some(oteryn_protocol_oteryn::damage_element::DamageElement::Untyped),
+            );
+            self.prey_activity(
+                runtime,
+                target,
+                session,
+                PreyActivity {
+                    creature: &snapshot.state.policy.definition_key,
+                    kind: PreyActivityKind::DealtDamage,
+                    now: now.get(),
+                },
             );
         }
         if result.applied && result.health_after == 0 {

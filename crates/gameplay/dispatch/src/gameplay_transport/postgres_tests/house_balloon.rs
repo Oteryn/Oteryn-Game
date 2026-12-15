@@ -265,6 +265,14 @@ fn w18_house_bed_kit_replaces_both_tiles_and_replays() -> TestResult {
 }
 
 #[test]
+fn w18_house_remaining_bed_kits_persist_both_source_parts() -> TestResult {
+    for kit in [832, 833, 834, 17972] {
+        run_case(Case::BedKit(kit))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn w18_house_container_capacity_v2_retains_legacy_bound_and_preserves_graph() -> TestResult {
     run_case(Case::ContainerCapacity)
 }

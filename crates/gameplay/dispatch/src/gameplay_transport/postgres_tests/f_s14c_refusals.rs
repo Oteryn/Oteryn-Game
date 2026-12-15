@@ -68,6 +68,10 @@ enum Case {
     #[allow(dead_code)]
     Logout,
     Notices,
+    #[allow(dead_code)]
+    WaitForLane,
+    #[allow(dead_code)]
+    Lapse,
 }
 
 #[test]
@@ -173,12 +177,25 @@ mod cases {
         Ok(())
     }
 
+    // The shared fixture branches to this only for its own Lapse case.
+    #[allow(dead_code)]
+    pub(super) async fn lapse(
+        _h: &Harness,
+        _owner: &ComposedFreshAdmission<'_, '_, '_>,
+        _expire: impl FnOnce(),
+        _peers: [Peer; 3],
+    ) -> TestResult {
+        Err("the Premium lapse case is driven by team_finder_members".into())
+    }
+
     pub(super) async fn drive(
         h: &Harness,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         characters: &[[u8; 16]],
         case: Case,
         [mut leader, mut applicant, mut other]: [Peer; 3],
+        // Only the Team Finder lapse cases of the shared fixture expire Premium.
+        _expire_applicant: impl FnOnce(),
     ) -> TestResult {
         leader.snapshot().await?;
         applicant.snapshot().await?;

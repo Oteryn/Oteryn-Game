@@ -408,7 +408,7 @@ async fn inventory_delta(
             let delta = protocol::decode_state_delta(envelope.payload()).map_err(debug)?;
             if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
                 return item_view::decode_character_inventory_with_equip_drop(delta.payload, true)
-                    .map_err(|error| debug(error).into());
+                    .map_err(debug);
             }
         }
     }

@@ -218,55 +218,21 @@ fn spell_by_words(client: &mut DevClientSession, words: &str) -> TestResult<NonZ
         .ok_or_else(|| format!("C12 spell {words} has zero served index").into())
 }
 
-/// The total Greater Tiger Clash damage bonus with both selected Fists perks.
+/// The Greater Tiger Clash damage bonus the content binds to the Fists item.
 fn content_augment() -> TestResult<u64> {
     let profiles = read_json("content/items/definitions/spell-native-profiles.json")?;
     let key = format!("oteryn:item.tibia.i{ITEM_ID}");
-    let item = profiles["records"]
+    profiles["records"]
         .as_array()
-        .and_then(|rows| {
-            rows.iter()
-                .find(|row| row["production_definition"]["production_key"] == key)
-        })
-        .ok_or("C12 Fists item profile absent")?;
-    if item["attributes"]["spell_augments"]
-        .as_array()
-        .ok_or("C12 Fists spell augments absent")?
+        .ok_or("item profile records absent")?
         .iter()
-        .any(|augment| augment["kind"] == "base_damage" && augment["spell"] == SPELL_NAME)
-    {
-        return Err("C12 Fists must grant Greater Tiger Clash damage through proficiency".into());
-    }
-    let definitions = read_json("content/proficiencies/proficiencies-00300-00442.json")?;
-    let profile = definitions["records"]
-        .as_array()
-        .and_then(|rows| {
-            rows.iter()
-                .find(|row| row["definition"]["identity"]["key"] == "oteryn:proficiency.tibia.p399")
+        .find(|record| record["production_definition"]["production_key"] == key)
+        .and_then(|record| record["attributes"]["spell_augments"].as_array())
+        .and_then(|augments| {
+            augments.iter().find(|a| a["kind"] == "base_damage" && a["spell"] == SPELL_NAME)
         })
-        .ok_or("C12 Fists proficiency profile absent")?;
-    let levels = profile["definition"]["levels"]
-        .as_array()
-        .ok_or("C12 Fists levels absent")?;
-    for level in [1, 3] {
-        if !levels.iter().any(|row| {
-            row["level"] == level
-                && row["perks"].as_array().is_some_and(|perks| {
-                    perks.iter().any(|perk| {
-                        perk["kind"] == "spell_augment"
-                            && perk["spell_client_id"] == 292
-                            && perk["augment"] == "base_damage"
-                            && perk["value"] == 0.04
-                    })
-                })
-        }) {
-            return Err(format!(
-                "C12 missing 400-bp Greater Tiger Clash proficiency at level {level}"
-            )
-            .into());
-        }
-    }
-    Ok(AUGMENT_BPS)
+        .and_then(|augment| augment["value"].as_u64())
+        .ok_or_else(|| format!("content binds no base_damage augment of {SPELL_NAME} to {key}").into())
 }
 
 struct CreatureProfile {

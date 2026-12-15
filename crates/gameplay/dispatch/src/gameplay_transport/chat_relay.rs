@@ -119,12 +119,23 @@ fn uuid_text(bytes: &[u8; 16]) -> String {
     text
 }
 
-/// The relay of World `world` from the environment: `None` without a key file, or when the
-/// configuration is unusable (reported once, by reason only).
-pub fn configured(world: [u8; 16], options: Option<PgConnectOptions>) -> Option<ChatRelay> {
-    let path = std::env::var_os(KEYS_FILE_ENV)?;
+/// The relay of World `world` from the configured key file or the legacy environment setting.
+/// Unusable configuration is reported once, by reason only.
+pub fn configured(
+    world: [u8; 16],
+    options: Option<PgConnectOptions>,
+    keys_file: Option<&std::path::Path>,
+) -> Option<ChatRelay> {
+    let env_path;
+    let path = match keys_file {
+        Some(path) => path,
+        None => {
+            env_path = std::env::var_os(KEYS_FILE_ENV)?;
+            std::path::Path::new(&env_path)
+        }
+    };
     let relay = crate::secure_file::read_checked(
-        std::path::Path::new(&path),
+        path,
         crate::secure_file::FileClass::Secret,
         crate::secure_file::effective_uid(),
         KEYS_FILE_MAX_BYTES,

@@ -3,12 +3,10 @@ use super::*;
 use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::reach_refusal;
 
 struct SpatialPhase {
-    position: MovementPositionSnapshot,
+    direction_available: bool,
     caster_position: TilePosition,
     origin: TilePosition,
     facing: Direction,
-    /// WU26-14: the direction comes from the aim, so it is available without a facing.
-    aimed: bool,
     bindings: Vec<LiveActorBinding>,
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
@@ -66,11 +64,8 @@ pub(in crate::gameplay_transport) fn aimed_origin(
     facing: Option<Direction>,
     point: Option<TilePosition>,
 ) -> Result<(TilePosition, Direction), SpellCastDisposition> {
-    let d = point
-        .and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)))
-        .map(cast_direction)
-        .or(facing)
-        .ok_or(SpellCastDisposition::TargetRequired)?;
+    let aim = point.and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)));
+    let d = cast_direction(plans::player_spell_direction(aim, facing.map(delta)));
     let (dx, dy) = delta(d);
     Ok((offset(caster, dx, dy)?, d))
 }
@@ -515,7 +510,7 @@ async fn prepare_spatial(
             let d = position
                 .facing()
                 .map(direction)
-                .ok_or(SpellCastDisposition::TargetRequired)?;
+                .unwrap_or(cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION));
             let (dx, dy) = delta(d);
             offset(caster_position, dx, dy)?
         }
@@ -537,7 +532,12 @@ async fn prepare_spatial(
     } else {
         position.facing().map(direction)
     };
-    let facing = facing.unwrap_or(Direction::North);
+    let direction_available = directional || position.facing().is_some() || aimed.is_some();
+    let facing = facing.unwrap_or(if directional {
+        cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION)
+    } else {
+        Direction::North
+    });
     let mut candidates = BTreeSet::from([caster_position, origin]);
     for a in &profile.dependencies.abilities {
         candidates.extend(geometry(a, origin, facing)?);
@@ -560,6 +560,7 @@ async fn prepare_spatial(
     .transpose()?;
     let mut bindings = Vec::new();
     let mut chain_creatures = Vec::new();
+    let mut chain_tiles = BTreeSet::new();
     for (a, p, _) in roster {
         let p = tile(p.position());
         if p.floor != caster_position.floor
@@ -587,10 +588,13 @@ async fn prepare_spatial(
             actor: atom,
             position: p,
         });
+        plans::add_chain_search_tiles(&mut chain_tiles, plan_position(p), spell.chain.is_some())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
         if Some(p) == fallback_front {
             candidates.insert(p);
         }
     }
+    candidates.extend(chain_tiles.into_iter().map(cast_position));
     if bindings.len() > crate::spell::combat_batch::MAX_EFFECTS {
         return reject();
     }
@@ -694,11 +698,10 @@ async fn prepare_spatial(
         })
         .collect::<BTreeSet<_>>();
     Ok(SpatialPhase {
-        position,
+        direction_available,
         caster_position,
         origin,
         facing,
-        aimed: aimed.is_some(),
         bindings,
         chain_creatures,
         sight_origin,
@@ -731,11 +734,10 @@ async fn qualify_targets(
     now: SemanticTimeMicros,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let SpatialPhase {
-        position,
+        direction_available,
         caster_position,
         origin,
         facing,
-        aimed,
         bindings,
         chain_creatures,
         sight_origin,
@@ -908,7 +910,7 @@ async fn qualify_targets(
         line_of_sight_clear: Some(
             caster_position == origin || sight.contains(&(caster_position, origin)),
         ),
-        direction_available: position.facing().is_some() || aimed,
+        direction_available,
         wheel_unlocked: None,
         in_protection_zone: caster_protection,
         target_tile_solid: tiles.get(&origin).map(|t| t.solid),

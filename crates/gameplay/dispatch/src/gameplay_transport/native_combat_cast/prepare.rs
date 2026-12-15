@@ -229,8 +229,8 @@ pub async fn prepare_from_owners(
     };
     let elemental = if parameters.get("elemental_stance").is_some() {
         owned
-            .elemental_stance(now.get())
-            .ok_or(SpellCastDisposition::Rejected)?
+            .elemental_stance_for_cast(now.get())
+            .map_err(|_| SpellCastDisposition::Rejected)?
     } else {
         ElementalStance::None
     }; // unconsumed for these recipes
@@ -458,16 +458,16 @@ async fn prepare_spatial(
         )?),
         None => None,
     };
-    if needs_direction && facing.is_none() && aimed.is_none() {
-        return reject();
-    }
     let facing_direction = match aimed {
         Some((_, d)) => d,
-        None => facing.map(direction).unwrap_or(Direction::North), // unused by symmetric/self recipes
+        None => facing.map(direction).unwrap_or(if needs_direction {
+            cast_direction(cast_plans::DEFAULT_PLAYER_SPELL_DIRECTION)
+        } else {
+            Direction::North
+        }),
     };
     let is_delayed = parameters.get("delay_ms").is_some();
     let is_divine_grenade = parameters["spell_name"] == "divine grenade";
-    // Crystal 201189f spells.cpp:1252-1257 uses the caster tile when no position is sent.
     let held = (is_delayed && !is_divine_grenade && intent.target != SpellTarget::SelfOrigin)
         .then(|| delayed_strikes::held_target(runtime, attack_target))
         .flatten();
@@ -491,6 +491,18 @@ async fn prepare_spatial(
                 if parameters["spell_name"] == "death echo" =>
             {
                 position
+            }
+            SpellTarget::None if is_divine_grenade && !intent.aim_at_target => position,
+            SpellTarget::None | SpellTarget::AttackTarget if is_divine_grenade => {
+                delayed_strikes::grenade::held_origin(
+                    runtime,
+                    states,
+                    actor,
+                    current.position(),
+                    spell,
+                    attack_target,
+                    now,
+                )?
             }
             SpellTarget::None | SpellTarget::AttackTarget if is_delayed => {
                 if spell
@@ -662,7 +674,7 @@ async fn prepare_spatial(
         target: None,
         line_of_sight_clear: target_position
             .map(|p| p == position || clear_sight.contains(&(position, p))),
-        direction_available: facing.is_some() || aimed.is_some(),
+        direction_available: needs_direction || facing.is_some() || aimed.is_some(),
         wheel_unlocked: (parameters.get("wheel").is_some()
             || spell
                 .authored

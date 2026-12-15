@@ -325,7 +325,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
         // The canonical key-ordered charm catalogue places Enflame at wire index 9.
         assert_eq!(replies.charm, 9);
         let (admitted, _) = replay.deliver(Intent::Query, initial)?;
-        assert_eq!(admitted.feedback, "Completed: Query; fee: 0 gold");
+        assert_eq!(admitted.feedback, "Bestiary progress refreshed.");
         let initial = admitted.reply.as_ref().ok_or("initial Query missing")?;
         assert_eq!(initial, &expected_mastery);
         assert!(
@@ -359,7 +359,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
         )
     );
     assert!(!loading.pending);
-    assert_eq!(loading.feedback, "Completed: Query; fee: 0 gold");
+    assert_eq!(loading.feedback, "Bestiary progress refreshed.");
     assert_eq!(
         race_line(&loading, replies.race)?,
         line(replies.kills_before)
@@ -413,13 +413,13 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
 
     if let Some(readback) = &replies.refusal_readback {
         let (independent, _) = replay.deliver(Intent::Query, readback)?;
-        assert_eq!(independent.feedback, "Completed: Query; fee: 0 gold");
+        assert_eq!(independent.feedback, "Bestiary progress refreshed.");
         assert_eq!(independent.reply.as_ref(), Some(&before));
     }
 
     // The QUERY after the credited kill shows exactly one more kill.
     let (hunted, _) = replay.deliver(Intent::Query, &replies.after)?;
-    assert_eq!(hunted.feedback, "Completed: Query; fee: 0 gold");
+    assert_eq!(hunted.feedback, "Bestiary progress refreshed.");
     assert_eq!(race_line(&hunted, replies.race)?, line(replies.kills_after));
     assert_eq!(replies.kills_after, replies.kills_before + 1);
 
@@ -435,7 +435,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     assert_eq!(hunted.reply.as_ref(), Some(&expected));
     if let Some(durable) = &replies.durable {
         let (rejoined, _) = Replay::new().deliver(Intent::Query, durable)?;
-        assert_eq!(rejoined.feedback, "Completed: Query; fee: 0 gold");
+        assert_eq!(rejoined.feedback, "Bestiary progress refreshed.");
         assert_eq!(
             race_line(&rejoined, replies.race)?,
             line(replies.kills_after)

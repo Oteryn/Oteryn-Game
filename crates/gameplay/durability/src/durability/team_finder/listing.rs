@@ -1,4 +1,12 @@
 use super::*;
+use super::super::{
+    DurabilityError, DurabilityRoot,
+    character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
+    character_progression::assert_item_only_fence,
+    item_transfer::CurrentCharacterItemFence,
+    runtime_scope_assignment::NodeIncarnationProof,
+};
+
 
 pub struct ListingOutcome {
     pub accepted: bool,
@@ -32,6 +40,44 @@ async fn online_applicants(
     .bind(scope.2.to_string())
     .fetch_all(&mut **tx).await?;
     rows.iter().map(target).collect()
+}
+
+/// Retire exactly the live occurrence and let the active-listing foreign key
+/// cascade its applications. The S14a template and command receipts are retained.
+pub async fn deactivate_lapsed_listing_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    still_lapsed: impl FnOnce() -> bool,
+) -> std::result::Result<bool, DurabilityError> {
+    let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
+        return Ok(false);
+    };
+    let record = recovery.record_for(root).map_err(|_| DurabilityError::Unavailable)?;
+    assert_recovery_fence(tx, &record).await?;
+    super::super::db::lock_admission_relations(tx).await?;
+    if assert_item_only_fence(tx, fence, node).await?.is_err() || !still_lapsed() {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM game_team_finder_active_listings
+                 WHERE leader_character_id=encode($1,'hex')::uuid
+                   AND leader_game_session_id=encode($2,'hex')::uuid
+                   AND connection_generation=$3::text::numeric(20,0)
+                   AND character_lease_generation=$4::text::numeric(20,0)
+                   AND scope_ownership_generation=$5::text::numeric(20,0)
+                   AND world_id=encode($6,'hex')::uuid AND channel_id=encode($7,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.connection_generation.get().to_string())
+        .bind(fence.character_lease_generation.to_string())
+        .bind(fence.scope_ownership_generation.get().to_string())
+        .bind(world_id.as_bytes().as_slice())
+        .bind(channel_id.as_bytes().as_slice())
+        .execute(&mut **tx)
+        .await?;
+    Ok(true)
 }
 
 fn listing_binding(character: [u8; 16], listing: Option<LeaderListing>) -> Result<[u8; 32]> {
@@ -84,6 +130,7 @@ pub async fn apply_leader_listing_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     listing: Option<LeaderListing>,
+    current_premium: impl FnOnce() -> bool,
 ) -> Result<ListingOutcome> {
     let (scope, party) = owner(tx, authority).await?;
     let character = authority.character_id_bytes();
@@ -93,6 +140,13 @@ pub async fn apply_leader_listing_in_transaction(
     // The caller's SpellItemAuthority already holds this Character root.
     if let Some(replay) = leader_receipt(tx, identity, command, binding).await? {
         return Ok(replay);
+    }
+    if listing.is_some() && !current_premium() {
+        return Ok(ListingOutcome {
+            accepted: false,
+            changed: false,
+            applicants: Vec::new(),
+        });
     }
     // The item fence locks the session row but also permits reconnectable
     // sessions for recovery work. Authoring requires an active controller.

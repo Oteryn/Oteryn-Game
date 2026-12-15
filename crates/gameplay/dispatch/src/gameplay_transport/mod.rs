@@ -144,6 +144,7 @@ mod monster_profile_cycle;
     reason = "Private source-qualified monster owner ABI is native-tested; shipping gameplay loop activation remains a separate integration gate"
 )]
 mod monster_quest_death;
+mod monster_reflection;
 mod mount_taming;
 #[cfg(feature = "qualification-taming")]
 pub use mount_taming::arm_qualification_taming_draw;
@@ -442,6 +443,7 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
+    pub chat_relay_keys_file: Option<&'a std::path::Path>,
     /// Optional Platform client already prepared by the composition root.
     pub premium_client: Option<crate::premium::client::PremiumSnapshotClient>,
     pub cast: Option<cast::CastRuntimeConfig>,

@@ -151,7 +151,7 @@ pub(in super::super) enum Case {
     LegacyLogin,
     Integrity,
     Chest(Operation),
-    ChestFull,
+    ChestFull { failed_roll: bool },
     ChestScheduledInputs,
     ChestGuards(Operation),
     CoreRefusal,
@@ -234,7 +234,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::FailureThenSuccess => (200, 200),
             Case::Items(_)
             | Case::Chest(_)
-            | Case::ChestFull
+            | Case::ChestFull { .. }
             | Case::ChestScheduledInputs
             | Case::ChestGuards(_)
             | Case::Integrity
@@ -356,9 +356,14 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 )
                 .await?
             }
-            Case::ChestFull => {
-                super::super::item_forge_fusion_fixtures::full_inventory(&h, &owner, &mut admitted)
-                    .await?
+            Case::ChestFull { failed_roll } => {
+                super::super::item_forge_fusion_fixtures::full_inventory(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    failed_roll,
+                )
+                .await?
             }
             Case::ChestScheduledInputs => {
                 super::super::item_forge_fusion_fixtures::scheduled_inputs(
@@ -385,8 +390,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::FailureThenSuccess => {
                 super::super::item_forge_fusion_fixtures::fee::failure_then_success(
                     &h, &owner, admitted,
-                )
-                .await?
+                ).await?
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)

@@ -267,12 +267,12 @@ pub(super) async fn next_with_held<
                             || party_icons_retry.as_mut().poll(context).is_ready(),
                     ),
                     7 => (
-                        Next::ChatLines,
-                        chat_relay.as_mut().poll(context).is_ready(),
-                    ),
-                    _ => (
                         Next::PartyNotice,
                         party_notice_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    _ => (
+                        Next::ChatLines,
+                        chat_relay.as_mut().poll(context).is_ready(),
                     ),
                 };
                 if ready {
