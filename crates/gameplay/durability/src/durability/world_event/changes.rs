@@ -6,7 +6,7 @@ use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     content::fury_gate_activation_permille,
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution},
+    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_rule},
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -128,6 +128,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(key) if contribution_rule(key).is_some() => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -249,6 +250,7 @@ pub(super) async fn record(
     .bind(epoch.to_string())
     .fetch_optional(&mut **tx)
     .await?;
+    let mut medicine = 0;
     if let Some((previous_epoch, decision)) = previous {
         let previous_epoch = previous_epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
         let previous: DailyWorldChanges = serde_json::from_value(decision)
@@ -256,6 +258,10 @@ pub(super) async fn record(
         selected.lake_state = previous.lake_state.at_save(
             tally(tx, world, previous_epoch, ContributionKind::Corpses).await?,
         );
+        medicine = tally(tx, world, previous_epoch, ContributionKind::Medicine).await?;
+    }
+    if epoch != 0 && let Some(rule) = contribution_rule("swamp_fever") {
+        selected.swamp_fever = Some(rule.phase(medicine));
     }
     counters::at_reset(
         tx,
@@ -377,6 +383,42 @@ pub(in crate::durability) async fn contribute_fenced(
     sqlx::query("INSERT INTO game_world_change_contributions(world_id,reset_epoch,operation_id,resource,amount,resulting_tally) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,$5,$6::text::numeric)")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(operation_id.as_slice()).bind(kind.key()).bind(i64::from(amount)).bind(next.to_string()).execute(&mut **tx).await?;
     Ok(ContributionWrite::Applied(next))
+}
+
+/// Record a native hand-in after its exact carried resource debit, inside the
+/// caller's character and command transaction.
+pub(crate) async fn contribute_reward(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &CharacterRecoveryFenceV1,
+    world: WorldId,
+    key: &str,
+    input: &oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount,
+    operation_id: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    let Some(rule) = contribution_rule(key).filter(|rule| rule.item == input.item) else {
+        return Err(DurabilityError::InvalidStoredState);
+    };
+    lock_admission_relations(tx).await?;
+    let epoch: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(epoch) = epoch else {
+        return Ok(false);
+    };
+    let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+    if epoch == 0 {
+        return Ok(false);
+    }
+    // The enclosing quest receipt owns replay. Never commit another carried
+    // debit if this World receipt has already been written.
+    Ok(matches!(
+        contribute(tx, recovery, world, epoch, operation_id, rule.resource, u32::from(input.count))
+            .await?,
+        ContributionWrite::Applied(_)
+    ))
 }
 
 /// Historical tally for a specific epoch; absent resources read as zero.

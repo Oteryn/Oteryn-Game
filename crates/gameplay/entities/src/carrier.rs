@@ -1229,6 +1229,9 @@ pub struct ScopeRuntimeV1 {
     activity_form_actor: Option<ExactActorRef>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
+    world_loot_exclusion: Option<(&'static str, &'static str)>,
+    seasonal_respawn_multiplier: u8,
+    seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
@@ -1259,6 +1262,20 @@ pub struct ScopeRuntimeV1 {
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
 
 impl ChannelRuntimeV1 {
+    /// Install the reset occurrence's projection before actors or spawns are realized.
+    pub fn install_seasonal_rewards(
+        &mut self,
+        respawn_multiplier: u8,
+        regeneration_multiplier: u8,
+    ) {
+        self.seasonal_respawn_multiplier = respawn_multiplier.clamp(1, 4);
+        self.seasonal_regeneration_multiplier = regeneration_multiplier.clamp(1, 4);
+    }
+
+    pub const fn seasonal_regeneration_multiplier(&self) -> u8 {
+        self.seasonal_regeneration_multiplier
+    }
+
     /// Issue from the one non-clonable owner cycle installed by the independently committed
     /// assignment. A retired namespace can neither schedule nor commit further actor work.
     pub fn issue_owner_work(
@@ -1381,6 +1398,9 @@ impl ChannelRuntimeV1 {
             boss_spawns: Vec::new(),
             activity_form_actor: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
+            world_loot_exclusion: None,
+            seasonal_respawn_multiplier: 1,
+            seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,
             world_event_leech_until_ms: 0,
             creature_cycles: Default::default(),

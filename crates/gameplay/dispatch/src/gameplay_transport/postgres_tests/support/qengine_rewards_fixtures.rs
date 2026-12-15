@@ -1156,6 +1156,9 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == "qengine-rewards-swamp-fever" {
+        return Box::pin(super::worldchg_swamp_fever_fixtures::exercise(owner, admitted, h)).await;
+    }
     if name == "qengine-rewards-vampire-hunter" {
         return pin_reward_fixture!(super::vampire_hunter_journey::exercise(owner, admitted, h))
             .await;

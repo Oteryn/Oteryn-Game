@@ -104,6 +104,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 assert!(!is_active(&active, key), "{key} outside season");
                 active = DailyWorldChanges::roll(7, month, day, |_| 0);
             }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -124,7 +128,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 18: the 12
     // on staging plus one each from the q115 wagons poacher_caves, roshamuul, spirit_grounds,
     // spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified), (2, 18));
+    assert_eq!((ready, qualified), (2, 19));
     assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",

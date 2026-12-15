@@ -82,10 +82,15 @@ pub(super) async fn prepare_channel(
         None if reset_epoch == 0 => bootstrap_world_changes(),
         None => return Err(BootError::Readiness("current world-change epoch")),
     };
+    let mut seasonal_rewards = oteryn_gameplay_world_change::rules::SeasonalRewards::default();
     if reset_epoch != 0 {
-        root.world_change_calendar(material.world, reset_epoch)
+        let (month, day) = root
+            .world_change_calendar(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change calendar"))?;
+        seasonal_rewards = oteryn_gameplay_world_change::rules::Catalogue::embedded()
+            .map_err(|_| BootError::ContentActivation("seasonal rewards"))?
+            .seasonal_rewards(material.world.as_bytes(), reset_epoch, month, day, &daily);
         let occurrence = root
             .world_change_snapshot(material.world, reset_epoch)
             .await
@@ -383,6 +388,17 @@ pub(super) async fn prepare_channel(
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
+    channel_runtime.install_seasonal_rewards(
+        seasonal_rewards.respawn_multiplier,
+        seasonal_rewards.regeneration_multiplier,
+    );
+    if let Some(rule) = oteryn_gameplay_world_change::owner::contribution_rule("swamp_fever")
+        && rule.suppresses_loot(daily.swamp_fever)
+    {
+        channel_runtime
+            .install_world_loot_exclusion(&rule.drop_creature, &rule.item)
+            .map_err(|_| BootError::Readiness("world change loot projection"))?;
+    }
     // W05d: only the reset owner's immutable annual decision activates actors.
     // A later process restart cannot move the holiday or substitute a new clock.
     let seasonal = root
@@ -546,6 +562,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         lake_state: Default::default(),
         fire_from_the_earth: false,
         world_counters: false,
+        swamp_fever: None,
         lumberjack: false,
         thornfire_stage: 0,
         poacher_caves: false,

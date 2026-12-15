@@ -274,6 +274,14 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
     super::civic::append(&mut entries)?;
+    let journal = measuring_tibia_journal()?;
+    if lowered
+        .catalogue()
+        .track(&journal.missions[0].track)
+        .is_some()
+    {
+        entries.push(journal);
+    }
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
@@ -598,6 +606,40 @@ fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQue
         hide_when_completed: false,
         missions,
     }))
+}
+
+fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
+    use super::JournalText;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SurveyJournal {
+        quest: String,
+        title: String,
+        track: String,
+        stages: [String; 4],
+    }
+    let source: SurveyJournal = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/missions/measuring-tibia-journal.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    Ok(QuestLogQuest {
+        key: source.quest,
+        title: source.title,
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((source.track.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Charos's Surveys".into(),
+            track: source.track,
+            start_value: 1,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
+            ),
+        }],
+    })
 }
 
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {

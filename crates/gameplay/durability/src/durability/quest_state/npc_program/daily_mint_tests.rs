@@ -55,6 +55,7 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
                 NpcEvaluationFacts {
                     appearance: (&BTreeMap::new(), 0),
                     eligibility: &NpcEligibility {
+                        completed_areas: None,
                         level,
                         premium_current: true,
                         vocation: "oteryn:vocation.knight".into(),

@@ -277,6 +277,7 @@ pub(super) async fn apply(
             root_charges_remaining: None,
             root_fluid_subtype: None,
             backpack,
+            cooldown_hours: None,
             backpack_outputs: false,
             content_revision: revision,
             ruleset_revision: "oteryn:santa-present.v1".into(),

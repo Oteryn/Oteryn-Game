@@ -1043,6 +1043,23 @@ impl ChannelRuntimeV1 {
         now_ms > 0 && now_ms < self.world_event_leech_until_ms
     }
 
+    /// Install the saved day's loot exclusion before native deaths are admitted.
+    pub fn install_world_loot_exclusion(
+        &mut self,
+        creature: &'static str,
+        item: &'static str,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.world_loot_exclusion = Some((creature, item));
+        Ok(())
+    }
+
+    pub fn world_loot_exclusion(&self, creature: &str) -> Option<&'static str> {
+        self.world_loot_exclusion
+            .filter(|(source, _)| *source == creature)
+            .map(|(_, item)| item)
+    }
+
     /// Install only the durable epoch choice; repeated installation never compounds rates.
     pub fn install_daily_boost(
         &mut self,
@@ -1085,6 +1102,9 @@ impl ChannelRuntimeV1 {
         }
         Ok(())
     }
+    pub(in crate::carrier) fn seasonal_spawn_rate(&self, rate: u32) -> u32 {
+        rate.saturating_mul(u32::from(self.seasonal_respawn_multiplier))
+    }
     pub(super) fn spawn_timing(
         &self,
         point: spawn::SpawnPoint,
@@ -1096,7 +1116,7 @@ impl ChannelRuntimeV1 {
         let mut rate = scheduled_events::current_rates().spawn;
         let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
-        if rate > scheduled_events::NEUTRAL_RATE
+        if self.seasonal_spawn_rate(rate) > scheduled_events::NEUTRAL_RATE
             && definition_point.world_change.is_some()
             && self
                 .companion_policy(&definition_point.creature_target_identity)
@@ -1117,8 +1137,10 @@ impl ChannelRuntimeV1 {
         {
             rate = rate.saturating_add(100);
         }
-        timing.respawn_delay_micros =
-            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
+        timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+            timing.respawn_delay_micros,
+            self.seasonal_spawn_rate(rate),
+        );
         Ok(timing)
     }
     pub(super) fn spawn_cell(

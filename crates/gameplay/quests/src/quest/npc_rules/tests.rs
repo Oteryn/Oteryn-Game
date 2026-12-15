@@ -991,7 +991,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.bigfoot_s_burden_quest"
     );
     // Kilmaresh binds a second programme (the q115 investigation handoff).
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 5);
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 6);
     assert_eq!(
         runtime
             .programs()
@@ -999,7 +999,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .filter(|program| program.document.schema == 2)
             .map(|program| program.document.quest.as_str())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["oteryn:quest.authored.mystery_of_the_valley_quest"])
+        std::collections::BTreeSet::from([
+            "oteryn:quest.authored.measuring_tibia_quest",
+            "oteryn:quest.authored.mystery_of_the_valley_quest",
+        ])
     );
     assert!(
         !active
@@ -2858,5 +2861,78 @@ fn santiago_damage_lesson_requires_the_health_confirmation() -> Result<(), NpcRu
             .plan_item_exchange(&facts.input(npc, "hurt", 6))?
             .is_none()
     );
+    Ok(())
+}
+
+#[test]
+fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<(), NpcRuleError> {
+    use std::collections::BTreeSet;
+    const QUEST: &str = "oteryn:quest.authored.measuring_tibia_quest";
+    let source = NpcRuleCatalog::runtime()?;
+    let program = source
+        .program(QUEST)
+        .ok_or_else(|| NpcRuleError::Invalid(QUEST.into()))?;
+    let track = &program.document.tracks[0].key;
+    let inventory = NpcInventorySnapshot::default();
+    let outfits = BTreeMap::new();
+    let plan = |stage, completed_areas: Option<&BTreeSet<u32>>| {
+        source
+            .plan_outfit_exchange_with_areas(
+                &NpcRuleInput {
+                    npc: "oteryn:npc.charos",
+                    trigger: NpcRuleTrigger::Say,
+                    message: "report",
+                    player_name: None,
+                    topic: 0,
+                    tracks: &BTreeMap::from([(track.clone(), stage)]),
+                    inventory: &inventory,
+                    now_epoch_seconds: 0,
+                    calendar_month: 1,
+                    premium_current: true,
+                    level: 1,
+                    vocation: "oteryn:vocation.none",
+                    sex: 0,
+                    outfits: &outfits,
+                },
+                completed_areas,
+            )?
+            .ok_or_else(|| NpcRuleError::Invalid("missing Charos report branch".into()))
+    };
+    assert_eq!(plan(0, None)?.track_changes[0].after, 1);
+    for (stage, minimum) in [(1, 10), (2, 15), (3, 20)] {
+        let areas = program
+            .document
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.guards)
+            .find_map(|guard| match guard {
+                NpcRuleGuard::CyclopediaAreas {
+                    areas,
+                    minimum: required,
+                } if *required == minimum => Some(areas),
+                _ => None,
+            })
+            .ok_or_else(|| NpcRuleError::Invalid("missing area milestone".into()))?;
+        assert!(plan(stage, None)?.track_changes.is_empty());
+        let mut completed: BTreeSet<_> = areas[..minimum - 1].iter().copied().collect();
+        completed.insert(1024);
+        assert!(plan(stage, Some(&completed))?.track_changes.is_empty());
+        completed.insert(areas[minimum - 1]);
+        let report = plan(stage, Some(&completed))?;
+        assert_eq!(report.track_changes[0].after, stage + 1);
+        assert_eq!(report.completes, minimum == 20);
+        assert_eq!(
+            report
+                .effects
+                .iter()
+                .filter(|effect| matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                ))
+                .count(),
+            2
+        );
+        assert!(plan(4, Some(&completed))?.effects.is_empty());
+    }
     Ok(())
 }

@@ -202,6 +202,8 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Admitted by a server save. Legacy immutable decisions omit this field.
     #[serde(default, skip_serializing_if = "is_false")]
     pub poacher_caves: bool,
@@ -312,6 +314,7 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
+            swamp_fever: None,
             lumberjack: false,
             thornfire_stage: 0,
             poacher_caves: true,
@@ -543,6 +546,7 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
+                swamp_fever: None,
                 lumberjack: false,
                 thornfire_stage: 0,
                 poacher_caves: true,
