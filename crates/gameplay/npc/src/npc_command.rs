@@ -120,6 +120,8 @@ pub fn projected<'a>(
 ) -> impl Iterator<Item = (NpcOffer, &'a ProjectV2ServiceOffer)> {
     offers
         .iter()
+        // The trade window carries a gold price without a denomination.
+        .filter(|offer| offer.currency.is_none())
         .filter_map(|offer| {
             let shown = NpcOffer {
                 item_definition_ref: items
@@ -166,6 +168,57 @@ impl NpcTradeRefusal {
         Self {
             disposition,
             update: NpcUpdate::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{ProjectV2DefinitionRef, ProjectV2Family};
+
+    #[test]
+    fn gold_window_skips_item_prices_without_consuming_offer_indices() {
+        let item = |key: &str| ProjectV2DefinitionRef {
+            family: ProjectV2Family::Item,
+            key: key.into(),
+            revision: "definition-r1".into(),
+        };
+        let sword = item("oteryn:item.tibia.sword");
+        let index = ItemDefinitionIndex::decode(
+            &serde_json::to_vec(&serde_json::json!({
+                "schema": crate::content::item_ref::ITEM_KEYS_SCHEMA,
+                "records": [[sword.key, sword.revision]],
+            }))
+            .expect("json"),
+        )
+        .expect("index");
+        for direction in [
+            ProjectV2ServiceOfferDirection::BuyFromPlayer,
+            ProjectV2ServiceOfferDirection::SellToPlayer,
+        ] {
+            let gold = ProjectV2ServiceOffer {
+                item: sword.clone(),
+                direction,
+                unit_price: 4,
+                currency: None,
+                count: None,
+                sub_type: None,
+                parity_pending: false,
+            };
+            let offers = [
+                ProjectV2ServiceOffer {
+                    currency: Some(item("oteryn:item.tibia.i18422")),
+                    unit_price: 1,
+                    ..gold.clone()
+                },
+                gold,
+            ];
+            let mut shown = projected(&offers, &index);
+            let (quote, source) = shown.next().expect("gold offer");
+            assert_eq!(quote.unit_price, 4);
+            assert!(std::ptr::eq(source, &offers[1]));
+            assert!(shown.next().is_none());
         }
     }
 }
