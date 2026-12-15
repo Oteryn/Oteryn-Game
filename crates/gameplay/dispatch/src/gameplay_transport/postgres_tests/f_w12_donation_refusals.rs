@@ -682,7 +682,7 @@ async fn verify_speed_and_record_frames(
         )
         .await
         .map_err(debug)?;
-    assert_eq!(midpoint, 147);
+    assert_eq!(midpoint, (147, 147));
     drop(slot);
 
     for (label, kind, payload) in [

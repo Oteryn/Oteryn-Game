@@ -115,6 +115,32 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
+            .await
+            .map(|(changed, _)| changed)
+    }
+
+    pub async fn drain_spell_item_deadlines_with_next(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<(usize, Option<u64>)> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
+            .await
+    }
+
+    async fn drain_spell_item_deadlines_inner(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        lookahead_ms: i64,
+    ) -> Result<(usize, Option<u64>)> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -126,7 +152,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let outcome: Result<usize> = async {
+                    let outcome: Result<(usize, Option<u64>)> = async {
                         let authority = assert_spell_item_scope_with_recovery(
                             &mut tx, permit, &record, &node, scope, generation,
                         )
@@ -135,8 +161,8 @@ impl DurabilityRoot {
                             // Crystal 201189f data/items/items.xml:73328-73347:
                             // the Primal corpse has the same absolute source chain
                             // inside its exact Instance, never its origin Channel.
-                            return super::spell_item_temporal::drain_due_field_chains_in_transaction(
-                                &mut tx, &authority, 500,
+                            return super::spell_item_temporal::drain_field_chains_in_transaction(
+                                &mut tx, &authority, 500, lookahead_ms,
                             ).await;
                         }
                         let restarted =
@@ -151,14 +177,15 @@ impl DurabilityRoot {
                             500 - restarted - fields.len(),
                         )
                         .await?;
-                        let chained =
-                            super::spell_item_temporal::drain_due_field_chains_in_transaction(
+                        let (chained, next_ms) =
+                            super::spell_item_temporal::drain_field_chains_in_transaction(
                                 &mut tx,
                                 &authority,
                                 500 - restarted - fields.len() - temporal,
+                                lookahead_ms,
                             )
                             .await?;
-                        Ok(restarted + fields.len() + temporal + chained)
+                        Ok((restarted + fields.len() + temporal + chained, next_ms))
                     }
                     .await;
                     match outcome {

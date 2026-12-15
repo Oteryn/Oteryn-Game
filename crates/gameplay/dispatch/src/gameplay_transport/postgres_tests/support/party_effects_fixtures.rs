@@ -7,7 +7,7 @@ use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
     connection::{
-        AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+        AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
     },
     tcp_tls::write_frame,
 };
@@ -162,10 +162,18 @@ pub(super) async fn check_buffs(
         return Err("ready runtime guard required".into());
     };
     assert_eq!(ownership_generation, fence.scope_ownership_generation.get());
-    // The strong owner resolves the current runtime policy revision. A fixture
-    // policy under an unrelated revision cannot qualify this observation.
-    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING").bind(owner.world_id.as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-effects-fixture') ON CONFLICT DO NOTHING").bind(owner.world_id.as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    let has_skull_policy: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_spell_field_world_policies
+         WHERE world_id=encode($1,'hex')::uuid AND world_policy_revision=$2)",
+    )
+    .bind(owner.world_id.as_bytes().as_slice())
+    .bind(&world_policy_revision)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(
+        !has_skull_policy,
+        "the party effects fixture has no skull policy"
+    );
     let mut continuity = SessionContinuity::FRESH;
     continuity.connection_generation = fence.connection_generation.get();
     continuity.selected_capabilities =
@@ -187,11 +195,53 @@ pub(super) async fn check_buffs(
         continuity,
         item_fence: Some(fence.item_fence()),
     };
-    let bytes = owner
-        .party_effects_query(admitted, 1)
-        .await
-        .ok_or("party buff projection")?;
-    let snapshot = PartyEffects::decode(&bytes).ok_or("decode party buff projection")?;
+    let (mut server, mut client) = tokio::io::duplex(32768);
+    let serving = async { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
+    let driving = async {
+        let generation = admitted.continuity.connection_generation;
+        loop {
+            let frame =
+                super::party_membership_fixtures::read_live_frame(&mut client, generation).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        let command_id = admitted.continuity.next_command_id;
+        let frame = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: COMMAND_TYPE_PARTY_EFFECTS_QUERY,
+                payload: &[],
+            },
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &frame).await?;
+        loop {
+            let frame =
+                super::party_membership_fixtures::read_live_frame(&mut client, generation).await?;
+            let env = decode_wire_envelope(&frame).map_err(debug)?;
+            if env.message_type() != MessageType::CommandResult {
+                continue;
+            }
+            let result = decode_command_result(env.payload()).map_err(debug)?;
+            assert_eq!(result.command_id, command_id);
+            assert_eq!(result.status, CommandStatus::Accepted);
+            let snapshot =
+                PartyEffects::decode(result.payload).ok_or("decode party buff projection")?;
+            assert!(snapshot.in_party);
+            client.shutdown().await?;
+            break Ok::<_, Box<dyn std::error::Error>>(snapshot);
+        }
+    };
+    let (_end, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    let snapshot = result?;
     let index = match spell {
         "train_party" => 0,
         "protect_party" => 1,
