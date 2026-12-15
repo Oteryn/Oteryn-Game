@@ -160,6 +160,7 @@ pub struct DailyCandidates {
     pub stampede_permille: u16,
     pub fire_earth_permille: u16,
     pub fury_gate_permille: u16,
+    pub down_the_drain_permille: u16,
     pub nomads_permille: u16,
 }
 
@@ -171,6 +172,8 @@ pub type DailyLayer = &'static str;
 #[serde(deny_unknown_fields)]
 pub struct DailyWorldChanges {
     pub reset_epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down_the_drain: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nomads: Option<NomadCamp>,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
@@ -256,6 +259,7 @@ impl DailyWorldChanges {
                 fire_earth_permille: 199,
                 fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
                 nomads_permille: 799,
+                down_the_drain_permille: 307,
             },
             draw,
         )
@@ -311,6 +315,10 @@ impl DailyWorldChanges {
         Self {
             spirit_grounds,
             nomads,
+            down_the_drain: Some(
+                (u128::from(draw("down-the-drain")) * 1000) >> 64
+                    < u128::from(candidates.down_the_drain_permille),
+            ),
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -356,6 +364,13 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(self.down_the_drain.map(|active| {
+                if active {
+                    super::bindings::DRAINED_LAYER
+                } else {
+                    super::bindings::FLOODED_LAYER
+                }
+            }))
             .chain(
                 self.spirit_grounds_binding()
                     .map(|(_, gate, _)| gate.layer.as_str()),
@@ -545,6 +560,7 @@ mod tests {
                 seasonal_hatch_date: None,
                 stampede: true,
                 fire_from_the_earth: false,
+                down_the_drain: Some(false),
                 world_counters: true,
                 swamp_fever: None,
                 lumberjack: false,

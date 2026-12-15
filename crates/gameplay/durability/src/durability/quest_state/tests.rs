@@ -114,7 +114,7 @@ fn authored_area_kill_requires_matching_victim_cell_at_the_writer()
             source: Arc::clone(&source),
             position,
             hunt_at: None,
-            spawn_cohort: None,
+            spawn_cohort: None, reset_spawn:None,
         };
         assert_eq!(death.valid(&request, catalogue), expected, "{position:?}");
     }

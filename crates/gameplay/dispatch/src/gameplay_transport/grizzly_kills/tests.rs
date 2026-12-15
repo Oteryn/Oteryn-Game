@@ -724,3 +724,47 @@ fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static s
     }
     Ok(())
 }
+
+#[test]
+fn iceberg_raid_counter_captures_only_a_raid_actor_identity() -> Result<(), String> {
+    use crate::durability::quest_state::native_kills::NativeDeathSource;
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("iceberg-raid")
+        .map_err(|error| format!("{error:?}"))?;
+    let mut observed = snapshot(1, &[], 10);
+    observed.native_counters = capture_native(
+        state.catalogue(),
+        &std::collections::BTreeMap::from([(
+            "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted".into(),
+            1,
+        )]),
+    );
+    let observed = [observed];
+    let capture = |raid| {
+        freeze_with_raid(
+            Some(party(1, &[], false)),
+            id(1),
+            true,
+            "oteryn:creature.chakoya_windcaller",
+            None,
+            None,
+            raid,
+            &observed,
+        )
+    };
+    assert!(capture(None).native.is_empty());
+    let firing = id(92);
+    let death = capture(Some(oteryn_gameplay_entities::RaidSpawnIdentity {
+        firing_id: firing,
+        wave: 2,
+        entry: 1,
+        index: 3,
+    }));
+    let [recipient] = death.native.as_slice() else {
+        return Err("expected one raid death recipient".into());
+    };
+    assert!(
+        matches!(&recipient.death.source, NativeDeathSource::RaidParty { firing: actual, creature, .. }
+        if *actual == firing && (creature.wave, creature.entry, creature.index) == (2, 1, 3))
+    );
+    Ok(())
+}

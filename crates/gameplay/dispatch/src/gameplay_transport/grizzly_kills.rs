@@ -47,6 +47,7 @@ struct NativeCounterCapture {
     creature: String,
     definition_hash: Option<[u8; 32]>,
     prerequisite_checkpoint: bool,
+    raid_required: bool,
     outfit_reward:
         Option<oteryn_gameplay_quests::quest::authored_bindings::kills::KillOutfitReward>,
     death_area: Option<oteryn_gameplay_quests::quest::authored_bindings::kills::DeathArea>,
@@ -111,6 +112,10 @@ fn capture_native(
                 definition_hash,
                 outfit_reward: counter.outfit_reward.cloned(),
                 prerequisite_checkpoint: counter.prerequisite_checkpoint,
+                raid_required: catalogue
+                    .transition(counter.transition)
+                    .and_then(|t| t.world_change.as_deref())
+                    .is_some_and(|key| key.starts_with("raid:")),
                 death_area: counter.death_area,
                 encounter_source: counter.encounter_source.map(str::to_owned),
                 creditable,
@@ -231,6 +236,7 @@ pub(super) fn participants(source: &PartySnapshot, principal: [u8; 16]) -> Optio
     })
 }
 
+#[cfg(test)]
 fn freeze_at(
     source: Option<PartySnapshot>,
     principal: [u8; 16],
@@ -238,6 +244,27 @@ fn freeze_at(
     creature: &str,
     corpse: Option<crate::foundation::MovementLocalPosition>,
     hunt_at: Option<i64>,
+    snapshots: &[TaskSnapshot],
+) -> FrozenGrizzlyDeath {
+    freeze_with_raid(
+        source,
+        principal,
+        principal_present,
+        creature,
+        corpse,
+        hunt_at,
+        None,
+        snapshots,
+    )
+}
+fn freeze_with_raid(
+    source: Option<PartySnapshot>,
+    principal: [u8; 16],
+    principal_present: bool,
+    creature: &str,
+    corpse: Option<crate::foundation::MovementLocalPosition>,
+    hunt_at: Option<i64>,
+    raid: Option<oteryn_gameplay_entities::RaidSpawnIdentity>,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
     let death_position =
@@ -296,7 +323,22 @@ fn freeze_at(
                 )
             {
                 use crate::durability::quest_state::native_kills::NativeDeathSource;
-                let mut death_source = NativeDeathSource::Party(Arc::clone(&native_source));
+                let mut death_source = if counter.raid_required {
+                    let Some(raid) = raid else {
+                        continue;
+                    };
+                    NativeDeathSource::RaidParty {
+                        party: Arc::clone(&native_source),
+                        firing: raid.firing_id,
+                        creature: crate::durability::raid_runner::RaidCreatureIdentity {
+                            wave: raid.wave,
+                            entry: raid.entry,
+                            index: raid.index,
+                        },
+                    }
+                } else {
+                    NativeDeathSource::Party(Arc::clone(&native_source))
+                };
                 if oteryn_gameplay_quests::quest::native_kills::organisms_task(&counter.transition)
                 {
                     let Some(killer) = snapshots
@@ -329,6 +371,7 @@ fn freeze_at(
                         position: (at.x, at.y, at.floor),
                         hunt_at: hunt_at.filter(|_| spike.is_some()),
                         spawn_cohort: None,
+                        reset_spawn: None,
                     };
                 }
                 native.push(super::quest_kills::Recipient {
@@ -521,13 +564,14 @@ pub(super) fn capture(
                 })
                 .cloned()
                 .collect();
-            let mut frozen = freeze_at(
+            let mut frozen = freeze_with_raid(
                 source,
                 *principal.character.as_bytes(),
                 principal_present,
                 &entry.creature,
                 Some(entry.facts.corpse),
                 lethal_unix_micros,
+                runtime.raid_identity_for_actor_including_dead(entry.target).ok().flatten(),
                 &live,
             );
             let corpse = entry.facts.corpse;
@@ -625,6 +669,19 @@ pub(super) fn capture(
                     position,
                     hunt_at: lethal_unix_micros.filter(|_| oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&recipient.death.transition)),
                     spawn_cohort,
+                    reset_spawn: if oteryn_gameplay_quests::quest::world_change_journals::counter_reset_gate(
+                        &recipient.death.transition,
+                    ).is_some() {
+                        let Some((epoch, _)) = runtime.world_change_cycles() else {
+                            return false;
+                        };
+                        let Some(home) = runtime.creature_death_spawn_cell(entry.target) else {
+                            return false;
+                        };
+                        Some((*epoch, (home.x, home.y, home.floor)))
+                    } else {
+                        None
+                    },
                 };
                 true
             });

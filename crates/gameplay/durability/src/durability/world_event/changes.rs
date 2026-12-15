@@ -70,12 +70,16 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut grimvale = false;
     let mut stampede = None;
     let mut fire_earth = None;
-    let mut nomads = None;
+    let mut nomads = None;let mut drain=None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("down_the_drain") if drain.is_none() && entry["trigger"]["kind"]=="at_reset" => {
+                drain = entry["trigger"]["chance_permille"].as_u64().filter(|p|*p<=1000).map(|p|p as u16);
+                continue;
+            }
             Some("nomads") if nomads.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 nomads = entry["trigger"]["chance_permille"]
                     .as_u64()
@@ -179,7 +183,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         fire_earth_permille: fire_earth.unwrap_or(0),
         fury_gate_permille: fury_gate_activation_permille()
             .ok_or(DurabilityError::InvalidStoredState)?,
-        nomads_permille: nomads.unwrap_or(0),
+        nomads_permille: nomads.unwrap_or(0),down_the_drain_permille:drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
 

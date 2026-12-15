@@ -128,7 +128,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     // READY stays 2 (nomads, the mummy's curse), unchanged by q115. QUALIFIED is 18: the 12
     // on staging plus one each from the q115 wagons poacher_caves, roshamuul, spirit_grounds,
     // spring_into_life, thornfire and twisted_waters.
-    assert_eq!((ready, qualified), (2, 19));
+    assert_eq!((ready, qualified), (2, 20));
     assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",
@@ -209,6 +209,7 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 fury_gate_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
+                down_the_drain_permille: 307,
             },
             |_| u64::MAX,
         )
@@ -240,6 +241,7 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 fury_gate_permille: 0,
                 nomads_permille: 0,
                 stampede_permille: 125,
+                down_the_drain_permille: 307,
             },
             |purpose| {
                 if purpose == "stampede" {

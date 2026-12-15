@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct NativeDecision {
     epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    down_the_drain: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     nomads: Option<crate::variants::NomadCamp>,
     fury_gates: Option<String>,
     fury_exit: String,
@@ -31,6 +33,7 @@ impl NativeDecision {
         Self {
             epoch: day.reset_epoch,
             nomads: day.nomads,
+            down_the_drain: day.down_the_drain,
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
@@ -87,6 +90,7 @@ impl NativeDecision {
             spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
             nomads: self.nomads,
+            down_the_drain: self.down_the_drain,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
             nightmare_isles,

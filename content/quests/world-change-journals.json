@@ -1,6 +1,195 @@
 {
   "programs": [
     {
+      "achievement": "oteryn:achievement/down_the_drain",
+      "completion": {
+        "callbacks": [],
+        "counter_target": 50,
+        "counter_track": "oteryn:quest-progress/world-change-journal/down_the_drain/kills"
+      },
+      "counters": [
+        {
+          "area": [
+            32577,
+            32601,
+            32298,
+            32328,
+            8,
+            8
+          ],
+          "creature": "oteryn:creature.water_elemental",
+          "gate": "oteryn:quest-progress/world-change-journal/down_the_drain/enabled",
+          "maximum": 50,
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/down_the_drain/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/down_the_drain/water_elemental"
+        }
+      ],
+      "egress_callbacks": [
+        "oteryn:quest-callback/worldchg-m31/down_the_drain/egress"
+      ],
+      "journal": {
+        "name": "Down the Drain Mini World Change",
+        "objectives": [
+          "Reach the flooded island south of Outlaw Camp",
+          "Defeat fifty water elementals in the dungeon",
+          "Record the completed dungeon clearance"
+        ]
+      },
+      "key": "down_the_drain",
+      "minimum_level": 0,
+      "mode": "reset_bound",
+      "npc_callbacks": [],
+      "phase_track": "oteryn:quest-progress/world-change-journal/down_the_drain/phase",
+      "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
+      "repeat": "once",
+      "requires_premium": false,
+      "reset_gate": {
+        "key": "down_the_drain"
+      },
+      "return_landing": {
+        "floor": -7,
+        "x": 32600,
+        "y": 32297
+      },
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76218&oldid=891481",
+        "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/down_the_drain/entry"
+        ],
+        "s2": [
+          "oteryn:quest-transition/native-kills/m31/down_the_drain/water_elemental"
+        ],
+        "s3": [
+          "oteryn:quest-transition/native-kills/m31/down_the_drain/water_elemental"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/down_the_drain/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/down_the_drain/kills",
+          "max": 50,
+          "min": 0,
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/down_the_drain/enabled",
+          "max": 1,
+          "min": 0,
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/down_the_drain/entry",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -7,
+              "x": 32600,
+              "y": 32300
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76218&oldid=891481",
+            "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
+          ],
+          "storage": [
+            {
+              "at_least": true,
+              "maximum": 7,
+              "minimum": -1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/down_the_drain/phase"
+            },
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/down_the_drain/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": {
+            "floor": -8,
+            "x": 32596,
+            "y": 32304
+          },
+          "trigger": "use",
+          "world_change": "down_the_drain"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/down_the_drain/egress",
+          "lever": null,
+          "minimum_level": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -8,
+              "x": 32596,
+              "y": 32304
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76218&oldid=891481",
+            "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
+          ],
+          "storage": [
+            {
+              "at_least": true,
+              "maximum": 7,
+              "minimum": 1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/down_the_drain/phase"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": {
+            "floor": -7,
+            "x": 32600,
+            "y": 32297
+          },
+          "trigger": "use"
+        }
+      ]
+    },
+    {
       "achievement": "oteryn:achievement/fire_from_the_earth",
       "completion": {
         "callbacks": [],

@@ -547,7 +547,7 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
-        nomads: None,
+        nomads: None, down_the_drain:None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -629,6 +629,7 @@ mod worldchg_bootstrap_tests {
             "oriental_trader",
             "grimvale",
             "stampede",
+            "down_the_drain",
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }

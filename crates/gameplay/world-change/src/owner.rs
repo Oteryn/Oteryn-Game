@@ -199,6 +199,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     }
     match key {
         "spirit_grounds" => day.spirit_grounds_binding().is_some(),
+        "down_the_drain" => day.down_the_drain == Some(true),
         "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,

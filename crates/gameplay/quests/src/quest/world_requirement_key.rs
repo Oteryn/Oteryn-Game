@@ -3,6 +3,12 @@ pub(super) fn valid(key: &str) -> bool {
     if key.is_empty() || key.len() > 100 {
         return false;
     }
+    if let Some(raid) = key.strip_prefix("raid:") {
+        return !raid.is_empty()
+            && raid
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    }
     if let Some((family, variant)) = key.split_once('/') {
         return !variant.is_empty()
             && match family {

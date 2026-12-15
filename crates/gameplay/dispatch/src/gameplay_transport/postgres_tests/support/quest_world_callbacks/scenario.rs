@@ -191,7 +191,8 @@ fn scenario_case(
     let q115_pits = name == super::super::qengine_m03_pits_fixtures::TRAP;
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
-    let m01b_explore = name.starts_with("m01b/");
+    let m01b_explore = name.starts_with("m01b/")
+        || name == super::super::m01b_explore_fixtures::iceberg_raid::JOURNEY;
     let alawars_vault = name == super::super::alawars_vault_journey_fixtures::NAME;
     let iglues = name == "captain-iglues-left-chest";
     let qready_craft = name == super::super::qready1_crafting_fixtures::NAME;
