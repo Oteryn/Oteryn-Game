@@ -1,6 +1,6 @@
 //! Replay native observer snapshots before, during and after real staff invisibility.
-use crate::capture_test_support::{self as replay, Capture, Epoch, Error};
-use oteryn_client::play::{PlayView, Pushed};
+use crate::play::capture_test_support::{self as replay, Capture, Epoch, Error};
+use crate::play::{PlayView, Pushed};
 use oteryn_session::{EntityKind, Look};
 
 #[test]

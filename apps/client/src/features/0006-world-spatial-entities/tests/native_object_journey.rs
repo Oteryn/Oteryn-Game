@@ -1,6 +1,6 @@
 //! Project the object enter/update/leave from the PG corpse capture through the live scene.
-use crate::capture_test_support::{self as replay, Capture, Command, Epoch, Error};
-use oteryn_client::play::{PlayView, Pushed};
+use crate::play::capture_test_support::{self as replay, Capture, Command, Epoch, Error};
+use crate::play::{PlayView, Pushed};
 use oteryn_protocol_oteryn::attack;
 use oteryn_session::{EntityDetail, EntityKind, SessionEvent, VisibleAppearance};
 use sha2::{Digest, Sha256};

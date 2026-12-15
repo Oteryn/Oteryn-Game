@@ -1,6 +1,6 @@
 //! Replay the switch to a real Primal Instance, then project its wave cue on reentry.
-use crate::capture_test_support::{self as replay, Capture, Command, Epoch, Error};
-use oteryn_client::play::{PlayEvent, PlayView, play_channel};
+use crate::play::capture_test_support::{self as replay, Capture, Command, Epoch, Error};
+use crate::play::{PlayEvent, PlayView, play_channel};
 use oteryn_protocol_oteryn::{boss_encounter as boss, native_map_cues, presentation};
 use oteryn_session::{CommandStatus, PresentationEventKind, Session, SessionError};
 use std::time::Duration;

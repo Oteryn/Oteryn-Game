@@ -106,6 +106,8 @@ mod house_auction;
 mod hud_layout;
 mod input;
 mod mailbox;
+#[cfg(test)]
+mod native_scene_capture;
 mod refusal_details;
 mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
