@@ -248,6 +248,7 @@ CHECKS = (
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
@@ -1183,6 +1184,7 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
         run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()
@@ -1254,6 +1256,7 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
     run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])

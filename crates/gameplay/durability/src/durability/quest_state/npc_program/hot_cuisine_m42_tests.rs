@@ -36,11 +36,13 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
             NpcEligibility {
                 level: 34,
                 premium_current: true,
+                completed_areas: None,
                 vocation: String::new(),
             },
             NpcEligibility {
                 level: 35,
                 premium_current: false,
+                completed_areas: None,
                 vocation: String::new(),
             },
         ] {
@@ -71,6 +73,7 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
                 eligibility: &NpcEligibility {
                     level: 35,
                     premium_current: true,
+                completed_areas: None,
                     vocation: "oteryn:vocation.none".into(),
                 },
                 player_name: None,
@@ -109,6 +112,7 @@ fn m42_locked_source_selects_all_fifteen_utc_recipes() -> std::result::Result<()
                     eligibility: &NpcEligibility {
                         level: 35,
                         premium_current: true,
+                completed_areas: None,
                         vocation: "oteryn:vocation.none".into()
                     },
                     player_name: None

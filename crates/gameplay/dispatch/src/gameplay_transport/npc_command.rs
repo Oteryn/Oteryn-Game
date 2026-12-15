@@ -1032,6 +1032,7 @@ pub(super) async fn npc_bank_talk(
         Ok(proof) => proof,
         Err(()) => return unknown(),
     };
+    let source_discovery = catalogue::discovery(admission, actor, command, &intent).await;
     let source_appearance = catalogue::appearance(admission, actor, command, &intent).await;
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
@@ -1564,6 +1565,7 @@ pub(super) async fn npc_bank_talk(
         stag_beaks.as_ref(),
         source_appearance.as_ref(),
         source_inventory.as_ref(),
+        source_discovery,
     ) {
         drop(runtime);
         drop(_trade_permit);
