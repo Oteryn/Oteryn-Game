@@ -187,3 +187,85 @@ fn decode_acl_result(body: &[u8]) -> Result<Option<HouseAclSnapshot>> {
         _ => Err(Error::Malformed),
     }
 }
+
+pub fn encode_house_acl_rules_query(
+    world: [u8; 16],
+    town: &str,
+    read: &HouseAclRead,
+) -> Result<Vec<u8>> {
+    let mut out = encode_house_acl_read_query(world, town, read)?;
+    scalar(&mut out, 6, 1);
+    decode_house_query(&out)?;
+    Ok(out)
+}
+
+pub fn encode_house_acl_rules_snapshot(
+    snapshot: &HouseAclSnapshot,
+    rules: &HouseAclRules,
+) -> Result<Vec<u8>> {
+    if rules.lines.len() > 100 {
+        return Err(Error::LimitExceeded);
+    }
+    let mut out = encode_house_acl_snapshot(snapshot)?;
+    let mut text = Vec::new();
+    for line in &rules.lines {
+        bytes(&mut text, 1, line.as_bytes());
+    }
+    if rules.ordered {
+        scalar(&mut text, 2, 1);
+    }
+    bytes(&mut out, 6, &text);
+    if out.len() > MAX_RESULT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    Ok(out)
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseAclRules {
+    pub lines: Vec<String>,
+    pub ordered: bool,
+}
+
+pub fn decode_house_acl_rules_snapshot(body: &[u8]) -> Result<(HouseAclSnapshot, HouseAclRules)> {
+    if body.len() > MAX_RESULT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    let mut c = 0;
+    while c < body.len() {
+        let offset = c;
+        match read_varint(body, &mut c)? {
+            8 | 16 => {
+                read_varint(body, &mut c)?;
+            }
+            42 => {
+                read_bytes(body, &mut c)?;
+            }
+            50 => {
+                let snapshot = decode_house_acl_snapshot(&body[..offset])?;
+                let nested = read_bytes(body, &mut c)?;
+                if c != body.len() || snapshot.guild_selectors.is_some() {
+                    return Err(Error::Malformed);
+                }
+                let mut at = 0;
+                let mut lines = Vec::new();
+                let mut ordered = None;
+                while at < nested.len() {
+                    match read_varint(nested, &mut at)? {
+                        10 => rule_line(&mut lines, read_bytes(nested, &mut at)?)?,
+                        16 if read_varint(nested, &mut at)? == 1 => set_once(&mut ordered, true)?,
+                        _ => return Err(Error::Malformed),
+                    }
+                }
+                return Ok((
+                    snapshot,
+                    HouseAclRules {
+                        lines,
+                        ordered: ordered.unwrap_or(false),
+                    },
+                ));
+            }
+            _ => return Err(Error::Malformed),
+        }
+    }
+    Err(Error::Malformed)
+}

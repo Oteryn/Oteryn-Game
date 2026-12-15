@@ -38,3 +38,9 @@ read if an active rule cannot be represented in the editor syntax.
 
 Sessions without 752 receive the legacy snapshot with field 2 absent. Resume
 retains the original capability selection.
+
+### Ordered rules
+
+Set replacement field 4 to true on command 6252, or field 2 inside the door selector message. The list accepts up to 100 lines and 1999 characters including line separators. Blank lines and lines beginning with `#` are comments. The first matching rule wins. A leading `!` denies access, `?` matches one character, and `*` matches any sequence. Guild and rank selectors retain their saved identities. Direct character entries apply when no rule matches.
+
+With capability 752, set field 6 to true on an ACL query to read the lines and the ordered flag in result field 6. This preserves the original order, spelling and comments. Ordinary reads continue to expose active legacy selectors.

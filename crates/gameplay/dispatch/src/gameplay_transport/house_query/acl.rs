@@ -13,6 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content_digest: [u8; 32],
         guildhalls: bool,
         include_guild_selectors: bool,
+        acl_rules: bool,
     ) -> Option<Vec<u8>> {
         let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
         let Some(record) = catalogue()?
@@ -68,7 +69,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let query = HouseAclQuery {
             house,
             list,
-            include_guild_selectors,
+            include_guild_selectors: include_guild_selectors && !acl_rules,
+            acl_rules,
         };
         match super::super::house_intent::retry_management(self.root, async || {
             self.root
@@ -83,12 +85,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await
         {
-            Ok(view) => wire::encode_house_acl_snapshot(&wire::HouseAclSnapshot {
-                revision: view.revision,
-                members: view.members,
-                guild_selectors: view.guild_selectors,
-            })
-            .ok(),
+            Ok(view) => {
+                let snapshot = wire::HouseAclSnapshot {
+                    revision: view.revision,
+                    members: view.members,
+                    guild_selectors: view.guild_selectors,
+                };
+                if let Some(rules) = view.rules {
+                    wire::encode_house_acl_rules_snapshot(&snapshot, &rules).ok()
+                } else {
+                    wire::encode_house_acl_snapshot(&snapshot).ok()
+                }
+            }
             Err(error) => super::super::house_intent::reply(Err(error)),
         }
     }

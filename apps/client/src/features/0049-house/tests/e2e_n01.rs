@@ -397,6 +397,7 @@ fn house_gap_0515_guild_acl() -> Result<(), WireError> {
                 world: WORLD,
                 house: HOUSE.into(),
                 action: wire::HouseAction::GuildAcl {
+                ordered: false,
                     subowners: false,
                     revision: 7,
                     rules: vec!["@Silver Blades".into(), "Vice Leader@Moon Guard".into()]
@@ -419,6 +420,7 @@ fn house_gap_0515_guild_acl() -> Result<(), WireError> {
                 .map_err(|error| format!("{error:?}"))?
                 .action,
             wire::HouseAction::GuildAcl {
+                ordered: false,
                 subowners: true,
                 revision: 8,
                 ..
@@ -525,6 +527,7 @@ fn missing_guild_acl_snapshot_blocks_save(
         .map_err(|error| format!("{error:?}"))?;
         let expected = if kind == 56 {
             wire::HouseAction::Door {
+                ordered: false,
                 x: 101,
                 y: 200,
                 floor: 7,
@@ -534,6 +537,7 @@ fn missing_guild_acl_snapshot_blocks_save(
             }
         } else {
             wire::HouseAction::GuildAcl {
+                ordered: false,
                 subowners: save == 17,
                 revision: 9,
                 rules: vec![],
